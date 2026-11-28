@@ -12,6 +12,10 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+### Added
+
+- **MCP tools**: Add existing has a **Send as user:token** switch for an stdio or http server (wicked-crew#2011). On, crew injects base64 of `crew:<the secret>` (`auth.encode: 'basic-user'`, wicked-crew#2025), which is what the Azure DevOps MCP server's `-a pat` reads, so you paste the token itself. The line under the fields shows the injected shape. A REST API doesn't offer it.
+
 ## [0.18.0] — 2026-11-28
 
 Release on the train-19 cut a44462fb, carrying 12 PRs since 0.17.2: #1498, #1496, #1495, #1490, #1502, #1503, #1504, #1506, #1510, #1508, #1509, #1511. The entries were written from each PR's changelog entry (from the PR description where it had none).
