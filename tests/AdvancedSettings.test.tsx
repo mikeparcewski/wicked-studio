@@ -340,4 +340,24 @@ describe('the Advanced tab', () => {
       expect(screen.getByTestId('adv-save')).toBeDisabled();
     });
   });
+
+  it('R-B: each field names its own error to a screen reader', async () => {
+    const user = userEvent.setup();
+    render(<AdvancedSettings />);
+    const memory = await screen.findByRole('textbox', { name: 'Memory per helper' });
+    await user.type(memory, '9z');
+    expect(memory).toHaveAccessibleDescription('Enter a size like 4g or 4096m, from 1g to 64g.');
+    const trailers = screen.getByRole('textbox', { name: 'Commit trailers' });
+    await user.type(trailers, '1x: value');
+    expect(trailers).toHaveAccessibleDescription('Each line must read Token: value, the token starting with a letter.');
+    const origin = screen.getByRole('textbox', { name: 'Public Studio address' });
+    await user.type(origin, 'http://localhost');
+    expect(origin).toHaveAccessibleDescription(/Enter an address others can open/);
+    await user.click(screen.getByRole('radio', { name: 'Only these sites' }));
+    const hosts = screen.getByRole('textbox', { name: 'Allowed sites' });
+    await user.type(hosts, 'Bad Host');
+    expect(hosts).toHaveAccessibleDescription('Not a host name: Bad Host');
+    await user.clear(memory);
+    expect(memory).not.toHaveAttribute('aria-describedby');
+  });
 });

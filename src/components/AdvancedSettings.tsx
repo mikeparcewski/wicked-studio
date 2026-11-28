@@ -188,6 +188,13 @@ export function AdvancedSettings(): React.ReactElement {
   /** Rows whose text is not a value the daemon takes: their change is withdrawn and Save waits. */
   const [invalid, setInvalid] = useState<Partial<Record<Key, true>>>({});
   const [saving, setSaving] = useState(false);
+  /** Error ids, so each field names its error to a screen reader (R-B). */
+  const uid = useId();
+  const errId = (k: string, n = 0): string => `${uid}-${k}-e${n}`;
+  const describedBy = (...ids: Array<string | false>): string | undefined => {
+    const on = ids.filter((x): x is string => x !== false);
+    return on.length > 0 ? on.join(' ') : undefined;
+  };
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorSource, setErrorSource] = useState<unknown>(null);
@@ -374,7 +381,7 @@ export function AdvancedSettings(): React.ReactElement {
     return (
       <Row label={label} description={description} def={def} pin={p} testId={`adv-${k}`} onDefault={p !== undefined ? undefined : clear(k)}>
         <input type="text" className="wk-field" aria-label={label} data-testid={`adv-${k}-input`} placeholder={p !== undefined ? '' : 'Default'} value={text}
-          disabled={p !== undefined} aria-invalid={bad}
+          disabled={p !== undefined} aria-invalid={bad} aria-describedby={describedBy(bad && errId(k))}
           onChange={(e) => {
             const t = e.target.value;
             draft(k, t);
@@ -383,7 +390,7 @@ export function AdvancedSettings(): React.ReactElement {
             else if (v !== null && v >= minMb && v <= 64 * 1024) patch(k, t.trim());
             else invalidate(k);
           }} />
-        {bad && <p className="wk-field-note wk-field-note--bad" data-testid={`adv-${k}-invalid`}>Enter a size like 4g or 4096m, from {minMb / 1024}g to 64g.</p>}
+        {bad && <p className="wk-field-note wk-field-note--bad" id={errId(k)} data-testid={`adv-${k}-invalid`}>Enter a size like 4g or 4096m, from {minMb / 1024}g to 64g.</p>}
       </Row>
     );
   };
@@ -481,14 +488,15 @@ export function AdvancedSettings(): React.ReactElement {
           <Row label="Allowed sites" description="One host per line. *.example.com allows every name under it. An empty list reaches nothing." def="None" testId="adv-seatEgressHosts">
             <textarea className="wk-field" aria-label="Allowed sites" data-testid="adv-seatEgressHosts-input" rows={4} value={hostsText} placeholder={'index.crates.io\n*.npmjs.org'}
               aria-invalid={badHosts.length > 0 || hostLines.length > HOSTS_MAX}
+              aria-describedby={describedBy(badHosts.length > 0 && errId('hosts'), hostLines.length > HOSTS_MAX && errId('hosts', 1))}
               onChange={(e) => {
                 draft('seatEgressHosts', e.target.value);
                 const list = lines(e.target.value);
                 if (list.length <= HOSTS_MAX && list.every(hostOk)) patch('seatEgressHosts', list);
                 else invalidate('seatEgressHosts');
               }} />
-            {badHosts.length > 0 && <p className="wk-field-note wk-field-note--bad" data-testid="adv-seatEgressHosts-invalid">Not a host name: {badHosts.join(', ')}</p>}
-            {hostLines.length > HOSTS_MAX && <p className="wk-field-note wk-field-note--bad" data-testid="adv-seatEgressHosts-toomany">At most {HOSTS_MAX} sites; this list has {hostLines.length}.</p>}
+            {badHosts.length > 0 && <p className="wk-field-note wk-field-note--bad" id={errId('hosts')} data-testid="adv-seatEgressHosts-invalid">Not a host name: {badHosts.join(', ')}</p>}
+            {hostLines.length > HOSTS_MAX && <p className="wk-field-note wk-field-note--bad" id={errId('hosts', 1)} data-testid="adv-seatEgressHosts-toomany">At most {HOSTS_MAX} sites; this list has {hostLines.length}.</p>}
           </Row>
         )}
       </section>
@@ -500,6 +508,7 @@ export function AdvancedSettings(): React.ReactElement {
           pin={trailersPin} testId="adv-deliverTrailers" onDefault={trailersPin !== undefined ? undefined : clear('deliverTrailers')}>
           <textarea className="wk-field" aria-label="Commit trailers" data-testid="adv-deliverTrailers-input" rows={3} value={trailersText} disabled={trailersPin !== undefined}
             aria-invalid={badTrailers.length > 0 || trailerLines.length > TRAILERS_MAX}
+            aria-describedby={describedBy(badTrailers.length > 0 && errId('trailers'), trailerLines.length > TRAILERS_MAX && errId('trailers', 1))}
             onChange={(e) => {
               draft('deliverTrailers', e.target.value);
               const list = lines(e.target.value);
@@ -507,13 +516,13 @@ export function AdvancedSettings(): React.ReactElement {
               else if (list.length <= TRAILERS_MAX && list.every(trailerOk)) patch('deliverTrailers', list);
               else invalidate('deliverTrailers');
             }} />
-          {badTrailers.length > 0 && <p className="wk-field-note wk-field-note--bad" data-testid="adv-deliverTrailers-invalid">Each line must read Token: value, the token starting with a letter.</p>}
-          {trailerLines.length > TRAILERS_MAX && <p className="wk-field-note wk-field-note--bad" data-testid="adv-deliverTrailers-toomany">At most {TRAILERS_MAX} lines; this has {trailerLines.length}.</p>}
+          {badTrailers.length > 0 && <p className="wk-field-note wk-field-note--bad" id={errId('trailers')} data-testid="adv-deliverTrailers-invalid">Each line must read Token: value, the token starting with a letter.</p>}
+          {trailerLines.length > TRAILERS_MAX && <p className="wk-field-note wk-field-note--bad" id={errId('trailers', 1)} data-testid="adv-deliverTrailers-toomany">At most {TRAILERS_MAX} lines; this has {trailerLines.length}.</p>}
         </Row>
         <Row label="Public Studio address" description="The address pull requests link their job to. Leave empty for no link." def="No link"
           pin={originPin} testId="adv-publicOrigin" onDefault={originPin !== undefined ? undefined : clear('publicOrigin')}>
           <input type="url" className="wk-field" aria-label="Public Studio address" data-testid="adv-publicOrigin-input" placeholder="https://studio.example.com" value={originText}
-            disabled={originPin !== undefined} aria-invalid={originBad}
+            disabled={originPin !== undefined} aria-invalid={originBad} aria-describedby={describedBy(originBad && errId('origin'))}
             onChange={(e) => {
               const t = e.target.value.trim();
               draft('publicOrigin', e.target.value);
@@ -521,7 +530,7 @@ export function AdvancedSettings(): React.ReactElement {
               else if (isPublicOrigin(t)) patch('publicOrigin', t);
               else invalidate('publicOrigin');
             }} />
-          {originBad && <p className="wk-field-note wk-field-note--bad" data-testid="adv-publicOrigin-invalid">Enter an address others can open, like https://studio.example.com, with no path (not localhost).</p>}
+          {originBad && <p className="wk-field-note wk-field-note--bad" id={errId('origin')} data-testid="adv-publicOrigin-invalid">Enter an address others can open, like https://studio.example.com, with no path (not localhost).</p>}
         </Row>
         <div className="wk-pg-set-row" data-testid="adv-deliverAuthorNoreply">
           <Switch label="Require GitHub noreply commit emails" data-testid="adv-deliverAuthorNoreply-toggle" checked={merged.deliverAuthorNoreply === true}
