@@ -121,6 +121,40 @@ describe('the run page keeps reconnect lines off its clocks (wicked-crew#2007)',
     useRuntimeStore.getState().hydrateOutputs(RUN, events);
     expect(useRuntimeStore.getState().deltaAt[RUN]).toBe(realAt);
   });
+
+  it('a reassignment ends the open reconnect text, as in crew: the next seat’s reconnect lines move no clock', () => {
+    vi.useFakeTimers();
+    const opener = bySeq(J8, 4977);
+    const reassigned = { type: 'unitReassigned', session: RUN, ord: 2, ts: opener.ts + 30_000 } as unknown as CoreEvent;
+    const next = NOISE_SEQS.map((s, i) => asEvent(bySeq(J8, s), { ts: opener.ts + (i + 1) * MIN }));
+    const { events, realAt } = j8Log();
+    const st = useRuntimeStore.getState();
+    vi.setSystemTime(realAt);
+    st.ingest(events[1]!);
+    for (const e of [asEvent(opener), reassigned, ...next]) {
+      vi.setSystemTime((e as unknown as { ts: number }).ts);
+      useRuntimeStore.getState().ingest(e);
+    }
+    expect(useRuntimeStore.getState().deltaAt[RUN]).toBe(realAt);
+    // The same log, read whole: the last activity is the reassignment, never a later reconnect line.
+    expect(lastActivityAt([events[0]!, events[1]!, asEvent(opener), reassigned, ...next])).toBe(opener.ts + 30_000);
+  });
+
+  it('a hydrate that ends mid-line hands its open text to the live stream that follows it', () => {
+    vi.useFakeTimers();
+    const { events, realAt } = j8Log();
+    // The chat run's recorded frames: 11402 ends cut inside the opener ("Reconnecting... "), and 11403 goes on with the
+    // rest of it. Without the trail's open text, 11403's start ("waiting for network (Connection failed: …)") cannot be
+    // resynchronised (its "(" is not a line's tail), so it would read as output. 11403 is cut before its real output.
+    const chat = (s: number, over: Partial<Delta> = {}) => asEvent(bySeq(FX.codexChat, s), { session: RUN, ord: 2, ...over });
+    useRuntimeStore.getState().hydrateOutputs(RUN, [events[0]!, events[1]!, chat(11388), chat(11392), chat(11402)]);
+    expect(useRuntimeStore.getState().deltaAt[RUN]).toBe(realAt);
+    const t11403 = bySeq(FX.codexChat, 11403).text;
+    const live = chat(11403, { text: t11403.slice(0, t11403.indexOf(')') + 1) });
+    vi.setSystemTime(bySeq(FX.codexChat, 11403).ts);
+    useRuntimeStore.getState().ingest(live);
+    expect(useRuntimeStore.getState().deltaAt[RUN]).toBe(realAt);
+  });
 });
 
 describe('the silent line says why (wicked-crew#2007)', () => {

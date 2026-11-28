@@ -80,13 +80,23 @@ function readReconnectText(text: string): ReconnectRead | null {
 /** The `unitOutputDelta` frames of a log that are only reconnect lines (wicked-crew#2007), read in order per run: the
  *  open text one delta leaves carries to the run's next delta, as in crew's watchdog. */
 export function reconnectNoiseFrames<E extends { type?: unknown; session?: unknown; text?: unknown }>(events: readonly E[]): Set<E> {
-  const open = new Map<unknown, string | undefined>();
+  return reconnectTrail(events).noise;
+}
+
+/** {@link reconnectNoiseFrames}, plus the open reconnect text each run's log ENDS with (absent when none), so a live stream
+ *  that follows the log continues it. As in crew's watchdog, a frame that is neither a heartbeat nor a reconnect-only
+ *  delta (real output, a dispatch, a reassignment) ends the open text: the next seat starts clean. */
+export function reconnectTrail<E extends { type?: unknown; session?: unknown; text?: unknown }>(
+  events: readonly E[],
+): { noise: Set<E>; open: Map<unknown, string> } {
+  const open = new Map<unknown, string>();
   const noise = new Set<E>();
   for (const e of events) {
-    if (e.type !== 'unitOutputDelta' || typeof e.text !== 'string') continue;
-    const read = readReconnectNoise(e.text, open.get(e.session));
-    open.set(e.session, read?.open);
+    if (isHeartbeatFrame(e)) continue;
+    const read = e.type === 'unitOutputDelta' && typeof e.text === 'string' ? readReconnectNoise(e.text, open.get(e.session)) : null;
+    if (read?.open !== undefined) open.set(e.session, read.open);
+    else open.delete(e.session);
     if (read !== null) noise.add(e);
   }
-  return noise;
+  return { noise, open };
 }

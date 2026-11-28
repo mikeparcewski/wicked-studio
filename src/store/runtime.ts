@@ -2,7 +2,7 @@ import { planRefusalWords } from '../api/planRefusal.js';
 import { create } from 'zustand';
 import { isFiller } from './narration.js';
 import type { CoreEvent } from '../api/types.js';
-import { isHeartbeatFrame, readReconnectNoise, reconnectNoiseFrames } from '../board/heartbeatFrame.js';
+import { isHeartbeatFrame, readReconnectNoise, reconnectTrail } from '../board/heartbeatFrame.js';
 
 /** Cap per (run, unit) output buffer so a chatty CLI can't grow memory unbounded. */
 const OUTPUT_CAP = 200_000;
@@ -338,6 +338,17 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
     // Frames with no run scope (heartbeat, repoRegistered, terminal*) aren't run-owned.
     if (session === undefined) return;
 
+    // wicked-crew#2007: as in crew's watchdog, a frame that is neither a heartbeat nor an output delta (a dispatch, a
+    // reassignment) ends the run's open reconnect text, so the next seat's first reconnect line still reads as one.
+    if ((deltaTextOf(event) === null || typeof event.ord !== 'number') && !isHeartbeatFrame(event)) {
+      set((s) => {
+        if (s.reconnectOpen[session] === undefined) return s;
+        const reconnectOpen = { ...s.reconnectOpen };
+        delete reconnectOpen[session];
+        return { reconnectOpen };
+      });
+    }
+
     set((s) => {
       const seq = s.seq + 1;
 
@@ -528,7 +539,12 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       let newest = s.deltaAt[session] ?? 0;
       let newestOrd: number | undefined;
       // wicked-crew#2007: a replayed reconnect line is not output either.
-      const noise = reconnectNoiseFrames(events);
+      const trail = reconnectTrail(events.filter((e) => e.session === session));
+      const noise = trail.noise;
+      // The trail's open reconnect text carries to the live stream that follows it, unless that stream already has
+      // output for the run (its own open text is newer then).
+      const tailOpen = trail.open.get(session);
+      const reconnectOpen = s.deltaSeq[session] !== undefined || tailOpen === undefined ? {} : { reconnectOpen: { ...s.reconnectOpen, [session]: tailOpen } };
       for (const event of events) {
         if (event.session !== session) continue;
         const deltaText = deltaTextOf(event);
@@ -542,9 +558,11 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       }
       const deltaAt = newest > (s.deltaAt[session] ?? 0) && newestOrd !== undefined
         ? { deltaAt: { ...s.deltaAt, [session]: newest }, deltaOrd: { ...s.deltaOrd, [session]: newestOrd } } : {};
-      if (Object.keys(folded).length === 0) return Object.keys(deltaAt).length === 0 ? s : deltaAt;
+      if (Object.keys(folded).length === 0) {
+        return Object.keys(deltaAt).length === 0 && Object.keys(reconnectOpen).length === 0 ? s : { ...deltaAt, ...reconnectOpen };
+      }
       // Spread order matters: existing (live) buffers win over the replayed fold.
-      return { outputs: { ...folded, ...s.outputs }, ...deltaAt };
+      return { outputs: { ...folded, ...s.outputs }, ...deltaAt, ...reconnectOpen };
     }),
 
   clear: (session) =>
