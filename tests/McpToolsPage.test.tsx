@@ -497,8 +497,17 @@ describe('MCP tools: add an existing server', () => {
       name: 'ado', kind: 'mcp-http', url: 'https://mcp.example.com/mcp', auth: { ref: 'env:AZURE_DEVOPS_EXT_PAT', header: 'Authorization', prefix: 'Basic ', encode: 'basic-user' },
     });
 
+    // The switch stays on in the form's state, but a REST API is never sent it (crew refuses it there).
     fireEvent.change(within(panel).getByTestId('mcp-add-kind'), { target: { value: 'rest' } });
     expect(within(panel).queryByTestId('mcp-add-auth-basic')).toBeNull();
+    expect(within(panel).getByTestId('mcp-add-auth-shape').textContent).toBe('Authorization: Basic <the secret>');
+    fireEvent.change(within(panel).getByTestId('mcp-add-target'), { target: { value: 'https://api.example.com/v1' } });
+    fireEvent.change(within(panel).getByTestId('mcp-add-openapi-url'), { target: { value: 'https://api.example.com/openapi.json' } });
+    fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
+    await within(panel).findByTestId('mcp-add-preview-result');
+    expect(calls.filter((c) => c.path === '/mcp/servers/preview').at(-1)?.body).toEqual({
+      name: 'ado', kind: 'rest', url: 'https://api.example.com/v1', openapiUrl: 'https://api.example.com/openapi.json', auth: { ref: 'env:AZURE_DEVOPS_EXT_PAT', header: 'Authorization', prefix: 'Basic ' },
+    });
   });
 
   it('wrap a REST API: base URL + OpenAPI URL + header secret; the preview discloses what was not wrapped', async () => {
