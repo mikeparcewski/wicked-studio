@@ -2,7 +2,7 @@ import { planRefusalWords } from '../api/planRefusal.js';
 import { create } from 'zustand';
 import { isFiller } from './narration.js';
 import type { CoreEvent } from '../api/types.js';
-import { isHeartbeatFrame } from '../board/heartbeatFrame.js';
+import { isHeartbeatFrame, readReconnectNoise, reconnectNoiseFrames } from '../board/heartbeatFrame.js';
 
 /** Cap per (run, unit) output buffer so a chatty CLI can't grow memory unbounded. */
 const OUTPUT_CAP = 200_000;
@@ -274,6 +274,9 @@ interface RuntimeStore {
   /** studio#1507: the step (`ord`) the newest live output delta of a run came from. Deltas are not logged, so this is the
    *  one place a page that saw only a step's output knows which step is working (`scriptedStep.ts`). */
   deltaOrd: Record<string, number>;
+  /** wicked-crew#2007: the unclosed reconnect text a run's newest live delta ended with (the next delta continues it). A
+   *  delta that is only reconnect lines still shows, but moves no clock (`deltaAt`, `deltaOrd`). */
+  reconnectOpen: Record<string, string>;
   /** Newest relayed interactive doc status per project id (§5.4). */
   docActivity: Record<string, DocActivity>;
   /** Live council deliberation per unit, keyed `<session>:<ord>`. */
@@ -313,6 +316,7 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
   deltaSeq: {},
   deltaAt: {},
   deltaOrd: {},
+  reconnectOpen: {},
   docActivity: {},
   councilStatus: {},
   assumptions: {},
@@ -345,12 +349,17 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
         const prev = s.outputs[key] ?? '';
         let combined = prev + deltaText;
         if (combined.length > OUTPUT_CAP) combined = combined.slice(combined.length - OUTPUT_CAP);
+        // wicked-crew#2007: a seat's reconnect line shows, but is not output: no clock moves on it.
+        const noise = event.type === 'unitOutputDelta' ? readReconnectNoise(deltaText, s.reconnectOpen[session]) : null;
+        const reconnectOpen = { ...s.reconnectOpen };
+        if (noise?.open !== undefined) reconnectOpen[session] = noise.open;
+        else delete reconnectOpen[session];
         return {
           seq,
           outputs: { ...s.outputs, [key]: combined },
           deltaSeq: { ...s.deltaSeq, [session]: seq },
-          deltaAt: { ...s.deltaAt, [session]: Date.now() },
-          deltaOrd: { ...s.deltaOrd, [session]: event.ord },
+          reconnectOpen,
+          ...(noise !== null ? {} : { deltaAt: { ...s.deltaAt, [session]: Date.now() }, deltaOrd: { ...s.deltaOrd, [session]: event.ord } }),
         };
       }
 
@@ -518,11 +527,13 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       const folded: Record<string, string> = {};
       let newest = s.deltaAt[session] ?? 0;
       let newestOrd: number | undefined;
+      // wicked-crew#2007: a replayed reconnect line is not output either.
+      const noise = reconnectNoiseFrames(events);
       for (const event of events) {
         if (event.session !== session) continue;
         const deltaText = deltaTextOf(event);
         if (deltaText === null || typeof event.ord !== 'number') continue;
-        if (typeof event.ts === 'number' && event.ts > newest) { newest = event.ts; newestOrd = event.ord; }
+        if (typeof event.ts === 'number' && event.ts > newest && !noise.has(event)) { newest = event.ts; newestOrd = event.ord; }
         const key = outputKey(session, event.ord);
         if (s.outputs[key] !== undefined) continue; // live buffer already started
         let combined = (folded[key] ?? '') + deltaText;
@@ -564,6 +575,8 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       delete deltaAt[session];
       const deltaOrd = { ...s.deltaOrd };
       delete deltaOrd[session];
-      return { outputs, deltaSeq, deltaAt, deltaOrd, councilStatus, assumptions, executorTypes, terminalIds, logs };
+      const reconnectOpen = { ...s.reconnectOpen };
+      delete reconnectOpen[session];
+      return { outputs, deltaSeq, deltaAt, deltaOrd, reconnectOpen, councilStatus, assumptions, executorTypes, terminalIds, logs };
     }),
 }));

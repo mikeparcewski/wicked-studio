@@ -67,6 +67,8 @@ export interface WireSystemSnapshot {
     evidence: 'event_log' | 'relay' | 'process' | null; quietForMs: number | null; quietAfterMs: number; stallAfterMs: number;
     gate?: { interactionId: string | null; ord: number | null; kind: string | null; prompt: string | null };
     createdAt: string | null;
+    /** (wicked-crew#2007, api-types next) The seat prints only its reconnect line; absent otherwise and from older crews. */
+    reconnecting?: true;
   }[];
   infra: {
     key: string; label: string; state: WireSystemState; reason: string; remedy: string | null; checkedAt: string;
@@ -191,6 +193,8 @@ export interface SystemRun {
   gateOrd: number | null;
   /** It waits at an open gate or question (the link opens the gate). */
   atGate: boolean;
+  /** wicked-crew#2007: crew says the seat prints only its reconnect line (it cannot reach its model). */
+  reconnecting?: boolean;
 }
 
 export interface SystemInfra {
@@ -455,6 +459,7 @@ export function normalizeSnapshot(input: unknown): SystemSnapshot {
         reason: str(r['reason']),
         gateOrd: gate === null ? null : num(gate['ord']),
         atGate: gate !== null || liveness === 'waiting_on_you',
+        reconnecting: r['reconnecting'] === true,
       };
     }).filter((r) => r.runId !== ''),
     infra: list(b['infra']).map((x) => {

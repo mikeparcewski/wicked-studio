@@ -23121,6 +23121,12 @@
       ]
     },
     {
+      "testId": "silent-step-why",
+      "files": [
+        "src/components/session/SilentStepCard.tsx"
+      ]
+    },
+    {
       "testId": "site-name-input",
       "files": [
         "src/components/AppearanceSettings.tsx"
