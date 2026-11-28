@@ -461,6 +461,46 @@ describe('MCP tools: add an existing server', () => {
     expect(screen.queryByTestId('mcp-add-panel')).toBeNull();
   });
 
+  it('crew#2011: "Send as user:token" asks crew to inject base64 of crew:<secret> (stdio and http), and is not offered for a REST API', async () => {
+    wire();
+    render(<McpToolsPage navigate={navigate} search="" />);
+    fireEvent.click(await screen.findByTestId('mcp-add-open'));
+    const panel = screen.getByTestId('mcp-add-panel');
+    fireEvent.change(within(panel).getByTestId('mcp-add-name'), { target: { value: 'ado' } });
+    fireEvent.change(within(panel).getByTestId('mcp-add-target'), { target: { value: 'npx -y @azure-devops/mcp myorg -a pat' } });
+    fireEvent.change(within(panel).getByTestId('mcp-add-auth-ref'), { target: { value: 'env:AZURE_DEVOPS_EXT_PAT' } });
+    fireEvent.change(within(panel).getByTestId('mcp-add-auth-into'), { target: { value: 'PERSONAL_ACCESS_TOKEN' } });
+    const basic = within(panel).getByTestId('mcp-add-auth-basic');
+    expect(basic).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(basic);
+    expect(basic).toHaveAttribute('aria-checked', 'true');
+    expect(within(panel).getByTestId('mcp-add-auth-shape').textContent).toBe('PERSONAL_ACCESS_TOKEN=base64(crew:<the secret>)');
+    fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
+    await within(panel).findByTestId('mcp-add-preview-result');
+    expect(calls.filter((c) => c.path === '/mcp/servers/preview').at(-1)?.body).toEqual({
+      name: 'ado', kind: 'mcp-stdio', command: 'npx', args: ['-y', '@azure-devops/mcp', 'myorg', '-a', 'pat'],
+      auth: { ref: 'env:AZURE_DEVOPS_EXT_PAT', env: 'PERSONAL_ACCESS_TOKEN', encode: 'basic-user' },
+    });
+    // Turning it off takes the held preview back: it answered a request with the encoding.
+    fireEvent.click(basic);
+    expect(within(panel).queryByTestId('mcp-add-preview-result')).toBeNull();
+
+    fireEvent.change(within(panel).getByTestId('mcp-add-kind'), { target: { value: 'mcp-http' } });
+    fireEvent.change(within(panel).getByTestId('mcp-add-target'), { target: { value: 'https://mcp.example.com/mcp' } });
+    fireEvent.change(within(panel).getByTestId('mcp-add-auth-into'), { target: { value: 'Authorization' } });
+    fireEvent.change(within(panel).getByTestId('mcp-add-auth-prefix'), { target: { value: 'Basic' } });
+    fireEvent.click(within(panel).getByTestId('mcp-add-auth-basic'));
+    expect(within(panel).getByTestId('mcp-add-auth-shape').textContent).toBe('Authorization: Basic base64(crew:<the secret>)');
+    fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
+    await within(panel).findByTestId('mcp-add-preview-result');
+    expect(calls.filter((c) => c.path === '/mcp/servers/preview').at(-1)?.body).toEqual({
+      name: 'ado', kind: 'mcp-http', url: 'https://mcp.example.com/mcp', auth: { ref: 'env:AZURE_DEVOPS_EXT_PAT', header: 'Authorization', prefix: 'Basic ', encode: 'basic-user' },
+    });
+
+    fireEvent.change(within(panel).getByTestId('mcp-add-kind'), { target: { value: 'rest' } });
+    expect(within(panel).queryByTestId('mcp-add-auth-basic')).toBeNull();
+  });
+
   it('wrap a REST API: base URL + OpenAPI URL + header secret; the preview discloses what was not wrapped', async () => {
     wire();
     const base = apiFetch.getMockImplementation() as (p: string, i?: RequestInit) => Promise<unknown>;
