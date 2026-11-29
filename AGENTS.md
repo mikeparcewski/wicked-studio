@@ -20,8 +20,8 @@ answer HITL gates, browse projects/evidence/coverage, watch live CoreEvents.
 
 - `src/api/` — HTTP client + wire types; `src/components/` — the UI.
 - `.product/` — design docs (DES-*, BRIEF-*): read before reshaping a surface, **if you
-  have them**. The directory is gitignored (`.gitignore` line 35) and tracked in no
-  commit, so a fresh clone has none of it; do not treat a missing `.product/` as a
+  have them**. The directory is gitignored (`.gitignore` line 35) and not tracked
+  in the current tree (removed in #316; older commits still hold it), so a fresh clone has none of it; do not treat a missing `.product/` as a
   mistake, and do not cite a `.product/…` path as something a reviewer can open.
 - `tests/` — vitest (jsdom): `npm test`; typecheck with `npm run typecheck`.
 - `e2e/` — Python Playwright journeys on the in-process fixture (`e2e/uxfix_fixture.py`), all on
