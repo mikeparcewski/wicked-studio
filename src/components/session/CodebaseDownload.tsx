@@ -51,7 +51,7 @@ export function DeliverCredentialsNotice({ view }: { view: SessionView }): React
   if (c === undefined || c.status !== 'missing') return null;
   return (
     <div role="alert" data-testid="run-deliver-credentials" data-provider={c.provider} className="wk-session-credentials">
-      <p className="wk-session-credentials-head">{PROVIDER_WORD[c.provider] ?? 'Delivery'} credentials not configured — nothing was pushed; the work is kept.</p>
+      <p className="wk-session-credentials-head">{Object.hasOwn(PROVIDER_WORD, c.provider) ? PROVIDER_WORD[c.provider] : 'Delivery'} credentials not configured — nothing was pushed; the work is kept.</p>
       <p className="wk-session-grey">{c.message}</p>
       {c.missing.length > 0 && (
         <p className="wk-session-grey">

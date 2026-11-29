@@ -84,6 +84,17 @@ describe('crew#2011 C2 the GitLab merge request url', () => {
     ['an issue', 'https://gitlab.com/grp/app/-/issues/3'],
     ['a `-` group segment', 'https://gitlab.com/-/app/-/merge_requests/3'],
     ['javascript:', 'javascript:alert(1)//gitlab.com/grp/app/-/merge_requests/3'],
+    // xreview of studio#1531: spellings `new URL` would normalize into a passing shape; the raw string is the href.
+    ['the default port', GL_MR.replace('gitlab.com', 'gitlab.com:443')],
+    ['an empty query', `${GL_MR}?`],
+    ['an empty fragment', `${GL_MR}#`],
+    ['dot segments', 'https://gitlab.com/evil/../../grp/app/-/merge_requests/3'],
+    ['a `.` segment', 'https://gitlab.com/grp/./app/-/merge_requests/3'],
+    ['no `//` authority', 'https:gitlab.com/grp/app/-/merge_requests/3'],
+    ['backslashes', 'https://gitlab.com\\grp\\app\\-\\merge_requests\\3'],
+    ['surrounding whitespace', ` ${GL_MR}\n`],
+    ['an IPv6 literal', 'https://[::1]/grp/app/-/merge_requests/3'],
+    ['an underscore host', 'https://bad_host/grp/app/-/merge_requests/3'],
   ])('refuses %s', (_name, url) => {
     expect(isPrUrl(url)).toBe(false);
     expect(prNumberOf(url)).toBeNull();
@@ -96,6 +107,10 @@ describe('crew#2011 C2 the GitLab merge request url', () => {
   it('a transcript never turns a longer token into a merge request: the digits end the number', () => {
     expect(prUrlFrom(`${GL_MR}garbage\n`)).toBeNull();
     expect(prUrlFrom(`see ${GL_MR}.\n`)).toBe(GL_MR);
+  });
+
+  it("a page of the merge request in a transcript names the merge request itself, as GitHub's does (delivery.test.ts)", () => {
+    for (const tail of ['/diffs', '?tab=diffs', '#note_1']) expect(prUrlFrom(`${GL_MR}${tail}\n`)).toBe(GL_MR);
   });
 
   it("the run record's deliverUrl is the delivery: a PR link, and its number", () => {
@@ -144,5 +159,12 @@ describe('crew#2011 C2 a missing glab sign-in', () => {
     expect(n.textContent).toContain('GitLab credentials not configured — nothing was pushed; the work is kept.');
     expect(n.textContent).not.toContain('undefined');
     expect(n.textContent).toContain('glab auth login --hostname gitlab.com');
+  });
+
+  it.each(['gitea', 'constructor', '__proto__', 'toString'])('an unknown provider (%s) reads "Delivery", never a missing word', (provider) => {
+    const v = makeView({ id: 'r-x', workflow_id: 'feature', status: 'awaiting_human', problem: 'Ship it' }, [makeUnit({ id: 'r-x:deliver', session_id: 'r-x', ord: 1, status: 'rejected', phase_ref: 'deliver' })]);
+    Object.assign(v.session, { deliver_credentials: { provider, status: 'missing', source: null, missing: [], message: 'not configured' } as unknown as DeliverCredentials });
+    render(<DeliverCredentialsNotice view={v} />);
+    expect(screen.getByTestId('run-deliver-credentials').textContent).toContain('Delivery credentials not configured — nothing was pushed; the work is kept.');
   });
 });

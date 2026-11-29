@@ -189,10 +189,16 @@ export function isPrUrl(candidate: string): boolean {
     return /^\/[^/]+\/[^/]+\/_git\/[^/]+\/pullrequest\/\d+$/.test(parsed.pathname);
   // crew#2011 C2: a GitLab merge request, in the one form crew records (its `web_url`, checked against crew's
   // SAFE_PR_URL, wicked-crew core/deliver.ts): `https://<host>/<group>[/<subgroup>…]/<project>/-/merge_requests/<iid>`,
-  // gitlab.com or a self-managed host, no port. A group or project segment is never `-` (GitLab's route separator).
-  return parsed.port === ''
-    && /^(?:\/(?!-\/)[A-Za-z0-9._-]+){2,}\/-\/merge_requests\/\d+$/.test(parsed.pathname);
+  // gitlab.com or a self-managed host. Matched on the RAW string, as crew's check is: `new URL` drops a default
+  // `:443`, an empty `?` or `#`, dot segments and backslashes, so its fields could pass a spelling crew never writes
+  // and the raw string is what becomes the href (xreview of studio#1531). No port, no userinfo, a DNS-style host; no
+  // segment is `-` (GitLab's route separator), `.` or `..`.
+  return GITLAB_MR_URL.test(candidate);
 }
+
+/** The one GitLab merge request URL crew records (see {@link isPrUrl}). */
+const GITLAB_MR_URL =
+  /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?:\/(?!(?:-|\.{1,2})\/)[A-Za-z0-9._-]{1,255}){2,21}\/-\/merge_requests\/\d{1,10}$/;
 
 /**
  * The number of a pull request url {@link isPrUrl} admits — GitHub's `…/pull/<n>`, Azure DevOps's
