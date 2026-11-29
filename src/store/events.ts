@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { CoreEvent } from '../api/types.js';
 import { useStallEscalationStore } from './stallEscalations.js';
 import { isFloorDelta } from '../board/floorLine.js';
+import { emissionPrint as fingerprint } from '../api/emission.js';
 
 /**
  * The raw per-run append log the {@link import('../hooks/useRunModel.js').useRunModel}
@@ -30,23 +31,6 @@ const IGNORED: ReadonlySet<string> = new Set(['cliOutputDelta', 'unitOutputDelta
 /** Dropped from the log: output deltas and heartbeats, except the repo-checks floor's own lines (one every 5 min):
  *  they are the only frames that say a floor is running (`board/floorRun.ts`). */
 const dropped = (e: CoreEvent): boolean => IGNORED.has(e.type) && !isFloorDelta(e as CoreEvent & { text?: unknown });
-
-/**
- * Content identity of a frame, ignoring the two fields only the DURABLE copy
- * carries (`ts`/`seq` are stamped by the event log at capture — the live `/ws`
- * copy of the same emission lacks both). Key order is normalized so the same
- * frame always fingerprints the same. Used by {@link RunEventStore.hydrate}'s
- * merge to de-duplicate live frames that raced the backfill fetch.
- */
-function fingerprint(event: CoreEvent): string {
-  const bag: Record<string, unknown> = {};
-  for (const key of Object.keys(event).sort()) {
-    // `daemon` marks a watchdog frame crew replays from its trail (studio#284) — the live copy lacks it.
-    if (key === 'ts' || key === 'seq' || key === 'daemon') continue;
-    bag[key] = (event as Record<string, unknown>)[key];
-  }
-  return JSON.stringify(bag);
-}
 
 /**
  * When this page received each LIVE frame (unix ms). A live `/ws` frame carries no `ts` (the event log stamps the

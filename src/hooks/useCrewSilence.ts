@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import type { SessionView } from '../api/types.js';
 import { crewSilence, silentWords, type SilentStep } from '../board/silentStep.js';
-import { liveEvidenceAt } from '../board/stalls.js';
+import { liveRelayAt } from '../board/stalls.js';
 import { createdAtMs } from '../board/windowStats.js';
 import { useSystemStore } from '../store/systemSnapshot.js';
 
@@ -16,7 +16,7 @@ export function useCrewSilence(): (v: SessionView, now: number) => SilentStep | 
   const gatewayDown = useSystemStore((s) => s.mode === 'system' && (s.snapshot?.infra.some((r) => r.key === 'gateway' && r.state === 'down') ?? false));
   const byId = useMemo(() => new Map((runs ?? []).map((r) => [r.runId, r])), [runs]);
   return useCallback(
-    (v, now) => crewSilence(byId.get(v.session.id), { snapshotAt, now, liveAt: liveEvidenceAt(v.session.id), createdAt: createdAtMs(v), gatewayDown }),
+    (v, now) => crewSilence(byId.get(v.session.id), { snapshotAt, now, liveAt: liveRelayAt(v.session.id), createdAt: createdAtMs(v), gatewayDown }),
     [byId, snapshotAt, gatewayDown],
   );
 }

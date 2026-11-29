@@ -2,7 +2,7 @@ import type { CoreEvent, SessionView } from '../api/types.js';
 import { useRunEventStore } from '../store/events.js';
 import { useRuntimeStore } from '../store/runtime.js';
 import { useSystemStore } from '../store/systemSnapshot.js';
-import { CREW_FRESH_MS, lastLoggedActivity } from './silentStep.js';
+import { CREW_FRESH_MS, lastLoggedActivity, lastLoggedRelay } from './silentStep.js';
 import { isStalled } from './boardAttention.js';
 import { scriptedStep, type StepDelta } from './scriptedStep.js';
 
@@ -14,6 +14,15 @@ const ACTIVE: ReadonlySet<string> = new Set(['planning', 'distributing', 'execut
 export function liveEvidenceAt(runId: string): number | null {
   const s = useRuntimeStore.getState();
   const at = Math.max(lastLoggedActivity(s.logs[runId]) ?? 0, s.deltaAt[runId] ?? 0);
+  return at === 0 ? null : at;
+}
+
+/** wicked-studio#1522: this page's newest live evidence for a run on the SERVER's clock: the daemon's relay time
+ *  (`relayAt`) of its newest logged activity frame or streamed output, to weigh against crew's `lastEventAt`. `null`
+ *  when no live frame carried one (an older crew): then no live frame overrides crew's word. Read NON-reactively. */
+export function liveRelayAt(runId: string): number | null {
+  const s = useRuntimeStore.getState();
+  const at = Math.max(lastLoggedRelay(s.logs[runId]) ?? 0, s.deltaRelayAt[runId] ?? 0);
   return at === 0 ? null : at;
 }
 
