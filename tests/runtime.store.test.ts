@@ -338,3 +338,37 @@ describe('runtime store (§11.4 — live output + per-run event log)', () => {
     expect(detail).not.toContain('x'.repeat(161));
   });
 });
+
+// wicked-crew#2057: wicked-core sends each chunk of a seat's output twice, raw as `cliOutputDelta { session, ord, chunk }`
+// (core src/event.rs:329, emitted in src/actor.rs Command::CliOutputDelta) and throttled as
+// `unitOutputDelta { session, ord, attempt, text }` (src/event.rs:343, the same actor arm), and crew relays both on /ws,
+// the copy first, each with its `relayAt` (crew src/api/server.ts onEngineEvent). The pair below is release's /ws tap of
+// the t20 J8 run (16:30:11, quoted in wicked-crew#2057), with the relay time crew now adds.
+describe('the raw copy of a seat\'s output (wicked-crew#2057)', () => {
+  const RUN = 'run-j8';
+  const OPENER = 'Reconnecting... waiting for network (Connection failed: ';
+  const STEADY = 'error sending request)Reconnecting... waiting for network (Connection failed: ';
+  const pair = (text: string, relayAt: number): CoreEvent[] => [
+    { type: 'cliOutputDelta', chunk: text, ord: 3, session: RUN, relayAt } as unknown as CoreEvent,
+    { type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text, relayAt } as unknown as CoreEvent,
+  ];
+  beforeEach(() => {
+    reset();
+    useRuntimeStore.setState({ deltaAt: {}, deltaOrd: {}, reconnectOpen: {}, deltaRelayAt: {} });
+  });
+
+  it('the live narration reads each chunk once, from its unitOutputDelta', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    for (const e of [...pair('Reading src/math.js. ', 1_000), ...pair('mean([]) divides by zero.', 1_600)]) ingest(e);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Reading src/math.js. mean([]) divides by zero.');
+  });
+
+  it('a copy of a reconnect line moves no clock and keeps the open line', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    for (const e of pair('Reading src/math.js.', 1_000)) ingest(e);
+    for (const e of [...pair(OPENER, 61_000), ...pair(STEADY, 124_000), ...pair(STEADY, 187_000)]) ingest(e);
+    const s = useRuntimeStore.getState();
+    expect(s.deltaRelayAt[RUN], 'a copy moved the relay clock').toBe(1_000);
+    expect(s.reconnectOpen[RUN]).toBe(OPENER);
+  });
+});
