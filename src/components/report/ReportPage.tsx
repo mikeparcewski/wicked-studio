@@ -5,7 +5,7 @@ import type { SessionView } from '../../api/types.js';
 import {
   agentReportRows, beforeWords, changeOf, customLimits, customProblem, endedIn, firstPassOf, isoDate,
   periodBuckets, periodOf, periodWords, previousOf, recordBetween, recordReads, RECORD_REACH_DAYS, repoRows, shippedRows,
-  spendOfDeltas, spendPerBucket, stepOf, sumOf, SYSTEM_WINDOW_DAYS, throughput, timeToPr, DAY_MS,
+  spendOfDeltas, spendPerBucket, stepOf, sumOf, SYSTEM_WINDOW_DAYS, systemPartialNote, throughput, timeToPr, DAY_MS,
   type AgentReportRow, type Change, type CustomRange, type Ending, type Period, type PeriodKind, type RepoRow,
 } from '../../board/reportModel.js';
 import type { Bucket } from '../../board/deskInsights.js';
@@ -90,8 +90,9 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
   const snapshot = useSystemStore((s) => s.snapshot);
   const systemMode = useSystemStore((s) => s.mode);
   const systemError = useSystemStore((s) => (s.snapshot === null ? s.snapshotError ?? (s.mode === 'unknown' ? s.healthError : null) : null));
-  const sysClis = snapshot?.clis.map((c) => ({ key: c.key, name: c.name, medianMs: c.statsDays === SYSTEM_WINDOW_DAYS ? c.medianMs : null, rateLimited: c.statsDays === SYSTEM_WINDOW_DAYS ? c.rateLimited : null })) ?? null;
+  const sysClis = snapshot?.clis.map((c) => ({ key: c.key, name: c.name, medianMs: c.statsDays === SYSTEM_WINDOW_DAYS ? c.medianMs : null, rateLimited: c.statsDays === SYSTEM_WINDOW_DAYS ? c.rateLimited : null, partial: c.statsDays === SYSTEM_WINDOW_DAYS ? c.statsPartial : null })) ?? null;
   const agents = now7 === null ? [] : agentReportRows(now7, sysClis, isLast7 && projectId === undefined, agentName);
+  const sysPartial = systemPartialNote(sysClis, isLast7 && projectId === undefined);
   const gov = (key: string): { counts: Record<string, number> | null } | null => snapshot?.governance.find((g) => g.key === key) ?? null;
 
   // ── QE acceptance: one verdict read per finished job (newest first, capped) ──
@@ -330,7 +331,7 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
             )}
           <p className="wk-rep-note">
             Pass rate: checked steps that passed on the first try. {isLast7 && projectId === undefined
-              ? 'Median step time and 429s (rate-limit answers) are crew’s 7-day counts.'
+              ? <>Median step time and 429s (rate-limit answers) are crew’s 7-day counts.{sysPartial !== null && <> <span data-testid="report-agents-partial">{sysPartial}</span></>}</>
               : <>Median step time and 429s: crew counts them for the last 7 days{projectId !== undefined ? ' across every project' : ''} only. {projectId === undefined && <button type="button" className="wk-rep-link" onClick={goLast7}>Show the last 7 days</button>}</>}
           </p>
         </section>
