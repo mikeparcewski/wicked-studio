@@ -48,8 +48,9 @@ export interface PublicationItemState {
   ref?: string;
 }
 
-/** (0.229.0) One run published to one repository. A Jira one names the `site` of the card a person confirmed
- *  (wicked-crew#1999): every page of it is on that site, or there is none when the site is its cloud id. */
+/** (0.229.0) One run published to one repository. A Jira one names its `site` (wicked-crew#1999): the site its tracker
+ *  has now (the one a card built now names), or the confirmed card's when crew can no longer read through that tracker.
+ *  Only a page on that site is linked, and none when the site is its cloud id. */
 export interface PublicationState { repo: string; source: string; publishHash: string; items: PublicationItemState[]; published: boolean; system?: 'jira'; site?: string }
 
 /** One place crew can publish the run to: `owner/repo`, or (wicked-crew#1901) a Jira project as `KEY@<cloudId>` with
@@ -214,8 +215,8 @@ function jiraItemStateOf(v: Record<string, unknown>, repo: string, number: numbe
 /**
  * (wicked-crew#1999) Jira issue pages bound to `site`: a page on its host is kept, and any other page (another host, or
  * any page when the site is the target's cloud id: crew has no host for it) is dropped, so that issue shows its key and
- * no link. A page is never followed off the site; the answer stays readable (after a tracker is linked again under
- * another host, a page read back before it still names the old host for up to crew's 60 s read-back window).
+ * no link. A page is never followed off the site, and the answer stays readable: after a tracker is linked again under
+ * another host, a page crew read back before the relink still names the old host until crew reads that issue again.
  */
 function onSite(items: readonly PublicationItemState[], site: string, repo: string): PublicationItemState[] {
   const host = site === cloudIdOf(repo) ? null : site.toLowerCase();
