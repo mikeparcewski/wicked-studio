@@ -12333,6 +12333,18 @@
       ]
     },
     {
+      "testId": "mcp-rotate-into",
+      "files": [
+        "src/components/McpToolsPage.tsx"
+      ]
+    },
+    {
+      "testId": "mcp-rotate-intro",
+      "files": [
+        "src/components/McpToolsPage.tsx"
+      ]
+    },
+    {
       "testId": "mcp-server-approve",
       "files": [
         "src/components/McpToolsPage.tsx"
