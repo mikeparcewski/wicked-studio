@@ -14,6 +14,7 @@ npm publish dates. Every version listed here exists on
 
 ### Added
 
+- **Data sources**: an **Azure DevOps** project-management source (part of wicked-crew#2011, A2). Add Azure DevOps (on the kinds rail and in Project management) asks for the organization (its name, or its https://dev.azure.com/ address) and a personal access token. crew starts Microsoft's own MCP server for that organization (`npx -y @azure-devops/mcp@2.11.1 <organization> -a pat -d core work-items search`, the PAT sent with `auth.encode: 'basic-user'`), and the sheet keeps the token in the keychain, as the Jira and GitHub sheets do. The token advice names the read scopes it needs (Work Items: Read, Project and Team: Read). The tool review lists the two bound reads, then the server's writes by name only: crew offers no comment or move on Azure DevOps yet, so none is offered a grant. Test connection on a saved source says how many projects the token reaches in the organization. Needs a crew release that carries wicked-crew#2063.
 - **MCP tools**: Add existing has a **Send as user:token** switch for an stdio or http server (wicked-crew#2011). On, crew injects base64 of `crew:<the secret>` (`auth.encode: 'basic-user'`, wicked-crew#2025), which is what the Azure DevOps MCP server's `-a pat` reads, so you paste the token itself. The line under the fields shows the injected shape. A REST API doesn't offer it.
 
 ## [0.19.0] — 2026-11-29

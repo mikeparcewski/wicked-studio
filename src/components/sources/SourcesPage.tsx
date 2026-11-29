@@ -10,7 +10,7 @@ import { DataPanel, type PanelRowWrite } from './DataPanel.js';
 import { NO_APP_GRANTS, RowWriteDialog, type RowWriteGrantPort } from './RowWriteDialog.js';
 import { SourceSheet, type SheetTarget } from './SourceSheet.js';
 import { relationName, rowWriteKey } from './sourceModel.js';
-import { PmSourceSheet, type PmSheetTarget } from './PmSourceSheet.js';
+import { PmSourceSheet, type PmSheetSystem, type PmSheetTarget } from './PmSourceSheet.js';
 import { onRekeySettled } from './rekey.js';
 import { hasPmMarker, pmSystemOf, systemName, trackerLinksListOf, useTrackerLinksSupported } from '../../api/trackers.js';
 import { agentAccessOf } from '../../api/sourceAgents.js';
@@ -318,7 +318,7 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
           onAgents={(name, agents) => setSources((list) => list.map((s) => (s.name === name ? ({ ...s, agents } as McpServer) : s)))}
           onDescribed={(name) => setEpochs((m) => ({ ...m, [name]: (Object.hasOwn(m, name) ? (m[name] ?? 0) : 0) + 1 }))}
           onClose={close}
-          {...(pmOn ? { onPickPm: (system: 'jira' | 'github') => { setSheet(null); setPmSheet({ mode: 'new', system }); } } : {})}
+          {...(pmOn ? { onPickPm: (system: PmSheetSystem) => { setSheet(null); setPmSheet({ mode: 'new', system }); } } : {})}
         />
       )}
       {pmOn && pmSheet !== null && (
@@ -366,10 +366,10 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
 }
 
 /**
- * (DES-PM-001) PROJECT MANAGEMENT on the Data sources page: each registered Jira or GitHub Issues source, how many
+ * (DES-PM-001) PROJECT MANAGEMENT on the Data sources page: each registered Jira, GitHub Issues or Azure DevOps source, how many
  * trackers are linked, and whether agents may use it; each opens its sheet. Shown only on a crew with tracker links.
  */
-function PmSourcesList({ sources, onOpen, onAdd }: { sources: readonly McpServer[]; onOpen: (name: string) => void; onAdd: (system: 'jira' | 'github') => void }): React.ReactElement {
+function PmSourcesList({ sources, onOpen, onAdd }: { sources: readonly McpServer[]; onOpen: (name: string) => void; onAdd: (system: PmSheetSystem) => void }): React.ReactElement {
   return (
     <section className="wk-src-box wk-pm-list" aria-labelledby="wk-pm-list-title" data-testid="pm-sources">
       <div className="wk-src-box-head">
@@ -377,9 +377,10 @@ function PmSourcesList({ sources, onOpen, onAdd }: { sources: readonly McpServer
         <span className="wk-src-sp" />
         <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="pm-add-jira" onClick={() => onAdd('jira')}>Add Jira</button>
         <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="pm-add-github" onClick={() => onAdd('github')}>Add GitHub Issues</button>
+        <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="pm-add-ado" onClick={() => onAdd('ado')}>Add Azure DevOps</button>
       </div>
       {sources.length === 0 ? (
-        <p className="wk-src-note" data-testid="pm-sources-empty">No tracker tool yet. Add Jira or GitHub Issues, then link its projects to your projects and repositories: helpers read issues only from what you link.</p>
+        <p className="wk-src-note" data-testid="pm-sources-empty">No tracker tool yet. Add Jira, GitHub Issues or Azure DevOps, then link its projects to your projects and repositories: helpers read issues only from what you link.</p>
       ) : (
         <ul className="wk-src-list">
           {sources.map((s) => {

@@ -60,6 +60,7 @@ import { ReadAcceptance } from './ReadAcceptance.js';
 import { TrackerBadge } from '../trackers/TrackerParts.js';
 import { focusRadio, radioKey } from './radioKeys.js';
 import { useDialogFocus } from './useDialogFocus.js';
+import type { PmSheetSystem } from './PmSourceSheet.js';
 
 const KIND_ICON: Record<SheetKind, LucideIcon> = {
   postgres: Database, mysql: Database, rest: Braces, graphql: Network, mcp: Plug, upload: FileUp, crew: Workflow,
@@ -91,8 +92,8 @@ export function SourceSheet({ target, existing, servers, agentsUnverified: agent
   /** (crew#1514) A rename whose outcome crew never said (no answer, or a server failure): the page reads the list and
    *  follows the source by its id. */
   onRenameUnsure?: (from: string, id: string) => void;
-  /** (DES-PM-001) On a crew with tracker links: the kinds rail offers Jira and GitHub Issues, whose own sheet opens. */
-  onPickPm?: (system: 'jira' | 'github') => void;
+  /** (DES-PM-001) On a crew with tracker links: the kinds rail offers Jira, GitHub Issues and Azure DevOps, whose own sheet opens. */
+  onPickPm?: (system: PmSheetSystem) => void;
   /** Opened from the data panel's menu: "Test connection" tests at once, "Ask a question…" focuses the question. */
   focus?: 'test' | 'ask' | 'rename' | null;
   /** The sheet acted on `focus` (once): the host forgets it, so no later opening inherits it. */
@@ -609,6 +610,7 @@ export function SourceSheet({ target, existing, servers, agentsUnverified: agent
                 <span id={`${titleId}-pm`} className="wk-src-kinds-label">Project management</span>
                 <button type="button" className="wk-src-kind" data-testid="source-kind-jira" disabled={busy !== null} onClick={() => onPickPm('jira')}><TrackerBadge system="jira" small /><span>Jira</span></button>
                 <button type="button" className="wk-src-kind" data-testid="source-kind-github" disabled={busy !== null} onClick={() => onPickPm('github')}><TrackerBadge system="github" small /><span>GitHub Issues</span></button>
+                <button type="button" className="wk-src-kind" data-testid="source-kind-ado" disabled={busy !== null} onClick={() => onPickPm('ado')}><TrackerBadge system="ado" small /><span>Azure DevOps</span></button>
               </div>
             )}
             </div>
