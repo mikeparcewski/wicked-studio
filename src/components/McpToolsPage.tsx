@@ -32,6 +32,7 @@ import {
   type McpServersResponse,
   type McpDiscoveredServer,
   type McpTool,
+  type McpToolDiff,
   type McpUpstreamKind,
   type McpUsageFilter,
   type McpUsageResponse,
@@ -447,8 +448,32 @@ export function savedServerPrint(s: McpServer): string {
   return JSON.stringify({ id: s.id, account: ownAccountOf(s as McpServer & { keychainAccount?: string }), body: savedServerBody(s, s.auth) });
 }
 
+const DIFF_LINES: ReadonlyArray<readonly ['changed' | 'added' | 'removed', string]> = [
+  // crew's save keeps a tool's access choice only while its schema is the one it was made for (registry.ts:431-450).
+  ['changed', 'Changed, so its saved access choice starts over'],
+  ['added', 'New'],
+  ['removed', 'No longer offered'],
+];
+
+/** (studio#1525) Which tools a re-save changes, by name: the count alone does not say which choice is lost. */
+export function DiffNames({ diff }: { diff: McpToolDiff }): React.ReactElement | null {
+  const lines = DIFF_LINES.filter(([k]) => diff[k].length > 0);
+  if (lines.length === 0) return null;
+  return (
+    <ul data-testid="mcp-add-diff" className="flex flex-col gap-1">
+      {lines.map(([k, label]) => (
+        <li key={k} data-testid="mcp-add-diff-line" data-kind={k} style={{ color: 'var(--ink-muted)' }}>
+          {label}: {diff[k].map((t, i) => <span key={t}>{i > 0 && ', '}<code className="wk-src-mono">{t}</code></span>)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null, onStale }: {
-  onSaved: (name: string) => void;
+  /** `current` is false when the form moved on while the save was in flight (an edit, Cancel, or another form opened
+   *  in its place): the write happened, but it no longer speaks for whatever form is on the page now. */
+  onSaved: (name: string, current: boolean) => void;
   onClose: () => void;
   mode: McpRunMode;
   navigate: (p: string) => void;
@@ -644,7 +669,10 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
         }
       }
       const saved = await mcpApi.save(preview.previewHash);
-      onSaved(saved.name);
+      const current = gen.current === savingGen;
+      // Still on the page after an edit: it is a form again, not a save in progress.
+      if (!current) setBusy(false);
+      onSaved(saved.name, current);
     } catch (e) {
       setError(msg(e));
       setBusy(false);
@@ -812,6 +840,7 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
             {preview.tools.length} tool{preview.tools.length === 1 ? '' : 's'}
             {preview.diff !== null && ` · replaces the saved ${name}: ${preview.diff.added.length} added, ${preview.diff.changed.length} changed, ${preview.diff.removed.length} removed`}
           </p>
+          {preview.diff !== null && <DiffNames diff={preview.diff} />}
           {preview.envNames !== undefined && preview.envNames.length > 0 && (
             <>
               <p style={{ color: 'var(--ink-muted)' }}>It starts with these settings, which you approve by saving:</p>
@@ -879,7 +908,9 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
   /** (studio#1525) The saved server whose secret the form is replacing (or adding): its name, and what was offered. */
   const [rotating, setRotating] = useState<{ name: string; action: 'replace' | 'add' } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  /** `said`: the text is the page's own sentence (not crew's words), so the banner shows it rather than folding it into
+   *  Technical details. */
+  const [note, setNote] = useState<{ ok: boolean; text: string; said?: true } | null>(null);
   const deepLinked = readMcpServerDeepLink(search);
   const view: McpView = readMcpView(search);
   const [usageFilter, setUsageFilter] = useState<McpUsageFilter>(DEFAULT_USAGE_FILTER);
@@ -926,7 +957,7 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
   useEffect(() => {
     if (!rotatingGone || rotating === null) return;
     setRotating(null);
-    setNote({ ok: false, text: `${rotating.name} changed, so its secret form closed. Nothing was saved.` });
+    setNote({ ok: false, text: `${rotating.name} changed, so its secret form closed. Nothing was saved.`, said: true });
   }, [rotatingGone, rotating]);
 
   const onAct = useCallback((label: string, fn: () => Promise<unknown>): void => {
@@ -974,7 +1005,7 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
 
         {view === 'servers' && note !== null && (note.ok || state.kind !== 'failed') && (
           <div data-testid="mcp-note" data-ok={note.ok}>
-            {note.ok ? <p>{note.text}</p> : <StateBanner kind={readErrorKind(note.text)} what="the change" error={note.text} onRetry={() => { setNote(null); void load(); }} />}
+            {note.ok ? <p>{note.text}</p> : <StateBanner kind={readErrorKind(note.text)} what="the change" error={note.text} said={note.said === true ? note.text : null} onRetry={() => { setNote(null); void load(); }} />}
           </div>
         )}
 
@@ -1008,11 +1039,13 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
               saved={loaded.servers.servers.map((sv) => sv.name)}
               onClose={() => setRotating(null)}
               onStale={() => {
-                setNote({ ok: false, text: rotateStaleMessage(s.name) });
+                setNote({ ok: false, text: rotateStaleMessage(s.name), said: true });
                 void load();
               }}
-              onSaved={(name) => {
-                setRotating(null);
+              onSaved={(name, current) => {
+                // A save that finished after its form moved on records what it wrote, and leaves the form that is
+                // open now (a newer one, or this one after an edit) as it is.
+                if (current) setRotating(null);
                 setNote({ ok: true, text: replacing ? `Replaced the secret for ${name}. Its next call uses the new value.` : `Added a secret to ${name}.` });
                 void load();
               }}

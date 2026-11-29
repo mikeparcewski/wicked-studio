@@ -90,11 +90,14 @@ let calls: Array<{ path: string; method: string; body: unknown }> = [];
 let answer: McpServer[] = [];
 /** When set, the next `GET /mcp/servers` waits until the test releases it. */
 let holdNextRead: { release: () => void } | null = null;
+/** When set, the next save (`POST /mcp/servers`) waits until the test releases it. */
+let holdNextSave: { release: () => void } | null = null;
 /** What the preview answers; a test can make it refuse. */
 let previewAnswer: () => Promise<unknown> = () => Promise.resolve(null);
 function wire(servers: McpServer[]): void {
   answer = servers;
   holdNextRead = null;
+  holdNextSave = null;
   previewAnswer = () => Promise.resolve(null);
   apiFetch.mockImplementation((path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
@@ -113,7 +116,15 @@ function wire(servers: McpServer[]): void {
     if (path === '/mcp/servers/preview') {
       return previewAnswer().then((r) => r ?? { ...preview((body as { name: string }).name), diff: { added: [], changed: [], removed: [] } });
     }
-    if (path === '/mcp/servers' && method === 'POST') return Promise.resolve(answer[0]);
+    if (path === '/mcp/servers' && method === 'POST') {
+      const done = answer[0];
+      if (holdNextSave !== null) {
+        const gate = holdNextSave;
+        holdNextSave = null;
+        return new Promise((resolve) => { gate.release = () => resolve(done); });
+      }
+      return Promise.resolve(done);
+    }
     return Promise.reject(new Error(`unexpected ${method} ${path}`));
   });
 }
@@ -122,6 +133,11 @@ const posted = (): boolean => calls.some((c) => c.path === '/mcp/servers' && c.m
 const reads = (): number => calls.filter((c) => c.path === '/mcp/servers' && c.method === 'GET').length;
 /** The secret is nowhere in the page's markup: no attribute, no text. */
 const leaked = (): boolean => document.body.innerHTML.includes(NEW_VALUE);
+/** The note as the person sees it: the banner's sentence, never what sits folded under Technical details. */
+function shownNote(): string {
+  const note = screen.getByTestId('mcp-note');
+  return Array.from(note.querySelectorAll('p')).filter((p) => p.closest('details') === null).map((p) => p.textContent ?? '').join(' ');
+}
 
 async function openFrom(name: string, item: string): Promise<HTMLElement> {
   const row = (await screen.findAllByTestId('mcp-server-row')).find((r) => r.dataset['server'] === name)!;
@@ -201,6 +217,9 @@ describe('Replace secret… on a saved row', () => {
     const before = reads();
     fireEvent.click(save);
     await waitFor(() => expect(screen.getByTestId('mcp-note').textContent).toMatch(/jira changed since this form opened, so nothing was saved/));
+    // Said on the banner itself, not folded away under Technical details.
+    expect(shownNote()).toMatch(/jira changed since this form opened, so nothing was saved/);
+    expect(screen.queryByTestId('state-banner-detail')).toBeNull();
     expect(reads()).toBeGreaterThan(before);
     expect(posted()).toBe(false);
     // The form is the server as saved now: no preview, no value, and the next preview asks with the new URL.
@@ -263,6 +282,63 @@ describe('Replace secret… on a saved row', () => {
     expect(panel).toBeNull();
   });
 
+  it('a save that lands after its form moved on leaves the newer form alone, and says what it wrote', async () => {
+    wire([httpServer(), stdioServer()]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    const save = await previewed(await openFrom('jira', 'Replace secret…'));
+    const gate = { release: () => undefined as void };
+    holdNextSave = gate;
+    fireEvent.click(save);
+    await waitFor(() => expect(posted()).toBe(true));
+    // jira's save is in flight; the person cancels and starts on notes.
+    fireEvent.click(screen.getByTestId('mcp-add-cancel'));
+    const notes = await openFrom('notes', 'Replace secret…');
+    expect(notes.textContent).toMatch(/Replace the secret for notes/);
+    const typed = within(notes).getByTestId('mcp-add-auth-value') as HTMLInputElement;
+    fireEvent.change(typed, { target: { value: 'fixture-notes-value-not-a-secret' } });
+    gate.release();
+    await waitFor(() => expect(shownNote()).toMatch(/Replaced the secret for jira/));
+    // The notes form is still the one on the page, with what was typed in it.
+    expect(screen.getByTestId('mcp-add-panel')).toBe(notes);
+    expect(typed.value).toBe('fixture-notes-value-not-a-secret');
+  });
+
+  it('an edit while the save is in flight keeps the form open and usable once the save lands', async () => {
+    wire([httpServer()]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    const panel = await openFrom('jira', 'Replace secret…');
+    const save = await previewed(panel);
+    const gate = { release: () => undefined as void };
+    holdNextSave = gate;
+    fireEvent.click(save);
+    await waitFor(() => expect(posted()).toBe(true));
+    fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: 'fixture-corrected-value-not-a-secret' } });
+    gate.release();
+    await waitFor(() => expect(shownNote()).toMatch(/Replaced the secret for jira/));
+    expect(screen.getByTestId('mcp-add-panel')).toBe(panel);
+    expect((within(panel).getByTestId('mcp-add-auth-value') as HTMLInputElement).value).toBe('fixture-corrected-value-not-a-secret');
+    // Not stuck busy: the new value can be previewed once consent is given again.
+    fireEvent.click(within(panel).getByRole('switch', { name: 'Replace the saved secret' }));
+    expect((within(panel).getByTestId('mcp-add-preview') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('the preview names each tool a re-save changes, adds or drops, with no access policies to show', async () => {
+    wire([httpServer()]);
+    previewAnswer = () => Promise.resolve({
+      ...preview('jira'), policies: null,
+      diff: { added: ['link_issues'], changed: ['create_issue'], removed: ['old_search'], unchanged: ['search_issues'] },
+    });
+    render(<McpToolsPage navigate={navigate} search="" />);
+    const panel = await openFrom('jira', 'Replace secret…');
+    await previewed(panel);
+    const lines = within(panel).getAllByTestId('mcp-add-diff-line');
+    expect(lines.map((l) => [l.dataset['kind'], l.textContent])).toEqual([
+      ['changed', 'Changed, so its saved access choice starts over: create_issue'],
+      ['added', 'New: link_issues'],
+      ['removed', 'No longer offered: old_search'],
+    ]);
+  });
+
   it('withdrawing consent drops the preview: there is nothing to save', async () => {
     wire([httpServer()]);
     render(<McpToolsPage navigate={navigate} search="" />);
@@ -280,7 +356,8 @@ describe('Replace secret… on a saved row', () => {
     answer = [httpServer({ auth: { ref: 'env:JIRA_TOKEN', header: 'Authorization' } })];
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(screen.queryByTestId('mcp-add-panel')).toBeNull());
-    expect(screen.getByTestId('mcp-note').textContent).toMatch(/jira changed, so its secret form closed/);
+    expect(shownNote()).toMatch(/jira changed, so its secret form closed\. Nothing was saved\./);
+    expect(screen.queryByTestId('state-banner-detail')).toBeNull();
     // …and a removed one too, which gives Add existing back.
     cleanup(); calls = [];
     wire([httpServer()]);
