@@ -49,8 +49,8 @@ export interface PublicationItemState {
 }
 
 /** (0.229.0) One run published to one repository. A Jira one names its `site` (wicked-crew#1999): the site its tracker
- *  has now (the one a card built now names), or the confirmed card's when crew can no longer read through that tracker.
- *  Only a page on that site is linked, and none when the site is its cloud id. */
+ *  has now (the one a card built now names). Only a page on that site is linked, and none when the site is its cloud id.
+ *  It names none when crew can no longer read through that tracker (rule E): its pages are then read as before #1999. */
 export interface PublicationState { repo: string; source: string; publishHash: string; items: PublicationItemState[]; published: boolean; system?: 'jira'; site?: string }
 
 /** One place crew can publish the run to: `owner/repo`, or (wicked-crew#1901) a Jira project as `KEY@<cloudId>` with
@@ -244,6 +244,13 @@ export function publicationOf(v: unknown): PublicationState | null {
   if (v.published !== items.every((i) => i.state === 'created' && i.readBack === 'ok')) return null;
   const p: PublicationState = { repo, source: v.source, publishHash: v.publishHash, items, published: v.published };
   if (system === 'github') return p;
+  if (v.site === undefined) {
+    // (wicked-crew#1999, rule E) crew names no site when it can no longer read through the publication's tracker (it
+    // was unlinked; its target is then not among a GET's targets). That answer is crew's from before #1999, read as
+    // studio read it then: a publication's pages are all on one site, or there are none. Beside a listed target or a
+    // card it is bound to that site ({@link publicationsOf}, {@link besideCard}).
+    return new Set(items.filter((i) => i.state === 'created').map((i) => (i.url === null ? null : hostOf(i.url, i.ref!)))).size > 1 ? null : { ...p, system: 'jira' };
+  }
   // (wicked-crew#1999) A Jira publication names its site, and only a page on that site is linked.
   const site = siteOf(v.site, repo);
   return site === null ? null : { ...p, items: onSite(items, site, repo), system: 'jira', site };
@@ -271,6 +278,16 @@ export function publishResponseOf(raw: unknown, runId: string, projectId: string
  */
 function sameAs(p: PublicationState, card: ProductPublishCard): boolean {
   return p.system === card.system && p.repo === card.repo && p.items.length === card.items.length && p.items.every((i, k) => i.key === card.items[k]!.key);
+}
+
+/**
+ * (wicked-crew#1999, rule E) A Jira publication that names no site while its target is listed (crew could not read
+ * through that tracker, say its source was added again) links only pages on the listed target's site.
+ */
+function besideTarget(p: PublicationState, targets: readonly PublishTarget[]): PublicationState {
+  if (p.system !== 'jira' || p.site !== undefined) return p;
+  const t = targets.find((x) => x.system === 'jira' && x.repo === p.repo && x.source === p.source);
+  return t === undefined ? p : { ...p, items: onSite(p.items, t.site!, p.repo) };
 }
 
 /** (wicked-crew#1999) A Jira publication beside a card links only pages on the card's site too. */
@@ -324,7 +341,7 @@ export function publicationsOf(raw: unknown, runId: string): ProductPublications
   const publications = allOf(raw.publications, publicationOf);
   // crew keeps one publication per run and repository: two for one repository is not crew's answer.
   if (targets === null || publications === null || !distinct(publications.map((p) => p.repo))) return null;
-  return { runId, publishable, targets, publications };
+  return { runId, publishable, targets, publications: publications.map((p) => besideTarget(p, targets)) };
 }
 
 // ── what studio shows ─────────────────────────────────────────────────────────────────────────────────
