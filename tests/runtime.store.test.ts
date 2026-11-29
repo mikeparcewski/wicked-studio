@@ -443,4 +443,45 @@ describe('the raw copy of a seat\'s output (wicked-crew#2057)', () => {
     ingest({ type: 'unitOutputDelta', attempt: 1, ord: 3, session: RUN, text: 'New seat starts.', relayAt: 3_000 } as unknown as CoreEvent);
     expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Old seat starts. old seat held line. New seat starts.');
   });
+
+  // Core bounds one flush: past 16 KiB it keeps the head and tail around a `[… N bytes elided …]` marker, then cuts it
+  // into 2 KiB pieces on char boundaries (core src/output_throttle.rs:128 `pieces`, :153 `elide_to`). This is that
+  // writer on bytes. One raw chunk past 16 KiB (a seat printing a whole file) is released elided.
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const coreFlush = (text: string): string[] => {
+    let b = enc.encode(text);
+    if (b.length > 16_384) {
+      const keep = (16_384 - 64) / 2;
+      b = enc.encode(`${dec.decode(b.subarray(0, keep))}\n[… ${b.length - 2 * keep} bytes elided …]\n${dec.decode(b.subarray(b.length - keep))}`);
+    }
+    const out: string[] = [];
+    while (b.length > 0) {
+      let cut = Math.min(2_048, b.length);
+      while (cut < b.length && (b[cut]! & 0xc0) === 0x80) cut -= 1;
+      out.push(dec.decode(b.subarray(0, cut)));
+      b = b.subarray(cut);
+    }
+    return out;
+  };
+
+  it('an elided release of a raw chunk past 16 KiB shows the chunk once, and its raw text does not pile up', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    const file = Array.from({ length: 2_000 }, (_, i) => `line-${String(i).padStart(4, '0')}\n`).join('');
+    ingest({ type: 'cliOutputDelta', chunk: file, ord: 3, session: RUN, relayAt: 1_000 } as unknown as CoreEvent);
+    const pieces = coreFlush(file);
+    expect(pieces.join('')).toContain('bytes elided');
+    for (const text of pieces) ingest({ type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text, relayAt: 1_000 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)], 'the elided release showed again').toBe(file);
+    expect(useRuntimeStore.getState().rawPending[outputKey(RUN, 3)] ?? '').toBe('');
+    // The seat goes on: each later chunk is released at once.
+    let shown = file;
+    for (let i = 0; i < 50; i++) {
+      const line = `next-${i} ${'x'.repeat(2_000)}\n`;
+      shown += line;
+      for (const e of pair(line, 2_000 + i * 600)) ingest(e);
+    }
+    expect(useRuntimeStore.getState().rawPending[outputKey(RUN, 3)] ?? '', 'raw text no release covers piled up').toBe('');
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe(shown);
+  });
 });
