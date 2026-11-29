@@ -90,7 +90,7 @@ function isHostedRemote(remote: string): boolean {
   return hosted || scp;
 }
 
-/** The PR number of a PR URL (GitHub `/pull/123`, Azure DevOps `/pullrequest/123`, studio#1357). `null` if not one. */
+/** The PR number of a PR URL (GitHub `/pull/123`, Azure DevOps `/pullrequest/123`, GitLab `/-/merge_requests/123`). `null` if not one. */
 const prNumberFromUrl = prNumberOf;
 
 /**
