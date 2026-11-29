@@ -12,6 +12,10 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+### Added
+
+- **MCP tools**: Add existing has a **Send as user:token** switch for an stdio or http server (wicked-crew#2011). On, crew injects base64 of `crew:<the secret>` (`auth.encode: 'basic-user'`, wicked-crew#2025), which is what the Azure DevOps MCP server's `-a pat` reads, so you paste the token itself. The line under the fields shows the injected shape. A REST API doesn't offer it.
+
 ## [0.19.0] — 2026-11-29
 
 Release on the train-20 cut a0440d22, carrying 6 PRs since 0.18.0: #1514, #1513, #1517, #1518, #1519, #1520. The entries were written from each PR's description. Pairs with wicked-crew 0.22.0: crew 0.22.0 lists Jira publish targets (wicked-crew#1997), which studio 0.18.0 reads as unreadable, so the two ship together.

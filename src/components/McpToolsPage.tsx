@@ -419,6 +419,13 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
    */
   const [authPrefix, setAuthPrefix] = useState('');
   /**
+   * (wicked-crew#2011) Send the secret as a user:token pair: crew injects base64 of `crew:<the secret>`
+   * (`McpAuthConfig.encode: 'basic-user'`). The Azure DevOps MCP server's `-a pat` reads its PAT that way.
+   * An MCP server's injection only; crew refuses it for a REST API.
+   */
+  const [authBasic, setAuthBasic] = useState(false);
+  const basicOffered = kind === 'mcp-stdio' || kind === 'mcp-http';
+  /**
    * A pasted secret VALUE (§7: "Paste a command, URL or OpenAPI URL and a secret"). It STAYS in
    * this form and rides the preview body (`secret`, wicked-crew#719): crew probes with it and
    * writes it to the OS keychain as part of the save, so the secret and the registry row commit
@@ -453,7 +460,8 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
     const into = authEnv.trim() !== '' ? (kind === 'mcp-stdio' ? { env: authEnv.trim() } : { header: authEnv.trim() }) : {};
     // A prefix belongs to a HEADER injection only; an env-injected secret is the value itself.
     const scheme = kind !== 'mcp-stdio' && authPrefix.trim() !== '' ? { prefix: schemePrefix(authPrefix) } : {};
-    const auth = ref === '' ? null : { ref, ...into, ...scheme };
+    const encoded = basicOffered && authBasic ? { encode: 'basic-user' as const } : {};
+    const auth = ref === '' ? null : { ref, ...into, ...scheme, ...encoded };
     if (kind === 'mcp-stdio') return { name, kind, command: parts[0] ?? '', args: parts.slice(1), auth,
       ...(settings.env !== undefined ? { env: settings.env } : {}) };
     const address = confirmation !== null && confirmation.forTarget === forTarget && confirmation.ranges.length > 0
@@ -636,15 +644,23 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
             <input data-testid="mcp-add-auth-prefix" value={authPrefix} onChange={(e) => { setAuthPrefix(e.target.value); setPreview(null); }} placeholder="Bearer" spellCheck={false} className={`${input} w-28`}  />
           </label>
         )}
-        {kind !== 'mcp-stdio' && authEnv.trim() !== '' && (
+        {authEnv.trim() !== '' && (kind !== 'mcp-stdio' || (basicOffered && authBasic)) && (
           // The header as it will be sent, spacing included — a trailing space is invisible in
           // the box, and `Bearertoken` 401s exactly like no header at all.
           <p data-testid="mcp-add-auth-shape" className="" style={{ color: 'var(--ink-dim)' }}>
-            {authEnv.trim()}: {schemePrefix(authPrefix)}&lt;the secret&gt;
+            {kind === 'mcp-stdio' ? `${authEnv.trim()}=` : `${authEnv.trim()}: ${schemePrefix(authPrefix)}`}{basicOffered && authBasic ? 'base64(crew:<the secret>)' : '<the secret>'}
           </p>
         )}
+        {basicOffered && (
+          // Its own line: the hint under it would otherwise sit beside the shape line and read as one sentence.
+          <div className="basis-full">
+            <Switch data-testid="mcp-add-auth-basic" label="Send as user:token" checked={authBasic}
+              hint="For a server that reads a base64 user:token pair, such as the Azure DevOps MCP server's -a pat. Paste the token itself."
+              onChange={(v) => { setAuthBasic(v); setPreview(null); }} />
+          </div>
+        )}
         <p className="max-w-[22rem]" style={{ color: 'var(--ink-dim)' }}>
-          A pasted value is probed with, then written to the OS keychain when you SAVE — together with the server, so neither can land without the other. The registry keeps the reference only. The broker resolves it on each call, sends it {kind === 'mcp-stdio' ? 'in that env var' : 'in that header behind that scheme'}, and no worker ever sees the value.
+          A pasted value is probed with, then written to the OS keychain when you SAVE — together with the server, so neither can land without the other. The registry keeps the reference only. The broker resolves it on each call, sends it {kind === 'mcp-stdio' ? 'in that env var' : 'in that header behind that scheme'}, and takes the value, in the forms crew knows, out of each answer before a worker sees it.
         </p>
         <button type="button" data-testid="mcp-add-preview" disabled={!ready || busy} onClick={() => void doPreview()} className="wk-btn wk-btn--secondary" >
           {busy && preview === null ? 'Probing…' : 'Preview'}

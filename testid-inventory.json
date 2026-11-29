@@ -11817,6 +11817,12 @@
       ]
     },
     {
+      "testId": "mcp-add-auth-basic",
+      "files": [
+        "src/components/McpToolsPage.tsx"
+      ]
+    },
+    {
       "testId": "mcp-add-auth-into",
       "files": [
         "src/components/McpToolsPage.tsx"
