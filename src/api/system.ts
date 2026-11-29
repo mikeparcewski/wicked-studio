@@ -319,7 +319,6 @@ export function diskReading(details: unknown): SystemInfra['disk'] {
   return own === null ? null : { freeBytes: own, totalBytes: num(d['totalBytes']), floorBytes: null, availableBytes: available };
 }
 
-/** The governance mode per scope, in words ("admitted", or "unscoped: admitted · repo: enforced"). */
 /** studio#1528: why crew's 7-day week is partial, one clause per cause, or null. An absent `gapped` (an older crew)
  *  is "not told", never "whole" and never a claim. */
 function partialWords(s: Bag): string | null {
@@ -333,6 +332,7 @@ function partialWords(s: Bag): string | null {
   return parts.length === 0 ? null : parts.join('; ');
 }
 
+/** The governance mode per scope, in words ("admitted", or "unscoped: admitted · repo: enforced"). */
 function modeWords(v: unknown): string | null {
   const m = bag(v);
   const entries = Object.entries(m).map(([k, x]) => [k, typeof x === 'string' ? x : str(bag(x)['mode'])] as const).filter((e): e is readonly [string, string] => e[1] !== null);
