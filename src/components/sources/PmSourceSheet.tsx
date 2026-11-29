@@ -67,11 +67,14 @@ export function adoOrgOf(typed: string): string | null {
   return ADO_ORG.test(org) ? org : null;
 }
 
-/** A saved Azure DevOps source's organization, read from its start arguments as crew reads it (the one after the package). */
-function adoOrgOfArgs(args: unknown): string | null {
+/**
+ * A saved Azure DevOps source's organization, read from its start as crew reads it (profiles/ado.ts adoLaunchOrg): the
+ * first argument of the package's own bin (`mcp-server-azuredevops`), else the argument after `@azure-devops/mcp[@v]`.
+ */
+export function adoOrgOfLaunch(command: unknown, args: unknown): string | null {
   if (!Array.isArray(args)) return null;
-  const at = args.findIndex((a) => typeof a === 'string' && /^@azure-devops\/mcp(?:@\S+)?$/.test(a));
-  const org = at === -1 ? undefined : args[at + 1];
+  const pkg = args.findIndex((a) => typeof a === 'string' && /^@azure-devops\/mcp(?:@[0-9A-Za-z.+-]{1,40})?$/.test(a));
+  const org = typeof command === 'string' && /(?:^|[/\\])mcp-server-azuredevops(?:\.cmd)?$/.test(command) ? args[0] : pkg === -1 ? undefined : args[pkg + 1];
   return typeof org === 'string' && ADO_ORG.test(org) ? org : null;
 }
 
@@ -385,7 +388,7 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
   const system: PmSheetSystem = target.mode === 'new' ? target.system : savedSystem === 'jira' ? 'jira' : savedSystem === 'ado' ? 'ado' : 'github';
   const [name, setName] = useState(target.mode === 'saved' ? target.server.name : NAMES[system]);
   // Azure DevOps keeps no URL: the field shows the organization crew starts the server for.
-  const [url, setUrl] = useState(target.mode === 'saved' ? (system === 'ado' ? adoOrgOfArgs(target.server.args) ?? '' : target.server.url ?? '') : SERVERS[system]);
+  const [url, setUrl] = useState(target.mode === 'saved' ? (system === 'ado' ? adoOrgOfLaunch(target.server.command, target.server.args) ?? '' : target.server.url ?? '') : SERVERS[system]);
   const [email, setEmail] = useState('');
   const secret = useRef<SecretHandle | null>(null);
   const [hasSecret, setHasSecret] = useState(false);

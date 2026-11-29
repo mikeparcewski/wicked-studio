@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 const apiFetch = vi.fn();
 vi.mock('../src/api/client.js', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
 
-import { adoOrgOf, PmSourceSheet, pmConfigBody, reachLines, reachOf, toolGroupsOf, toolReviewsOf } from '../src/components/sources/PmSourceSheet.js';
+import { adoOrgOf, adoOrgOfLaunch, PmSourceSheet, pmConfigBody, reachLines, reachOf, toolGroupsOf, toolReviewsOf } from '../src/components/sources/PmSourceSheet.js';
 import { SourcesPage } from '../src/components/sources/SourcesPage.js';
 import { useCapabilities } from '../src/store/capabilities.js';
 import { pgServer } from './sourcesFixtures.js';
@@ -181,6 +181,19 @@ describe('the Azure DevOps sheet', () => {
     const put = calls.find((c) => c.method === 'PUT')!;
     expect(put).toEqual({ path: '/mcp/servers/azure-devops/secret', method: 'PUT', body: { value: PAT } });
     expect(screen.queryByTestId('pm-email')).toBeNull();
+  });
+
+  it('xreview r1 (codex P3): a saved source started by the package’s own bin shows its organization too, as crew reads it', () => {
+    expect(adoOrgOfLaunch('/usr/local/bin/mcp-server-azuredevops', ['example-org', '-a', 'pat'])).toBe('example-org');
+    expect(adoOrgOfLaunch('mcp-server-azuredevops.cmd', ['example-org'])).toBe('example-org');
+    expect(adoOrgOfLaunch('npx', ARGS)).toBe('example-org');
+    expect(adoOrgOfLaunch('npx', ['-y', '@azure-devops/mcp', 'other-org'])).toBe('other-org');
+    // No package and no bin: no organization, never the first argument that happens to look like one.
+    expect(adoOrgOfLaunch('node', ['example-org', 'server.js'])).toBeNull();
+    expect(adoOrgOfLaunch('npx', ['-y', '@azure-devops/mcp@2.11.1'])).toBeNull();
+    expect(adoOrgOfLaunch('npx', null)).toBeNull();
+    render(<PmSourceSheet target={{ mode: 'saved', server: adoServer({ command: '/usr/local/bin/mcp-server-azuredevops', args: ['example-org', '-a', 'pat', '-d', 'core', 'work-items', 'search'] }) as never }} existing={['azure-devops']} onSaved={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('pm-url')).toHaveValue('example-org');
   });
 });
 
