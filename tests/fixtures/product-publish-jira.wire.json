@@ -1,5 +1,5 @@
 {
- "provenance": "wicked-crew#1901 (crew main f000b617, the merge of wicked-crew#1997): every answer captured from crew's own routes (registerProductPublishRoutes in packages/crew/src/api/product-publish.ts) by a capture-only run of the setup of crew's tests/product-publish-jira.test.ts (lines 1-218: the real compose run view, a Jira source with the saved tool schemas, the tracker PROJA linked to the project on site c1 = acme.atlassian.net) against the fake Atlassian server tests/fixtures/pm/fake-jira.mjs and its switches: createerror (post-unsure, get-unsure, post-unresolved, the resolves), createexit (post-resolve-absent), dropparent (post-differs), types.json without a subtask type (post-type-missing) and without Story (post-card-task), a plan with {{parent}} in a title (get-jira-only-publishable) and with a 256-character title (get-jira-not-publishable), a tracker with no site host (get-hostless, post-card-hostless) and a second site c2 (get-two-sites). The run and project ids are the GitHub fixture's (product-publish.wire.json): both come from crew's tests/fixtures/product/compose-run-view.json.",
+ "provenance": "wicked-crew#1901 (crew main f000b617, the merge of wicked-crew#1997): every answer captured from crew's own routes (registerProductPublishRoutes in packages/crew/src/api/product-publish.ts) by a capture-only run of the setup of crew's tests/product-publish-jira.test.ts (lines 1-218: the real compose run view, a Jira source with the saved tool schemas, the tracker PROJA linked to the project on site c1 = acme.atlassian.net) against the fake Atlassian server tests/fixtures/pm/fake-jira.mjs and its switches: createerror (post-unsure, get-unsure, post-unresolved, the resolves), createexit (post-resolve-absent), dropparent (post-differs), types.json without a subtask type (post-type-missing) and without Story (post-card-task), a plan with {{parent}} in a title (get-jira-only-publishable) and with a 256-character title (get-jira-not-publishable), a tracker with no site host (get-hostless, post-card-hostless) and a second site c2 (get-two-sites). The run and project ids are the GitHub fixture's (product-publish.wire.json): both come from crew's tests/fixtures/product/compose-run-view.json. Recaptured for wicked-crew#1999 on crew b864d003 (wicked-crew#2049, which names each Jira target's and publication's site) by the same setup and switches (lanes script capture-1999); against the f000b617 capture, only `site` on targets and publications was added and each publishHash changed (it keys on the run's fresh credential), nothing else. Two answers were added: post-done-hostless and get-after-hostless (a publication on a site linked without a host).",
  "runId": "run-compose-1",
  "projectId": "proj_179558259512700000",
  "answers": {
@@ -17,6 +17,7 @@
       "source": "jira",
       "system": "jira",
       "label": "PROJA on acme.atlassian.net",
+      "site": "acme.atlassian.net",
       "publishable": {
        "ok": true,
        "items": 4
@@ -73,7 +74,7 @@
      "system": "jira",
      "site": "acme.atlassian.net"
     },
-    "publishHash": "462922b430580b830d6c28206407d3a24da0f1f7f5ea7e223807b9a9b42e92e7",
+    "publishHash": "0a5d84b9ab2c36b1fa842f971d9dde25bd51b4215d3f2f1327ba6bb9ec1f9e98",
     "publication": null
    }
   },
@@ -126,9 +127,10 @@
     },
     "publication": {
      "system": "jira",
+     "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "462922b430580b830d6c28206407d3a24da0f1f7f5ea7e223807b9a9b42e92e7",
+     "publishHash": "0a5d84b9ab2c36b1fa842f971d9dde25bd51b4215d3f2f1327ba6bb9ec1f9e98",
      "items": [
       {
        "key": "e1",
@@ -189,6 +191,7 @@
       "source": "jira",
       "system": "jira",
       "label": "PROJA on acme.atlassian.net",
+      "site": "acme.atlassian.net",
       "publishable": {
        "ok": true,
        "items": 4
@@ -198,9 +201,10 @@
     "publications": [
      {
       "system": "jira",
+      "site": "acme.atlassian.net",
       "repo": "PROJA@c1",
       "source": "jira",
-      "publishHash": "462922b430580b830d6c28206407d3a24da0f1f7f5ea7e223807b9a9b42e92e7",
+      "publishHash": "0a5d84b9ab2c36b1fa842f971d9dde25bd51b4215d3f2f1327ba6bb9ec1f9e98",
       "items": [
        {
         "key": "e1",
@@ -297,9 +301,10 @@
     },
     "publication": {
      "system": "jira",
+     "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "2b6c5e5d3a5dc7c8173aa1b6bba62e4acf15f3c5de2600c2dd73d200b7c51a88",
+     "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
      "items": [
       {
        "key": "e1",
@@ -357,6 +362,7 @@
       "source": "jira",
       "system": "jira",
       "label": "PROJA on acme.atlassian.net",
+      "site": "acme.atlassian.net",
       "publishable": {
        "ok": true,
        "items": 4
@@ -366,9 +372,10 @@
     "publications": [
      {
       "system": "jira",
+      "site": "acme.atlassian.net",
       "repo": "PROJA@c1",
       "source": "jira",
-      "publishHash": "2b6c5e5d3a5dc7c8173aa1b6bba62e4acf15f3c5de2600c2dd73d200b7c51a88",
+      "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
       "items": [
        {
         "key": "e1",
@@ -460,12 +467,13 @@
      "system": "jira",
      "site": "acme.atlassian.net"
     },
-    "publishHash": "2b6c5e5d3a5dc7c8173aa1b6bba62e4acf15f3c5de2600c2dd73d200b7c51a88",
+    "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
     "publication": {
      "system": "jira",
+     "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "2b6c5e5d3a5dc7c8173aa1b6bba62e4acf15f3c5de2600c2dd73d200b7c51a88",
+     "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
      "items": [
       {
        "key": "e1",
@@ -516,9 +524,10 @@
     "code": "unresolved",
     "publication": {
      "system": "jira",
+     "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "2b6c5e5d3a5dc7c8173aa1b6bba62e4acf15f3c5de2600c2dd73d200b7c51a88",
+     "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
      "items": [
       {
        "key": "e1",
@@ -618,9 +627,10 @@
     },
     "publication": {
      "system": "jira",
+     "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "2b6c5e5d3a5dc7c8173aa1b6bba62e4acf15f3c5de2600c2dd73d200b7c51a88",
+     "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
      "items": [
       {
        "key": "e1",
@@ -678,6 +688,7 @@
       "source": "jira",
       "system": "jira",
       "label": "PROJA on acme.atlassian.net",
+      "site": "acme.atlassian.net",
       "publishable": {
        "ok": true,
        "items": 4
@@ -687,9 +698,10 @@
     "publications": [
      {
       "system": "jira",
+      "site": "acme.atlassian.net",
       "repo": "PROJA@c1",
       "source": "jira",
-      "publishHash": "2b6c5e5d3a5dc7c8173aa1b6bba62e4acf15f3c5de2600c2dd73d200b7c51a88",
+      "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
       "items": [
        {
         "key": "e1",
@@ -783,9 +795,10 @@
     },
     "publication": {
      "system": "jira",
+     "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "2d476b6d1cd046f9fda1884a47295df5572812b1635293a8797a08c4b470ae51",
+     "publishHash": "f9594f13c30e9082d213907f8b76a9e5e16e238e7afd4541de1b9ace1152f85f",
      "items": [
       {
        "key": "e1",
@@ -877,9 +890,10 @@
     },
     "publication": {
      "system": "jira",
+     "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "c404c5333a9ee1d99ce688661225f98de95a28f86ba37aad0ed4b4a21ddfacb4",
+     "publishHash": "b6c172ee560057f9d8988dfd2907b9d7e8d98a869537fd51f9d148a796e94964",
      "items": [
       {
        "key": "e1",
@@ -980,7 +994,7 @@
      "system": "jira",
      "site": "acme.atlassian.net"
     },
-    "publishHash": "5cb14dcaa295fa19a6ca2fc905c39f6dd5b4bae1969dd33c2ba453e103d15911",
+    "publishHash": "3d22d215482cc80df01e45e5fd6f18916121dd9af69f0e4646f0060dedeab8f2",
     "publication": null
    }
   },
@@ -999,6 +1013,7 @@
       "source": "jira",
       "system": "jira",
       "label": "PROJA on acme.atlassian.net",
+      "site": "acme.atlassian.net",
       "publishable": {
        "ok": true,
        "items": 4
@@ -1022,6 +1037,7 @@
       "source": "jira",
       "system": "jira",
       "label": "PROJA on acme.atlassian.net",
+      "site": "acme.atlassian.net",
       "publishable": {
        "ok": false,
        "code": "plan_unreadable",
@@ -1046,6 +1062,7 @@
       "source": "jira",
       "system": "jira",
       "label": "PROJA on site c1",
+      "site": "c1",
       "publishable": {
        "ok": true,
        "items": 4
@@ -1102,8 +1119,182 @@
      "system": "jira",
      "site": "c1"
     },
-    "publishHash": "42e9213ccb3eba52e7b6d288e851b0e8e5eb45cc7e03a62f2da9e2c7b6be41d4",
+    "publishHash": "7ff1b2e2a359ba0781df7e4adcbad57a427a87f201ba69b8c3c177328a468673",
     "publication": null
+   }
+  },
+  "post-done-hostless": {
+   "status": 200,
+   "body": {
+    "done": true,
+    "card": {
+     "runId": "run-compose-1",
+     "projectId": "proj_179558259512700000",
+     "repo": "PROJA@c1",
+     "source": "jira",
+     "identity": "acct-1",
+     "items": [
+      {
+       "key": "e1",
+       "kind": "epic",
+       "title": "Accounts & access",
+       "body": "Features:\n- Sign in and out\n\nPublished by wicked-crew from run run-compose-1 (item e1, check b5c29905c7853fb9c6cb)",
+       "parentKey": null,
+       "issueType": "Epic"
+      },
+      {
+       "key": "e1.f1",
+       "kind": "feature",
+       "title": "Sign in and out",
+       "body": "Requirements:\n- repo-a REQ-1\n- repo-a REQ-2\n\nPublished by wicked-crew from run run-compose-1 (item e1.f1, check 21b650c093a2224e4a58)",
+       "parentKey": "e1",
+       "issueType": "Story"
+      },
+      {
+       "key": "e1.f1.s1",
+       "kind": "story",
+       "title": "Email sign in (< 3 tries)",
+       "body": "Acceptance criteria:\n- A user with an email signs in\n- A wrong password is refused\n\nPublished by wicked-crew from run run-compose-1 (item e1.f1.s1, check f83affe0101c3e4edfc3)",
+       "parentKey": "e1.f1",
+       "issueType": "Sub-task"
+      },
+      {
+       "key": "e1.f1.s2",
+       "kind": "story",
+       "title": "Sign out from any page",
+       "body": "Acceptance criteria:\n- The session ends and the user's data is hidden\n\nPublished by wicked-crew from run run-compose-1 (item e1.f1.s2, check 0a3f08588877f23a9b93)",
+       "parentKey": "e1.f1",
+       "issueType": "Sub-task"
+      }
+     ],
+     "system": "jira",
+     "site": "c1"
+    },
+    "publication": {
+     "system": "jira",
+     "site": "c1",
+     "repo": "PROJA@c1",
+     "source": "jira",
+     "publishHash": "7b35ae9ea3452458aaef448b2b077e5bf42951ce452bc7164e420f3cd58ff717",
+     "items": [
+      {
+       "key": "e1",
+       "kind": "epic",
+       "title": "Accounts & access",
+       "state": "created",
+       "number": null,
+       "url": null,
+       "readBack": "ok",
+       "ref": "PROJA-100"
+      },
+      {
+       "key": "e1.f1",
+       "kind": "feature",
+       "title": "Sign in and out",
+       "state": "created",
+       "number": null,
+       "url": null,
+       "readBack": "ok",
+       "ref": "PROJA-101"
+      },
+      {
+       "key": "e1.f1.s1",
+       "kind": "story",
+       "title": "Email sign in (< 3 tries)",
+       "state": "created",
+       "number": null,
+       "url": null,
+       "readBack": "ok",
+       "ref": "PROJA-102"
+      },
+      {
+       "key": "e1.f1.s2",
+       "kind": "story",
+       "title": "Sign out from any page",
+       "state": "created",
+       "number": null,
+       "url": null,
+       "readBack": "ok",
+       "ref": "PROJA-103"
+      }
+     ],
+     "published": true
+    }
+   }
+  },
+  "get-after-hostless": {
+   "status": 200,
+   "body": {
+    "runId": "run-compose-1",
+    "publishable": {
+     "ok": true,
+     "items": 4
+    },
+    "targets": [
+     {
+      "repo": "PROJA@c1",
+      "source": "jira",
+      "system": "jira",
+      "label": "PROJA on site c1",
+      "site": "c1",
+      "publishable": {
+       "ok": true,
+       "items": 4
+      }
+     }
+    ],
+    "publications": [
+     {
+      "system": "jira",
+      "site": "c1",
+      "repo": "PROJA@c1",
+      "source": "jira",
+      "publishHash": "7b35ae9ea3452458aaef448b2b077e5bf42951ce452bc7164e420f3cd58ff717",
+      "items": [
+       {
+        "key": "e1",
+        "kind": "epic",
+        "title": "Accounts & access",
+        "state": "created",
+        "number": null,
+        "url": null,
+        "readBack": "ok",
+        "ref": "PROJA-100"
+       },
+       {
+        "key": "e1.f1",
+        "kind": "feature",
+        "title": "Sign in and out",
+        "state": "created",
+        "number": null,
+        "url": null,
+        "readBack": "ok",
+        "ref": "PROJA-101"
+       },
+       {
+        "key": "e1.f1.s1",
+        "kind": "story",
+        "title": "Email sign in (< 3 tries)",
+        "state": "created",
+        "number": null,
+        "url": null,
+        "readBack": "ok",
+        "ref": "PROJA-102"
+       },
+       {
+        "key": "e1.f1.s2",
+        "kind": "story",
+        "title": "Sign out from any page",
+        "state": "created",
+        "number": null,
+        "url": null,
+        "readBack": "ok",
+        "ref": "PROJA-103"
+       }
+      ],
+      "published": true
+     }
+    ]
    }
   },
   "get-two-sites": {
@@ -1120,6 +1311,7 @@
       "source": "jira",
       "system": "jira",
       "label": "PROJA on acme.atlassian.net",
+      "site": "acme.atlassian.net",
       "publishable": {
        "ok": true,
        "items": 4
@@ -1130,6 +1322,7 @@
       "source": "jira",
       "system": "jira",
       "label": "PROJA on acme-two.atlassian.net",
+      "site": "acme-two.atlassian.net",
       "publishable": {
        "ok": true,
        "items": 4
