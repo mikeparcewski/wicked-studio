@@ -198,7 +198,7 @@ export function isPrUrl(candidate: string): boolean {
 
 /** The one GitLab merge request URL crew records (see {@link isPrUrl}). */
 const GITLAB_MR_URL =
-  /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?:\/(?!(?:-|\.{1,2})\/)[A-Za-z0-9._-]{1,255}){2,21}\/-\/merge_requests\/\d{1,10}$/;
+  /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?:\/(?!(?:-|\.{1,2})\/)[A-Za-z0-9._-]{1,255}){2,}\/-\/merge_requests\/\d{1,10}$/;
 
 /**
  * The number of a pull request url {@link isPrUrl} admits — GitHub's `…/pull/<n>`, Azure DevOps's

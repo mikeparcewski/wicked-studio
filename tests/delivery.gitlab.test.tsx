@@ -62,6 +62,10 @@ describe('crew#2011 C2 the GitLab merge request url', () => {
     expect(prNumberOf(GL_MR)).toBe(3);
     expect(prNumberOf('https://gitlab.example.com/grp/app/-/merge_requests/12')).toBe(12);
     expect(prNumberOf('https://gitlab.example.com/a/b/c/d/app/-/merge_requests/7')).toBe(7);
+    // GitLab's deepest project: a top group, 20 subgroups and the project (22 segments; xreview round 2).
+    const deepest = `https://gitlab.com/root/${Array.from({ length: 20 }, (_, i) => `sg${i + 1}`).join('/')}/app/-/merge_requests/3`;
+    expect(prNumberOf(deepest)).toBe(3);
+    expect(prUrlFrom(`${deepest}\n`)).toBe(deepest);
   });
 
   it('GitHub and Azure DevOps are unchanged', () => {
