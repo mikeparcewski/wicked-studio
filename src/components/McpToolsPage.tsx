@@ -436,6 +436,9 @@ export function savedServerBody(s: McpServer, auth: McpAuthConfig | null): McpSe
 }
 
 /** (studio#1525) Save refused: the server was saved again since the rotate form opened. */
+export const rotateUnknownMessage = (name: string): string =>
+  `The save of ${name}'s secret got no answer, so the outcome is unknown. The list below is what the registry holds now; save again to be sure the new value is the one in use.`;
+
 export const rotateStaleMessage = (name: string): string =>
   `${name} changed since this form opened, so nothing was saved. The form now shows it as saved: enter the secret and preview again.`;
 
@@ -470,10 +473,12 @@ export function DiffNames({ diff }: { diff: McpToolDiff }): React.ReactElement |
   );
 }
 
-function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null, onStale }: {
+function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null, onStale, onSaving }: {
   /** `current` is false when the form moved on while the save was in flight (an edit, Cancel, or another form opened
    *  in its place): the write happened, but it no longer speaks for whatever form is on the page now. */
   onSaved: (name: string, current: boolean) => void;
+  /** (studio#1525) A rotate's save is in flight (`true`) or has settled (`false`), answered or not. */
+  onSaving?: (on: boolean) => void;
   onClose: () => void;
   mode: McpRunMode;
   navigate: (p: string) => void;
@@ -483,8 +488,9 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
   /** (studio#1525) A saved server whose secret this form replaces (or adds): every other field is the saved one. */
   rotate?: McpServer | null;
   /** (studio#1525) The saved server changed under the form: the page says so and reads the servers again (the form
-   *  is keyed by `savedServerPrint`, so it opens fresh on the server as saved now). */
-  onStale?: () => void;
+   *  is keyed by `savedServerPrint`, so it opens fresh on the server as saved now). `'unknown'`: the save got no
+   *  answer, so whether it landed is unknown. */
+  onStale?: (why?: 'unknown') => void;
 }): React.ReactElement {
   const replacing = rotate !== null && secretAction(rotate) === 'replace';
   const [name, setName] = useState(rotate?.name ?? '');
@@ -672,7 +678,9 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
           return;
         }
       }
-      const saved = await mcpApi.save(preview.previewHash);
+      onSaving?.(true);
+      let saved: McpServer;
+      try { saved = await mcpApi.save(preview.previewHash); } finally { onSaving?.(false); }
       const current = gen.current === savingGen;
       // Still on the page after an edit: it is a form again, not a save in progress.
       if (!current) setBusy(false);
@@ -684,6 +692,14 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
         setHeld(null);
         setBusy(false);
         onStale?.();
+        return;
+      }
+      // A save with no answer (the connection dropped, or it timed out) may or may not have landed: say so, and let the
+      // page re-read what the registry holds now.
+      if (rotate !== null && (!(e instanceof ApiError) || e.status === 504)) {
+        setHeld(null);
+        setBusy(false);
+        onStale?.('unknown');
         return;
       }
       setError(msg(e));
@@ -922,6 +938,10 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
   /** The secret form open NOW, for a save that lands after its own form moved on (its callback is that form's). */
   const rotatingNow = useRef(rotating);
   rotatingNow.current = rotating;
+  /** The servers with a rotate save in flight: a re-read never closes (or re-keys) their form until it settles. */
+  const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
+  /** The server the rotate form was last shown for: what it keeps showing while its save is in flight. */
+  const shownRotate = useRef<McpServer | null>(null);
   const [busy, setBusy] = useState(false);
   /** `said`: the text is the page's own sentence (not crew's words), so the banner shows it rather than folding it into
    *  Technical details. */
@@ -967,12 +987,13 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
 
   // (studio#1525) A server removed, or no longer offering the secret action it was opened for (another save made its
   // secret an env: reference, say), closes its rotate form: the form never turns into another one under the person.
-  const rotatingGone = rotating !== null && state.kind === 'loaded'
+  const rotatingGone = rotating !== null && state.kind === 'loaded' && !saving.has(rotating.name)
     && (() => { const s = state.servers.servers.find((x) => x.name === rotating.name); return s === undefined || secretAction(s) !== rotating.action; })();
   useEffect(() => {
     if (!rotatingGone || rotating === null) return;
     setRotating(null);
-    setNote({ ok: false, text: `${rotating.name} changed, so its secret form closed. Nothing was saved.`, said: true });
+    // It knows only that the server changed: it says nothing about any save.
+    setNote({ ok: false, text: `${rotating.name} changed, so its secret form closed.`, said: true });
   }, [rotatingGone, rotating]);
 
   const onAct = useCallback((label: string, fn: () => Promise<unknown>): void => {
@@ -1040,9 +1061,13 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
         )}
 
         {view === 'servers' && loaded !== null && rotating !== null && (() => {
-          const s = loaded.servers.servers.find((x) => x.name === rotating.name);
+          // While its save is in flight the form stays as it was shown; a re-read meanwhile is judged once it settles.
+          const s = saving.has(rotating.name) && shownRotate.current?.name === rotating.name
+            ? shownRotate.current
+            : loaded.servers.servers.find((x) => x.name === rotating.name);
           // Gone, or no longer offering what was opened: the effect above closes the form.
           if (s === undefined || secretAction(s) !== rotating.action) return null;
+          shownRotate.current = s;
           const replacing = rotating.action === 'replace';
           return (
             <AddServerPanel
@@ -1053,8 +1078,19 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
               navigate={navigate}
               saved={loaded.servers.servers.map((sv) => sv.name)}
               onClose={() => setRotating(null)}
-              onStale={() => {
-                setNote({ ok: false, text: rotateStaleMessage(s.name), said: true });
+              onSaving={(on) => setSaving((cur) => {
+                const next = new Set(cur);
+                if (on) next.add(s.name); else next.delete(s.name);
+                return next;
+              })}
+              onStale={(why) => {
+                if (why === 'unknown') {
+                  // The form's preview may be spent: close it, and show the registry as it is now.
+                  setRotating((cur) => (cur !== null && cur.name === s.name ? null : cur));
+                  setNote({ ok: false, text: rotateUnknownMessage(s.name), said: true });
+                } else {
+                  setNote({ ok: false, text: rotateStaleMessage(s.name), said: true });
+                }
                 void load();
               }}
               onSaved={(name, current) => {

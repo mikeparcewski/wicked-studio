@@ -356,6 +356,49 @@ describe('Replace secret… on a saved row', () => {
     }
   });
 
+  it('a re-read while an Add a secret… save is in flight never closes the form; the save’s answer decides', async () => {
+    wire([httpServer({ auth: null, authState: 'none' })]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    const panel = await openFrom('jira', 'Add a secret…');
+    fireEvent.change(within(panel).getByTestId('mcp-add-auth-into'), { target: { value: 'Authorization' } });
+    const save = await previewed(panel);
+    const gate = { release: () => undefined as void };
+    holdNextSave = gate;
+    fireEvent.click(save);
+    await waitFor(() => expect(posted()).toBe(true));
+    // The save has committed, its answer is slow, and the person clicks Refresh: the registry shows jira with a secret.
+    answer = [httpServer()];
+    const before = reads();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    const row = (await screen.findAllByTestId('mcp-server-row')).find((r) => r.dataset['server'] === 'jira')!;
+    await waitFor(() => expect(within(row).getByTestId('mcp-server-auth').textContent).toMatch(/set/));
+    expect(screen.getByTestId('mcp-add-panel')).toBe(panel);
+    expect(screen.queryByTestId('mcp-note')).toBeNull();
+    gate.release();
+    await waitFor(() => expect(shownNote()).toBe('Added a secret to jira.'));
+    expect(screen.queryByTestId('mcp-add-panel')).toBeNull();
+  });
+
+  it('a save with no answer says the outcome is unknown, closes the form and re-reads the registry', async () => {
+    wire([httpServer()]);
+    saveAnswer = () => Promise.reject(new TypeError('Failed to fetch'));
+    render(<McpToolsPage navigate={navigate} search="" />);
+    fireEvent.click(await previewed(await openFrom('jira', 'Replace secret…')));
+    await waitFor(() => expect(shownNote()).toMatch(/^The save of jira's secret got no answer, so the outcome is unknown\./));
+    expect(screen.queryByTestId('mcp-add-panel')).toBeNull();
+    // The page load, Save's own re-read, and then the re-read that shows what the registry holds now.
+    await waitFor(() => expect(reads()).toBe(3));
+    expect(shownNote()).not.toMatch(/nothing was saved/i);
+    // A gateway timeout is no answer either.
+    cleanup(); calls = [];
+    wire([httpServer()]);
+    saveAnswer = () => Promise.reject(new ApiError(504, 'Gateway Timeout'));
+    render(<McpToolsPage navigate={navigate} search="" />);
+    fireEvent.click(await previewed(await openFrom('jira', 'Replace secret…')));
+    await waitFor(() => expect(shownNote()).toMatch(/the outcome is unknown/));
+  });
+
   it('crew refusing the save because the server changed (409 server_changed, crew#2047) reads as the stale refusal', async () => {
     wire([httpServer()]);
     const refusal = { error: 'jira was saved again since this preview: preview it again, then save', code: 'server_changed' };
@@ -425,7 +468,8 @@ describe('Replace secret… on a saved row', () => {
     answer = [httpServer({ auth: { ref: 'env:JIRA_TOKEN', header: 'Authorization' } })];
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(screen.queryByTestId('mcp-add-panel')).toBeNull());
-    expect(shownNote()).toMatch(/jira changed, so its secret form closed\. Nothing was saved\./);
+    // It knows only that jira changed: it claims nothing about a save.
+    expect(shownNote()).toBe('jira changed, so its secret form closed.');
     expect(screen.queryByTestId('state-banner-detail')).toBeNull();
     // …and a removed one too, which gives Add existing back.
     cleanup(); calls = [];
