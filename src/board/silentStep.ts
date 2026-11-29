@@ -110,6 +110,14 @@ export function lastLoggedActivity(log: readonly { type: string; ts: number }[] 
   return undefined;
 }
 
+/** wicked-studio#1522: the newest logged activity frame's relay time (the daemon's `relayAt`, the server clock crew's
+ *  `lastEventAt` is on); `undefined` when that frame carries none (an older crew) or the log holds no activity. */
+export function lastLoggedRelay(log: readonly { type: string; relayAt?: number }[] | undefined): number | undefined {
+  if (log === undefined) return undefined;
+  for (let i = log.length - 1; i >= 0; i--) if (!NOT_ACTIVITY.has(log[i]!.type)) return log[i]!.relayAt;
+  return undefined;
+}
+
 /** How old crew's `/system` answer may be and still speak for a run (two polls and a slow read). */
 export const CREW_FRESH_MS = 75_000;
 
@@ -117,7 +125,11 @@ export const CREW_FRESH_MS = 75_000;
  * studio#1368: crew's verdict on a run's silence, from its `/system` liveness (which no heartbeat moves, crew#1501).
  *  - `undefined`: crew has no fresh word on this run (no snapshot, an old one, or the run is not listed): the caller
  *    uses its own clock, or claims nothing;
- *  - `null`: crew says it works or waits, or a live frame or output reached this page after crew's last evidence;
+ *  - `null`: crew says it works or waits, or a live frame or output crew relayed after its last evidence reached this
+ *    page. Both sides are the SERVER's clock (wicked-studio#1522): `liveAt` is the newest live frame's relay time
+ *    (`relayAt`) and crew's evidence is its `lastEventAt`. A browser's arrival times never decide it: a last real delta
+ *    that reached this page late used to beat crew's evidence forever. With no relay time (an older crew), no live
+ *    frame overrides crew's word, so the page reads silent at most one poll late, never Working for good;
  *  - a silence: crew calls it quiet or stalled (at crew's own thresholds), counted from crew's last evidence, or from
  *    the run's launch when crew has none on record.
  */
@@ -125,7 +137,7 @@ export function crewSilence(run: SystemRun | undefined, o: { snapshotAt: number 
   if (run === undefined || o.snapshotAt === null || o.now - o.snapshotAt > CREW_FRESH_MS) return undefined;
   if (run.liveness !== 'quiet' && run.liveness !== 'stalled') return null;
   const evidenceAt = run.quietForMs !== null ? o.snapshotAt - run.quietForMs : null;
-  if (o.liveAt !== null && (evidenceAt === null || o.liveAt > evidenceAt)) return null;
+  if (o.liveAt !== null && (run.lastEventAt === null || o.liveAt > run.lastEventAt)) return null;
   const since = evidenceAt ?? o.createdAt;
   // wicked-crew#2007: crew says why: the seat prints only its reconnect line; the gateway row says whether it is down.
   const why = run.reconnecting ? { reconnecting: true as const, ...(o.gatewayDown === true ? { gatewayDown: true as const } : {}) } : {};

@@ -169,7 +169,8 @@ describe('the Desk, a project\'s In progress and Jobs say crew\'s liveness (stud
     const now = T0 + 16 * MIN;
     vi.setSystemTime(now);
     crewSays(crewRun('stalled', 16 * MIN));
-    useRuntimeStore.getState().ingest({ type: 'unitOutputDelta', session: 'r1', ord: 2, text: 'back' } as unknown as CoreEvent);
+    // Crew stamps the frame with its relay time (wicked-studio#1522, wicked-crew#2031), after its evidence.
+    useRuntimeStore.getState().ingest({ type: 'unitOutputDelta', session: 'r1', ord: 2, text: 'back', relayAt: now } as unknown as CoreEvent);
     expect(progressRows([view()], { max: 3, agentName: name, silentOf: rowSilence(now) }).rows[0]!.silent).toBeNull();
   });
 });
