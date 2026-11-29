@@ -660,7 +660,7 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
           </div>
         )}
         <p className="max-w-[22rem]" style={{ color: 'var(--ink-dim)' }}>
-          A pasted value is probed with, then written to the OS keychain when you SAVE — together with the server, so neither can land without the other. The registry keeps the reference only. The broker resolves it on each call, sends it {kind === 'mcp-stdio' ? 'in that env var' : 'in that header behind that scheme'}, and no worker ever sees the value.
+          A pasted value is probed with, then written to the OS keychain when you SAVE — together with the server, so neither can land without the other. The registry keeps the reference only. The broker resolves it on each call, sends it {kind === 'mcp-stdio' ? 'in that env var' : 'in that header behind that scheme'}, and takes the value, in the forms crew knows, out of each answer before a worker sees it.
         </p>
         <button type="button" data-testid="mcp-add-preview" disabled={!ready || busy} onClick={() => void doPreview()} className="wk-btn wk-btn--secondary" >
           {busy && preview === null ? 'Probing…' : 'Preview'}
