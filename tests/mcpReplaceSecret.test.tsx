@@ -92,12 +92,15 @@ let answer: McpServer[] = [];
 let holdNextRead: { release: () => void } | null = null;
 /** When set, the next save (`POST /mcp/servers`) waits until the test releases it. */
 let holdNextSave: { release: () => void } | null = null;
+/** What the save answers when set; a test can make it refuse. */
+let saveAnswer: (() => Promise<unknown>) | null = null;
 /** What the preview answers; a test can make it refuse. */
 let previewAnswer: () => Promise<unknown> = () => Promise.resolve(null);
 function wire(servers: McpServer[]): void {
   answer = servers;
   holdNextRead = null;
   holdNextSave = null;
+  saveAnswer = null;
   previewAnswer = () => Promise.resolve(null);
   apiFetch.mockImplementation((path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
@@ -117,6 +120,7 @@ function wire(servers: McpServer[]): void {
       return previewAnswer().then((r) => r ?? { ...preview((body as { name: string }).name), diff: { added: [], changed: [], removed: [] } });
     }
     if (path === '/mcp/servers' && method === 'POST') {
+      if (saveAnswer !== null) return saveAnswer();
       const done = answer[0];
       if (holdNextSave !== null) {
         const gate = holdNextSave;
@@ -318,6 +322,50 @@ describe('Replace secret… on a saved row', () => {
     expect((within(panel).getByTestId('mcp-add-auth-value') as HTMLInputElement).value).toBe('fixture-corrected-value-not-a-secret');
     // Not stuck busy: the new value can be previewed again.
     expect((within(panel).getByTestId('mcp-add-preview') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('an Add a secret… save that lands after an edit, or after the form was opened again, says what it wrote', async () => {
+    for (const how of ['edit', 'reopen'] as const) {
+      cleanup(); calls = [];
+      wire([httpServer({ auth: null, authState: 'none' })]);
+      render(<McpToolsPage navigate={navigate} search="" />);
+      let panel = await openFrom('jira', 'Add a secret…');
+      fireEvent.change(within(panel).getByTestId('mcp-add-auth-into'), { target: { value: 'Authorization' } });
+      const save = await previewed(panel);
+      const gate = { release: () => undefined as void };
+      holdNextSave = gate;
+      fireEvent.click(save);
+      await waitFor(() => expect(posted()).toBe(true));
+      if (how === 'edit') {
+        fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: 'fixture-corrected-value-not-a-secret' } });
+      } else {
+        fireEvent.click(within(panel).getByTestId('mcp-add-cancel'));
+        panel = await openFrom('jira', 'Add a secret…');
+      }
+      // The save lands: jira has its secret now.
+      answer = [httpServer()];
+      gate.release();
+      await waitFor(() => expect(screen.queryByTestId('mcp-add-panel')).toBeNull());
+      await waitFor(() => expect(reads()).toBeGreaterThan(1));
+      // The re-read has answered (the row now offers Replace) before the note is read.
+      const row = (await screen.findAllByTestId('mcp-server-row')).find((r) => r.dataset['server'] === 'jira')!;
+      await waitFor(() => expect(within(row).getByTestId('mcp-server-auth').textContent).toMatch(/set/));
+      const shown = shownNote();
+      expect(shown).toMatch(/^Added a secret to jira\. The form you were in closed without using what it held/);
+      expect(shown).not.toMatch(/Nothing was saved/);
+    }
+  });
+
+  it('crew refusing the save because the server changed (409 server_changed, crew#2047) reads as the stale refusal', async () => {
+    wire([httpServer()]);
+    const refusal = { error: 'jira was saved again since this preview: preview it again, then save', code: 'server_changed' };
+    saveAnswer = () => Promise.reject(new ApiError(409, refusal.error, refusal));
+    render(<McpToolsPage navigate={navigate} search="" />);
+    fireEvent.click(await previewed(await openFrom('jira', 'Replace secret…')));
+    await waitFor(() => expect(shownNote()).toMatch(/jira changed since this form opened, so nothing was saved/));
+    const panel = screen.getByTestId('mcp-add-panel');
+    expect(within(panel).queryByTestId('mcp-add-save')).toBeNull();
+    expect(within(panel).queryByTestId('mcp-add-error')).toBeNull();
   });
 
   it('the preview names each tool a re-save changes, adds or drops, with no access policies to show', async () => {

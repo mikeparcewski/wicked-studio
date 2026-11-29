@@ -678,6 +678,14 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
       if (!current) setBusy(false);
       onSaved(saved.name, current);
     } catch (e) {
+      // (crew#2047) Crew refuses a save whose server was saved again, added or removed since the preview: 409
+      // `server_changed`. A rotate says so as its own re-read does; nothing was written.
+      if (rotate !== null && e instanceof ApiError && e.status === 409 && (e.body as { code?: unknown } | undefined)?.code === 'server_changed') {
+        setHeld(null);
+        setBusy(false);
+        onStale?.();
+        return;
+      }
       setError(msg(e));
       setBusy(false);
     }
@@ -911,6 +919,9 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
   const [adding, setAdding] = useState(false);
   /** (studio#1525) The saved server whose secret the form is replacing (or adding): its name, and what was offered. */
   const [rotating, setRotating] = useState<{ name: string; action: 'replace' | 'add' } | null>(null);
+  /** The secret form open NOW, for a save that lands after its own form moved on (its callback is that form's). */
+  const rotatingNow = useRef(rotating);
+  rotatingNow.current = rotating;
   const [busy, setBusy] = useState(false);
   /** `said`: the text is the page's own sentence (not crew's words), so the banner shows it rather than folding it into
    *  Technical details. */
@@ -1048,9 +1059,14 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
               }}
               onSaved={(name, current) => {
                 // A save that finished after its form moved on records what it wrote, and leaves the form that is
-                // open now (a newer one, or this one after an edit) as it is.
-                if (current) setRotating(null);
-                setNote({ ok: true, text: replacing ? `Replaced the secret for ${name}. Its next call uses the new value.` : `Added a secret to ${name}.` });
+                // open now (a newer one, or this one after an edit) as it is. Except an Add form for the server this
+                // save just gave a secret: it no longer has none, so that form is closed here, under the success note,
+                // rather than by the drift check, which would say nothing was saved.
+                const open = rotatingNow.current;
+                const addGone = !current && open !== null && open.name === name && open.action === 'add';
+                if (current || addGone) setRotating(null);
+                const wrote = replacing ? `Replaced the secret for ${name}. Its next call uses the new value.` : `Added a secret to ${name}.`;
+                setNote({ ok: true, text: addGone ? `${wrote} The form you were in closed without using what it held: ${name} has a secret now, so change it with Replace secret….` : wrote });
                 void load();
               }}
             />
