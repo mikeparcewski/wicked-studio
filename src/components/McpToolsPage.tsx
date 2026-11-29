@@ -21,6 +21,8 @@ import {
   serverSubject,
   serverUsageText,
   type McpApprovalsResponse,
+  type McpAuthConfig,
+  type McpServerConfigBody,
   type McpDecision,
   type McpPolicyPreviewResponse,
   type McpPolicyPreviewTool,
@@ -30,6 +32,7 @@ import {
   type McpServersResponse,
   type McpDiscoveredServer,
   type McpTool,
+  type McpToolDiff,
   type McpUpstreamKind,
   type McpUsageFilter,
   type McpUsageResponse,
@@ -46,7 +49,8 @@ import { ApiError, readErrorKind } from '../api/errors.js';
 import { seatLabel } from '../board/seatNames.js';
 import { OverflowMenu } from './ui/OverflowMenu.js';
 import { Tabs } from './ui/Tabs.js';
-import { unconfirmedAddresses, type UnconfirmedAddress } from './sources/sourceModel.js';
+import { keychainRef, unconfirmedAddresses, type UnconfirmedAddress } from './sources/sourceModel.js';
+import { ownAccountOf, ownsKeychainEntry } from './sources/rekey.js';
 import { ReadAcceptance } from './sources/ReadAcceptance.js';
 
 /**
@@ -241,7 +245,7 @@ function ToolRow({ server, tool, policy, roles, seats, mode, busy, onAct, naviga
   );
 }
 
-function ServerRow({ server, policies, usage, open, onToggle, mode, busy, onAct, onReread, navigate, inspectable }: {
+function ServerRow({ server, policies, usage, open, onToggle, mode, busy, onAct, onReread, navigate, inspectable, onSecret }: {
   server: McpServer;
   /** Read the servers again (after a read acceptance settles). */
   onReread: () => void;
@@ -257,7 +261,10 @@ function ServerRow({ server, policies, usage, open, onToggle, mode, busy, onAct,
   /** studio#1014: `false` when the editor registry lists no MCP inspector plugin, so Inspect would open only its
    *  empty state. The page's own Inspector action stays, and says how to add one. */
   inspectable: boolean;
+  /** (studio#1525) Open the form that replaces (or adds) this server's secret. */
+  onSecret: (server: McpServer) => void;
 }): React.ReactElement {
+  const secret = secretAction(server);
   const mine = policies?.tools.filter((t) => t.server === server.name) ?? [];
   const summary = postureSummary(mine, mode);
   const serverApproved = mine.some((t) => t.approval.firstUse === 'server');
@@ -301,6 +308,7 @@ function ServerRow({ server, policies, usage, open, onToggle, mode, busy, onAct,
                 ...(needsFirstUse && !serverApproved ? [{id:'approve',label:'Approve first use',disabled:busy ? 'Wait for the current change to finish.' : null,onSelect:() => onAct(`Approved the first use of ${server.name}`, () => mcpApi.approve(serverSubject(server.name)))}] : []),
                 ...(serverApproved ? [{id:'revoke',label:'Revoke server',danger:true,disabled:busy ? 'Wait for the current change to finish.' : null,onSelect:() => onAct(`Revoked ${server.name}`, () => mcpApi.revoke(serverSubject(server.name)))}] : []),
                 {id:'test',label:'Test',disabled:busy ? 'Wait for the current change to finish.' : null,onSelect:() => onAct(`Tested ${server.name}`, () => mcpApi.test(server.name))},
+                ...(secret !== null ? [{id:'secret',label:secret === 'replace' ? 'Replace secret…' : 'Add a secret…',disabled:busy ? 'Wait for the current change to finish.' : null,onSelect:() => onSecret(server)}] : []),
                 {id:'remove',label:'Remove…',danger:true,disabled:busy ? 'Wait for the current change to finish.' : null,onSelect:() => setConfirmRemove(true)},
               ]} />
             </span></span>
@@ -388,23 +396,111 @@ function parseServerSettings(raw: string): { env?: Record<string, string>; error
   return entries.length === 0 ? {} : { env: Object.fromEntries(entries) };
 }
 
-function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
-  onSaved: (name: string) => void;
+/** The kinds the register path can probe again from what crew answers for a saved server. */
+const REPLAYABLE: ReadonlySet<string> = new Set(['mcp-stdio', 'mcp-http', 'rest']);
+
+/**
+ * (studio#1525) What a saved server's menu offers for its secret: `replace` when it references its own keychain entry
+ * (crew writes a staged value there only, crew registry.ts:280-284), `add` when it has none, `null` otherwise. A secret
+ * crew reads from its own environment or from the GitHub CLI is not kept by crew, so it is changed where it lives. A
+ * source kind, or a REST server whose OpenAPI document was pasted (crew does not answer it back), can't be probed again
+ * from what crew answers.
+ */
+export function secretAction(s: McpServer): 'replace' | 'add' | null {
+  if (!REPLAYABLE.has(s.kind)) return null;
+  if (s.kind === 'rest' && (s.openapiUrl ?? null) === null) return null;
+  if (s.auth === null) return 'add';
+  return ownsKeychainEntry(s as McpServer & { keychainAccount?: string }) ? 'replace' : null;
+}
+
+/**
+ * (studio#1525) A saved server as the register request that would save it again, with `auth` in place of its own. Every
+ * field crew answered for it is replayed: the command and its arguments with its non-secret settings, or the URL with
+ * its confirmed ranges; a REST server's OpenAPI URL and the operations picked; a project-management marker. A re-save
+ * by name keeps the server's id and its tools' decisions (crew registry.ts:431-450, :468).
+ */
+export function savedServerBody(s: McpServer, auth: McpAuthConfig | null): McpServerConfigBody {
+  const kind = s.kind as Exclude<McpUpstreamKind, 'web'>;
+  const pm = s.pm !== undefined ? { pm: { system: s.pm.system as 'github' | 'jira' } } : {};
+  if (kind === 'mcp-stdio') {
+    const env = s.env !== undefined && Object.keys(s.env).length > 0 ? { env: { ...s.env } } : {};
+    return { name: s.name, kind, command: s.command ?? '', args: [...s.args], ...env, ...pm, auth };
+  }
+  const address = s.address !== undefined
+    ? { address: { allow: [...s.address.allow], ...(s.address.plaintext === true ? { plaintext: true } : {}) } } : {};
+  if (kind === 'rest') {
+    const operations = s.operations != null ? { operations: [...s.operations] } : {};
+    return { name: s.name, kind, url: s.url ?? '', openapiUrl: s.openapiUrl ?? '', ...operations, ...address, auth };
+  }
+  return { name: s.name, kind, url: s.url ?? '', ...address, ...pm, auth };
+}
+
+/** (studio#1525) Save refused: the server was saved again since the rotate form opened. */
+export const rotateUnknownMessage = (name: string): string =>
+  `The save of ${name}'s secret got no answer, so the outcome is unknown. The list below is what the registry holds now; save again to be sure the new value is the one in use.`;
+
+export const rotateStaleMessage = (name: string): string =>
+  `${name} changed since this form opened, so nothing was saved. The form now shows it as saved: enter the secret and preview again.`;
+
+/**
+ * (studio#1525) A saved server as the rotate form reads it: its id, the keychain account its own secret lives under,
+ * and every field the request replays, its saved `auth` included. Two answers that print alike are the same saved
+ * server for the form; any other change (another save, a removal and a new registration under the name) differs.
+ */
+export function savedServerPrint(s: McpServer): string {
+  return JSON.stringify({ id: s.id, account: ownAccountOf(s as McpServer & { keychainAccount?: string }), body: savedServerBody(s, s.auth) });
+}
+
+const DIFF_LINES: ReadonlyArray<readonly ['changed' | 'added' | 'removed', string]> = [
+  // crew's save keeps a tool's access choice only while its schema is the one it was made for (registry.ts:431-450).
+  ['changed', 'Changed, so its saved access choice starts over'],
+  ['added', 'New'],
+  ['removed', 'No longer offered'],
+];
+
+/** (studio#1525) Which tools a re-save changes, by name: the count alone does not say which choice is lost. */
+export function DiffNames({ diff }: { diff: McpToolDiff }): React.ReactElement | null {
+  const lines = DIFF_LINES.filter(([k]) => diff[k].length > 0);
+  if (lines.length === 0) return null;
+  return (
+    <ul data-testid="mcp-add-diff" className="flex flex-col gap-1">
+      {lines.map(([k, label]) => (
+        <li key={k} data-testid="mcp-add-diff-line" data-kind={k} style={{ color: 'var(--ink-muted)' }}>
+          {label}: {diff[k].map((t, i) => <span key={t}>{i > 0 && ', '}<code className="wk-src-mono">{t}</code></span>)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null, onStale, onSaving }: {
+  /** `current` is false when the form moved on while the save was in flight (an edit, Cancel, or another form opened
+   *  in its place): the write happened, but it no longer speaks for whatever form is on the page now. */
+  onSaved: (name: string, current: boolean) => void;
+  /** (studio#1525) A rotate's save is in flight (`true`) or has settled (`false`), answered or not. */
+  onSaving?: (on: boolean) => void;
   onClose: () => void;
   mode: McpRunMode;
   navigate: (p: string) => void;
   /** The servers already registered — a pasted secret for one of these REPLACES its live
    *  credential, which its running calls use from the next call, so it needs consent. */
   saved: ReadonlyArray<string>;
+  /** (studio#1525) A saved server whose secret this form replaces (or adds): every other field is the saved one. */
+  rotate?: McpServer | null;
+  /** (studio#1525) The saved server changed under the form: the page says so and reads the servers again (the form
+   *  is keyed by `savedServerPrint`, so it opens fresh on the server as saved now). `'unknown'`: the save got no
+   *  answer, so whether it landed is unknown. */
+  onStale?: (why?: 'unknown') => void;
 }): React.ReactElement {
-  const [name, setName] = useState('');
+  const replacing = rotate !== null && secretAction(rotate) === 'replace';
+  const [name, setName] = useState(rotate?.name ?? '');
   /** The kinds this form writes; `web` is written by its install route only (the contract's `McpServerConfigBody.kind`). */
-  const [kind, setKind] = useState<Exclude<McpUpstreamKind, 'web'>>('mcp-stdio');
-  const [target, setTarget] = useState('');
+  const [kind, setKind] = useState<Exclude<McpUpstreamKind, 'web'>>((rotate?.kind as Exclude<McpUpstreamKind, 'web'> | undefined) ?? 'mcp-stdio');
+  const [target, setTarget] = useState(rotate === null ? '' : rotate.kind === 'mcp-stdio' ? [rotate.command ?? '', ...rotate.args].join(' ') : rotate.url ?? '');
   const [settingsText, setSettingsText] = useState('');
   const settings = parseServerSettings(kind === 'mcp-stdio' ? settingsText : '');
   /** `rest` only: where crew fetches the API's OpenAPI document. */
-  const [openapiUrl, setOpenapiUrl] = useState('');
+  const [openapiUrl, setOpenapiUrl] = useState(rotate?.openapiUrl ?? '');
   const [asks, setAsks] = useState<Array<UnconfirmedAddress & { forTarget: string }>>([]);
   const [confirmed, setConfirmed] = useState<{ ranges: string[]; forTarget: string } | null>(null);
   /** A range tick speaks only for these dial points. */
@@ -425,6 +521,9 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
    */
   const [authBasic, setAuthBasic] = useState(false);
   const basicOffered = kind === 'mcp-stdio' || kind === 'mcp-http';
+  /** (studio#1525) The saved server's own user:token encoding: `encode` rides the wire (crew configView spreads the
+   *  stored auth) ahead of api-types naming it, so it is read here and kept as saved. */
+  const savedBasic = (rotate?.auth as (McpAuthConfig & { encode?: unknown }) | null | undefined)?.encode === 'basic-user';
   /**
    * A pasted secret VALUE (§7: "Paste a command, URL or OpenAPI URL and a secret"). It STAYS in
    * this form and rides the preview body (`secret`, wicked-crew#719): crew probes with it and
@@ -432,7 +531,24 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
    * together. It used to be written by `PUT /mcp/servers/:name/secret` BEFORE the preview — which
    * is what left a keychain entry with no server whenever the save never happened.
    */
-  const [authValue, setAuthValue] = useState('');
+  /**
+   * Whether a secret VALUE is typed. The value itself lives only in the input node (`secretInput`), never in React
+   * state: a controlled input copies its value into the `value` ATTRIBUTE, where any DOM read finds it (the reason
+   * `sources/SecretField.tsx` is uncontrolled). It is read once, at the send of the preview that stages it.
+   */
+  const [hasValue, setHasValue] = useState(false);
+  const secretInput = useRef<HTMLInputElement | null>(null);
+  /** The node lets go of the value when it leaves the page (the form closed, or saved). */
+  const secretRef = useCallback((node: HTMLInputElement | null) => {
+    if (node === null && secretInput.current !== null) secretInput.current.value = '';
+    secretInput.current = node;
+  }, []);
+  /**
+   * The form's generation: every edit (a field, the secret, the consent switch), and the form closing, moves it on.
+   * A preview's answer, and a save waiting on its re-read, act only for the generation they started in.
+   */
+  const gen = useRef(0);
+  useEffect(() => () => { gen.current += 1; }, []);
   const [replaceOk, setReplaceOk] = useState(false);
   /** The preview, bound to the exact request it answered (`key`): only shown and saved while the
    *  form still says the same thing, so a late answer to an older request can never be saved. */
@@ -442,17 +558,24 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
 
   const nameOk = /^[a-z0-9_-]{1,63}$/.test(name);
   /** A pasted secret for a name already registered overwrites THAT server's live credential. */
-  const replacesLiveSecret = authValue !== '' && saved.includes(name);
-  const ready = nameOk && target.trim() !== '' && (kind !== 'rest' || openapiUrl.trim() !== '')
+  const replacesLiveSecret = hasValue && saved.includes(name);
+  /** (studio#1525, coord 2026-11-29) Choosing Replace secret… or Add a secret… from the server's own menu IS the consent:
+   *  the rotate form shows the consent sentence word for word but asks for no switch. Add existing over a saved name
+   *  still asks for it, since there the overwrite can be an accident of the name typed. */
+  const consented = rotate !== null || replaceOk;
+  const ready = rotate !== null
+    // Rotating: the value, and where it goes when the server had none.
+    ? hasValue && (replacing || authEnv.trim() !== '')
+    : nameOk && target.trim() !== '' && (kind !== 'rest' || openapiUrl.trim() !== '')
     && settings.error === undefined
     // A pasted value decides the reference (crew answers it), so a half-typed reference must not
     // block the secret that replaces it (codex review round 6 on #387).
-    && (authValue !== '' || authRef.trim() === '' || /^(env|keychain):/.test(authRef.trim()))
+    && (hasValue || authRef.trim() === '' || /^(env|keychain):/.test(authRef.trim()))
     && (!replacesLiveSecret || replaceOk);
 
   /** (crew#719) The keychain entry a pasted value goes into: this server's own. Studio names it up
    *  front — it is derivable — instead of learning it from a pre-write it no longer makes. */
-  const impliedRef = (): string => (authValue !== '' ? `keychain:wicked-mcp/${name}` : authRef.trim());
+  const impliedRef = (): string => (hasValue ? keychainRef(rotate !== null ? ownAccountOf(rotate as McpServer & { keychainAccount?: string }) : name) : authRef.trim());
 
   /** The request for one secret reference — the state's, or the one a pasted value implies. */
   const bodyWith = (ref: string, confirmation = confirmed) => {
@@ -462,6 +585,9 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
     const scheme = kind !== 'mcp-stdio' && authPrefix.trim() !== '' ? { prefix: schemePrefix(authPrefix) } : {};
     const encoded = basicOffered && authBasic ? { encode: 'basic-user' as const } : {};
     const auth = ref === '' ? null : { ref, ...into, ...scheme, ...encoded };
+    // (studio#1525) The saved server, with the secret it keeps (Replace: its auth as saved, `encode` included) or the
+    // one this form gives it (Add). Nothing else changes: its confirmed ranges stay exactly as saved (no address ticks).
+    if (rotate !== null) return savedServerBody(rotate, replacing ? rotate.auth : auth);
     if (kind === 'mcp-stdio') return { name, kind, command: parts[0] ?? '', args: parts.slice(1), auth,
       ...(settings.env !== undefined ? { env: settings.env } : {}) };
     const address = confirmation !== null && confirmation.forTarget === forTarget && confirmation.ranges.length > 0
@@ -477,13 +603,9 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
   /** The LIVE form key, readable after an await (the closure's copy is the one it started with). */
   const formKeyRef = useRef(formKey);
   formKeyRef.current = formKey;
-  /** The LIVE secret value. It is deliberately NOT in `formKey`: the key identifies the server
-   *  being asked about, and a late answer must not be shown for another one. */
-  const authValueRef = useRef(authValue);
-  authValueRef.current = authValue;
   const preview = held !== null && held.key === formKey ? held.preview : null;
-  /** Any edit drops the held preview AND the last failure: neither speaks for the form now. */
-  const setPreview = (p: null): void => { setHeld(p); setError(null); };
+  /** Any edit drops the held preview AND the last failure, and moves the generation on: none speaks for the form now. */
+  const setPreview = (p: null): void => { gen.current += 1; setHeld(p); setError(null); };
 
   const doPreview = async (confirmation = confirmed): Promise<void> => {
     if (!ready) return;
@@ -500,9 +622,11 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
     // no longer re-points `asked` half way through — and the two-step it replaces is exactly what
     // could leave a keychain entry with no server.
     const asked = JSON.stringify(body(confirmation));
-    const askedValue = authValue;
+    // The value is read from the field at the send, and only here. An edit to it moves the generation on.
+    const askedValue = secretInput.current?.value ?? '';
+    const askedGen = gen.current;
     const stillMine = (): boolean =>
-      seq === previewSeq.current && formKeyRef.current === asked && authValueRef.current === askedValue;
+      seq === previewSeq.current && formKeyRef.current === asked && gen.current === askedGen;
     try {
       const answer = await mcpApi.preview({
         ...(JSON.parse(asked) as ReturnType<typeof body>),
@@ -520,7 +644,8 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
       // already lengthened, or on another server entirely.
       if (!stillMine()) return;
       // (crew#1294) Every address still to confirm, from the refusal's structured fields.
-      const us = kind !== 'mcp-stdio' && e instanceof ApiError
+      // (studio#1525) A rotate offers no address ticks: confirming a range would change the server's settings.
+      const us = rotate === null && kind !== 'mcp-stdio' && e instanceof ApiError
         && typeof e.body === 'object' && e.body !== null && 'code' in e.body && e.body.code === 'address_unconfirmed'
         ? unconfirmedAddresses(e.body) : [];
       if (us.length > 0) {
@@ -545,13 +670,49 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
   };
 
   const doSave = async (): Promise<void> => {
-    if (preview === null) return;
+    if (preview === null || (replacesLiveSecret && !consented)) return;
     setBusy(true);
     setError(null);
+    const savingGen = gen.current;
     try {
-      const saved = await mcpApi.save(preview.previewHash);
-      onSaved(saved.name);
+      if (rotate !== null) {
+        // (studio#1525) A preview pins the request it answered, the saved fields included. If the server was saved
+        // again since this form opened, saving would write its old fields back: read it now, and save only while it is
+        // still the server this form was opened on.
+        const now = (await mcpApi.servers()).servers.find((x) => x.name === rotate.name) ?? null;
+        // An edit, a withdrawn consent or Cancel during the read: this save no longer speaks for the form.
+        if (gen.current !== savingGen) { setBusy(false); return; }
+        if (now === null || savedServerPrint(now) !== savedServerPrint(rotate)) {
+          setHeld(null);
+          setBusy(false);
+          onStale?.();
+          return;
+        }
+      }
+      onSaving?.(true);
+      let saved: McpServer;
+      try { saved = await mcpApi.save(preview.previewHash); } finally { onSaving?.(false); }
+      const current = gen.current === savingGen;
+      // Still on the page after an edit: it is a form again, not a save in progress.
+      if (!current) setBusy(false);
+      onSaved(saved.name, current);
     } catch (e) {
+      // (crew#2047) Crew refuses a save whose server was saved again, added or removed since the preview: 409
+      // `server_changed`. A rotate says so as its own re-read does; nothing was written.
+      if (rotate !== null && e instanceof ApiError && e.status === 409 && (e.body as { code?: unknown } | undefined)?.code === 'server_changed') {
+        setHeld(null);
+        setBusy(false);
+        onStale?.();
+        return;
+      }
+      // A save with no answer (the connection dropped, or it timed out) may or may not have landed: say so, and let the
+      // page re-read what the registry holds now.
+      if (rotate !== null && (!(e instanceof ApiError) || e.status === 504)) {
+        setHeld(null);
+        setBusy(false);
+        onStale?.('unknown');
+        return;
+      }
       setError(msg(e));
       setBusy(false);
     }
@@ -562,12 +723,19 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
   return (
     <section data-testid="mcp-add-panel" className="wk-card wk-pg-mcp-form flex flex-col gap-2" >
       <div className="flex items-center gap-2">
-        <SectionTitle>{kind === 'rest' ? 'Wrap a REST API' : 'Add an existing MCP server'}</SectionTitle>
+        <SectionTitle>{rotate !== null ? (replacing ? `Replace the secret for ${name}` : `Add a secret to ${name}`) : kind === 'rest' ? 'Wrap a REST API' : 'Add an existing MCP server'}</SectionTitle>
         <button type="button" data-testid="mcp-add-cancel" onClick={onClose} className="wk-btn wk-btn--quiet" >Cancel</button>
       </div>
-      <p className="" style={{ color: 'var(--ink-muted)' }}>
-        Preview the tools and their access settings, then save to register the server.
-      </p>
+      {rotate !== null ? (
+        <p data-testid="mcp-rotate-intro" className="" style={{ color: 'var(--ink-muted)' }}>
+          Everything else stays as saved. Preview probes the server with the new value and writes nothing. Save writes the value and keeps the server, its tools and their settings while their schemas are unchanged; the preview lists any tool that changed.
+        </p>
+      ) : (
+        <p className="" style={{ color: 'var(--ink-muted)' }}>
+          Preview the tools and their access settings, then save to register the server.
+        </p>
+      )}
+      {rotate === null && (<>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1" style={{ color: 'var(--ink-muted)' }}>
           Name
@@ -615,43 +783,57 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
           Each operation becomes a tool: GET reads, POST writes, PUT, PATCH and DELETE are destructive. A call sends only the arguments its operation declares, and only to the base URL; a request or redirect that would leave it is refused and recorded.
         </p>
       )}
+      </>)}
       <div className="flex flex-wrap items-end gap-2">
+        {rotate === null && (
+          <label className="flex flex-col gap-1" style={{ color: 'var(--ink-muted)' }}>
+            Secret reference (optional)
+            <input data-testid="mcp-add-auth-ref" value={authRef} onChange={(e) => { setAuthRef(e.target.value); setPreview(null); }} placeholder="env:JIRA_TOKEN" spellCheck={false} className={`${input} w-48`}  />
+          </label>
+        )}
         <label className="flex flex-col gap-1" style={{ color: 'var(--ink-muted)' }}>
-          Secret reference (optional)
-          <input data-testid="mcp-add-auth-ref" value={authRef} onChange={(e) => { setAuthRef(e.target.value); setPreview(null); }} placeholder="env:JIRA_TOKEN" spellCheck={false} className={`${input} w-48`}  />
-        </label>
-        <label className="flex flex-col gap-1" style={{ color: 'var(--ink-muted)' }}>
-          Secret value (optional)
+          {rotate !== null ? 'New secret value' : 'Secret value (optional)'}
           <input
             data-testid="mcp-add-auth-value"
             type="password"
             autoComplete="off"
-            value={authValue}
-            onChange={(e) => { setAuthValue(e.target.value); setReplaceOk(false); setPreview(null); }}
+            ref={secretRef}
+            onChange={(e) => { setHasValue(e.target.value !== ''); setReplaceOk(false); setPreview(null); }}
             placeholder="paste it once"
             spellCheck={false}
             className={`${input} w-44`}
 
           />
         </label>
+        {replacing && rotate?.auth != null && (
+          // Where the saved secret goes, as saved: the new value takes its place there.
+          <p data-testid="mcp-rotate-into" className="" style={{ color: 'var(--ink-dim)' }}>
+            {/* A saved user:token encoding (crew#2011) stays as saved, and the line says so. */}
+            {rotate.auth.env !== undefined
+              ? <>Sent in env var <code className="wk-src-mono">{rotate.auth.env}</code>{savedBasic && <> as <code className="wk-src-mono">base64(crew:&lt;the secret&gt;)</code></>}</>
+              : <>Sent as <code className="wk-src-mono">{rotate.auth.header ?? ''}: {rotate.auth.prefix ?? ''}{savedBasic ? 'base64(crew:<the secret>)' : '<the secret>'}</code></>}
+          </p>
+        )}
+        {!replacing && (
         <label className="flex flex-col gap-1" style={{ color: 'var(--ink-muted)' }}>
           {kind === 'mcp-stdio' ? 'Injected as env var' : 'Injected as header'}
           <input data-testid="mcp-add-auth-into" value={authEnv} onChange={(e) => { setAuthEnv(e.target.value); setPreview(null); }} placeholder={kind === 'mcp-stdio' ? 'JIRA_TOKEN' : 'Authorization'} spellCheck={false} className={`${input} w-40`}  />
         </label>
-        {kind !== 'mcp-stdio' && (
+        )}
+        {!replacing && kind !== 'mcp-stdio' && (
           <label className="flex flex-col gap-1" style={{ color: 'var(--ink-muted)' }}>
             Behind scheme
             <input data-testid="mcp-add-auth-prefix" value={authPrefix} onChange={(e) => { setAuthPrefix(e.target.value); setPreview(null); }} placeholder="Bearer" spellCheck={false} className={`${input} w-28`}  />
           </label>
         )}
-        {authEnv.trim() !== '' && (kind !== 'mcp-stdio' || (basicOffered && authBasic)) && (
+        {!replacing && authEnv.trim() !== '' && (kind !== 'mcp-stdio' || (basicOffered && authBasic)) && (
           // The header as it will be sent, spacing included — a trailing space is invisible in
           // the box, and `Bearertoken` 401s exactly like no header at all.
           <p data-testid="mcp-add-auth-shape" className="" style={{ color: 'var(--ink-dim)' }}>
             {kind === 'mcp-stdio' ? `${authEnv.trim()}=` : `${authEnv.trim()}: ${schemePrefix(authPrefix)}`}{basicOffered && authBasic ? 'base64(crew:<the secret>)' : '<the secret>'}
           </p>
         )}
-        {basicOffered && (
+        {!replacing && basicOffered && (
           // Its own line: the hint under it would otherwise sit beside the shape line and read as one sentence.
           <div className="basis-full">
             <Switch data-testid="mcp-add-auth-basic" label="Send as user:token" checked={authBasic}
@@ -671,12 +853,20 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
         // true of the pre-write ordering crew#719 removed. Saving is now the one write, and the
         // effect on a LIVE server is the same either way: its next call uses the new value.
         <div data-testid="mcp-add-replace-secret" className="flex flex-wrap items-start gap-2" style={{ color: 'var(--status-gate)' }}>
-          <Switch data-testid="mcp-add-replace-secret-ok" label="Replace the saved secret" checked={replaceOk} onChange={setReplaceOk} />
+          {rotate === null && <Switch data-testid="mcp-add-replace-secret-ok" label="Replace the saved secret" checked={replaceOk} onChange={(on) => { setReplaceOk(on); setPreview(null); }} />}
+          {rotate !== null && !replacing ? (
+            // (studio#1525) Add a secret: there is no saved value to lose, but the live server changes all the same.
+            <span>
+              {name} has no saved secret. Saving gives it this one — its next call, and any run in flight, uses it.
+              Previewing only probes with it; nothing is written until you save.
+            </span>
+          ) : (
           <span>
             {name} is already registered. Saving writes this secret over the one {name} uses now — its
             next call, and any run in flight, uses the new value. The old value cannot be recovered.
             Previewing only probes with it; nothing is written until you save.
           </span>
+          )}
         </div>
       )}
       {kind !== 'mcp-stdio' && asksNow.map((a) => (
@@ -698,6 +888,7 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
             {preview.tools.length} tool{preview.tools.length === 1 ? '' : 's'}
             {preview.diff !== null && ` · replaces the saved ${name}: ${preview.diff.added.length} added, ${preview.diff.changed.length} changed, ${preview.diff.removed.length} removed`}
           </p>
+          {preview.diff !== null && <DiffNames diff={preview.diff} />}
           {preview.envNames !== undefined && preview.envNames.length > 0 && (
             <>
               <p style={{ color: 'var(--ink-muted)' }}>It starts with these settings, which you approve by saving:</p>
@@ -723,7 +914,7 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved }: {
             </div>
           )}
           <div className="flex items-center gap-2">
-            <button type="button" data-testid="mcp-add-save" disabled={busy} onClick={() => void doSave()} className="wk-btn wk-btn--primary" >
+            <button type="button" data-testid="mcp-add-save" disabled={busy || (replacesLiveSecret && !consented)} onClick={() => void doSave()} className="wk-btn wk-btn--primary" >
               {busy ? 'Saving…' : `Save ${preview.tools.length} tool${preview.tools.length === 1 ? '' : 's'}`}
             </button>
             <span className="" style={{ color: 'var(--ink-dim)' }}>
@@ -762,8 +953,19 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
   const [state, setState] = useState<Load>({ kind: 'loading' });
   const [mode, setMode] = useState<McpRunMode>('balanced');
   const [adding, setAdding] = useState(false);
+  /** (studio#1525) The saved server whose secret the form is replacing (or adding): its name, and what was offered. */
+  const [rotating, setRotating] = useState<{ name: string; action: 'replace' | 'add' } | null>(null);
+  /** The secret form open NOW, for a save that lands after its own form moved on (its callback is that form's). */
+  const rotatingNow = useRef(rotating);
+  rotatingNow.current = rotating;
+  /** The servers with a rotate save in flight: a re-read never closes (or re-keys) their form until it settles. */
+  const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
+  /** The server the rotate form was last shown for: what it keeps showing while its save is in flight. */
+  const shownRotate = useRef<McpServer | null>(null);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  /** `said`: the text is the page's own sentence (not crew's words), so the banner shows it rather than folding it into
+   *  Technical details. */
+  const [note, setNote] = useState<{ ok: boolean; text: string; said?: true } | null>(null);
   const deepLinked = readMcpServerDeepLink(search);
   const view: McpView = readMcpView(search);
   const [usageFilter, setUsageFilter] = useState<McpUsageFilter>(DEFAULT_USAGE_FILTER);
@@ -803,6 +1005,17 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
     if (deepLinked !== null) setOpenServers((cur) => new Set([...cur, deepLinked]));
   }, [deepLinked]);
 
+  // (studio#1525) A server removed, or no longer offering the secret action it was opened for (another save made its
+  // secret an env: reference, say), closes its rotate form: the form never turns into another one under the person.
+  const rotatingGone = rotating !== null && state.kind === 'loaded' && !saving.has(rotating.name)
+    && (() => { const s = state.servers.servers.find((x) => x.name === rotating.name); return s === undefined || secretAction(s) !== rotating.action; })();
+  useEffect(() => {
+    if (!rotatingGone || rotating === null) return;
+    setRotating(null);
+    // It knows only that the server changed: it says nothing about any save.
+    setNote({ ok: false, text: `${rotating.name} changed, so its secret form closed.`, said: true });
+  }, [rotatingGone, rotating]);
+
   const onAct = useCallback((label: string, fn: () => Promise<unknown>): void => {
     setBusy(true);
     setNote(null);
@@ -826,7 +1039,7 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
           {/* Steering opens the Policies list on its MCP choice: the rules that govern MCP calls. */}
           <a className="wk-btn wk-btn--secondary" href={policiesPath(null, true)} onClick={(e) => { e.preventDefault(); navigate(policiesPath(null, true)); }} data-testid="mcp-steering-link">Steering</a>
           <a className="wk-btn wk-btn--secondary" href={mcpInspectPath()} onClick={(e) => { e.preventDefault(); navigate(mcpInspectPath()); }} data-testid="mcp-inspector-link">Inspector</a>
-          {view === 'servers' && loaded !== null && !adding && <button type="button" data-testid="mcp-add-open" onClick={() => setAdding(true)} className="wk-btn wk-btn--primary">Add existing server</button>}
+          {view === 'servers' && loaded !== null && !adding && rotating === null && <button type="button" data-testid="mcp-add-open" onClick={() => setAdding(true)} className="wk-btn wk-btn--primary">Add existing server</button>}
           <button type="button" className="wk-btn wk-btn--secondary" onClick={() => { void load(); setUsageRefresh((n) => n + 1); void listEditors().catch(() => undefined); }}>Refresh</button>
         </>}>
         {view === 'servers' && <div className="wk-pg-mcp-mode">
@@ -848,7 +1061,7 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
 
         {view === 'servers' && note !== null && (note.ok || state.kind !== 'failed') && (
           <div data-testid="mcp-note" data-ok={note.ok}>
-            {note.ok ? <p>{note.text}</p> : <StateBanner kind={readErrorKind(note.text)} what="the change" error={note.text} onRetry={() => { setNote(null); void load(); }} />}
+            {note.ok ? <p>{note.text}</p> : <StateBanner kind={readErrorKind(note.text)} what="the change" error={note.text} said={note.said === true ? note.text : null} onRetry={() => { setNote(null); void load(); }} />}
           </div>
         )}
 
@@ -866,6 +1079,55 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
             }}
           />
         )}
+
+        {view === 'servers' && loaded !== null && rotating !== null && (() => {
+          // While its save is in flight the form stays as it was shown; a re-read meanwhile is judged once it settles.
+          const s = saving.has(rotating.name) && shownRotate.current?.name === rotating.name
+            ? shownRotate.current
+            : loaded.servers.servers.find((x) => x.name === rotating.name);
+          // Gone, or no longer offering what was opened: the effect above closes the form.
+          if (s === undefined || secretAction(s) !== rotating.action) return null;
+          shownRotate.current = s;
+          const replacing = rotating.action === 'replace';
+          return (
+            <AddServerPanel
+              // The form is the saved server's: when another save changes it, the form opens fresh on the new one.
+              key={savedServerPrint(s)}
+              rotate={s}
+              mode={mode}
+              navigate={navigate}
+              saved={loaded.servers.servers.map((sv) => sv.name)}
+              onClose={() => setRotating(null)}
+              onSaving={(on) => setSaving((cur) => {
+                const next = new Set(cur);
+                if (on) next.add(s.name); else next.delete(s.name);
+                return next;
+              })}
+              onStale={(why) => {
+                if (why === 'unknown') {
+                  // The form's preview may be spent: close it, and show the registry as it is now.
+                  setRotating((cur) => (cur !== null && cur.name === s.name ? null : cur));
+                  setNote({ ok: false, text: rotateUnknownMessage(s.name), said: true });
+                } else {
+                  setNote({ ok: false, text: rotateStaleMessage(s.name), said: true });
+                }
+                void load();
+              }}
+              onSaved={(name, current) => {
+                // A save that finished after its form moved on records what it wrote, and leaves the form that is
+                // open now (a newer one, or this one after an edit) as it is. Except an Add form for the server this
+                // save just gave a secret: it no longer has none, so that form is closed here, under the success note,
+                // rather than by the drift check, which would say nothing was saved.
+                const open = rotatingNow.current;
+                const addGone = !current && open !== null && open.name === name && open.action === 'add';
+                if (current || addGone) setRotating(null);
+                const wrote = replacing ? `Replaced the secret for ${name}. Its next call uses the new value.` : `Added a secret to ${name}.`;
+                setNote({ ok: true, text: addGone ? `${wrote} The form you were in closed without using what it held: ${name} has a secret now, so change it with Replace secret….` : wrote });
+                void load();
+              }}
+            />
+          );
+        })()}
 
         {view === 'servers' && loaded !== null && (
           <>
@@ -906,6 +1168,12 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
                     onReread={() => { void load(); }}
                     navigate={navigate}
                     inspectable={inspectorInstalled !== false}
+                    onSecret={(sv) => {
+                      const action = secretAction(sv);
+                      if (action === null) return;
+                      setAdding(false);
+                      setRotating({ name: sv.name, action });
+                    }}
                   />
                 ))}
               </ul>

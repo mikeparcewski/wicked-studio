@@ -11859,6 +11859,18 @@
       ]
     },
     {
+      "testId": "mcp-add-diff",
+      "files": [
+        "src/components/McpToolsPage.tsx"
+      ]
+    },
+    {
+      "testId": "mcp-add-diff-line",
+      "files": [
+        "src/components/McpToolsPage.tsx"
+      ]
+    },
+    {
       "testId": "mcp-add-env",
       "files": [
         "src/components/McpToolsPage.tsx"
@@ -12334,6 +12346,18 @@
     },
     {
       "testId": "mcp-policy-matrix",
+      "files": [
+        "src/components/McpToolsPage.tsx"
+      ]
+    },
+    {
+      "testId": "mcp-rotate-into",
+      "files": [
+        "src/components/McpToolsPage.tsx"
+      ]
+    },
+    {
+      "testId": "mcp-rotate-intro",
       "files": [
         "src/components/McpToolsPage.tsx"
       ]
