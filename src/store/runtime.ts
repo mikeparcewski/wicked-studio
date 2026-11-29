@@ -129,13 +129,6 @@ function summarize(event: CoreEvent): string {
   }
 }
 
-/**
- * The streamed text a frame carries, or null when it is not an output delta.
- * `unitOutputDelta` is the delta-relay spelling (shared contract 0.5.1, `text`);
- * `cliOutputDelta` is the legacy spelling (`chunk`). Identical append semantics,
- * one shared buffer, so every consumer reads the same text whichever frame the
- * daemon emits — live (`ingest`) or replayed (`hydrateOutputs`).
- */
 /** wicked-studio#1522: a live frame's relay time, stamped by the daemon (wicked-crew#2031) on the same clock as
  *  `/system`'s `lastEventAt`. Read through a narrow type: the published wire contract this build pins may predate it. */
 export function relayAtOf(event: unknown): number | undefined {
@@ -149,12 +142,34 @@ const relayField = (event: CoreEvent): { relayAt?: number } => {
   return relayAt === undefined ? {} : { relayAt };
 };
 
+/**
+ * wicked-crew#2057: core sends each chunk of a seat's output twice and crew relays both, the raw copy first:
+ * `cliOutputDelta` (`chunk`, as it comes in) and `unitOutputDelta` (`text`, after core's per-unit throttle, which holds
+ * a chunk until the next one past its 500 ms window, or the fold; the durable log keeps only this one). One rule per
+ * concern:
+ *  - LIVENESS (`deltaAt`, `deltaOrd`, `deltaRelayAt`, the reconnect reading) reads only `unitOutputDelta`
+ *    ({@link deltaTextOf});
+ *  - DISPLAY (`outputs`) shows the raw text at once: a raw chunk is shown on arrival and held in `rawPending` until a
+ *    `unitOutputDelta` releases it ({@link releaseText}). A release whose text the pending raw copy already shows is
+ *    consumed, not shown again; any other release (a replayed one, one whose raw copy this page joined too late to
+ *    see, or a run with no raw copy) replaces the pending raw text with its own.
+ */
 function deltaTextOf(event: CoreEvent): string | null {
-  return event.type === 'unitOutputDelta' && typeof event.text === 'string'
-    ? event.text
-    : event.type === 'cliOutputDelta' && typeof event.chunk === 'string'
-      ? event.chunk
-      : null;
+  return event.type === 'unitOutputDelta' && typeof event.text === 'string' ? event.text : null;
+}
+
+/** The raw copy's text (`cliOutputDelta.chunk`), or null. */
+function rawTextOf(event: CoreEvent): string | null {
+  return event.type === 'cliOutputDelta' && typeof event.chunk === 'string' ? event.chunk : null;
+}
+
+const capOutput = (text: string): string => (text.length > OUTPUT_CAP ? text.slice(text.length - OUTPUT_CAP) : text);
+
+/** A `unitOutputDelta` releases `text` into a buffer that shows `shown`, of which `pending` (its tail) is raw text no
+ *  release has covered yet: the new buffer and pending text. */
+function releaseText(shown: string, pending: string, text: string): { shown: string; pending: string } {
+  if (pending.length > 0 && pending.startsWith(text)) return { shown, pending: pending.slice(text.length) };
+  return { shown: capOutput(shown.slice(0, Math.max(0, shown.length - pending.length)) + text), pending: '' };
 }
 
 /** One structured assumption parsed from a unit's output (assumptionRecorded). */
@@ -281,6 +296,9 @@ interface RuntimeStore {
    * transition win over the delta buffer only when it is the newer of the two.
    */
   deltaSeq: Record<string, number>;
+  /** wicked-crew#2057: per `<run>:u<ord>`, the raw text (`cliOutputDelta`) shown at the end of `outputs` that no
+   *  `unitOutputDelta` has released yet (core's throttle holds it until the next chunk or the fold). */
+  rawPending: Record<string, string>;
   /**
    * (J4 0.16.6) When the newest output delta of a run arrived (unix ms): a live frame's arrival time, or a replayed
    * delta's `ts`. Deltas are not logged, so this is the silence detector's clock for a helper that streams output
@@ -333,6 +351,7 @@ interface RuntimeStore {
 export const useRuntimeStore = create<RuntimeStore>((set) => ({
   outputs: {},
   deltaSeq: {},
+  rawPending: {},
   deltaAt: {},
   deltaOrd: {},
   reconnectOpen: {},
@@ -358,6 +377,22 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
     // Frames with no run scope (heartbeat, repoRegistered, terminal*) aren't run-owned.
     if (session === undefined) return;
 
+    // wicked-crew#2057: the raw copy of a seat's output shows at once; it moves no clock, leaves the reconnect reading
+    // alone and is not logged (its `unitOutputDelta` is what liveness reads).
+    if (event.type === 'cliOutputDelta') {
+      const raw = rawTextOf(event);
+      if (raw === null || raw === '' || typeof event.ord !== 'number') return;
+      const key = outputKey(session, event.ord);
+      set((s) => ({
+        seq: s.seq + 1,
+        outputs: { ...s.outputs, [key]: capOutput((s.outputs[key] ?? '') + raw) },
+        rawPending: { ...s.rawPending, [key]: (s.rawPending[key] ?? '') + raw },
+        // The board's headline orders shown text against structured frames (`deltaSeq` above).
+        deltaSeq: { ...s.deltaSeq, [session]: s.seq + 1 },
+      }));
+      return;
+    }
+
     // wicked-crew#2007: as in crew's watchdog, a frame that is neither a heartbeat nor an output delta (a dispatch, a
     // reassignment) ends the run's open reconnect text, so the next seat's first reconnect line still reads as one.
     if ((deltaTextOf(event) === null || typeof event.ord !== 'number') && !isHeartbeatFrame(event)) {
@@ -377,9 +412,7 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       const deltaText = deltaTextOf(event);
       if (deltaText !== null && typeof event.ord === 'number') {
         const key = outputKey(session, event.ord);
-        const prev = s.outputs[key] ?? '';
-        let combined = prev + deltaText;
-        if (combined.length > OUTPUT_CAP) combined = combined.slice(combined.length - OUTPUT_CAP);
+        const released = releaseText(s.outputs[key] ?? '', s.rawPending[key] ?? '', deltaText);
         // wicked-crew#2007: a seat's reconnect line shows, but is not output: no clock moves on it.
         const noise = event.type === 'unitOutputDelta' ? readReconnectNoise(deltaText, s.reconnectOpen[session]) : null;
         const reconnectOpen = { ...s.reconnectOpen };
@@ -389,7 +422,8 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
         const relayAt = noise === null ? relayAtOf(event) : undefined;
         return {
           seq,
-          outputs: { ...s.outputs, [key]: combined },
+          outputs: { ...s.outputs, [key]: released.shown },
+          rawPending: { ...s.rawPending, [key]: released.pending },
           deltaSeq: { ...s.deltaSeq, [session]: seq },
           reconnectOpen,
           ...(noise !== null ? {} : { deltaAt: { ...s.deltaAt, [session]: Date.now() }, deltaOrd: { ...s.deltaOrd, [session]: event.ord } }),
@@ -574,7 +608,9 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
         if (deltaText === null || typeof event.ord !== 'number') continue;
         if (typeof event.ts === 'number' && event.ts > newest && !noise.has(event)) { newest = event.ts; newestOrd = event.ord; }
         const key = outputKey(session, event.ord);
-        if (s.outputs[key] !== undefined) continue; // live buffer already started
+        // A buffer a live release already started is never touched; one that shows only raw text no release has
+        // covered yet (wicked-crew#2057) takes the replay before that text.
+        if ((s.outputs[key] ?? '').length > (s.rawPending[key] ?? '').length) continue;
         let combined = (folded[key] ?? '') + deltaText;
         if (combined.length > OUTPUT_CAP) combined = combined.slice(combined.length - OUTPUT_CAP);
         folded[key] = combined;
@@ -584,8 +620,13 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       if (Object.keys(folded).length === 0) {
         return Object.keys(deltaAt).length === 0 && Object.keys(reconnectOpen).length === 0 ? s : { ...deltaAt, ...reconnectOpen };
       }
-      // Spread order matters: existing (live) buffers win over the replayed fold.
-      return { outputs: { ...folded, ...s.outputs }, ...deltaAt, ...reconnectOpen };
+      // Existing (live) buffers win over the replayed fold; raw text no release has covered yet follows it.
+      const outputs = { ...folded, ...s.outputs };
+      for (const [key, text] of Object.entries(folded)) {
+        const pending = s.rawPending[key] ?? '';
+        if ((s.outputs[key] ?? '').length <= pending.length) outputs[key] = capOutput(text + pending);
+      }
+      return { outputs, ...deltaAt, ...reconnectOpen };
     }),
 
   clear: (session) =>
@@ -612,6 +653,10 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       delete logs[session];
       const deltaSeq = { ...s.deltaSeq };
       delete deltaSeq[session];
+      const rawPending = { ...s.rawPending };
+      for (const key of Object.keys(rawPending)) {
+        if (key.startsWith(`${session}:u`)) delete rawPending[key];
+      }
       const deltaAt = { ...s.deltaAt };
       delete deltaAt[session];
       const deltaOrd = { ...s.deltaOrd };
@@ -620,6 +665,6 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       delete reconnectOpen[session];
       const deltaRelayAt = { ...s.deltaRelayAt };
       delete deltaRelayAt[session];
-      return { outputs, deltaSeq, deltaAt, deltaOrd, reconnectOpen, deltaRelayAt, councilStatus, assumptions, executorTypes, terminalIds, logs };
+      return { outputs, deltaSeq, rawPending, deltaAt, deltaOrd, reconnectOpen, deltaRelayAt, councilStatus, assumptions, executorTypes, terminalIds, logs };
     }),
 }));

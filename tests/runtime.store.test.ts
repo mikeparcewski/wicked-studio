@@ -5,7 +5,7 @@ import type { CoreEvent } from '../src/api/types.js';
 const reset = (): void =>
   useRuntimeStore.setState({
     outputs: {}, logs: {}, executorTypes: {}, terminalIds: {}, councilStatus: {},
-    deltaSeq: {}, docActivity: {}, seq: 0,
+    deltaSeq: {}, rawPending: {}, docActivity: {}, seq: 0,
   });
 const delta = (session: string, ord: number, chunk: string): CoreEvent =>
   ({ type: 'cliOutputDelta', session, ord, chunk } as CoreEvent);
@@ -93,7 +93,9 @@ describe('runtime store (§11.4 — live output + per-run event log)', () => {
     const relay = (session: string, ord: number, text: string): CoreEvent =>
       ({ type: 'unitOutputDelta', session, ord, attempt: 0, text } as CoreEvent);
 
-    it('folds persisted deltas (both spellings) into the per-(run, unit) buffers', () => {
+    // The replay reads unitOutputDelta only: core's event log never keeps a cliOutputDelta (src/event_log.rs:244), so
+    // one there is not folded (wicked-crew#2057).
+    it('folds persisted deltas into the per-(run, unit) buffers, unitOutputDelta only', () => {
       useRuntimeStore.getState().hydrateOutputs('run-1', [
         relay('run-1', 1, 'hello '),
         { type: 'unitDone', session: 'run-1', ord: 1 } as CoreEvent,
@@ -101,7 +103,7 @@ describe('runtime store (§11.4 — live output + per-run event log)', () => {
         delta('run-1', 2, '!'),
       ]);
       expect(useRuntimeStore.getState().outputs[outputKey('run-1', 1)]).toBe('hello ');
-      expect(useRuntimeStore.getState().outputs[outputKey('run-1', 2)]).toBe('world!');
+      expect(useRuntimeStore.getState().outputs[outputKey('run-1', 2)]).toBe('world');
     });
 
     it('never touches a buffer a live frame already started (no double-count, live wins)', () => {
