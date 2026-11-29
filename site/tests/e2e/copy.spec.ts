@@ -133,7 +133,7 @@ test.describe('the reviewed messaging', () => {
     const news = page.locator('.new');
     await expect(news.getByRole('tab')).toHaveCount(8);
     await expect(news.getByRole('tabpanel', { includeHidden: true })).toHaveCount(8);
-    await expect(news.getByRole('heading', { level: 2 })).toHaveText('What’s new in 0.16');
+    await expect(news.getByRole('heading', { level: 2 })).toHaveText('What’s new in 0.19');
     // nothing is labelled by a future release (operator rule, 2026-11-05)
     await expect(news.locator('.soon')).toHaveCount(0);
     expect((await page.content()).toLowerCase()).not.toContain('coming soon');
@@ -172,39 +172,40 @@ test.describe('the reviewed messaging', () => {
     for (const t of await from.allTextContents()) expect(t).toMatch(/^Suggested by Learn, from your /);
   });
 
-  test("what's new in 0.16 states each item's scope plainly", async ({ page }) => {
+  test("what's new in 0.19 states each item's scope plainly", async ({ page }) => {
     await page.goto('/');
     const panel = (name: string) => page.locator('.new').getByRole('tabpanel', { name, includeHidden: true });
-    // documents: Respond and Rework, and the fidelity check that a failed draft never skips
-    await expect(panel('Documents in a job')).toContainText('Respond answers an RFP, RFI or questionnaire from them');
-    await expect(panel('Documents in a job')).toContainText('a failed check never lands silently');
-    await expect(panel('Documents in a job')).toContainText('A PDF with no readable text (a scan) is set aside, with the reason.');
-    // the pick narrows what agents read; it never widens a source's switch
-    await expect(panel('Sources you pick')).toContainText('Its agents query only the sources you picked; your repository keeps its usual access.');
-    await expect(panel('Sources you pick')).toContainText('A source whose “Agents can query” switch is off cannot be picked, and the job says so.');
-    // review-change is judged off the authors' seats and posts nothing
-    await expect(panel('Review a change')).toContainText('judged by agents that wrote none of the change');
-    await expect(panel('Review a change')).toContainText('Nothing is posted to the pull request.');
-    // publish builds an image on this machine; the embed is only for a public app with no actions
-    await expect(panel('Publish an app')).toContainText('signed-in viewers by default');
-    await expect(panel('Publish an app')).toContainText('for a public app (every query public, no actions), an embed snippet');
-    // phase plugins observe a job's events; they never add a step (intercept hooks are not in this release)
-    await expect(panel('Phase plugins').locator('p').first()).toHaveText('Type /plugin phase and what you want to see. It builds a plugin that adds a section to every job’s details, drawn from the job’s events.');
-    await expect(panel('Phase plugins').locator('p').nth(1)).toHaveText('Installing it asks you to approve each event topic it reads. Plugins lists it, with off and Remove.');
-    // a demo whose data stays out of model context has no model review: the person reviews it
-    await expect(panel('Demo videos you can review')).toContainText('a demo whose app data stays out of model context is reviewed by you');
+    // Jira publish: nothing leaves until the person confirms
+    await expect(panel('Publish a plan to Jira')).toContainText('nothing is sent until you confirm');
+    // the base image: the daemon's default is named, and the layers say why one is left out
+    await expect(panel('A repository’s own image')).toContainText('or “This daemon’s default”');
+    await expect(panel('A repository’s own image')).toContainText('with the reason a layer is not added');
+    // Advanced: an environment pin is shown and never sent
+    await expect(panel('Advanced settings')).toContainText('is shown pinned, and studio never sends it');
+    // a question on a job's page reads that job
+    await expect(panel('Ask about this job')).toContainText('A question typed on a job’s page reads that job');
+    // Generate it waits for the scope; nothing starts first
+    await expect(panel('Requirements: scope first')).toContainText('before anything starts');
+    // retries and open gates read plainly
+    await expect(panel('Retries you can see')).toContainText('“Trying again · attempt 2”');
+    await expect(panel('Retries you can see')).toContainText('never “Working”');
     const all = ((await page.locator('.new').textContent()) || '').toLowerCase();
-    for (const never of ['intercept', 'teams', 'deploys your', 'coming soon']) expect(all).not.toContain(never);
+    for (const never of ['intercept', 'teams', 'deploys your', 'coming soon', 'user:token', 'replace secret']) expect(all).not.toContain(never);
     expect(all).not.toMatch(/adds? an? (step|check|review|gate|approval)/);
-    // the install needs follow crew 0.18.0's garden floor
-    expect(((await page.locator('#get').textContent()) || '').replace(/\s+/g, ' ')).toContain('wicked-garden 12.66.1 or later');
+    // the install needs follow crew 0.22.0: garden floor, Node, uv, a Kubernetes cluster, two agents
+    const get = ((await page.locator('#get').textContent()) || '').replace(/\s+/g, ' ');
+    expect(get).toContain('wicked-garden 12.68.0 or later');
+    expect(get).toContain('Node 22.12 or later');
+    expect(get).toContain('A local Kubernetes cluster: Rancher Desktop');
+    expect(get).toContain('Two coding-agent CLIs you can sign in');
+    expect(get).not.toMatch(/Podman|Colima|OrbStack/);
   });
 });
 
 test.describe('the reviewed messaging, details', () => {
   test('the demo strip and the explorer list the 0.15 sidebar pages in order, Learn at the foot', async ({ page }) => {
     await page.goto('/');
-    const PAGES = ['Projects', 'Jobs', 'Apps', 'Repositories', 'Data sources', 'Report', 'Understand', 'Evaluate', 'Steering', 'Memory', 'Agents', 'Learn'];
+    const PAGES = ['Projects', 'Jobs', 'Apps', 'Repositories', 'Data sources', 'Report', 'Understand', 'Evaluate', 'Steering', 'Memory', 'Helpers', 'Learn'];
     await expect(page.locator('.ide-tabs span')).toHaveText(PAGES);
     await expect(page.locator('.explorer [role="tab"]')).toHaveText(PAGES);
     // the "Start here" mark went with Learn's move to the foot (Home does the first run)

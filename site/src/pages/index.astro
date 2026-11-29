@@ -14,14 +14,14 @@
  * files it touched (knowledge), its sandbox (agents). Each section is one frame on a desktop window
  * and carries one thing you can watch or drive. Frames: hook + demo → what it does for you → the
  * sidebar → a different agent checks → rules / memory / knowledge → agents + projects → what's new
- * in 0.16 → the platform map → get it.
+ * in 0.19 → the platform map → get it.
  *
  * MOTION: every scene plays only while it is on screen, pauses on hover or focus, has a visible
  * Pause button where it loops, and shows its final state under prefers-reduced-motion. Every state a
  * scene or a control can reach is laid out up front (one grid cell per stack, fixed heights), so no
  * hover, focus, tap or animation moves anything outside its own box (src/scripts/page.js).
  *
- * ACCURACY (studio 0.16 / crew 0.18.0, the ui-v3 line). Every label in the demo is a real studio label:
+ * ACCURACY (studio 0.19 / crew 0.22.0, the ui-v3 line). Every label in the demo is a real studio label:
  *  - A job's page is a chat: your messages right-aligned, each agent's turn under its name, the
  *    plan card's "Approve plan" / "Not now", one "Working on Build…" line, and the final message
  *    "Done. Tests pass (38), and codex reviewed and approved it. Pull request #12 is open." with
@@ -30,23 +30,14 @@
  *    (src/components/session/GateRow.tsx, gateMoveModel.ts).
  *  - A question card names the agent that asked (0.9.3). "Needs you" is the inbox (0.10.0).
  *  - Sidebar pages = NAV_GROUPS (Work: Projects, Jobs, Apps, Repositories, then Data sources when crew
- *    serves them; Insight: Report, Understand, Evaluate; Govern: Steering, Memory, Agents) + LEARN_ITEM at
+ *    serves them; Insight: Report, Understand, Evaluate; Govern: Steering, Memory, Helpers) + LEARN_ITEM at
  *    the rail's foot, above Build & settings, with no "Start here" mark (src/board/navModel.ts; names:
  *    src/board/pageNames.ts). The explorer and the demo strip list them in that order.
- *  - What's new in 0.16 (CHANGELOG [0.16.0], crew 0.18.0, DES-CATALOG-002 rev 8): documents as a job input
- *    (chat attachments: pdf, text, images; on Respond/Rework a pdf with no usable text is struck with its reason and
- *    Start waits; Respond = RFP/RFI/questionnaire, Rework = condense/re-audience/
- *    generalize/convert/refresh; a fidelity check before landing, a FAIL never lands silently); the per-job source
- *    pick (the sources token in JobPassage, swap list, a switched-off source is unpickable; units query only the
- *    picked registered sources, while the repository graph, rules and mcp:estate stay available);
- *    the sourced-report cards (research, competitive, due diligence, analyze documents, critique, estimate: claims
- *    cite sources, re-checked); review-change (seats that wrote none of it; nothing posted to the PR); apps publish
- *    (Share -> Publish sheet; signed-in viewers by default; check + QE + consent; local container image, docker run
- *    line, embed snippet only for a public app with no actions; wicked deploys nothing); phase plugins (the observe
- *    tier: "From plugin · <name>" in every job's Details; consent per event topic; Plugins lists it with off and
- *    Remove); run cost (comparable terminal runs, 90 days, median/p75/p90); demo video review/record again/edit/export
- *    (plugins S4; a demo whose app data stays out of model context gets no model review: the person reviews it). Not in it: plugin intercept hooks, Teams publishing. Nothing unreleased is named (operator rule
- *    2026-11-05).
+ *  - What's new in 0.19 (CHANGELOG [0.17.0]..[0.19.0] on the v0.20.0 tag; crew 0.22.0 bundles studio 0.19.0, and
+ *    studio 0.20.0 pairs with crew 0.23.0, unpublished): the NEW block names each PR. Nothing unreleased is named
+ *    (operator rule 2026-11-05). The sign-in page is Helpers (PAGE_NAMES.agents, src/board/pageNames.ts, since 0.16.0).
+ *  - Install needs follow crew 0.22.0's README: Node 22.12, uv, a local Kubernetes cluster (Rancher Desktop), two
+ *    agent CLIs, wicked-garden 12.68.0 (REQUIRED_GARDEN_VERSION).
  *  - Themes: Wicked Light, Wicked Dark, Ambient (src/theming/appearance.ts, AppearanceSettings.tsx).
  *  - Voice: the mic beside Send when crew has voice, local transcription (src/components/voice/).
  *    Wherever voice appears, the N6 line sits beside it.
@@ -61,7 +52,7 @@
  *  - Studio grades nothing: the checks are crew's, the store is estate's. Studio is a pure client
  *    of crew's /api/v1 + /ws; the wire contract wicked-crew-api-types is the only shared code.
  * Never hardcode the installed version in prose: the install stamp is injected at build time (DT-7).
- * The one exception is the "What's new in 0.16" frame, which names the release it describes.
+ * The one exception is the "What's new in 0.19" frame, which names the release it describes.
  * Schematics in the sidebar explorer are labelled "illustration"; the search table is labelled an
  * example. No numbers appear apart from the demo's and the example table's.
  */
@@ -105,7 +96,7 @@ const TABS = [
   { name: 'Evaluate', line: 'Test your rules against examples first.' },
   { name: 'Steering', line: 'Your rules: everywhere or one project, by language, layer or framework.' },
   { name: 'Memory', line: 'What happened, what you said, what jobs learned.' },
-  { name: 'Agents', line: 'Sign each agent in once. It runs in a sandbox.' },
+  { name: 'Helpers', line: 'Sign each agent in once. It runs in a sandbox.' },
   { name: 'Learn', line: 'Teach it how you work: docs, rules, personality, brand.' },
 ];
 const line = (n: string) => TABS.find((t) => t.name === n)!.line;
@@ -113,7 +104,7 @@ const line = (n: string) => TABS.find((t) => t.name === n)!.line;
 const GROUPS = [
   { label: 'Work', items: ['Projects', 'Jobs', 'Apps', 'Repositories', 'Data sources'] },
   { label: 'Insight', items: ['Report', 'Understand', 'Evaluate'] },
-  { label: 'Govern', items: ['Steering', 'Memory', 'Agents'] },
+  { label: 'Govern', items: ['Steering', 'Memory', 'Helpers'] },
   { label: '', items: ['Learn'] },
 ];
 // The page the explorer opens on.
@@ -144,22 +135,23 @@ const BENEFITS = [
   { h: 'It learns how you work.', p: 'Learn turns your team docs, your best repos and your writing into suggested rules and memories, and sets the tone the lead agent takes with you. You choose which suggestions become active.' },
 ];
 
-// What's new in 0.16, one line each. `tab` is the item's short name on its tab (the row stays one line at
-// every width); the panel's heading carries the full name and labels the panel. Each item is one shipped piece of
-// the release (DES-CATALOG-002 rev 8 CS2-CS12, plugins S4); an item is cut, never softened, if it did not ship.
+// What's new in 0.19, one line each: studio 0.17.0 to 0.19.0, the studio crew 0.22.0 bundles (studio 0.20.0 pairs with
+// crew 0.23.0, not yet published, so none of 0.20 is named). `tab` is the item's short name on its tab (the row stays
+// one line at every width); the panel's heading carries the full name and labels the panel. Each item is one shipped
+// piece, from the CHANGELOG on the v0.20.0 tag: #1514 (Jira), #1513 (base image), #1519 (Advanced), #1457 (a
+// question on a job's page reads the job), #1476 (Generate it asks the scope), #1517 (open in an installed editor),
+// #1496/#1502 (trying again), #1467/#1509 (snoozes). An item is cut, never softened, if it did not ship.
 const NEW = [
-  { name: 'Documents in a job', tab: 'Documents', line: 'Attach PDFs, text or images in the chat, and the job’s sentence lists them. Respond answers an RFP, RFI or questionnaire from them; Rework makes a new document from them.',
-    more: 'A PDF with no readable text (a scan) is set aside, with the reason. A fidelity check runs before either lands, and a failed check never lands silently.' },
-  { name: 'Sources you pick', tab: 'Sources', line: 'A job that reads data sources names them in its sentence: “reading the web and support-pg”. Tap it to swap from your project’s sources, the web included. Its agents query only the sources you picked; your repository keeps its usual access.',
-    more: 'A source whose “Agents can query” switch is off cannot be picked, and the job says so.' },
-  { name: 'Reports with sources', tab: 'Reports', line: 'Research, Competitive, Due diligence, Analyze documents, Critique and Estimate return a report where every claim cites its source, and a check re-reads each claim at that source before you see it.' },
-  { name: 'Review a change', tab: 'Review', line: 'Type /review-change and a pull request link. You get approve, conditional or reject, with cited findings, judged by agents that wrote none of the change. Nothing is posted to the pull request.' },
-  { name: 'Publish an app', tab: 'Publish', line: 'Publish from an app’s Share sheet: choose who can see it (signed-in viewers by default), and crew checks it, runs QE and asks for your consent before it builds the container image on your machine.',
-    more: 'You get the image, its docker run line and, for a public app (every query public, no actions), an embed snippet. You run it where you choose.' },
-  { name: 'Phase plugins', tab: 'Plugins', line: 'Type /plugin phase and what you want to see. It builds a plugin that adds a section to every job’s details, drawn from the job’s events.',
-    more: 'Installing it asks you to approve each event topic it reads. Plugins lists it, with off and Remove.' },
-  { name: 'Run cost', tab: 'Run cost', line: 'Ask what 40 bug fixes a month would cost. The answer comes from your own comparable runs (median, p75 and p90 spend and time), with every assumption named.' },
-  { name: 'Demo videos you can review', tab: 'Demo video', line: 'A demo video’s review gate shows who reviewed the take, what they found and its contact sheets; a demo whose app data stays out of model context is reviewed by you. Record it again with a note, then edit the cut and export it as a video, a GIF or a poster.' },
+  { name: 'Publish a plan to Jira', tab: 'Jira', line: 'A product plan publishes to a Jira project linked to the job’s project, beside GitHub. The card lists every issue it would create, in order, and nothing is sent until you confirm.' },
+  { name: 'A repository’s own image', tab: 'Base image', line: 'A repository’s settings show the base image its sandboxes are built on, or “This daemon’s default”, and the toolchain layers they get, with the reason a layer is not added.',
+    more: 'Save sets it; “Use the default” clears it. The card shows what crew holds after each save.' },
+  { name: 'Advanced settings', tab: 'Advanced', line: 'Settings has an Advanced tab: Helper isolation, Stalled helpers, Time limits, Resources and cleanup, Network, Delivery, Learning and Councils. Each row shows its default and “Use default”.',
+    more: 'A value your machine’s environment already sets is shown pinned, and studio never sends it.' },
+  { name: 'Ask about this job', tab: 'Ask', line: 'A question typed on a job’s page reads that job: its state, each step and who did it, crew’s reason when a step failed, and its delivery. “Who reviewed this?” gets an answer.' },
+  { name: 'Requirements: scope first', tab: 'Scope', line: 'Generate it asks what the domain model should cover before anything starts. The job waits in a new chat until you say, and your words become its scope.' },
+  { name: 'Open a file in your editor', tab: 'Editors', line: 'A job’s file opens in an editor plugin you installed: Details, then Changes and delivery, then the file, then “Open in” and the editor’s name.' },
+  { name: 'Retries you can see', tab: 'Retries', line: 'A failed step being tried again says so in the header and in Now: “Trying again · attempt 2”. While a gate is open it says “Waiting on you”, never “Working”.' },
+  { name: 'Snoozed, not lost', tab: 'Snooze', line: 'Snooze a job on Needs you, and your project’s home and the Nerve Center say how many are snoozed, with the way back to them. A snooze also keeps the gate out of the project’s inbox and its count.' },
 ];
 
 // The example search in the projects card: one project, three repos.
@@ -230,7 +222,7 @@ const studioVersion = __WICKED_STUDIO_VERSION__;
           <div class="ide-bar">
             <span class="ide-dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <nav class="ide-tabs" aria-label="Sidebar pages (illustration)">
-              <span>Projects</span> <span class="is-on">Jobs</span> <span>Apps</span> <span>Repositories</span> <span>Data sources</span> <span>Report</span> <span>Understand</span> <span>Evaluate</span> <span>Steering</span> <span>Memory</span> <span>Agents</span> <span>Learn</span>
+              <span>Projects</span> <span class="is-on">Jobs</span> <span>Apps</span> <span>Repositories</span> <span>Data sources</span> <span>Report</span> <span>Understand</span> <span>Evaluate</span> <span>Steering</span> <span>Memory</span> <span>Helpers</span> <span>Learn</span>
             </nav>
             <span class="ide-url" data-demo-note>scripted demo · approve the plan, then make the calls</span>
             <button type="button" class="play-toggle play-toggle--sm" data-play-toggle data-demo-pause aria-pressed="false" aria-label="Pause the demo's motion"><span class="pt-ic" aria-hidden="true"></span><span class="pt-l" aria-hidden="true"><span class="pt-pause">Pause</span><span class="pt-play">Play</span></span></button>
@@ -486,9 +478,9 @@ const studioVersion = __WICKED_STUDIO_VERSION__;
               </div>
             </div>
           </div>
-          {/* Agents */}
-          <div class="ex-panel" role="tabpanel" id="ex-panel-agents" aria-labelledby="ex-tab-agents">
-            <div class="ex-copy"><h3>Agents</h3><p>{line('Agents')}</p></div>
+          {/* Helpers (the page where agents sign in; PAGE_NAMES.agents) */}
+          <div class="ex-panel" role="tabpanel" id="ex-panel-helpers" aria-labelledby="ex-tab-helpers">
+            <div class="ex-copy"><h3>Helpers</h3><p>{line('Helpers')}</p></div>
             <div class="ex-art" aria-hidden="true">
               <div class="art art-agents">
                 {AGENTS.map((a, k) => (
@@ -694,7 +686,7 @@ const studioVersion = __WICKED_STUDIO_VERSION__;
             <div class="sbx-wire"><span class="sbx-token"></span></div>
             <div class="sbx-broker"><span class="sbx-k">broker</span><b>your keys</b><span class="sbx-lock" aria-hidden="true"></span></div>
           </div>
-          <p>Sign each one in once on the Agents page. Jobs run each one in a sandbox; credentials stay in a broker and the sandbox sees placeholders. A Claude subscription’s sign-in token is the one exception, and a guard keeps it out of the delivered work.</p>
+          <p>Sign each one in once on the Helpers page. Jobs run each one in a sandbox; credentials stay in a broker and the sandbox sees placeholders. A Claude subscription’s sign-in token is the one exception, and a guard keeps it out of the delivered work.</p>
         </div>
         <div class="reach-card" data-search>
           <h3>A project spans repos</h3>
@@ -714,17 +706,17 @@ const studioVersion = __WICKED_STUDIO_VERSION__;
     </div>
   </section>
 
-  {/* ── 7. What's new in 0.16 ─────────────────────────────────────────────── */}
+  {/* ── 7. What's new in 0.19 ─────────────────────────────────────────────── */}
   <section class="new frame snap-section" id="new" aria-labelledby="new-h" data-autoplay>
     <div class="wrap">
       <div class="sec-head sec-head--row">
         <div>
-          <h2 id="new-h">What’s new in 0.16</h2>
+          <h2 id="new-h">What’s new in 0.19</h2>
         </div>
         <button type="button" class="play-toggle" data-play-toggle aria-pressed="false" aria-label="Pause the tour of what is new"><span class="pt-ic" aria-hidden="true"></span><span class="pt-l" aria-hidden="true"><span class="pt-pause">Pause</span><span class="pt-play">Play</span></span></button>
       </div>
       <div class="news" data-tour data-tour-ms="4500">
-        <div class="news-tabs" role="tablist" aria-label="What is new in 0.16" data-news-row>
+        <div class="news-tabs" role="tablist" aria-label="What is new in 0.19" data-news-row>
           {NEW.map((n, k) => (
             <button type="button" role="tab" class={`news-tab${k === 0 ? ' is-on' : ''}`} id={`new-tab-${k}`} aria-controls={`new-panel-${k}`} aria-selected={k === 0 ? 'true' : 'false'} tabindex={k === 0 ? '0' : '-1'}>{n.tab}</button>
           ))}
@@ -741,64 +733,63 @@ const studioVersion = __WICKED_STUDIO_VERSION__;
               </div>
               <div class="ex-art news-art" aria-hidden="true">
                 {k === 0 && (
-                  <div class="art art-catalog art-docs">
-                    <div class="av-bar"><span class="av-text">answer this RFP from our security docs</span></div>
-                    <div class="al-row"><b>Documents</b><span>rfp-acme.pdf · security-faq.md</span></div>
-                    <div class="al-row"><b>Job</b><span>Respond to an RFP</span></div>
-                    <p class="aa-read">Fidelity check: every answer traces to a document</p>
+                  <div class="art art-catalog art-jira">
+                    <span class="tk-k">Publish · Payments plan</span>
+                    <div class="al-row"><b>Target</b><span class="as-chip">Jira · PAY</span><span class="as-chip">GitHub · acme/api</span></div>
+                    <div class="al-row"><b>Issues</b><span>6, in order, each with its type and parent</span></div>
+                    <p class="aa-read">Nothing is sent until you confirm</p>
                   </div>
                 )}
                 {k === 1 && (
-                  <div class="art art-sources art-pick">
-                    <div class="av-bar"><span class="av-text">compare our pricing with our top three rivals</span></div>
-                    <div class="al-row"><b>Reading</b><span class="as-chip">the web</span><span class="as-chip">support-pg</span></div>
-                    <div class="al-row"><b>Can’t pick</b><span class="as-chip">billing-mysql</span><span>Agents can’t query it</span></div>
-                    <p class="aa-read">Every step queries only these data sources</p>
+                  <div class="art art-catalog art-image">
+                    <span class="tk-k">Repository · api</span>
+                    <div class="al-row"><b>Base image</b><span>node-ci:22</span></div>
+                    <div class="al-row"><b>Layers</b><span class="as-chip">node</span><span class="as-chip">python</span></div>
+                    <p class="aa-read">“Use the default” clears it</p>
                   </div>
                 )}
                 {k === 2 && (
-                  <div class="art art-apps art-cited">
-                    <span class="tk-k">Competitive report</span>
-                    <div class="au-a">C1 Two of the three price per seat. <span class="au-cite">src: rival-a.example/pricing</span></div>
-                    <div class="au-a">C2 One has a free tier. <span class="au-cite">src: rival-b.example/plans</span></div>
-                    <p class="aa-read">Check: each claim re-read at its source</p>
+                  <div class="art art-catalog art-advanced">
+                    <span class="tk-k">Settings · Advanced</span>
+                    <div class="al-row"><b>Time limits</b><span>the default · Use default</span></div>
+                    <div class="al-row"><b>Network</b><span>pinned by your environment</span></div>
+                    <div class="al-row"><b>Councils</b><span>the default · Use default</span></div>
                   </div>
                 )}
                 {k === 3 && (
-                  <div class="art art-catalog art-review">
-                    <div class="av-bar"><span class="av-text">/review-change github.com/acme/api/pull/412</span></div>
-                    <div class="al-row"><b>Verdict</b><span>Conditional · 2 findings, each cited</span></div>
-                    <div class="al-row"><b>Judged by</b><span>agents that wrote none of it</span></div>
-                    <p class="aa-read">Nothing posted to the pull request</p>
+                  <div class="art art-catalog art-ask">
+                    <div class="av-bar"><span class="av-text">who reviewed this?</span></div>
+                    <div class="al-row"><b>Reads</b><span>this job: its steps, who did each, its delivery</span></div>
+                    <p class="aa-read">Codex reviewed the build and approved it</p>
                   </div>
                 )}
                 {k === 4 && (
-                  <div class="art art-catalog art-publish">
-                    <span class="tk-k">Publish · Support desk</span>
-                    <div class="al-row"><b>Who sees it</b><span>Signed-in viewers · support group</span></div>
-                    <div class="al-row"><b>Before</b><span>Check · QE · your consent</span></div>
-                    <pre class="ak-sql">docker run -p 8080:8080 support-desk:v3</pre>
+                  <div class="art art-catalog art-scope">
+                    <span class="tk-k">Requirements · Generate it</span>
+                    <div class="al-row"><b>Asks</b><span>What should the model cover?</span></div>
+                    <div class="av-bar"><span class="av-text">the checkout and refund rules</span></div>
+                    <p class="aa-read">Your words become its scope</p>
                   </div>
                 )}
                 {k === 5 && (
-                  <div class="art art-catalog art-plugin">
-                    <div class="av-bar"><span class="av-text">/plugin phase list each phase as it starts and ends</span></div>
-                    <div class="km-wait"><span>Install: approve each event topic it reads</span><span class="s-btn s-btn--yes">Approve</span></div>
-                    <div class="al-row"><b>Details</b><span>From plugin · phase log</span></div>
+                  <div class="art art-catalog art-editor">
+                    <span class="tk-k">Details · Changes and delivery</span>
+                    <div class="al-row"><b>File</b><span>docs/terms.md</span></div>
+                    <div class="km-wait"><span>Open in Terms editor</span><span class="s-btn s-btn--yes">Open</span></div>
                   </div>
                 )}
                 {k === 6 && (
-                  <div class="art art-catalog art-cost">
-                    <div class="av-bar"><span class="av-text">what would 40 bug fixes a month cost?</span></div>
-                    <div class="al-row"><b>From</b><span>your bug-fix runs, last 90 days</span></div>
-                    <div class="ac-app"><span class="ax-bars"><i style="--h:.55"></i><i style="--h:.72"></i><i style="--h:.95"></i></span><span class="ak-note">median · p75 · p90</span></div>
+                  <div class="art art-catalog art-retry">
+                    <span class="tk-k">Rate limits for the public API</span>
+                    <div class="al-row"><b>Build</b><span>Trying again · attempt 2</span></div>
+                    <div class="al-row"><b>Review</b><span>Waiting on you</span></div>
                   </div>
                 )}
                 {k === 7 && (
-                  <div class="art art-catalog art-demo">
-                    <span class="tk-k">Demo video · review gate</span>
-                    <div class="al-row"><b>Reviewed</b><span>1 finding · 3 contact sheets</span></div>
-                    <div class="al-row"><b>Then</b><span>Record it again · Edit the cut · Export</span></div>
+                  <div class="art art-catalog art-snooze">
+                    <span class="tk-k">Public API · project home</span>
+                    <div class="al-row"><b>Needs you</b><span>1 waiting</span></div>
+                    <div class="al-row"><b>Snoozed</b><span>2 · show them</span></div>
                   </div>
                 )}
               </div>
@@ -823,9 +814,10 @@ const studioVersion = __WICKED_STUDIO_VERSION__;
             the daemon and serves studio on one port: open http://127.0.0.1:7701, sign in your agents, and start a job.
           </p>
           <ul class="needs" role="list">
-            <li>Node 22 or later (24.12, 25.1 or later to upload files as data sources)</li>
-            <li>A container runtime: Docker, Podman, Rancher Desktop, Colima or OrbStack</li>
-            <li>wicked-garden 12.66.1 or later, for the skills every agent follows</li>
+            <li>Node 22.12 or later (24.12, 25.1 or later to upload files as data sources), and uv</li>
+            <li>A local Kubernetes cluster: Rancher Desktop (Docker Desktop’s Kubernetes can’t set the pod process limit crew needs)</li>
+            <li>Two coding-agent CLIs you can sign in, so a different one reviews the work</li>
+            <li>wicked-garden 12.68.0 or later, for the skills every agent follows</li>
           </ul>
         </div>
         <div class="install-stack">
