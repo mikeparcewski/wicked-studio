@@ -2,7 +2,7 @@ import { planRefusalWords } from '../api/planRefusal.js';
 import { create } from 'zustand';
 import { isFiller } from './narration.js';
 import type { CoreEvent } from '../api/types.js';
-import { isHeartbeatFrame } from '../board/heartbeatFrame.js';
+import { isHeartbeatFrame, readReconnectNoise, reconnectTrail } from '../board/heartbeatFrame.js';
 
 /** Cap per (run, unit) output buffer so a chatty CLI can't grow memory unbounded. */
 const OUTPUT_CAP = 200_000;
@@ -28,6 +28,9 @@ export interface LoggedEvent {
    */
   costUsd?: number;
   ts: number;
+  /** wicked-studio#1522: the daemon's relay time for this frame (crew's `relayAt`, the clock `/system`'s `lastEventAt`
+   *  is on); absent from an older crew. `ts` above is this page's arrival time. */
+  relayAt?: number;
   /** A short human summary of the frame (cli won, description, prompt, message...). */
   detail: string;
 }
@@ -133,6 +136,19 @@ function summarize(event: CoreEvent): string {
  * one shared buffer, so every consumer reads the same text whichever frame the
  * daemon emits — live (`ingest`) or replayed (`hydrateOutputs`).
  */
+/** wicked-studio#1522: a live frame's relay time, stamped by the daemon (wicked-crew#2031) on the same clock as
+ *  `/system`'s `lastEventAt`. Read through a narrow type: the published wire contract this build pins may predate it. */
+export function relayAtOf(event: unknown): number | undefined {
+  const at = (event as { relayAt?: unknown } | null)?.relayAt;
+  return typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : undefined;
+}
+
+/** The `relayAt` field of a log entry, when the frame has one. */
+const relayField = (event: CoreEvent): { relayAt?: number } => {
+  const relayAt = relayAtOf(event);
+  return relayAt === undefined ? {} : { relayAt };
+};
+
 function deltaTextOf(event: CoreEvent): string | null {
   return event.type === 'unitOutputDelta' && typeof event.text === 'string'
     ? event.text
@@ -274,6 +290,12 @@ interface RuntimeStore {
   /** studio#1507: the step (`ord`) the newest live output delta of a run came from. Deltas are not logged, so this is the
    *  one place a page that saw only a step's output knows which step is working (`scriptedStep.ts`). */
   deltaOrd: Record<string, number>;
+  /** wicked-crew#2007: the unclosed reconnect text a run's newest live delta ended with (the next delta continues it). A
+   *  delta that is only reconnect lines still shows, but moves no clock (`deltaAt`, `deltaOrd`). */
+  reconnectOpen: Record<string, string>;
+  /** wicked-studio#1522: the daemon's relay time (`relayAt`) of a run's newest live delta that is output (no reconnect
+   *  line). The server-clock twin of `deltaAt`, for comparing with crew's evidence; unset from an older crew. */
+  deltaRelayAt: Record<string, number>;
   /** Newest relayed interactive doc status per project id (§5.4). */
   docActivity: Record<string, DocActivity>;
   /** Live council deliberation per unit, keyed `<session>:<ord>`. */
@@ -313,6 +335,8 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
   deltaSeq: {},
   deltaAt: {},
   deltaOrd: {},
+  reconnectOpen: {},
+  deltaRelayAt: {},
   docActivity: {},
   councilStatus: {},
   assumptions: {},
@@ -334,6 +358,17 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
     // Frames with no run scope (heartbeat, repoRegistered, terminal*) aren't run-owned.
     if (session === undefined) return;
 
+    // wicked-crew#2007: as in crew's watchdog, a frame that is neither a heartbeat nor an output delta (a dispatch, a
+    // reassignment) ends the run's open reconnect text, so the next seat's first reconnect line still reads as one.
+    if ((deltaTextOf(event) === null || typeof event.ord !== 'number') && !isHeartbeatFrame(event)) {
+      set((s) => {
+        if (s.reconnectOpen[session] === undefined) return s;
+        const reconnectOpen = { ...s.reconnectOpen };
+        delete reconnectOpen[session];
+        return { reconnectOpen };
+      });
+    }
+
     set((s) => {
       const seq = s.seq + 1;
 
@@ -345,12 +380,20 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
         const prev = s.outputs[key] ?? '';
         let combined = prev + deltaText;
         if (combined.length > OUTPUT_CAP) combined = combined.slice(combined.length - OUTPUT_CAP);
+        // wicked-crew#2007: a seat's reconnect line shows, but is not output: no clock moves on it.
+        const noise = event.type === 'unitOutputDelta' ? readReconnectNoise(deltaText, s.reconnectOpen[session]) : null;
+        const reconnectOpen = { ...s.reconnectOpen };
+        if (noise?.open !== undefined) reconnectOpen[session] = noise.open;
+        else delete reconnectOpen[session];
+        // wicked-studio#1522: the server's time for this output, to weigh against crew's evidence on one clock.
+        const relayAt = noise === null ? relayAtOf(event) : undefined;
         return {
           seq,
           outputs: { ...s.outputs, [key]: combined },
           deltaSeq: { ...s.deltaSeq, [session]: seq },
-          deltaAt: { ...s.deltaAt, [session]: Date.now() },
-          deltaOrd: { ...s.deltaOrd, [session]: event.ord },
+          reconnectOpen,
+          ...(noise !== null ? {} : { deltaAt: { ...s.deltaAt, [session]: Date.now() }, deltaOrd: { ...s.deltaOrd, [session]: event.ord } }),
+          ...(relayAt !== undefined ? { deltaRelayAt: { ...s.deltaRelayAt, [session]: relayAt } } : {}),
         };
       }
 
@@ -397,7 +440,7 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
             ''
           ).replace(/\r\n?/g, '\n'),
         };
-        const entry: LoggedEvent = { seq, type: event.type, ts: Date.now(), detail: summarize(event) };
+        const entry: LoggedEvent = { seq, type: event.type, ts: Date.now(), ...relayField(event), detail: summarize(event) };
         entry.ord = event.ord;
         const prevLog = s.logs[session] ?? [];
         const nextLog = [...prevLog, entry];
@@ -447,7 +490,7 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
         // at exactly the moment the agreement percentage needs qualifying.
         const carried = s.councilStatus[cKey]?.failedSeats;
         if (carried !== undefined && carried.length > 0) status.failedSeats = carried;
-        const entry: LoggedEvent = { seq, type: event.type, ts: Date.now(), detail: summarize(event) };
+        const entry: LoggedEvent = { seq, type: event.type, ts: Date.now(), ...relayField(event), detail: summarize(event) };
         entry.ord = event.ord;
         if (typeof event.attempt === 'number') entry.attempt = event.attempt;
         const prevLog = s.logs[session] ?? [];
@@ -474,7 +517,7 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
           seq,
           executorTypes: { ...s.executorTypes, [typeKey]: executorType },
           ...((): Pick<RuntimeStore, 'logs'> => {
-            const entry: LoggedEvent = { seq, type: event.type, ts: Date.now(), detail: summarize(event) };
+            const entry: LoggedEvent = { seq, type: event.type, ts: Date.now(), ...relayField(event), detail: summarize(event) };
             entry.ord = event.ord as number;
             const prevLog = s.logs[session] ?? [];
             const nextLog = [...prevLog, entry];
@@ -498,7 +541,7 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       }
 
       // Every other run-scoped frame -> the per-run event log.
-      const entry: LoggedEvent = { seq, type: event.type, ts: Date.now(), detail: summarize(event) };
+      const entry: LoggedEvent = { seq, type: event.type, ts: Date.now(), ...relayField(event), detail: summarize(event) };
       if (typeof event.ord === 'number') entry.ord = event.ord;
       if (typeof event.attempt === 'number') entry.attempt = event.attempt;
       if (event.type === 'cliUsage' && typeof event.costUsd === 'number') entry.costUsd = event.costUsd;
@@ -518,11 +561,18 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       const folded: Record<string, string> = {};
       let newest = s.deltaAt[session] ?? 0;
       let newestOrd: number | undefined;
+      // wicked-crew#2007: a replayed reconnect line is not output either.
+      const trail = reconnectTrail(events.filter((e) => e.session === session));
+      const noise = trail.noise;
+      // The trail's open reconnect text carries to the live stream that follows it, unless that stream already has
+      // output for the run (its own open text is newer then).
+      const tailOpen = trail.open.get(session);
+      const reconnectOpen = s.deltaSeq[session] !== undefined || tailOpen === undefined ? {} : { reconnectOpen: { ...s.reconnectOpen, [session]: tailOpen } };
       for (const event of events) {
         if (event.session !== session) continue;
         const deltaText = deltaTextOf(event);
         if (deltaText === null || typeof event.ord !== 'number') continue;
-        if (typeof event.ts === 'number' && event.ts > newest) { newest = event.ts; newestOrd = event.ord; }
+        if (typeof event.ts === 'number' && event.ts > newest && !noise.has(event)) { newest = event.ts; newestOrd = event.ord; }
         const key = outputKey(session, event.ord);
         if (s.outputs[key] !== undefined) continue; // live buffer already started
         let combined = (folded[key] ?? '') + deltaText;
@@ -531,9 +581,11 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       }
       const deltaAt = newest > (s.deltaAt[session] ?? 0) && newestOrd !== undefined
         ? { deltaAt: { ...s.deltaAt, [session]: newest }, deltaOrd: { ...s.deltaOrd, [session]: newestOrd } } : {};
-      if (Object.keys(folded).length === 0) return Object.keys(deltaAt).length === 0 ? s : deltaAt;
+      if (Object.keys(folded).length === 0) {
+        return Object.keys(deltaAt).length === 0 && Object.keys(reconnectOpen).length === 0 ? s : { ...deltaAt, ...reconnectOpen };
+      }
       // Spread order matters: existing (live) buffers win over the replayed fold.
-      return { outputs: { ...folded, ...s.outputs }, ...deltaAt };
+      return { outputs: { ...folded, ...s.outputs }, ...deltaAt, ...reconnectOpen };
     }),
 
   clear: (session) =>
@@ -564,6 +616,10 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       delete deltaAt[session];
       const deltaOrd = { ...s.deltaOrd };
       delete deltaOrd[session];
-      return { outputs, deltaSeq, deltaAt, deltaOrd, councilStatus, assumptions, executorTypes, terminalIds, logs };
+      const reconnectOpen = { ...s.reconnectOpen };
+      delete reconnectOpen[session];
+      const deltaRelayAt = { ...s.deltaRelayAt };
+      delete deltaRelayAt[session];
+      return { outputs, deltaSeq, deltaAt, deltaOrd, reconnectOpen, deltaRelayAt, councilStatus, assumptions, executorTypes, terminalIds, logs };
     }),
 }));

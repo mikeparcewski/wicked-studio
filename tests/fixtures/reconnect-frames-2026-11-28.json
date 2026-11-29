@@ -1,0 +1,229 @@
+{
+ "_source": "crew#2007. unitOutputDelta frames exactly as GET /api/v1/runs/:id/events served them on the proof daemon (crew 0.21.0), copied unedited. codexJ8: run 88b9df77 (release J8, model gateway scaled to 0 at 14:10:31Z, back at 14:19:33Z). The rest: one-seat chats 'what is 1+2' on 2026-11-28 with the gateway scaled to 0 at the seat's arm for 2 min (b11-crew ev2007 recordings): codex run a54e549a, claude a87a2f4b, opencode 5b7d4e26, pi ac946ed1.",
+ "codexJ8": [
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 4923,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "\ndependencies: checking the worktree's node_modules for the seats — 0 min\n",
+   "ts": 1795874852637,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 4924,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "\ndependencies: the engine did not install the worktree's node_modules (no package-lock.json to install from)\n",
+   "ts": 1795874853338,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 4938,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "**Role:** neutral (scope). I edited nothing.\n\n**What I found** (read `src/math.js`, `test/math.test.js` and the README):\n- `mean` at `src/math.js:11-14` throws `RangeError` on an empty array. The fix is to return 0 there. That is the only code change the request needs.\n- The `mean` JSDoc at `src/math.js:10` says it throws on an empty array, so it needs updating too.\n- `test/math.test.js:12` asserts `assert.throws(() => mean([]), RangeError)`. It must become `assert.equal(mean([]), 0)`.\n- `sum` at `src/math.js:4-8` starts its loop at `i = 1`, so it skips `xs[0]`. That makes `mean([2, 4])` return 2, and the existing test at `test/math.test.js:11` expects 3. I expect that test to fail already. I didn't run it. It's outside this request, so I'm not including it in the touch list. The creator should run the tests on the base tree first (C2) and flag the failure rather than fix it silently.\n- `max` and `median` also throw on an empty array. The request doesn't cover them, so leave them alone.\n- The README only lists the helper names, so it needs no change.\n- No new exported function is added, so DEV-TMEX-1 (JSDoc `@example` on new exports) isn't triggered.\n- I did not run the estate code-graph search. The repo is two files plus tests, and the only caller of `mean` is its test.\n\n**Plan:**\n1. In `mean`, return 0 when `xs.length === 0` instead of throwing, and update the JSDoc to say so.\n2. In the test, replace the `assert.throws` line with `assert.equal(mean([]), 0)`.\n3. Run `npm test` in the worktree and paste each command with its exit code.\n\nSTACK-CHECK: looked at `package.json` and the `node:test` usage in `test/math.test.js` :: offers `assert.equal` and the built-in test runner, so no new library ",
+   "ts": 1795874910351,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 4939,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "is needed.\n\nASSUMPTION: none (no external transforms).\n\n**Counts:** derived 0 / submitted 0 / failed 0. Memories proposed 0: nothing bit for a reason outside the code. The `sum` bug is in the code itself.\n\nSCOPE {\"touch\":[\"src/math.js\",\"test/math.test.js\"]}",
+   "ts": 1795874920540,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 2,
+   "seq": 4977,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "Reconnecting... waiting for network (Connection failed: ",
+   "ts": 1795875095817,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 2,
+   "seq": 4981,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "error sending request)Reconnecting... waiting for network (Connection failed: ",
+   "ts": 1795875138676,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 2,
+   "seq": 4986,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "error sending request)Reconnecting... waiting for network (Connection failed: ",
+   "ts": 1795875201709,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 2,
+   "seq": 4992,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "error sending request)Reconnecting... waiting for network (Connection failed: ",
+   "ts": 1795875264580,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 2,
+   "seq": 4997,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "error sending request)Reconnecting... waiting for network (Connection failed: ",
+   "ts": 1795875327799,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 2,
+   "seq": 5002,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "error sending request)Reconnecting... waiting for network (Connection failed: ",
+   "ts": 1795875390868,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 2,
+   "seq": 5007,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "error sending request)Reconnecting... waiting for network (Connection failed: ",
+   "ts": 1795875453961,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 2,
+   "seq": 5012,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "error sending request)Reconnecting... waiting for network (Connection failed: ",
+   "ts": 1795875517171,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 2,
+   "seq": 5026,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "error sending request)Reconnecting... waiting for network (Connection failed: error sending request)Reconnecting... waiting for network (Connection failed: error sending request)Reconnecting... waiting for network (Connection failed: error sending request)Role: neutral triage. Read the governed-worker skill, `src/math.js`, both test files, `package.json`, and README. No files changed; no code executed.\n\nCommands run, all exit 0:\n\n1. `cat <governed-worker skill path>/SKILL.md`\n2. `pwd; rg --files -g AGENTS.md -g package.json -g README.md -g 'src/**' -g 'test/**'; nl -ba src/math.js; nl -ba test/math.test.js; cat package.json; cat README.md`\n3. `cat test/repo.test.js`\n\nCounts: derived 0 / submitted 0 / failed 0. Memories proposed 0: checked for tooling and setup traps; none newly witnessed outside the code.\n\nThe prior scope is correct, with one test-plan refinement: `test/math.test.js:11` checks nonempty mean before the empty case. The apparent `sum` defect at `src/math.js:6` would prevent the empty assertion from running. This is a static finding; no baseline failure is claimed.\n\nSTACK-CHECK: looked at package.json and test/math.test.js :: offers Node’s built-in test runner and strict equality assertions; no new dependency is needed.\n\nCreator handoff:\n\n1. Run `npm test` on the unchanged tree and record its exit code to establish the baseline.\n2. In `src/math.js:12`, return `0` for an empty list; update the JSDoc at line 10.\n3. In `test/math.test.js`, remove the empty-mean throw assertion and add a separate test asserting `assert.equal(mean([]), 0)`, so unrelated failures cannot mask it.\n4. Run the separate regression and `npm test`; report each command and exit code. Preserve baseline evidence for unrelated failures.\n\nBoundaries: change only mean’s empty-input behavior, its documentation, and its test. Leave ",
+   "ts": 1795875600554,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 2,
+   "seq": 5028,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "`sum`, `max`, and `median` unchanged. README needs no change.\n\nOpen point: runtime baseline remains unverified because this phase declares `executes_code: false`. No external transformations are involved.\n\nSCOPE {\"touch\":[\"src/math.js\",\"test/math.test.js\"]}",
+   "ts": 1795875662247,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 1,
+   "ord": 2,
+   "seq": 5041,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "I reviewed codex's triage against the files I read earlier (`src/math.js`, `test/math.test.js`). I did not reload the skill, because it is already loaded in this session.\n\n- **Target:** codex chose the same target as the scope phase, the empty-input branch of `mean`.\n- **Line citations:** codex put the throw at `src/math.js:12` and the JSDoc at line 10. Both match the file.\n- **Test plan:** codex says `test/math.test.js:11` runs the nonempty mean check before the empty case at line 12. That matches. Codex also adds the empty-mean assertion as a separate test, so an unrelated failure can't hide it. That is a sound refinement.\n- **`sum` defect:** codex correctly flags that `sum` starts at `i = 1` (`src/math.js:6`). Codex states it as a static finding and claims no baseline failure, which is accurate for a phase that doesn't run code. It also tells the creator to run `npm test` first and keep that baseline as evidence.\n- **Boundaries:** codex keeps `sum`, `max`, `median` and the README out of scope.\n- **Touch list:** `src/math.js` and `test/math.test.js`, which is correct and matches mine.\n- **Rules:** DEV-TMEX-1 is not triggered, since no new export is added. The STACK-CHECK line is present.\n- **Format:** the SCOPE line is well-formed. The \"Reconnecting…\" lines are transport noise and don't affect the content.\n- ",
+   "ts": 1795875680677,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 1,
+   "ord": 2,
+   "seq": 5043,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "**Phase limits:** codex made no edits and ran no code.\n\nSTEP triage: ACCEPT — the target, line citations, two-file touch list and boundaries are correct. The test refinement and the `sum` baseline warning are accurate, and no code was written in this phase.",
+   "ts": 1795875724644,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 3,
+   "seq": 5059,
+   "session": "88b9df77-a59e-5ef1-b376-04d14fecf87b",
+   "text": "I’ll use the wicked-garden-governed-worker skill’s neutral section to inspect the reported behavior and prepare reproduction steps. This phase prohibits code execution and repository edits, so runtime reproduction will remain for the next phase.",
+   "ts": 1795875766604,
+   "type": "unitOutputDelta"
+  }
+ ],
+ "codexChat": [
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 11388,
+   "session": "a54e549a-36be-404e-b178-86961b88ebcd",
+   "text": "Reconnecting... waiting for network (Connection failed: ",
+   "ts": 1795885594761,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 11392,
+   "session": "a54e549a-36be-404e-b178-86961b88ebcd",
+   "text": "error sending request)Reconnecting... waiting for network (Connection failed: ",
+   "ts": 1795885637822,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 11402,
+   "session": "a54e549a-36be-404e-b178-86961b88ebcd",
+   "text": "error sending request)Reconnecting... ",
+   "ts": 1795885704203,
+   "type": "unitOutputDelta"
+  },
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 11403,
+   "session": "a54e549a-36be-404e-b178-86961b88ebcd",
+   "text": "waiting for network (Connection failed: error sending request)Reconnecting... waiting for network (Connection failed: error sending request)Reconnecting... waiting for network (Connection failed: error sending request)3\n\n```wicked-decisions\n{\"items\":[]}\n```",
+   "ts": 1795885708755,
+   "type": "unitOutputDelta"
+  }
+ ],
+ "claude": [
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 11364,
+   "session": "a87a2f4b-825b-4d1e-b7f4-c6bd59fad459",
+   "text": "1 + 2 = 3.\n\nNo repository is in scope for this chat, and nothing here depended on one.\n\n```wicked-decisions\n{\"items\":[]}\n```",
+   "ts": 1795885445874,
+   "type": "unitOutputDelta"
+  }
+ ],
+ "opencode": [
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 11428,
+   "session": "5b7d4e26-3d1e-47d1-ac9d-417466215ee4",
+   "text": "ConnectionRefused: Unable to connect. Is the computer able to access the url?",
+   "ts": 1795885871029,
+   "type": "unitOutputDelta"
+  }
+ ],
+ "pi": [
+  {
+   "attempt": 0,
+   "ord": 1,
+   "seq": 11464,
+   "session": "ac946ed1-1d0e-4e95-9206-f973fdb858a4",
+   "text": "Connection error.Connection error.Connection error.Connection error.",
+   "ts": 1795886079915,
+   "type": "unitOutputDelta"
+  }
+ ]
+}

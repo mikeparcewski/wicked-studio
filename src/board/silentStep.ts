@@ -3,7 +3,7 @@ import type { SystemRun } from '../api/system.js';
 import { isPowerPaused } from './heldRuns.js';
 import { runningFloor } from './floorRun.js';
 import { toolStepOnCursor } from './scriptedStep.js';
-import { isHeartbeatFrame } from './heartbeatFrame.js';
+import { isHeartbeatFrame, reconnectNoiseFrames } from './heartbeatFrame.js';
 import type { CoreEvent, SessionView } from '../api/types.js';
 
 /**
@@ -27,14 +27,20 @@ export interface SilentStep {
   ord: number | null;
   /** The seat running it, when the run names one. */
   cli: string | null;
+  /** wicked-crew#2007: crew says the seat prints only its reconnect line (it cannot reach its model). */
+  reconnecting?: true;
+  /** ...and `/system`'s model gateway row reads down. */
+  gatewayDown?: true;
 }
 
 /** The newest activity time in a run's log (unix ms), or null when no frame carries a time. */
 export function lastActivityAt(events: readonly CoreEvent[]): number | null {
+  // wicked-crew#2007: a seat's reconnect line ("cannot reach my model") is not output either.
+  const noise = reconnectNoiseFrames(events);
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]!;
     // A heartbeat proves the seat is alive, not that it did anything (studio#1368).
-    if (NOT_ACTIVITY.has(e.type) || isHeartbeatFrame(e)) continue;
+    if (NOT_ACTIVITY.has(e.type) || isHeartbeatFrame(e) || noise.has(e)) continue;
     if (typeof e.ts === 'number') return e.ts;
   }
   return null;
@@ -56,9 +62,11 @@ export function silentStep(view: SessionView, events: readonly CoreEvent[] | nul
   if (toolStepOnCursor(view, events)) return null;
   // Crew's fresh verdict (`crewSilence`, studio#1368) decides when there is one; else this page's own clock.
   let minutes: number;
+  let why: Pick<SilentStep, 'reconnecting' | 'gatewayDown'> = {};
   if (opts.crew !== undefined) {
     if (opts.crew === null) return null;
     minutes = opts.crew.minutes;
+    why = { ...(opts.crew.reconnecting === true ? { reconnecting: true } : {}), ...(opts.crew.gatewayDown === true ? { gatewayDown: true } : {}) };
   } else {
     const logged = lastActivityAt(events ?? []);
     const at = Math.max(logged ?? 0, opts.liveAt ?? 0);
@@ -72,18 +80,26 @@ export function silentStep(view: SessionView, events: readonly CoreEvent[] | nul
   const ordered = [...view.units].sort((a, b) => a.ord - b.ord);
   const unit = (typeof ix === 'number' ? ordered[ix] : undefined) ?? ordered.find((u) => u.status === 'distributed') ?? null;
   const cli = typeof unit?.assigned_cli === 'string' && unit.assigned_cli !== '' ? unit.assigned_cli : null;
-  return { minutes, ord: unit?.ord ?? null, cli };
+  return { minutes, ord: unit?.ord ?? null, cli, ...why };
 }
 
-/** The header's and the thread's words: "No output for 21 min". */
-export function silentWords(s: SilentStep): string {
-  return s.minutes < 1 ? 'No output yet' : `No output for ${s.minutes} min`;
+/** wicked-crew#2007: why a silent seat is silent, when crew knows: "reconnecting to its model". The card says the rest
+ *  (`SilentStepCard`: the model gateway row, when it reads down). */
+export function reconnectWords(s: SilentStep): string | null {
+  return s.reconnecting === true ? 'reconnecting to its model' : null;
+}
+
+/** The header's and the thread's words: "No output for 21 min", and " · reconnecting" when crew says the seat cannot
+ *  reach its model. `bare`: the silence alone, for a line that places the why itself. */
+export function silentWords(s: SilentStep, o: { bare?: boolean } = {}): string {
+  const base = s.minutes < 1 ? 'No output yet' : `No output for ${s.minutes} min`;
+  return o.bare !== true && s.reconnecting === true ? `${base} · reconnecting` : base;
 }
 
 /** studio#932: Everything has crew's liveness verdict without a run's event log. */
 export function snapshotSilence(run: SystemRun | undefined): SilentStep | null {
   if (run === undefined || (run.liveness !== 'quiet' && run.liveness !== 'stalled') || run.quietForMs == null || run.quietForMs < SILENT_AFTER_MS) return null;
-  return { minutes: Math.floor(run.quietForMs / 60_000), ord: null, cli: null };
+  return { minutes: Math.floor(run.quietForMs / 60_000), ord: null, cli: null, ...(run.reconnecting ? { reconnecting: true as const } : {}) };
 }
 
 /** The newest logged frame that is activity (unix ms): the runtime log holds no heartbeat (studio#1368), and the
@@ -94,6 +110,14 @@ export function lastLoggedActivity(log: readonly { type: string; ts: number }[] 
   return undefined;
 }
 
+/** wicked-studio#1522: the newest logged activity frame's relay time (the daemon's `relayAt`, the server clock crew's
+ *  `lastEventAt` is on); `undefined` when that frame carries none (an older crew) or the log holds no activity. */
+export function lastLoggedRelay(log: readonly { type: string; relayAt?: number }[] | undefined): number | undefined {
+  if (log === undefined) return undefined;
+  for (let i = log.length - 1; i >= 0; i--) if (!NOT_ACTIVITY.has(log[i]!.type)) return log[i]!.relayAt;
+  return undefined;
+}
+
 /** How old crew's `/system` answer may be and still speak for a run (two polls and a slow read). */
 export const CREW_FRESH_MS = 75_000;
 
@@ -101,15 +125,21 @@ export const CREW_FRESH_MS = 75_000;
  * studio#1368: crew's verdict on a run's silence, from its `/system` liveness (which no heartbeat moves, crew#1501).
  *  - `undefined`: crew has no fresh word on this run (no snapshot, an old one, or the run is not listed): the caller
  *    uses its own clock, or claims nothing;
- *  - `null`: crew says it works or waits, or a live frame or output reached this page after crew's last evidence;
+ *  - `null`: crew says it works or waits, or a live frame or output crew relayed after its last evidence reached this
+ *    page. Both sides are the SERVER's clock (wicked-studio#1522): `liveAt` is the newest live frame's relay time
+ *    (`relayAt`) and crew's evidence is its `lastEventAt`. A browser's arrival times never decide it: a last real delta
+ *    that reached this page late used to beat crew's evidence forever. With no relay time (an older crew), no live
+ *    frame overrides crew's word, so the page reads silent at most one poll late, never Working for good;
  *  - a silence: crew calls it quiet or stalled (at crew's own thresholds), counted from crew's last evidence, or from
  *    the run's launch when crew has none on record.
  */
-export function crewSilence(run: SystemRun | undefined, o: { snapshotAt: number | null; now: number; liveAt: number | null; createdAt: number | null }): SilentStep | null | undefined {
+export function crewSilence(run: SystemRun | undefined, o: { snapshotAt: number | null; now: number; liveAt: number | null; createdAt: number | null; gatewayDown?: boolean }): SilentStep | null | undefined {
   if (run === undefined || o.snapshotAt === null || o.now - o.snapshotAt > CREW_FRESH_MS) return undefined;
   if (run.liveness !== 'quiet' && run.liveness !== 'stalled') return null;
   const evidenceAt = run.quietForMs !== null ? o.snapshotAt - run.quietForMs : null;
-  if (o.liveAt !== null && (evidenceAt === null || o.liveAt > evidenceAt)) return null;
+  if (o.liveAt !== null && (run.lastEventAt === null || o.liveAt > run.lastEventAt)) return null;
   const since = evidenceAt ?? o.createdAt;
-  return { minutes: since === null ? 0 : Math.max(0, Math.floor((o.now - since) / 60_000)), ord: null, cli: null };
+  // wicked-crew#2007: crew says why: the seat prints only its reconnect line; the gateway row says whether it is down.
+  const why = run.reconnecting ? { reconnecting: true as const, ...(o.gatewayDown === true ? { gatewayDown: true as const } : {}) } : {};
+  return { minutes: since === null ? 0 : Math.max(0, Math.floor((o.now - since) / 60_000)), ord: null, cli: null, ...why };
 }

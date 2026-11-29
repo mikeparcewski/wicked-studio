@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { CoreEvent } from '../api/types.js';
+import { emissionPrint } from '../api/emission.js';
 
 /**
  * THE DESK'S LIVE STREAM (DES-desk-v2 §2.2): the CoreEvents arriving over `/ws` from every run,
@@ -48,29 +49,11 @@ interface DeskStreamState {
 
 let arrivals = 0;
 
-/** Order-stable JSON (object keys sorted), so two copies of one payload stringify alike. */
-function stable(x: unknown): string {
-  if (Array.isArray(x)) return `[${x.map(stable).join(',')}]`;
-  if (x !== null && typeof x === 'object') return `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${stable((x as Record<string, unknown>)[k])}`).join(',')}}`;
-  return JSON.stringify(x) ?? 'null';
-}
-
-/**
- * A frame's content identity: its whole payload except what only the durable log stamps (`seq`, `ts`).
- * A live frame and its backfilled copy share it; two different frames (another seat, kind or reason
- * on the same run) never do.
- */
-function contentKey(e: CoreEvent): string {
-  const rest: Record<string, unknown> = { ...(e as unknown as Record<string, unknown>) };
-  delete rest.seq;
-  delete rest.ts;
-  return stable(rest);
-}
-
 function keyOf(e: CoreEvent, live: boolean): string {
   const r = e as unknown as { seq?: number };
-  // A live frame lacks `seq`: it keys on its content (plus an arrival count, see itemOf).
-  return live ? contentKey(e) : `${contentKey(e)}|${r.seq ?? ''}`;
+  // A live frame lacks `seq`: it keys on its content (plus an arrival count, see itemOf). Content is the emission's
+  // identity (api/emission.ts), which sets aside what only one copy carries (`ts`/`seq`, crew's live `relayAt`).
+  return live ? emissionPrint(e) : `${emissionPrint(e)}|${r.seq ?? ''}`;
 }
 
 function itemOf(e: CoreEvent, live: boolean): StreamItem | null {
@@ -107,10 +90,10 @@ export const useDeskStream = create<DeskStreamState>((set, get) => ({
       // with the same content (one-for-one, so a frame that really repeated keeps its count). Items
       // already backfilled are matched by their durable key (content + seq) instead.
       const liveLeft = new Map<string, number>();
-      for (const i of s.items) if (i.live) { const k = contentKey(i.event); liveLeft.set(k, (liveLeft.get(k) ?? 0) + 1); }
+      for (const i of s.items) if (i.live) { const k = emissionPrint(i.event); liveLeft.set(k, (liveLeft.get(k) ?? 0) + 1); }
       const fresh = got.filter((g) => {
         if (have.has(g.key)) return false;
-        const k = contentKey(g.event);
+        const k = emissionPrint(g.event);
         const n = liveLeft.get(k) ?? 0;
         if (n > 0) { liveLeft.set(k, n - 1); return false; }
         return true;
