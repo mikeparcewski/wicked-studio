@@ -19,7 +19,7 @@ Release on the train-21 cut 30fed3ed, carrying 3 PRs since 0.19.0: #1523, #1521,
 ### Added
 
 - **MCP tools**: Add existing has a **Send as user:token** switch for an stdio or http server (wicked-crew#2011). On, crew injects base64 of `crew:<the secret>` (`auth.encode: 'basic-user'`, wicked-crew#2025), which is what the Azure DevOps MCP server's `-a pat` reads, so you paste the token itself. The line under the fields shows the injected shape. A REST API doesn't offer it (#1521).
-- **MCP tools**: each saved server's **More actions** menu has **Replace secret…** (or **Add a secret…** when it has none). The form asks only for the new value; Preview probes the server with it and writes nothing, Save writes it, and the server keeps its id and its tools' settings while their schemas are unchanged. Save re-reads the server first and refuses, saying why, if it changed since the form opened (#1525, #1526).
+- **MCP tools**: a saved stdio, http or REST server (a REST one only when its OpenAPI document came from a URL) has **Replace secret…** in its **More actions** menu when its secret is in its own keychain entry, or **Add a secret…** when it has no secret. A secret crew reads from its environment or from the GitHub CLI is not offered: it is changed where it lives. Replace asks only for the new value; Add also asks where it goes (the env var, or the header and, for http and REST, its scheme). Every other setting is the saved server's. Preview probes the server with the value and writes nothing, Save writes it, and the server keeps its id and its tools' settings while their schemas are unchanged. Save re-reads the server first and refuses, saying why, if it changed since the form opened (#1525, #1526).
 
 ### Fixed
 
