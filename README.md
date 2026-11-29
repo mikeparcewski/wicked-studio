@@ -325,7 +325,7 @@ the dist is absent). A studio release therefore also bumps crew's devDep pin.
 
 The repo also carries a `data-testid` selector contract (`testid-inventory.json`, regenerated with
 `npm run manifest:testids` and drift-checked in CI) that the test generators build against — see
-[`CLAUDE.md`](./CLAUDE.md) for the full contributor doctrine.
+[`AGENTS.md`](./AGENTS.md) for the full contributor doctrine.
 
 ### Contributing
 

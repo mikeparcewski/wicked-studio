@@ -24,7 +24,9 @@ function sizeWords(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-const PROVIDER_WORD = { github: 'GitHub', azure_devops: 'Azure DevOps' } as const;
+/** crew#2011 C2: crew also answers `gitlab` (glab's sign-in), past the api-types studio pins; an unknown provider
+ *  reads "Delivery", never `undefined`. */
+const PROVIDER_WORD: Readonly<Record<string, string>> = { github: 'GitHub', azure_devops: 'Azure DevOps', gitlab: 'GitLab' };
 
 /** "Download code (.zip)" — rendered whenever the run carries an archive. */
 export function CodebaseDownload({ view, testId = 'run-codebase-zip' }: { view: SessionView; testId?: string }): React.ReactElement | null {
@@ -49,7 +51,7 @@ export function DeliverCredentialsNotice({ view }: { view: SessionView }): React
   if (c === undefined || c.status !== 'missing') return null;
   return (
     <div role="alert" data-testid="run-deliver-credentials" data-provider={c.provider} className="wk-session-credentials">
-      <p className="wk-session-credentials-head">{PROVIDER_WORD[c.provider]} credentials not configured — nothing was pushed; the work is kept.</p>
+      <p className="wk-session-credentials-head">{Object.hasOwn(PROVIDER_WORD, c.provider) ? PROVIDER_WORD[c.provider] : 'Delivery'} credentials not configured — nothing was pushed; the work is kept.</p>
       <p className="wk-session-grey">{c.message}</p>
       {c.missing.length > 0 && (
         <p className="wk-session-grey">
