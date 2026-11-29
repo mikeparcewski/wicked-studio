@@ -166,10 +166,16 @@ function rawTextOf(event: CoreEvent): string | null {
 const capOutput = (text: string): string => (text.length > OUTPUT_CAP ? text.slice(text.length - OUTPUT_CAP) : text);
 
 /** A `unitOutputDelta` releases `text` into a buffer that shows `shown`, of which `pending` (its tail) is raw text no
- *  release has covered yet: the new buffer and pending text. */
+ *  release has covered yet: the new buffer and pending text. A release the pending text starts with is consumed. Any
+ *  other release goes in before the pending text, minus the longest start of the pending text it ends with: a release
+ *  that carries text held before this page joined, then the start of a raw chunk it showed (core cuts one flush into
+ *  2 KiB pieces), shows the held text and keeps the rest of the raw chunk for the next piece. */
 function releaseText(shown: string, pending: string, text: string): { shown: string; pending: string } {
   if (pending.length > 0 && pending.startsWith(text)) return { shown, pending: pending.slice(text.length) };
-  return { shown: capOutput(shown.slice(0, Math.max(0, shown.length - pending.length)) + text), pending: '' };
+  let k = Math.min(pending.length, text.length);
+  while (k > 0 && !text.endsWith(pending.slice(0, k))) k -= 1;
+  const base = shown.slice(0, Math.max(0, shown.length - pending.length));
+  return { shown: capOutput(base + text + pending.slice(k)), pending: pending.slice(k) };
 }
 
 /** One structured assumption parsed from a unit's output (assumptionRecorded). */
@@ -401,6 +407,17 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
         const reconnectOpen = { ...s.reconnectOpen };
         delete reconnectOpen[session];
         return { reconnectOpen };
+      });
+    }
+    // wicked-crew#2057: core throttles per attempt. A step handed out again leaves the raw text its old attempt showed
+    // as shown, so the new attempt's releases are matched against its own raw copy only.
+    if ((event.type === 'unitDispatched' || event.type === 'unitReassigned') && typeof event.ord === 'number') {
+      const key = outputKey(session, event.ord);
+      set((s) => {
+        if (s.rawPending[key] === undefined) return s;
+        const rawPending = { ...s.rawPending };
+        delete rawPending[key];
+        return { rawPending };
       });
     }
 

@@ -409,4 +409,38 @@ describe('the raw copy of a seat\'s output (wicked-crew#2057)', () => {
     expect(s.deltaRelayAt[RUN], 'a copy moved the relay clock').toBe(1_000);
     expect(s.reconnectOpen[RUN]).toBe(OPENER);
   });
+
+  it('a raw copy alone moves no liveness field: clock, step, relay time or open reconnect line', () => {
+    useRuntimeStore.setState({ deltaAt: { [RUN]: 5 }, deltaOrd: { [RUN]: 2 }, deltaRelayAt: { [RUN]: 7 }, reconnectOpen: { [RUN]: OPENER } });
+    useRuntimeStore.getState().ingest({ type: 'cliOutputDelta', chunk: 'real words', ord: 3, session: RUN, relayAt: 9_000 } as unknown as CoreEvent);
+    const s = useRuntimeStore.getState();
+    expect([s.deltaAt[RUN], s.deltaOrd[RUN], s.deltaRelayAt[RUN], s.reconnectOpen[RUN]]).toEqual([5, 2, 7, OPENER]);
+    expect(s.outputs[outputKey(RUN, 3)]).toBe('real words');
+  });
+
+  // Core cuts one flush into 2 KiB pieces (core src/output_throttle.rs `pieces`). A page that joined while a chunk was
+  // held sees a big raw chunk, then a release of the held text plus that chunk, in pieces.
+  it('a release cut into pieces after the page joined mid-hold shows the held text and the raw chunk once each', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    const held = 'h'.repeat(1_000);
+    const big = Array.from({ length: 2_500 }, (_, i) => String.fromCharCode(97 + (i % 26))).join('');
+    ingest({ type: 'cliOutputDelta', chunk: big, ord: 3, session: RUN, relayAt: 2_000 } as unknown as CoreEvent);
+    const release = held + big;
+    ingest({ type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: release.slice(0, 2_048), relayAt: 2_000 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe(release);
+    ingest({ type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: release.slice(2_048), relayAt: 2_000 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe(release);
+  });
+
+  // Core throttles per attempt: a step handed out again starts a new raw stream for the same step.
+  it('a step reassigned while its old attempt had a held chunk shows both attempts\' text once', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    for (const e of pair('Old seat starts. ', 1_000)) ingest(e);
+    ingest({ type: 'cliOutputDelta', chunk: 'old seat held line. ', ord: 3, session: RUN, relayAt: 1_100 } as unknown as CoreEvent);
+    ingest({ type: 'unitReassigned', session: RUN, ord: 3, relayAt: 2_000 } as unknown as CoreEvent);
+    ingest({ type: 'unitDispatched', session: RUN, ord: 3, attempt: 1, relayAt: 2_000 } as unknown as CoreEvent);
+    ingest({ type: 'cliOutputDelta', chunk: 'New seat starts.', ord: 3, session: RUN, relayAt: 3_000 } as unknown as CoreEvent);
+    ingest({ type: 'unitOutputDelta', attempt: 1, ord: 3, session: RUN, text: 'New seat starts.', relayAt: 3_000 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Old seat starts. old seat held line. New seat starts.');
+  });
 });
