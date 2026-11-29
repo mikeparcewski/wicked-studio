@@ -2,7 +2,7 @@ import { planRefusalWords } from '../api/planRefusal.js';
 import { create } from 'zustand';
 import { isFiller } from './narration.js';
 import type { CoreEvent } from '../api/types.js';
-import { isHeartbeatFrame } from '../board/heartbeatFrame.js';
+import { isHeartbeatFrame, readReconnectNoise, reconnectTrail } from '../board/heartbeatFrame.js';
 
 /** Cap per (run, unit) output buffer so a chatty CLI can't grow memory unbounded. */
 const OUTPUT_CAP = 200_000;
@@ -274,6 +274,9 @@ interface RuntimeStore {
   /** studio#1507: the step (`ord`) the newest live output delta of a run came from. Deltas are not logged, so this is the
    *  one place a page that saw only a step's output knows which step is working (`scriptedStep.ts`). */
   deltaOrd: Record<string, number>;
+  /** wicked-crew#2007: the unclosed reconnect text a run's newest live delta ended with (the next delta continues it). A
+   *  delta that is only reconnect lines still shows, but moves no clock (`deltaAt`, `deltaOrd`). */
+  reconnectOpen: Record<string, string>;
   /** Newest relayed interactive doc status per project id (§5.4). */
   docActivity: Record<string, DocActivity>;
   /** Live council deliberation per unit, keyed `<session>:<ord>`. */
@@ -313,6 +316,7 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
   deltaSeq: {},
   deltaAt: {},
   deltaOrd: {},
+  reconnectOpen: {},
   docActivity: {},
   councilStatus: {},
   assumptions: {},
@@ -334,6 +338,17 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
     // Frames with no run scope (heartbeat, repoRegistered, terminal*) aren't run-owned.
     if (session === undefined) return;
 
+    // wicked-crew#2007: as in crew's watchdog, a frame that is neither a heartbeat nor an output delta (a dispatch, a
+    // reassignment) ends the run's open reconnect text, so the next seat's first reconnect line still reads as one.
+    if ((deltaTextOf(event) === null || typeof event.ord !== 'number') && !isHeartbeatFrame(event)) {
+      set((s) => {
+        if (s.reconnectOpen[session] === undefined) return s;
+        const reconnectOpen = { ...s.reconnectOpen };
+        delete reconnectOpen[session];
+        return { reconnectOpen };
+      });
+    }
+
     set((s) => {
       const seq = s.seq + 1;
 
@@ -345,12 +360,17 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
         const prev = s.outputs[key] ?? '';
         let combined = prev + deltaText;
         if (combined.length > OUTPUT_CAP) combined = combined.slice(combined.length - OUTPUT_CAP);
+        // wicked-crew#2007: a seat's reconnect line shows, but is not output: no clock moves on it.
+        const noise = event.type === 'unitOutputDelta' ? readReconnectNoise(deltaText, s.reconnectOpen[session]) : null;
+        const reconnectOpen = { ...s.reconnectOpen };
+        if (noise?.open !== undefined) reconnectOpen[session] = noise.open;
+        else delete reconnectOpen[session];
         return {
           seq,
           outputs: { ...s.outputs, [key]: combined },
           deltaSeq: { ...s.deltaSeq, [session]: seq },
-          deltaAt: { ...s.deltaAt, [session]: Date.now() },
-          deltaOrd: { ...s.deltaOrd, [session]: event.ord },
+          reconnectOpen,
+          ...(noise !== null ? {} : { deltaAt: { ...s.deltaAt, [session]: Date.now() }, deltaOrd: { ...s.deltaOrd, [session]: event.ord } }),
         };
       }
 
@@ -518,11 +538,18 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       const folded: Record<string, string> = {};
       let newest = s.deltaAt[session] ?? 0;
       let newestOrd: number | undefined;
+      // wicked-crew#2007: a replayed reconnect line is not output either.
+      const trail = reconnectTrail(events.filter((e) => e.session === session));
+      const noise = trail.noise;
+      // The trail's open reconnect text carries to the live stream that follows it, unless that stream already has
+      // output for the run (its own open text is newer then).
+      const tailOpen = trail.open.get(session);
+      const reconnectOpen = s.deltaSeq[session] !== undefined || tailOpen === undefined ? {} : { reconnectOpen: { ...s.reconnectOpen, [session]: tailOpen } };
       for (const event of events) {
         if (event.session !== session) continue;
         const deltaText = deltaTextOf(event);
         if (deltaText === null || typeof event.ord !== 'number') continue;
-        if (typeof event.ts === 'number' && event.ts > newest) { newest = event.ts; newestOrd = event.ord; }
+        if (typeof event.ts === 'number' && event.ts > newest && !noise.has(event)) { newest = event.ts; newestOrd = event.ord; }
         const key = outputKey(session, event.ord);
         if (s.outputs[key] !== undefined) continue; // live buffer already started
         let combined = (folded[key] ?? '') + deltaText;
@@ -531,9 +558,11 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       }
       const deltaAt = newest > (s.deltaAt[session] ?? 0) && newestOrd !== undefined
         ? { deltaAt: { ...s.deltaAt, [session]: newest }, deltaOrd: { ...s.deltaOrd, [session]: newestOrd } } : {};
-      if (Object.keys(folded).length === 0) return Object.keys(deltaAt).length === 0 ? s : deltaAt;
+      if (Object.keys(folded).length === 0) {
+        return Object.keys(deltaAt).length === 0 && Object.keys(reconnectOpen).length === 0 ? s : { ...deltaAt, ...reconnectOpen };
+      }
       // Spread order matters: existing (live) buffers win over the replayed fold.
-      return { outputs: { ...folded, ...s.outputs }, ...deltaAt };
+      return { outputs: { ...folded, ...s.outputs }, ...deltaAt, ...reconnectOpen };
     }),
 
   clear: (session) =>
@@ -564,6 +593,8 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       delete deltaAt[session];
       const deltaOrd = { ...s.deltaOrd };
       delete deltaOrd[session];
-      return { outputs, deltaSeq, deltaAt, deltaOrd, councilStatus, assumptions, executorTypes, terminalIds, logs };
+      const reconnectOpen = { ...s.reconnectOpen };
+      delete reconnectOpen[session];
+      return { outputs, deltaSeq, deltaAt, deltaOrd, reconnectOpen, councilStatus, assumptions, executorTypes, terminalIds, logs };
     }),
 }));
