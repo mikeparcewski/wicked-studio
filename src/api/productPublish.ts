@@ -212,12 +212,14 @@ function jiraItemStateOf(v: Record<string, unknown>, repo: string, number: numbe
 }
 
 /**
- * (wicked-crew#1999) Whether every created Jira issue's page is on `site`: its host's, or no page at all when the site is
- * the target's cloud id (crew has no host for it).
+ * (wicked-crew#1999) Jira issue pages bound to `site`: a page on its host is kept, and any other page (another host, or
+ * any page when the site is the target's cloud id: crew has no host for it) is dropped, so that issue shows its key and
+ * no link. A page is never followed off the site; the answer stays readable (after a tracker is linked again under
+ * another host, a page read back before it still names the old host for up to crew's 60 s read-back window).
  */
-function pagesOn(items: readonly PublicationItemState[], site: string, repo: string): boolean {
+function onSite(items: readonly PublicationItemState[], site: string, repo: string): PublicationItemState[] {
   const host = site === cloudIdOf(repo) ? null : site.toLowerCase();
-  return items.every((i) => i.state !== 'created' || (i.url === null ? null : hostOf(i.url, i.ref!)) === host);
+  return items.map((i) => (i.url === null || hostOf(i.url, i.ref!) === host ? i : { ...i, url: null }));
 }
 
 /** The site host of a Jira issue's page `https://<host>/browse/<key>`, lower-cased, or `null` when it is not that. */
@@ -238,12 +240,12 @@ export function publicationOf(v: unknown): PublicationState | null {
   const items = allOf(v.items, (x) => itemStateOf(x, system, repo));
   if (items === null || items.length === 0 || !distinct(items.map((i) => i.key))) return null;
   if (system === 'github' && items.some((i) => i.url !== null && i.url.toLowerCase() !== `https://github.com/${repo}/issues/${i.number}`)) return null;
-  // (wicked-crew#1999) A Jira publication names its site, and every page of it is on that site (none for a cloud id).
-  const site = system === 'jira' ? siteOf(v.site, repo) : null;
-  if (system === 'jira' && (site === null || !pagesOn(items, site, repo))) return null;
   if (v.published !== items.every((i) => i.state === 'created' && i.readBack === 'ok')) return null;
   const p: PublicationState = { repo, source: v.source, publishHash: v.publishHash, items, published: v.published };
-  return system === 'jira' ? { ...p, system: 'jira', site: site! } : p;
+  if (system === 'github') return p;
+  // (wicked-crew#1999) A Jira publication names its site, and only a page on that site is linked.
+  const site = siteOf(v.site, repo);
+  return site === null ? null : { ...p, items: onSite(items, site, repo), system: 'jira', site };
 }
 
 /** crew's answer to a POST for exactly this run in this project, or `null`. */
@@ -255,22 +257,23 @@ export function publishResponseOf(raw: unknown, runId: string, projectId: string
     if (typeof raw.publishHash !== 'string' || !HASH.test(raw.publishHash)) return null;
     const publication = raw.publication === null ? null : publicationOf(raw.publication);
     if (raw.publication !== null && (publication === null || !sameAs(publication, card))) return null;
-    return { done: false, card, publishHash: raw.publishHash, publication };
+    return { done: false, card, publishHash: raw.publishHash, publication: publication === null ? null : besideCard(publication, card) };
   }
   if (raw.done !== true) return null;
   const publication = publicationOf(raw.publication);
-  return publication === null || !sameAs(publication, card) ? null : { done: true, card, publication };
+  return publication === null || !sameAs(publication, card) ? null : { done: true, card, publication: besideCard(publication, card) };
 }
 
 /**
- * A publication answered beside a card is that card's: the same system and repository, and the same items, in order. A
- * Jira issue's page is on the card's site when the card names a host.
+ * A publication answered beside a card is that card's: the same system and repository, and the same items, in order
+ * ({@link besideCard} then links only its pages on the card's site).
  */
 function sameAs(p: PublicationState, card: ProductPublishCard): boolean {
-  if (p.system !== card.system || p.repo !== card.repo || p.items.length !== card.items.length || !p.items.every((i, k) => i.key === card.items[k]!.key)) return false;
-  // A Jira publication is on the card's site (publicationOf already bound its pages to its own site).
-  return card.system !== 'jira' || p.site === card.site;
+  return p.system === card.system && p.repo === card.repo && p.items.length === card.items.length && p.items.every((i, k) => i.key === card.items[k]!.key);
 }
+
+/** (wicked-crew#1999) A Jira publication beside a card links only pages on the card's site too. */
+const besideCard = (p: PublicationState, card: ProductPublishCard): PublicationState => (card.system === 'jira' ? { ...p, items: onSite(p.items, card.site!, card.repo) } : p);
 
 function publishableOf(p: unknown): ProductPublicationsResponse['publishable'] | null {
   if (!isObj(p)) return null;
