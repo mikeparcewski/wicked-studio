@@ -12,9 +12,19 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-11-29
+
+Release on the train-21 cut 30fed3ed, carrying 3 PRs since 0.19.0: #1523, #1521, #1526. The entries were written from each PR's description. Pairs with wicked-crew 0.23.0: crew 0.23.0 stamps each live frame with `relayAt` (wicked-crew#2031), which this release reads, so the two ship together. Against an older crew (no `relayAt`) the page never lets a live frame override crew's quiet or stalled word, so it reads silent at most one poll late.
+
 ### Added
 
-- **MCP tools**: Add existing has a **Send as user:token** switch for an stdio or http server (wicked-crew#2011). On, crew injects base64 of `crew:<the secret>` (`auth.encode: 'basic-user'`, wicked-crew#2025), which is what the Azure DevOps MCP server's `-a pat` reads, so you paste the token itself. The line under the fields shows the injected shape. A REST API doesn't offer it.
+- **MCP tools**: Add existing has a **Send as user:token** switch for an stdio or http server (wicked-crew#2011). On, crew injects base64 of `crew:<the secret>` (`auth.encode: 'basic-user'`, wicked-crew#2025), which is what the Azure DevOps MCP server's `-a pat` reads, so you paste the token itself. The line under the fields shows the injected shape. A REST API doesn't offer it (#1521).
+- **MCP tools**: a saved stdio, http or REST server (a REST one only when its OpenAPI document came from a URL) has **Replace secret…** in its **More actions** menu when its secret is in its own keychain entry, or **Add a secret…** when it has no secret. A secret crew reads from its environment or from the GitHub CLI is not offered: it is changed where it lives. Replace asks only for the new value; Add also asks where it goes (the env var, or the header and, for http and REST, its scheme). Every other setting is the saved server's. Preview probes the server with the value and writes nothing, Save writes it, and the server keeps its id and its tools' settings while their schemas are unchanged. Save re-reads the server first and refuses, saying why, if it changed since the form opened (#1525, #1526).
+
+### Fixed
+
+- A silent run no longer reads **Working** because a late live delta reached the page after crew's last evidence. The live override now compares crew's own relay time (`relayAt`, wicked-crew#2031) with `/system`'s `lastEventAt`, server time against server time, instead of two browser arrival times. A live copy and its recorded copy of one emission now match with `ts`, `seq`, `daemon` and `relayAt` set aside, so a reload does not keep a stale `resumed`, a lagging plan gate, a doubled plugin frame or a doubled Desk line (studio#1522, #1523). This closes the 0.19.0 Known limit.
+- The MCP secret field (Add existing, and the new Replace secret) no longer copies the typed value into the input's `value` attribute: the field is uncontrolled and is read once when a preview stages it (#1526).
 
 ## [0.19.0] — 2026-11-29
 
