@@ -29,7 +29,7 @@ const refusal = (a: Answer): ApiError => new ApiError(a.status, String(a.body['e
 
 describe('reading crew’s Jira answers', () => {
   it('reads every Jira answer the route gives, whole', () => {
-    for (const n of ['get-before', 'get-after', 'get-unsure', 'get-resolved', 'get-jira-only-publishable', 'get-jira-not-publishable', 'get-hostless', 'get-two-sites', 'get-after-hostless', 'get-after-relink', 'get-after-relink-hostless']) expect(publicationsOf(J(n).body, RUN), n).not.toBeNull();
+    for (const n of ['get-before', 'get-after', 'get-unsure', 'get-resolved', 'get-jira-only-publishable', 'get-jira-not-publishable', 'get-hostless', 'get-two-sites', 'get-after-hostless', 'get-after-relink', 'get-after-relink-hostless', 'get-after-relink-unlinked']) expect(publicationsOf(J(n).body, RUN), n).not.toBeNull();
     for (const n of ['post-card', 'post-done', 'post-unsure', 'post-card-over-unsure', 'post-resolve-exists', 'post-resolve-absent', 'post-differs', 'post-card-task', 'post-card-hostless', 'post-done-hostless']) expect(publishResponseOf(J(n).body, RUN, PID), n).not.toBeNull();
     expect(publicationOf((J('post-unresolved').body as { publication: unknown }).publication)).not.toBeNull();
     expect(publicationsOf(mixed(), RUN)!.targets.map((t) => [t.system ?? 'github', t.repo, t.label ?? null])).toEqual([['github', 'owner/app', null], ['jira', 'PROJA@c1', 'PROJA on acme.atlassian.net']]);
@@ -416,6 +416,10 @@ describe('wicked-crew#1999: a Jira page is on the site crew names', () => {
     const hostless = publicationsOf(J('get-after-relink-hostless').body, RUN)!;
     expect(hostless.publications.map((p) => p.site)).toEqual(['c1']);
     expect(hostless.publications[0]!.items.map((i) => [i.ref, i.url, i.readBack])).toEqual([100, 101, 102, 103].map((n) => [`PROJA-${n}`, null, 'ok']));
+    // R-G (DES-1999-RG): relinked, read back, then unlinked: crew names the confirmed card's site and its create-time
+    // pages, so every issue keeps its link.
+    const unlinked = publicationsOf(J('get-after-relink-unlinked').body, RUN)!.publications[0]!;
+    expect([unlinked.site, ...unlinked.items.map((i) => i.url)]).toEqual(['acme.atlassian.net', ...[100, 101, 102, 103].map((n) => `https://acme.atlassian.net/browse/PROJA-${n}`)]);
     // coord 11:46Z: one stale page (another host than the site crew names) never makes the whole GET unreadable; the GitHub
     // target beside it still reads, and that page is not linked.
     const stale = J('get-after-relink').body as { targets: unknown[]; publications: Pub[] };
