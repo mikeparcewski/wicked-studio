@@ -4,8 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 const apiFetch = vi.fn();
 vi.mock('../src/api/client.js', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
 
+import { ApiError } from '../src/api/errors.js';
 import { McpToolsPage, savedServerBody, secretAction } from '../src/components/McpToolsPage.js';
 import { preview, server } from './mcpFixtures.js';
+import { unconfirmedBody } from './sourcesFixtures.js';
 import type { McpServer } from '../src/api/mcp-wire.js';
 
 /**
@@ -84,25 +86,55 @@ describe('the request is the saved server, as crew answered it', () => {
 });
 
 let calls: Array<{ path: string; method: string; body: unknown }> = [];
+/** What `GET /mcp/servers` answers now; a test changes it to play another operator's save. */
+let answer: McpServer[] = [];
+/** When set, the next `GET /mcp/servers` waits until the test releases it. */
+let holdNextRead: { release: () => void } | null = null;
+/** What the preview answers; a test can make it refuse. */
+let previewAnswer: () => Promise<unknown> = () => Promise.resolve(null);
 function wire(servers: McpServer[]): void {
+  answer = servers;
+  holdNextRead = null;
+  previewAnswer = () => Promise.resolve(null);
   apiFetch.mockImplementation((path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     calls.push({ path, method, body });
-    if (path === '/mcp/servers' && method === 'GET') return Promise.resolve({ servers, discovered: [] });
+    if (path === '/mcp/servers' && method === 'GET') {
+      const now = { servers: answer, discovered: [] };
+      if (holdNextRead !== null) {
+        const gate = holdNextRead;
+        holdNextRead = null;
+        return new Promise((resolve) => { gate.release = () => resolve(now); });
+      }
+      return Promise.resolve(now);
+    }
     if (path === '/mcp/policies/preview' || path === '/mcp/approvals' || path.startsWith('/mcp/usage')) return Promise.reject(new Error('not here'));
-    if (path === '/mcp/servers/preview') return Promise.resolve({ ...preview((body as { name: string }).name), diff: { added: [], changed: [], removed: [] } });
-    if (path === '/mcp/servers' && method === 'POST') return Promise.resolve(servers[0]);
+    if (path === '/mcp/servers/preview') {
+      return previewAnswer().then((r) => r ?? { ...preview((body as { name: string }).name), diff: { added: [], changed: [], removed: [] } });
+    }
+    if (path === '/mcp/servers' && method === 'POST') return Promise.resolve(answer[0]);
     return Promise.reject(new Error(`unexpected ${method} ${path}`));
   });
 }
 const navigate = vi.fn();
+const posted = (): boolean => calls.some((c) => c.path === '/mcp/servers' && c.method === 'POST');
+const reads = (): number => calls.filter((c) => c.path === '/mcp/servers' && c.method === 'GET').length;
+/** The secret is nowhere in the page's markup: no attribute, no text. */
+const leaked = (): boolean => document.body.innerHTML.includes(NEW_VALUE);
 
 async function openFrom(name: string, item: string): Promise<HTMLElement> {
   const row = (await screen.findAllByTestId('mcp-server-row')).find((r) => r.dataset['server'] === name)!;
   fireEvent.click(within(row).getByRole('button', { name: `More actions for ${name}` }));
   fireEvent.click(screen.getByRole('menuitem', { name: item }));
   return screen.findByTestId('mcp-add-panel');
+}
+/** Type the value, give consent, preview; answers the Save button. */
+async function previewed(panel: HTMLElement, consent = 'Replace the saved secret'): Promise<HTMLElement> {
+  fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: NEW_VALUE } });
+  fireEvent.click(within(panel).getByRole('switch', { name: consent }));
+  fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
+  return within(panel).findByTestId('mcp-add-save');
 }
 
 beforeEach(() => { cleanup(); apiFetch.mockReset(); calls = []; });
@@ -121,6 +153,9 @@ describe('Replace secret… on a saved row', () => {
     expect(value.type).toBe('password');
     expect(value.value).toBe('');
     fireEvent.change(value, { target: { value: NEW_VALUE } });
+    // Typed, and still on the page: the value is in no attribute (the field is uncontrolled).
+    expect(value.getAttribute('value')).toBeNull();
+    expect(leaked()).toBe(false);
     // The consent line stays, and Preview waits for it.
     expect(within(panel).getByTestId('mcp-add-replace-secret').textContent).toMatch(/next call, and any run in flight, uses the new value/);
     expect((within(panel).getByTestId('mcp-add-preview') as HTMLButtonElement).disabled).toBe(true);
@@ -130,13 +165,13 @@ describe('Replace secret… on a saved row', () => {
     const asked = calls.filter((c) => c.path === '/mcp/servers/preview');
     expect(asked).toHaveLength(1);
     expect(asked[0]!.body).toEqual({ ...savedServerBody(s, s.auth!), secret: NEW_VALUE });
-    // Previewing wrote nothing.
+    // Previewed, form still open: nothing written, nothing in the markup.
     expect(calls.some((c) => c.method !== 'GET' && c.path !== '/mcp/servers/preview' && !c.path.startsWith('/mcp/policies'))).toBe(false);
+    expect(screen.getByTestId('mcp-add-panel')).toBe(panel);
+    expect(leaked()).toBe(false);
     fireEvent.click(save);
-    await waitFor(() => expect(calls.some((c) => c.path === '/mcp/servers' && c.method === 'POST')).toBe(true));
+    await waitFor(() => expect(posted()).toBe(true));
     expect(calls.find((c) => c.path === '/mcp/servers' && c.method === 'POST')!.body).toEqual({ previewHash: expect.any(String) });
-    // The value is in no attribute of the page.
-    expect(document.body.innerHTML.includes(NEW_VALUE)).toBe(false);
   });
 
   it('Add a secret… on a server with none asks for the value and where it goes, into its own keychain entry', async () => {
@@ -145,9 +180,9 @@ describe('Replace secret… on a saved row', () => {
     render(<McpToolsPage navigate={navigate} search="" />);
     const panel = await openFrom('jira', 'Add a secret…');
     expect(within(panel).queryByTestId('mcp-add-target')).toBeNull();
-    fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: NEW_VALUE } });
     fireEvent.change(within(panel).getByTestId('mcp-add-auth-into'), { target: { value: 'Authorization' } });
     fireEvent.change(within(panel).getByTestId('mcp-add-auth-prefix'), { target: { value: 'Bearer' } });
+    fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: NEW_VALUE } });
     // There is no saved value to replace, but the live server changes: the consent says so.
     expect(within(panel).getByTestId('mcp-add-replace-secret').textContent).toMatch(/jira has no saved secret/);
     fireEvent.click(within(panel).getByRole('switch', { name: 'Use this secret' }));
@@ -157,32 +192,120 @@ describe('Replace secret… on a saved row', () => {
     expect(asked.body).toEqual({ ...savedServerBody(s, { ref: 'keychain:wicked-mcp/jira', header: 'Authorization', prefix: 'Bearer ' }), secret: NEW_VALUE });
   });
 
-  it('a server changed since the form opened is not saved with its old fields: Save re-reads it and asks for a new preview', async () => {
-    let answer: McpServer[] = [httpServer()];
-    wire([]);
-    const base = apiFetch.getMockImplementation()!;
-    apiFetch.mockImplementation((path: string, init?: RequestInit) =>
-      path === '/mcp/servers' && (init?.method ?? 'GET') === 'GET' ? (calls.push({ path, method: 'GET', body: undefined }), Promise.resolve({ servers: answer, discovered: [] })) : base(path, init));
+  it('a server changed since the form opened is not saved with its old fields: Save re-reads it and the form opens fresh', async () => {
+    wire([httpServer()]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    const save = await previewed(await openFrom('jira', 'Replace secret…'));
+    // Meanwhile someone saved jira again at another URL.
+    answer = [httpServer({ url: 'https://mcp2.example.com/mcp' })];
+    const before = reads();
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByTestId('mcp-note').textContent).toMatch(/jira changed since this form opened, so nothing was saved/));
+    expect(reads()).toBeGreaterThan(before);
+    expect(posted()).toBe(false);
+    // The form is the server as saved now: no preview, no value, and the next preview asks with the new URL.
+    const fresh = screen.getByTestId('mcp-add-panel');
+    expect(within(fresh).queryByTestId('mcp-add-save')).toBeNull();
+    expect((within(fresh).getByTestId('mcp-add-auth-value') as HTMLInputElement).value).toBe('');
+    await previewed(fresh);
+    const last = calls.filter((c) => c.path === '/mcp/servers/preview').at(-1)!;
+    expect((last.body as { url: string }).url).toBe('https://mcp2.example.com/mcp');
+  });
+
+  it('Add a secret… is refused when another save gave the server a secret meanwhile (its auth is part of what is checked)', async () => {
+    wire([httpServer({ auth: null, authState: 'none' })]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    const panel = await openFrom('jira', 'Add a secret…');
+    fireEvent.change(within(panel).getByTestId('mcp-add-auth-into'), { target: { value: 'Authorization' } });
+    const save = await previewed(panel, 'Use this secret');
+    answer = [httpServer({ auth: { ref: 'env:JIRA_TOKEN', header: 'Authorization' } })];
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByTestId('mcp-add-panel')).toBeNull());
+    expect(posted()).toBe(false);
+    expect(screen.getByTestId('mcp-note').textContent).toMatch(/jira changed/);
+  });
+
+  it('a removal and a new registration under the same name is another server: refused', async () => {
+    wire([httpServer()]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    const save = await previewed(await openFrom('jira', 'Replace secret…'));
+    answer = [httpServer({ id: 'id-jira-again' })];
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByTestId('mcp-note').textContent).toMatch(/jira changed since this form opened/));
+    expect(posted()).toBe(false);
+  });
+
+  it('an edit, or Cancel, while Save re-reads the server stops that save', async () => {
+    wire([httpServer()]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    let panel = await openFrom('jira', 'Replace secret…');
+    let save = await previewed(panel);
+    const gate = { release: () => undefined as void };
+    holdNextRead = gate;
+    fireEvent.click(save);
+    await waitFor(() => expect(holdNextRead).toBeNull());
+    fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: 'fixture-corrected-value-not-a-secret' } });
+    gate.release();
+    await waitFor(() => expect((within(panel).getByTestId('mcp-add-preview') as HTMLButtonElement).textContent).toBe('Preview'));
+    expect(posted()).toBe(false);
+
+    // Cancel instead of an edit.
+    save = await previewed(panel);
+    const gate2 = { release: () => undefined as void };
+    holdNextRead = gate2;
+    fireEvent.click(save);
+    await waitFor(() => expect(holdNextRead).toBeNull());
+    fireEvent.click(within(panel).getByTestId('mcp-add-cancel'));
+    gate2.release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(posted()).toBe(false);
+    panel = screen.queryByTestId('mcp-add-panel') as HTMLElement;
+    expect(panel).toBeNull();
+  });
+
+  it('withdrawing consent drops the preview: there is nothing to save', async () => {
+    wire([httpServer()]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    const panel = await openFrom('jira', 'Replace secret…');
+    await previewed(panel);
+    fireEvent.click(within(panel).getByRole('switch', { name: 'Replace the saved secret' }));
+    expect(within(panel).queryByTestId('mcp-add-save')).toBeNull();
+    expect(posted()).toBe(false);
+  });
+
+  it('a server that stops offering what was opened (its secret is now an env: reference) closes the form', async () => {
+    wire([httpServer()]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    await openFrom('jira', 'Replace secret…');
+    answer = [httpServer({ auth: { ref: 'env:JIRA_TOKEN', header: 'Authorization' } })];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByTestId('mcp-add-panel')).toBeNull());
+    expect(screen.getByTestId('mcp-note').textContent).toMatch(/jira changed, so its secret form closed/);
+    // …and a removed one too, which gives Add existing back.
+    cleanup(); calls = [];
+    wire([httpServer()]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    await openFrom('jira', 'Replace secret…');
+    expect(screen.queryByTestId('mcp-add-open')).toBeNull();
+    answer = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByTestId('mcp-add-panel')).toBeNull());
+    expect(screen.getByTestId('mcp-add-open')).toBeTruthy();
+  });
+
+  it('a rotate never confirms an address: crew’s refusal is shown, and the saved ranges are sent as saved', async () => {
+    wire([httpServer()]);
+    const refusal = unconfirmedBody([{ address: '10.40.2.17', class: 'private' }]);
+    previewAnswer = () => Promise.reject(new ApiError(409, refusal.error, refusal));
     render(<McpToolsPage navigate={navigate} search="" />);
     const panel = await openFrom('jira', 'Replace secret…');
     fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: NEW_VALUE } });
     fireEvent.click(within(panel).getByRole('switch', { name: 'Replace the saved secret' }));
     fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
-    const save = await within(panel).findByTestId('mcp-add-save');
-    // Meanwhile someone saved jira again at another URL.
-    answer = [httpServer({ url: 'https://mcp2.example.com/mcp' })];
-    const reads = calls.filter((c) => c.path === '/mcp/servers' && c.method === 'GET').length;
-    fireEvent.click(save);
-    await waitFor(() => expect(calls.filter((c) => c.path === '/mcp/servers' && c.method === 'GET').length).toBeGreaterThan(reads));
-    await screen.findByTestId('mcp-add-error');
-    expect(screen.getByTestId('mcp-add-error').textContent).toMatch(/jira changed since this form opened/);
-    expect(calls.some((c) => c.path === '/mcp/servers' && c.method === 'POST')).toBe(false);
-    // The form now speaks for the server as saved now: the old preview is gone, and a new one asks with the new URL.
-    await waitFor(() => expect(screen.queryByTestId('mcp-add-save')).toBeNull());
-    fireEvent.click(within(screen.getByTestId('mcp-add-panel')).getByTestId('mcp-add-preview'));
-    await screen.findByTestId('mcp-add-save');
-    const last = calls.filter((c) => c.path === '/mcp/servers/preview').at(-1)!;
-    expect((last.body as { url: string }).url).toBe('https://mcp2.example.com/mcp');
+    await within(panel).findByTestId('mcp-add-error');
+    expect(within(panel).queryByTestId('mcp-add-address-tick')).toBeNull();
+    const asked = calls.find((c) => c.path === '/mcp/servers/preview')!;
+    expect((asked.body as { address: unknown }).address).toEqual({ allow: ['10.0.0.0/24'] });
   });
 
   it('a secret crew reads from its own environment is not offered for replacing here', async () => {
