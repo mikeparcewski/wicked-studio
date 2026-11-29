@@ -5,16 +5,23 @@
  */
 const TRANSPORT_FIELDS: ReadonlySet<string> = new Set(['ts', 'seq', 'daemon', 'relayAt']);
 
+/** Order-stable JSON: object keys sorted at every depth, so two copies of one payload print alike. */
+function stable(x: unknown): string {
+  if (Array.isArray(x)) return `[${x.map(stable).join(',')}]`;
+  if (x !== null && typeof x === 'object') {
+    return `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${stable((x as Record<string, unknown>)[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(x) ?? 'null';
+}
+
 /**
- * The identity of one emission: its live copy and its recorded copy print the same. Key order is normalized. The
- * store's backfill merge (`store/events.ts`), the plan-gate reader (`board/jobStream.ts`) and the plugin feed
- * (`editors/runEvents.ts`) all match copies with it, so they cannot drift apart.
+ * The identity of one emission: its live copy and its recorded copy print the same, whatever their key order at any
+ * depth. Every place that matches a live copy against a recorded one uses it, so none can drift: the store's backfill
+ * merge (`store/events.ts`), the Desk stream (`store/deskStream.ts`), the plan-gate reader (`board/jobStream.ts`) and
+ * the plugin feed (`editors/runEvents.ts`).
  */
 export function emissionPrint(event: object): string {
-  const bag: Record<string, unknown> = {};
-  for (const key of Object.keys(event).sort()) {
-    if (TRANSPORT_FIELDS.has(key)) continue;
-    bag[key] = (event as Record<string, unknown>)[key];
-  }
-  return JSON.stringify(bag);
+  const rest: Record<string, unknown> = { ...(event as Record<string, unknown>) };
+  for (const key of TRANSPORT_FIELDS) delete rest[key];
+  return stable(rest);
 }
