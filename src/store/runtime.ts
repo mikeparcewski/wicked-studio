@@ -150,9 +150,8 @@ const relayField = (event: CoreEvent): { relayAt?: number } => {
  *  - LIVENESS (`deltaAt`, `deltaOrd`, `deltaRelayAt`, the reconnect reading) reads only `unitOutputDelta`
  *    ({@link deltaTextOf});
  *  - DISPLAY (`outputs`) shows the raw text at once: a raw chunk is shown on arrival and held in `rawPending` until a
- *    `unitOutputDelta` releases it ({@link releaseText}). A release whose text the pending raw copy already shows is
- *    consumed, not shown again; any other release (a replayed one, one whose raw copy this page joined too late to
- *    see, or a run with no raw copy) replaces the pending raw text with its own.
+ *    `unitOutputDelta` releases it ({@link releaseText}). A release of raw text already shown adds nothing; a release
+ *    of text this page never saw raw (a step with no raw copy, or text held before the page joined) shows.
  */
 function deltaTextOf(event: CoreEvent): string | null {
   return event.type === 'unitOutputDelta' && typeof event.text === 'string' ? event.text : null;
@@ -166,14 +165,19 @@ function rawTextOf(event: CoreEvent): string | null {
 const capOutput = (text: string): string => (text.length > OUTPUT_CAP ? text.slice(text.length - OUTPUT_CAP) : text);
 
 /** A `unitOutputDelta` releases `text` into a buffer that shows `shown`, of which `pending` (its tail) is raw text no
- *  release has covered yet: the new buffer and pending text. A release the pending text starts with is consumed. Any
- *  other release goes in before the pending text, minus the longest start of the pending text it ends with: a release
- *  that carries text held before this page joined, then the start of a raw chunk it showed (core cuts one flush into
- *  2 KiB pieces), shows the held text and keeps the rest of the raw chunk for the next piece. */
-function releaseText(shown: string, pending: string, text: string): { shown: string; pending: string } {
-  if (pending.length > 0 && pending.startsWith(text)) return { shown, pending: pending.slice(text.length) };
+ *  release has covered yet, or `undefined` for a step whose raw copy this page has not seen (the release then shows):
+ *  the new buffer and pending text. A core flush releases all the text it holds, in 2 KiB pieces (core
+ *  src/output_throttle.rs:128 `pieces`). So a release the pending text starts with is consumed. A release that ends
+ *  with a start of the pending text carries text held before this page joined: it shows that text and keeps the rest
+ *  of the raw chunk for the next piece. Any other release is a flush that does not spell the raw text it covers (core
+ *  elides one flush past 16 KiB, :153 `elide_to`): that raw text already shows, so the release adds nothing and
+ *  nothing stays pending, and the rest of that flush, sent before any newer raw chunk, adds nothing either. */
+function releaseText(shown: string, pending: string | undefined, text: string): { shown: string; pending: string | undefined } {
+  if (pending === undefined) return { shown: capOutput(shown + text), pending };
+  if (pending.startsWith(text)) return { shown, pending: pending.slice(text.length) };
   let k = Math.min(pending.length, text.length);
   while (k > 0 && !text.endsWith(pending.slice(0, k))) k -= 1;
+  if (k === 0) return { shown, pending: '' };
   const base = shown.slice(0, Math.max(0, shown.length - pending.length));
   return { shown: capOutput(base + text + pending.slice(k)), pending: pending.slice(k) };
 }
@@ -392,7 +396,7 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       set((s) => ({
         seq: s.seq + 1,
         outputs: { ...s.outputs, [key]: capOutput((s.outputs[key] ?? '') + raw) },
-        rawPending: { ...s.rawPending, [key]: (s.rawPending[key] ?? '') + raw },
+        rawPending: { ...s.rawPending, [key]: capOutput((s.rawPending[key] ?? '') + raw) },
         // The board's headline orders shown text against structured frames (`deltaSeq` above).
         deltaSeq: { ...s.deltaSeq, [session]: s.seq + 1 },
       }));
@@ -429,7 +433,7 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
       const deltaText = deltaTextOf(event);
       if (deltaText !== null && typeof event.ord === 'number') {
         const key = outputKey(session, event.ord);
-        const released = releaseText(s.outputs[key] ?? '', s.rawPending[key] ?? '', deltaText);
+        const released = releaseText(s.outputs[key] ?? '', s.rawPending[key], deltaText);
         // wicked-crew#2007: a seat's reconnect line shows, but is not output: no clock moves on it.
         const noise = event.type === 'unitOutputDelta' ? readReconnectNoise(deltaText, s.reconnectOpen[session]) : null;
         const reconnectOpen = { ...s.reconnectOpen };
@@ -440,7 +444,7 @@ export const useRuntimeStore = create<RuntimeStore>((set) => ({
         return {
           seq,
           outputs: { ...s.outputs, [key]: released.shown },
-          rawPending: { ...s.rawPending, [key]: released.pending },
+          ...(released.pending !== undefined ? { rawPending: { ...s.rawPending, [key]: released.pending } } : {}),
           deltaSeq: { ...s.deltaSeq, [session]: seq },
           reconnectOpen,
           ...(noise !== null ? {} : { deltaAt: { ...s.deltaAt, [session]: Date.now() }, deltaOrd: { ...s.deltaOrd, [session]: event.ord } }),
