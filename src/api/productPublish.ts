@@ -215,8 +215,8 @@ function jiraItemStateOf(v: Record<string, unknown>, repo: string, number: numbe
 /**
  * (wicked-crew#1999) Jira issue pages bound to `site`: a page on its host is kept, and any other page (another host, or
  * any page when the site is the target's cloud id: crew has no host for it) is dropped, so that issue shows its key and
- * no link. A page is never followed off the site, and the answer stays readable: after a tracker is linked again under
- * another host, a page crew read back before the relink still names the old host until crew reads that issue again.
+ * no link. crew addresses every page on the site it names (crew 3f54633b), so this is defence in depth: one page off the
+ * site is never followed, and never makes the whole answer (GitHub targets included) unreadable.
  */
 function onSite(items: readonly PublicationItemState[], site: string, repo: string): PublicationItemState[] {
   const host = site === cloudIdOf(repo) ? null : site.toLowerCase();

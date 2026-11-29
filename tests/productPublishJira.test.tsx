@@ -412,13 +412,18 @@ describe('wicked-crew#1999: a Jira page is on the site crew names', () => {
     const moved = publicationsOf(J('get-after-relink').body, RUN)!;
     expect(moved.publications.map((p) => p.site)).toEqual(['acme-new.atlassian.net']);
     expect(moved.publications[0]!.items.map((i) => i.url)).toEqual([100, 101, 102, 103].map((n) => `https://acme-new.atlassian.net/browse/PROJA-${n}`));
-    // Linked again without a host: crew keeps the pages it recorded at create time; the cloud-id site links none.
+    // Linked again without a host: the site is the cloud id, and crew addresses no page on it (crew 3f54633b).
     const hostless = publicationsOf(J('get-after-relink-hostless').body, RUN)!;
     expect(hostless.publications.map((p) => p.site)).toEqual(['c1']);
     expect(hostless.publications[0]!.items.map((i) => [i.ref, i.url, i.readBack])).toEqual([100, 101, 102, 103].map((n) => [`PROJA-${n}`, null, 'ok']));
-    // A GitHub target beside it still reads.
-    const both = { ...(J('get-after-relink-hostless').body as Record<string, unknown>), targets: [...(GH.answers['get-before']!.body['targets'] as unknown[]), ...(J('get-after-relink-hostless').body['targets'] as unknown[])] };
-    expect(publicationsOf(both, RUN)!.targets.map((t) => t.repo)).toEqual(['owner/app', 'PROJA@c1']);
+    // coord 11:46Z: one stale page (another host than the site crew names) never makes the whole GET unreadable; the GitHub
+    // target beside it still reads, and that page is not linked.
+    const stale = J('get-after-relink').body as { targets: unknown[]; publications: Pub[] };
+    stale.publications[0]!.items[1]!['url'] = 'https://acme.atlassian.net/browse/PROJA-101';
+    const both = { ...stale, targets: [...(GH.answers['get-before']!.body['targets'] as unknown[]), ...stale.targets] };
+    const read = publicationsOf(both, RUN)!;
+    expect(read.targets.map((t) => t.repo)).toEqual(['owner/app', 'PROJA@c1']);
+    expect(read.publications[0]!.items.map((i) => i.url)).toEqual(['https://acme-new.atlassian.net/browse/PROJA-100', null, 'https://acme-new.atlassian.net/browse/PROJA-102', 'https://acme-new.atlassian.net/browse/PROJA-103']);
   });
 
   it('a site named by its cloud id links no page; a site that is neither a host nor the target’s cloud id is unreadable', () => {
