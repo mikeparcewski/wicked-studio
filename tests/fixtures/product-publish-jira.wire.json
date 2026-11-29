@@ -1,5 +1,5 @@
 {
- "provenance": "wicked-crew#1901 (crew main f000b617, the merge of wicked-crew#1997): every answer captured from crew's own routes (registerProductPublishRoutes in packages/crew/src/api/product-publish.ts) by a capture-only run of the setup of crew's tests/product-publish-jira.test.ts (lines 1-218: the real compose run view, a Jira source with the saved tool schemas, the tracker PROJA linked to the project on site c1 = acme.atlassian.net) against the fake Atlassian server tests/fixtures/pm/fake-jira.mjs and its switches: createerror (post-unsure, get-unsure, post-unresolved, the resolves), createexit (post-resolve-absent), dropparent (post-differs), types.json without a subtask type (post-type-missing) and without Story (post-card-task), a plan with {{parent}} in a title (get-jira-only-publishable) and with a 256-character title (get-jira-not-publishable), a tracker with no site host (get-hostless, post-card-hostless) and a second site c2 (get-two-sites). The run and project ids are the GitHub fixture's (product-publish.wire.json): both come from crew's tests/fixtures/product/compose-run-view.json. Recaptured for wicked-crew#1999 on crew b864d003 (wicked-crew#2049, which names each Jira target's and publication's site) by the same setup and switches (lanes script capture-1999); against the f000b617 capture, only `site` on targets and publications was added and each publishHash changed (it keys on the run's fresh credential), nothing else. Two answers were added: post-done-hostless and get-after-hostless (a publication on a site linked without a host).",
+ "provenance": "wicked-crew#1901 (crew main f000b617, the merge of wicked-crew#1997): every answer captured from crew's own routes (registerProductPublishRoutes in packages/crew/src/api/product-publish.ts) by a capture-only run of the setup of crew's tests/product-publish-jira.test.ts (lines 1-218: the real compose run view, a Jira source with the saved tool schemas, the tracker PROJA linked to the project on site c1 = acme.atlassian.net) against the fake Atlassian server tests/fixtures/pm/fake-jira.mjs and its switches: createerror (post-unsure, get-unsure, post-unresolved, the resolves), createexit (post-resolve-absent), dropparent (post-differs), types.json without a subtask type (post-type-missing) and without Story (post-card-task), a plan with {{parent}} in a title (get-jira-only-publishable) and with a 256-character title (get-jira-not-publishable), a tracker with no site host (get-hostless, post-card-hostless) and a second site c2 (get-two-sites). The run and project ids are the GitHub fixture's (product-publish.wire.json): both come from crew's tests/fixtures/product/compose-run-view.json. Recaptured for wicked-crew#1999 on crew 9e8fffc3 (wicked-crew#2049: site on each Jira target and publication, a publication's being the site its pages are read back on now) by the same setup and switches (lanes script capture-1999). Against the f000b617 capture, only `site` on targets and publications was added and each publishHash changed (it keys on the run's fresh credential), nothing else. Added: post-done-hostless and get-after-hostless (a publication on a site linked without a host), get-after-relink (the site linked again under another host, read back past the 60 s window) and get-after-relink-hostless (linked again without a host: the create-time pages stay, the site is the cloud id).",
  "runId": "run-compose-1",
  "projectId": "proj_179558259512700000",
  "answers": {
@@ -74,7 +74,7 @@
      "system": "jira",
      "site": "acme.atlassian.net"
     },
-    "publishHash": "0a5d84b9ab2c36b1fa842f971d9dde25bd51b4215d3f2f1327ba6bb9ec1f9e98",
+    "publishHash": "d89cad18fdcf282570cda42e3384240c15272f7224880dfb5d616d4370573b28",
     "publication": null
    }
   },
@@ -130,7 +130,7 @@
      "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "0a5d84b9ab2c36b1fa842f971d9dde25bd51b4215d3f2f1327ba6bb9ec1f9e98",
+     "publishHash": "d89cad18fdcf282570cda42e3384240c15272f7224880dfb5d616d4370573b28",
      "items": [
       {
        "key": "e1",
@@ -204,7 +204,7 @@
       "site": "acme.atlassian.net",
       "repo": "PROJA@c1",
       "source": "jira",
-      "publishHash": "0a5d84b9ab2c36b1fa842f971d9dde25bd51b4215d3f2f1327ba6bb9ec1f9e98",
+      "publishHash": "d89cad18fdcf282570cda42e3384240c15272f7224880dfb5d616d4370573b28",
       "items": [
        {
         "key": "e1",
@@ -304,7 +304,7 @@
      "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
+     "publishHash": "299c462923b23c073faa06e8c20e5519d792efd75f469525f4506f013899f2f0",
      "items": [
       {
        "key": "e1",
@@ -375,7 +375,7 @@
       "site": "acme.atlassian.net",
       "repo": "PROJA@c1",
       "source": "jira",
-      "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
+      "publishHash": "299c462923b23c073faa06e8c20e5519d792efd75f469525f4506f013899f2f0",
       "items": [
        {
         "key": "e1",
@@ -467,13 +467,13 @@
      "system": "jira",
      "site": "acme.atlassian.net"
     },
-    "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
+    "publishHash": "299c462923b23c073faa06e8c20e5519d792efd75f469525f4506f013899f2f0",
     "publication": {
      "system": "jira",
      "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
+     "publishHash": "299c462923b23c073faa06e8c20e5519d792efd75f469525f4506f013899f2f0",
      "items": [
       {
        "key": "e1",
@@ -527,7 +527,7 @@
      "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
+     "publishHash": "299c462923b23c073faa06e8c20e5519d792efd75f469525f4506f013899f2f0",
      "items": [
       {
        "key": "e1",
@@ -630,7 +630,7 @@
      "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
+     "publishHash": "299c462923b23c073faa06e8c20e5519d792efd75f469525f4506f013899f2f0",
      "items": [
       {
        "key": "e1",
@@ -701,7 +701,7 @@
       "site": "acme.atlassian.net",
       "repo": "PROJA@c1",
       "source": "jira",
-      "publishHash": "c82bdea60c4b2d5f2ea0dbaaf0e67b2f27611c0062c11e6ef43e3234f62fd006",
+      "publishHash": "299c462923b23c073faa06e8c20e5519d792efd75f469525f4506f013899f2f0",
       "items": [
        {
         "key": "e1",
@@ -798,7 +798,7 @@
      "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "f9594f13c30e9082d213907f8b76a9e5e16e238e7afd4541de1b9ace1152f85f",
+     "publishHash": "e8980069f8bfe61c40db01dced4bcef36d0effa448b2bb21dc1f1144b374dcb7",
      "items": [
       {
        "key": "e1",
@@ -893,7 +893,7 @@
      "site": "acme.atlassian.net",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "b6c172ee560057f9d8988dfd2907b9d7e8d98a869537fd51f9d148a796e94964",
+     "publishHash": "22e94fd9019d8b5372cda72a173aa9772777638c44598f2844a92f1ecfe05d24",
      "items": [
       {
        "key": "e1",
@@ -994,7 +994,7 @@
      "system": "jira",
      "site": "acme.atlassian.net"
     },
-    "publishHash": "3d22d215482cc80df01e45e5fd6f18916121dd9af69f0e4646f0060dedeab8f2",
+    "publishHash": "cc1d62edfa490c110d12a6f460cb712624ba2a735de6be3d8139c40155f6a8b6",
     "publication": null
    }
   },
@@ -1119,7 +1119,7 @@
      "system": "jira",
      "site": "c1"
     },
-    "publishHash": "7ff1b2e2a359ba0781df7e4adcbad57a427a87f201ba69b8c3c177328a468673",
+    "publishHash": "20a109b0b5342f6230bde3da8e4cf079a864da54618dc994a4776b76b77baa08",
     "publication": null
    }
   },
@@ -1175,7 +1175,7 @@
      "site": "c1",
      "repo": "PROJA@c1",
      "source": "jira",
-     "publishHash": "7b35ae9ea3452458aaef448b2b077e5bf42951ce452bc7164e420f3cd58ff717",
+     "publishHash": "3949571c6fa87b113eee7138e746d90ed02e0a3a8a805d0676a0cb3e72af66a7",
      "items": [
       {
        "key": "e1",
@@ -1249,7 +1249,7 @@
       "site": "c1",
       "repo": "PROJA@c1",
       "source": "jira",
-      "publishHash": "7b35ae9ea3452458aaef448b2b077e5bf42951ce452bc7164e420f3cd58ff717",
+      "publishHash": "3949571c6fa87b113eee7138e746d90ed02e0a3a8a805d0676a0cb3e72af66a7",
       "items": [
        {
         "key": "e1",
@@ -1288,6 +1288,156 @@
         "state": "created",
         "number": null,
         "url": null,
+        "readBack": "ok",
+        "ref": "PROJA-103"
+       }
+      ],
+      "published": true
+     }
+    ]
+   }
+  },
+  "get-after-relink": {
+   "status": 200,
+   "body": {
+    "runId": "run-compose-1",
+    "publishable": {
+     "ok": true,
+     "items": 4
+    },
+    "targets": [
+     {
+      "repo": "PROJA@c1",
+      "source": "jira",
+      "system": "jira",
+      "label": "PROJA on acme-new.atlassian.net",
+      "site": "acme-new.atlassian.net",
+      "publishable": {
+       "ok": true,
+       "items": 4
+      }
+     }
+    ],
+    "publications": [
+     {
+      "system": "jira",
+      "site": "acme-new.atlassian.net",
+      "repo": "PROJA@c1",
+      "source": "jira",
+      "publishHash": "95285cde6f670735e5785f070afd140d59ac8978bba51ced36edcf9cd41f1e87",
+      "items": [
+       {
+        "key": "e1",
+        "kind": "epic",
+        "title": "Accounts & access",
+        "state": "created",
+        "number": null,
+        "url": "https://acme-new.atlassian.net/browse/PROJA-100",
+        "readBack": "ok",
+        "ref": "PROJA-100"
+       },
+       {
+        "key": "e1.f1",
+        "kind": "feature",
+        "title": "Sign in and out",
+        "state": "created",
+        "number": null,
+        "url": "https://acme-new.atlassian.net/browse/PROJA-101",
+        "readBack": "ok",
+        "ref": "PROJA-101"
+       },
+       {
+        "key": "e1.f1.s1",
+        "kind": "story",
+        "title": "Email sign in (< 3 tries)",
+        "state": "created",
+        "number": null,
+        "url": "https://acme-new.atlassian.net/browse/PROJA-102",
+        "readBack": "ok",
+        "ref": "PROJA-102"
+       },
+       {
+        "key": "e1.f1.s2",
+        "kind": "story",
+        "title": "Sign out from any page",
+        "state": "created",
+        "number": null,
+        "url": "https://acme-new.atlassian.net/browse/PROJA-103",
+        "readBack": "ok",
+        "ref": "PROJA-103"
+       }
+      ],
+      "published": true
+     }
+    ]
+   }
+  },
+  "get-after-relink-hostless": {
+   "status": 200,
+   "body": {
+    "runId": "run-compose-1",
+    "publishable": {
+     "ok": true,
+     "items": 4
+    },
+    "targets": [
+     {
+      "repo": "PROJA@c1",
+      "source": "jira",
+      "system": "jira",
+      "label": "PROJA on site c1",
+      "site": "c1",
+      "publishable": {
+       "ok": true,
+       "items": 4
+      }
+     }
+    ],
+    "publications": [
+     {
+      "system": "jira",
+      "site": "c1",
+      "repo": "PROJA@c1",
+      "source": "jira",
+      "publishHash": "296c8519dddcfd0e03eb129b466e8779a5992495278cd2677a8ad4fccc027ff4",
+      "items": [
+       {
+        "key": "e1",
+        "kind": "epic",
+        "title": "Accounts & access",
+        "state": "created",
+        "number": null,
+        "url": "https://acme.atlassian.net/browse/PROJA-100",
+        "readBack": "ok",
+        "ref": "PROJA-100"
+       },
+       {
+        "key": "e1.f1",
+        "kind": "feature",
+        "title": "Sign in and out",
+        "state": "created",
+        "number": null,
+        "url": "https://acme.atlassian.net/browse/PROJA-101",
+        "readBack": "ok",
+        "ref": "PROJA-101"
+       },
+       {
+        "key": "e1.f1.s1",
+        "kind": "story",
+        "title": "Email sign in (< 3 tries)",
+        "state": "created",
+        "number": null,
+        "url": "https://acme.atlassian.net/browse/PROJA-102",
+        "readBack": "ok",
+        "ref": "PROJA-102"
+       },
+       {
+        "key": "e1.f1.s2",
+        "kind": "story",
+        "title": "Sign out from any page",
+        "state": "created",
+        "number": null,
+        "url": "https://acme.atlassian.net/browse/PROJA-103",
         "readBack": "ok",
         "ref": "PROJA-103"
        }
