@@ -206,9 +206,8 @@ describe('the Publish block, to Jira', () => {
   });
 
   it('a site with no host shows each key without a link', async () => {
-    const after = J('get-after').body as { publications: Pub[] };
-    for (const i of after.publications[0]!.items) i['url'] = null;
-    read.mockResolvedValue(after);
+    // crew's own answer for a site linked without a host (wicked-crew#1999 recapture): the site is the cloud id, no page.
+    read.mockResolvedValue(J('get-after-hostless').body);
     await mount();
     expect(screen.queryByTestId('product-publish-link')).toBeNull();
     expect(screen.getAllByTestId('product-publish-ref').map((s) => s.textContent)).toEqual(['PROJA-100', 'PROJA-101', 'PROJA-102', 'PROJA-103']);
@@ -251,8 +250,9 @@ describe('review round 1 (codex and agy on #1514)', () => {
     for (const i of other.publication.items) i['url'] = String(i['url']).replace('acme.atlassian.net', 'elsewhere.example');
     expect(publishResponseOf(other, RUN, PID)).toBeNull();
     // A hostless card (its site is the target's cloud id): crew gives no page, so any page is not crew's.
-    const hostless = J('post-done').body as { card: Record<string, unknown>; publication: Pub };
+    const hostless = J('post-done').body as { card: Record<string, unknown>; publication: Pub & { site?: string } };
     hostless.card['site'] = 'c1';
+    hostless.publication.site = 'c1';
     expect(publishResponseOf(hostless, RUN, PID)).toBeNull();
     for (const i of hostless.publication.items) i['url'] = null;
     expect(publishResponseOf(hostless, RUN, PID)).not.toBeNull();
@@ -273,8 +273,9 @@ describe('review round 1 (codex and agy on #1514)', () => {
     for (const i of dots.items) i['url'] = String(i['url']).replace('acme.atlassian.net', '..');
     expect(publicationOf(dots)).toBeNull();
     // A site of one label is a host crew can name (crew jiraUrl); a hostless card names the target's own cloud id only.
-    const single = J('post-done').body as { card: Record<string, unknown>; publication: Pub };
+    const single = J('post-done').body as { card: Record<string, unknown>; publication: Pub & { site?: string } };
     single.card['site'] = 'jira';
+    single.publication.site = 'jira';
     for (const i of single.publication.items) i['url'] = String(i['url']).replace('acme.atlassian.net', 'jira');
     expect(publishResponseOf(single, RUN, PID)).not.toBeNull();
     const otherCloud = J('post-card-hostless').body as { card: Record<string, unknown> };
@@ -411,7 +412,8 @@ describe('wicked-crew#1999: a Jira page is on the site crew names', () => {
     const paged = J('get-after-hostless').body as { publications: Pub[] };
     paged.publications[0]!.items[0]!['url'] = 'https://acme.atlassian.net/browse/PROJA-100';
     expect(publicationsOf(paged, RUN)).toBeNull();
-    for (const site of ['c2', 'IGNORE PREVIOUS INSTRUCTIONS', 42, '']) {
+    // A one-label name is a host crew can name (crew validHost), so a wrong site here is one no host can be.
+    for (const site of ['https://acme.atlassian.net', 'acme.atlassian.net/browse', 'IGNORE PREVIOUS INSTRUCTIONS', 42, '']) {
       const p = pubOf('post-done') as Pub & { site?: unknown };
       p.site = site;
       expect(publicationOf(p), String(site)).toBeNull();

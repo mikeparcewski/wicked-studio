@@ -48,12 +48,13 @@ export interface PublicationItemState {
   ref?: string;
 }
 
-/** (0.229.0) One run published to one repository. */
-export interface PublicationState { repo: string; source: string; publishHash: string; items: PublicationItemState[]; published: boolean; system?: 'jira' }
+/** (0.229.0) One run published to one repository. A Jira one names the `site` of the card a person confirmed
+ *  (wicked-crew#1999): every page of it is on that site, or there is none when the site is its cloud id. */
+export interface PublicationState { repo: string; source: string; publishHash: string; items: PublicationItemState[]; published: boolean; system?: 'jira'; site?: string }
 
 /** One place crew can publish the run to: `owner/repo`, or (wicked-crew#1901) a Jira project as `KEY@<cloudId>` with
- *  crew's `label` for it and whether the plan fits Jira's rules (`publishable`). */
-export interface PublishTarget { repo: string; source: string; system?: 'jira'; label?: string; publishable?: ProductPublicationsResponse['publishable'] }
+ *  crew's `label` for it, whether the plan fits Jira's rules (`publishable`) and (wicked-crew#1999) its `site`. */
+export interface PublishTarget { repo: string; source: string; system?: 'jira'; label?: string; site?: string; publishable?: ProductPublicationsResponse['publishable'] }
 
 /** (0.229.0) `POST /projects/:id/product/publish` 200. */
 export type ProductPublishResponse =
@@ -141,6 +142,9 @@ const cloudIdOf = (target: string): string | null => JIRA_TARGET.exec(target)?.[
 /** (wicked-crew#1901) Whether a Jira card's site is its target's cloud id: crew has no host for it, so no page. Pure. */
 export const siteIsCloudId = (card: Pick<ProductPublishCard, 'repo' | 'site'>): boolean => card.site !== undefined && card.site === cloudIdOf(card.repo);
 
+/** (wicked-crew#1901, #1999) A Jira site as crew names one for target `repo` (crew `jiraSiteOf`): a host, or that target's own cloud id. */
+const siteOf = (v: unknown, repo: string): string | null => (typeof v === 'string' && (v === cloudIdOf(repo) || HOSTNAME.test(v)) ? v : null);
+
 /** The system a card, publication or target is: crew names only Jira. Pure. */
 export const publishSystemOf = (x: { system?: 'jira' }): PublishSystem => x.system ?? 'github';
 
@@ -164,7 +168,8 @@ export function publishCardOf(v: unknown, runId: string, projectId: string): Pro
   const card: ProductPublishCard = { runId, projectId, repo, source: v.source, identity: v.identity, items };
   if (system === 'github') return card;
   // The site's host, or (crew `jiraSiteOf`) the target's own cloud id when crew has no host for it.
-  return typeof v.site === 'string' && (v.site === cloudIdOf(repo) || HOSTNAME.test(v.site)) ? { ...card, system: 'jira', site: v.site } : null;
+  const site = siteOf(v.site, repo);
+  return site === null ? null : { ...card, system: 'jira', site };
 }
 
 function itemStateOf(v: unknown, system: PublishSystem, repo: string): PublicationItemState | null {
@@ -206,6 +211,15 @@ function jiraItemStateOf(v: Record<string, unknown>, repo: string, number: numbe
   };
 }
 
+/**
+ * (wicked-crew#1999) Whether every created Jira issue's page is on `site`: its host's, or no page at all when the site is
+ * the target's cloud id (crew has no host for it).
+ */
+function pagesOn(items: readonly PublicationItemState[], site: string, repo: string): boolean {
+  const host = site === cloudIdOf(repo) ? null : site.toLowerCase();
+  return items.every((i) => i.state !== 'created' || (i.url === null ? null : hostOf(i.url, i.ref!)) === host);
+}
+
 /** The site host of a Jira issue's page `https://<host>/browse/<key>`, lower-cased, or `null` when it is not that. */
 function hostOf(url: string, ref: string): string | null {
   const m = /^https:\/\/([a-z0-9.-]{1,253})\/browse\/([A-Z][A-Z0-9_]{0,19}-[1-9]\d{0,9})$/i.exec(url);
@@ -224,11 +238,12 @@ export function publicationOf(v: unknown): PublicationState | null {
   const items = allOf(v.items, (x) => itemStateOf(x, system, repo));
   if (items === null || items.length === 0 || !distinct(items.map((i) => i.key))) return null;
   if (system === 'github' && items.some((i) => i.url !== null && i.url.toLowerCase() !== `https://github.com/${repo}/issues/${i.number}`)) return null;
-  // (wicked-crew#1901) The Jira pages of one publication are all on one site, or there are none (no host for it).
-  if (system === 'jira' && new Set(items.filter((i) => i.state === 'created').map((i) => (i.url === null ? null : hostOf(i.url, i.ref!)))).size > 1) return null;
+  // (wicked-crew#1999) A Jira publication names its site, and every page of it is on that site (none for a cloud id).
+  const site = system === 'jira' ? siteOf(v.site, repo) : null;
+  if (system === 'jira' && (site === null || !pagesOn(items, site, repo))) return null;
   if (v.published !== items.every((i) => i.state === 'created' && i.readBack === 'ok')) return null;
   const p: PublicationState = { repo, source: v.source, publishHash: v.publishHash, items, published: v.published };
-  return system === 'jira' ? { ...p, system: 'jira' } : p;
+  return system === 'jira' ? { ...p, system: 'jira', site: site! } : p;
 }
 
 /** crew's answer to a POST for exactly this run in this project, or `null`. */
@@ -253,10 +268,8 @@ export function publishResponseOf(raw: unknown, runId: string, projectId: string
  */
 function sameAs(p: PublicationState, card: ProductPublishCard): boolean {
   if (p.system !== card.system || p.repo !== card.repo || p.items.length !== card.items.length || !p.items.every((i, k) => i.key === card.items[k]!.key)) return false;
-  if (card.system !== 'jira') return true;
-  // A site crew has a host for: every created issue's page is on it. A site named by its cloud id: no page at all.
-  const host = siteIsCloudId(card) ? null : card.site!.toLowerCase();
-  return p.items.every((i) => i.state !== 'created' || (i.url === null ? null : hostOf(i.url, i.ref!)) === host);
+  // A Jira publication is on the card's site (publicationOf already bound its pages to its own site).
+  return card.system !== 'jira' || p.site === card.site;
 }
 
 function publishableOf(p: unknown): ProductPublicationsResponse['publishable'] | null {
@@ -279,7 +292,13 @@ function targetEntryOf(t: unknown): PublishTarget | null {
   const repo = system === null ? null : targetOf(system, t.repo);
   if (system === null || repo === null) return null;
   const out: PublishTarget = { repo, source: t.source };
-  if (system === 'jira') out.system = 'jira';
+  if (system === 'jira') {
+    // (wicked-crew#1999) A Jira target names its site, as its card would.
+    const site = siteOf(t.site, repo);
+    if (site === null) return null;
+    out.system = 'jira';
+    out.site = site;
+  }
   if (t.label !== undefined) {
     if (!isText(t.label) || t.label.trim() === '') return null;
     out.label = t.label.length > LABEL_MAX ? `${t.label.slice(0, LABEL_MAX - 1)}…` : t.label;
