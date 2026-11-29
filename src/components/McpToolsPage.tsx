@@ -543,9 +543,13 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
   const nameOk = /^[a-z0-9_-]{1,63}$/.test(name);
   /** A pasted secret for a name already registered overwrites THAT server's live credential. */
   const replacesLiveSecret = hasValue && saved.includes(name);
+  /** (studio#1525, coord 2026-11-29) Choosing Replace secret… or Add a secret… from the server's own menu IS the consent:
+   *  the rotate form shows the consent sentence word for word but asks for no switch. Add existing over a saved name
+   *  still asks for it, since there the overwrite can be an accident of the name typed. */
+  const consented = rotate !== null || replaceOk;
   const ready = rotate !== null
     // Rotating: the value, and where it goes when the server had none.
-    ? hasValue && (replacing || authEnv.trim() !== '') && (!replacesLiveSecret || replaceOk)
+    ? hasValue && (replacing || authEnv.trim() !== '')
     : nameOk && target.trim() !== '' && (kind !== 'rest' || openapiUrl.trim() !== '')
     && settings.error === undefined
     // A pasted value decides the reference (crew answers it), so a half-typed reference must not
@@ -649,7 +653,7 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
   };
 
   const doSave = async (): Promise<void> => {
-    if (preview === null || (replacesLiveSecret && !replaceOk)) return;
+    if (preview === null || (replacesLiveSecret && !consented)) return;
     setBusy(true);
     setError(null);
     const savingGen = gen.current;
@@ -805,7 +809,7 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
         // true of the pre-write ordering crew#719 removed. Saving is now the one write, and the
         // effect on a LIVE server is the same either way: its next call uses the new value.
         <div data-testid="mcp-add-replace-secret" className="flex flex-wrap items-start gap-2" style={{ color: 'var(--status-gate)' }}>
-          <Switch data-testid="mcp-add-replace-secret-ok" label={rotate !== null && !replacing ? 'Use this secret' : 'Replace the saved secret'} checked={replaceOk} onChange={(on) => { setReplaceOk(on); setPreview(null); }} />
+          {rotate === null && <Switch data-testid="mcp-add-replace-secret-ok" label="Replace the saved secret" checked={replaceOk} onChange={(on) => { setReplaceOk(on); setPreview(null); }} />}
           {rotate !== null && !replacing ? (
             // (studio#1525) Add a secret: there is no saved value to lose, but the live server changes all the same.
             <span>
@@ -866,7 +870,7 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
             </div>
           )}
           <div className="flex items-center gap-2">
-            <button type="button" data-testid="mcp-add-save" disabled={busy || (replacesLiveSecret && !replaceOk)} onClick={() => void doSave()} className="wk-btn wk-btn--primary" >
+            <button type="button" data-testid="mcp-add-save" disabled={busy || (replacesLiveSecret && !consented)} onClick={() => void doSave()} className="wk-btn wk-btn--primary" >
               {busy ? 'Saving…' : `Save ${preview.tools.length} tool${preview.tools.length === 1 ? '' : 's'}`}
             </button>
             <span className="" style={{ color: 'var(--ink-dim)' }}>

@@ -145,10 +145,9 @@ async function openFrom(name: string, item: string): Promise<HTMLElement> {
   fireEvent.click(screen.getByRole('menuitem', { name: item }));
   return screen.findByTestId('mcp-add-panel');
 }
-/** Type the value, give consent, preview; answers the Save button. */
-async function previewed(panel: HTMLElement, consent = 'Replace the saved secret'): Promise<HTMLElement> {
+/** Type the value and preview (choosing the menu item was the consent); answers the Save button. */
+async function previewed(panel: HTMLElement): Promise<HTMLElement> {
   fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: NEW_VALUE } });
-  fireEvent.click(within(panel).getByRole('switch', { name: consent }));
   fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
   return within(panel).findByTestId('mcp-add-save');
 }
@@ -172,10 +171,10 @@ describe('Replace secret… on a saved row', () => {
     // Typed, and still on the page: the value is in no attribute (the field is uncontrolled).
     expect(value.getAttribute('value')).toBeNull();
     expect(leaked()).toBe(false);
-    // The consent line stays, and Preview waits for it.
-    expect(within(panel).getByTestId('mcp-add-replace-secret').textContent).toMatch(/next call, and any run in flight, uses the new value/);
-    expect((within(panel).getByTestId('mcp-add-preview') as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(within(panel).getByRole('switch', { name: 'Replace the saved secret' }));
+    // Choosing Replace secret… was the consent: the consent sentence is shown word for word, and no switch is asked.
+    expect(within(panel).getByTestId('mcp-add-replace-secret').textContent).toBe(
+      'jira is already registered. Saving writes this secret over the one jira uses now — its next call, and any run in flight, uses the new value. The old value cannot be recovered. Previewing only probes with it; nothing is written until you save.');
+    expect(within(panel).queryByRole('switch')).toBeNull();
     fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
     const save = await within(panel).findByTestId('mcp-add-save');
     const asked = calls.filter((c) => c.path === '/mcp/servers/preview');
@@ -201,7 +200,7 @@ describe('Replace secret… on a saved row', () => {
     fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: NEW_VALUE } });
     // There is no saved value to replace, but the live server changes: the consent says so.
     expect(within(panel).getByTestId('mcp-add-replace-secret').textContent).toMatch(/jira has no saved secret/);
-    fireEvent.click(within(panel).getByRole('switch', { name: 'Use this secret' }));
+    expect(within(panel).queryByRole('switch')).toBeNull();
     fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
     await within(panel).findByTestId('mcp-add-save');
     const asked = calls.find((c) => c.path === '/mcp/servers/preview')!;
@@ -236,7 +235,7 @@ describe('Replace secret… on a saved row', () => {
     render(<McpToolsPage navigate={navigate} search="" />);
     const panel = await openFrom('jira', 'Add a secret…');
     fireEvent.change(within(panel).getByTestId('mcp-add-auth-into'), { target: { value: 'Authorization' } });
-    const save = await previewed(panel, 'Use this secret');
+    const save = await previewed(panel);
     answer = [httpServer({ auth: { ref: 'env:JIRA_TOKEN', header: 'Authorization' } })];
     fireEvent.click(save);
     await waitFor(() => expect(screen.queryByTestId('mcp-add-panel')).toBeNull());
@@ -317,8 +316,7 @@ describe('Replace secret… on a saved row', () => {
     await waitFor(() => expect(shownNote()).toMatch(/Replaced the secret for jira/));
     expect(screen.getByTestId('mcp-add-panel')).toBe(panel);
     expect((within(panel).getByTestId('mcp-add-auth-value') as HTMLInputElement).value).toBe('fixture-corrected-value-not-a-secret');
-    // Not stuck busy: the new value can be previewed once consent is given again.
-    fireEvent.click(within(panel).getByRole('switch', { name: 'Replace the saved secret' }));
+    // Not stuck busy: the new value can be previewed again.
     expect((within(panel).getByTestId('mcp-add-preview') as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -339,11 +337,34 @@ describe('Replace secret… on a saved row', () => {
     ]);
   });
 
-  it('withdrawing consent drops the preview: there is nothing to save', async () => {
+  it('a rotate previews and saves with no switch: the menu item was the consent', async () => {
     wire([httpServer()]);
     render(<McpToolsPage navigate={navigate} search="" />);
     const panel = await openFrom('jira', 'Replace secret…');
-    await previewed(panel);
+    const save = await previewed(panel);
+    expect(within(panel).queryByRole('switch')).toBeNull();
+    expect((save as HTMLButtonElement).disabled).toBe(false);
+    // The consent sentence sits above Save.
+    const consent = within(panel).getByTestId('mcp-add-replace-secret');
+    expect(consent.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(save);
+    await waitFor(() => expect(posted()).toBe(true));
+  });
+
+  it('Add existing over a saved name still asks for the switch, and withdrawing it drops the preview', async () => {
+    wire([httpServer()]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    fireEvent.click(await screen.findByTestId('mcp-add-open'));
+    const panel = screen.getByTestId('mcp-add-panel');
+    fireEvent.change(within(panel).getByTestId('mcp-add-name'), { target: { value: 'jira' } });
+    fireEvent.change(within(panel).getByTestId('mcp-add-target'), { target: { value: 'npx jira-mcp' } });
+    fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: NEW_VALUE } });
+    const preview = within(panel).getByTestId('mcp-add-preview') as HTMLButtonElement;
+    expect(preview.disabled).toBe(true);
+    fireEvent.click(within(panel).getByRole('switch', { name: 'Replace the saved secret' }));
+    expect(preview.disabled).toBe(false);
+    fireEvent.click(preview);
+    await within(panel).findByTestId('mcp-add-save');
     fireEvent.click(within(panel).getByRole('switch', { name: 'Replace the saved secret' }));
     expect(within(panel).queryByTestId('mcp-add-save')).toBeNull();
     expect(posted()).toBe(false);
@@ -377,7 +398,6 @@ describe('Replace secret… on a saved row', () => {
     render(<McpToolsPage navigate={navigate} search="" />);
     const panel = await openFrom('jira', 'Replace secret…');
     fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: NEW_VALUE } });
-    fireEvent.click(within(panel).getByRole('switch', { name: 'Replace the saved secret' }));
     fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
     await within(panel).findByTestId('mcp-add-error');
     expect(within(panel).queryByTestId('mcp-add-address-tick')).toBeNull();
