@@ -12,6 +12,22 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-11-29
+
+Release on the train-20 cut a0440d22, carrying 6 PRs since 0.18.0: #1514, #1513, #1517, #1518, #1519, #1520. The entries were written from each PR's description. Pairs with wicked-crew 0.22.0: crew 0.22.0 lists Jira publish targets (wicked-crew#1997), which studio 0.18.0 reads as unreadable, so the two ship together.
+
+### Added
+
+- Product: publish a compose's plan to a Jira project linked to the job's project, beside GitHub (wicked-crew#1901, #1514). A target crew names `system: 'jira'` (`KEY@cloudId`) reads as Jira; with no `system` the answer is GitHub, read exactly as before.
+- Repository settings: a Seat image card shows the repository's own seat base image (or "This daemon's default") and the toolchain layers its seats get, with the reason a layer is not added. Save sets it through crew's `PUT /repos/:id/seat-base`; "Use the default" clears it. The card shows what crew holds after each save, never the save's own answer (wicked-crew#1984, #1513).
+- Settings: an Advanced tab (`/system?tab=advanced`) with Helper isolation, Stalled helpers, Time limits, Resources and cleanup, Network, Delivery, Learning and Councils. Each row has its default and "Use default"; a key the host environment sets is shown pinned and is never sent (wicked-crew#2013, #1519).
+
+### Fixed
+
+- A job's file opens in an installed custom-kind editor: Details → Changes and delivery → Files referenced → the file → "Open in <editor>" (#1516, #1517).
+- MCP → Discovered tools lists only the servers in helper settings, not the daemon user's own CLI servers, which helpers never load (wicked-crew#2009, #1518).
+- The run page no longer counts a seat's reconnect line as output, so a seat waiting on a down gateway does not read Working on its reconnect lines (wicked-crew#2007, #1520). Known limit: the page still weighs two browser arrival times, so a silent run can read Working after a late delta (studio#1522, W8, fixed on a later train).
+
 ## [0.18.0] — 2026-11-28
 
 Release on the train-19 cut a44462fb, carrying 12 PRs since 0.17.2: #1498, #1496, #1495, #1490, #1502, #1503, #1504, #1506, #1510, #1508, #1509, #1511. The entries were written from each PR's changelog entry (from the PR description where it had none).
