@@ -96,19 +96,22 @@ describe('the run page keeps reconnect lines off its clocks (wicked-crew#2007)',
     vi.useFakeTimers();
     const { events, realAt } = j8Log();
     vi.setSystemTime(realAt);
-    useRuntimeStore.getState().ingest(events[1]!);
+    // Each live frame carries crew's relay time (wicked-studio#1522, wicked-crew#2031); here the recorded capture time.
+    const relayed = (e: CoreEvent): CoreEvent => ({ ...e, relayAt: (e as unknown as { ts: number }).ts }) as unknown as CoreEvent;
+    useRuntimeStore.getState().ingest(relayed(events[1]!));
     expect(useRuntimeStore.getState().deltaAt[RUN]).toBe(realAt);
     for (const s of NOISE_SEQS) {
       const d = bySeq(J8, s);
       vi.setSystemTime(d.ts);
-      useRuntimeStore.getState().ingest(asEvent(d));
+      useRuntimeStore.getState().ingest(relayed(asEvent(d)));
     }
     const st = useRuntimeStore.getState();
     expect(st.deltaAt[RUN]).toBe(realAt);
     expect(st.outputs[outputKey(RUN, 2)]).toContain(LINE); // still shown
-    // Crew read the run quiet 6 min after its last real frame; no live delta since is newer than that.
+    // Crew read the run quiet 6 min after its last real frame; no live delta since is newer than that on crew's clock.
+    expect(st.deltaRelayAt[RUN]).toBe(realAt);
     const snapshotAt = realAt + 6 * MIN;
-    const verdict = crewSilence(crewRun(), { snapshotAt, now: snapshotAt + 30_000, liveAt: st.deltaAt[RUN] ?? null, createdAt: null, gatewayDown: true });
+    const verdict = crewSilence(crewRun({ lastEventAt: realAt }), { snapshotAt, now: snapshotAt + 30_000, liveAt: st.deltaRelayAt[RUN] ?? null, createdAt: null, gatewayDown: true });
     expect(verdict).toEqual({ minutes: 6, ord: null, cli: null, reconnecting: true, gatewayDown: true });
     // The real frame after the outage moves the clock again.
     vi.setSystemTime(bySeq(J8, 5028).ts);

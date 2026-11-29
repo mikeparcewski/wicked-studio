@@ -1,6 +1,7 @@
 import type { ArtifactProposal, CatalogGateId, ChatPlanOffer, ProposalQuestion, ProposalResult, ProposalRevisionEdits, ProposalSuggestion, ProposalToken, SessionView } from '../api/types.js';
 import { choicesForAction, noteAsk, type GateAction } from './gateContract.js';
 import { PLAN_STOP } from './proposalCard.js';
+import { emissionPrint } from '../api/emission.js';
 
 /**
  * THE JOB STREAM (DES-CATALOG-002 rev 7 §2.8.3): one client-side projection that gives one state per job, read by
@@ -459,14 +460,14 @@ export function pastPlanOnLog(events: readonly unknown[] | null | undefined): bo
   if (events == null) return false;
   const log = events as ReadonlyArray<Record<string, unknown>>;
   // studio#1494: a live frame (no `seq`) that repeats a plan gate already logged is a lagging socket's copy, not a newer
-  // gate. A repeat has the same content once the clock fields are set aside, as the store's own merge reads it
-  // (store/events.ts `fingerprint`). A genuinely new gate differs (a new gateSeq; a new prompt for a new revision).
-  const print = (e: Record<string, unknown>): string => JSON.stringify(Object.keys(e).sort().filter((k) => k !== 'ts' && k !== 'seq' && k !== 'daemon').map((k) => [k, e[k]]));
+  // gate. A repeat has the same content once the transport fields are set aside, as the store's own merge reads it
+  // (api/emission.ts, which also sets aside crew's live `relayAt`). A genuinely new gate differs (a new gateSeq; a new
+  // prompt for a new revision).
   const gates = new Set<string>();
   let at = -1;
   log.forEach((e, i) => {
     if (e['type'] !== 'awaitingHuman' || e['gateKind'] !== 'plan_approval') return;
-    const p = print(e);
+    const p = emissionPrint(e);
     if (typeof e['seq'] !== 'number' && gates.has(p)) return;
     gates.add(p);
     at = i;

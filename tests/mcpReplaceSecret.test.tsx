@@ -8,7 +8,7 @@ import { ApiError } from '../src/api/errors.js';
 import { McpToolsPage, savedServerBody, secretAction } from '../src/components/McpToolsPage.js';
 import { preview, server } from './mcpFixtures.js';
 import { unconfirmedBody } from './sourcesFixtures.js';
-import type { McpServer } from '../src/api/mcp-wire.js';
+import type { McpAuthConfig, McpServer } from '../src/api/mcp-wire.js';
 
 /**
  * wicked-studio#1525: rotate a saved MCP server's secret without re-entering its settings.
@@ -178,7 +178,7 @@ describe('Replace secret… on a saved row', () => {
     // Choosing Replace secret… was the consent: the consent sentence is shown word for word, and no switch is asked.
     expect(within(panel).getByTestId('mcp-add-replace-secret').textContent).toBe(
       'jira is already registered. Saving writes this secret over the one jira uses now — its next call, and any run in flight, uses the new value. The old value cannot be recovered. Previewing only probes with it; nothing is written until you save.');
-    expect(within(panel).queryByRole('switch')).toBeNull();
+    expect(within(panel).queryByTestId('mcp-add-replace-secret-ok')).toBeNull();
     fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
     const save = await within(panel).findByTestId('mcp-add-save');
     const asked = calls.filter((c) => c.path === '/mcp/servers/preview');
@@ -204,7 +204,7 @@ describe('Replace secret… on a saved row', () => {
     fireEvent.change(within(panel).getByTestId('mcp-add-auth-value'), { target: { value: NEW_VALUE } });
     // There is no saved value to replace, but the live server changes: the consent says so.
     expect(within(panel).getByTestId('mcp-add-replace-secret').textContent).toMatch(/jira has no saved secret/);
-    expect(within(panel).queryByRole('switch')).toBeNull();
+    expect(within(panel).queryByTestId('mcp-add-replace-secret-ok')).toBeNull();
     fireEvent.click(within(panel).getByTestId('mcp-add-preview'));
     await within(panel).findByTestId('mcp-add-save');
     const asked = calls.find((c) => c.path === '/mcp/servers/preview')!;
@@ -356,6 +356,19 @@ describe('Replace secret… on a saved row', () => {
     }
   });
 
+  it('a saved user:token encoding (crew#2011) is kept as saved: sent back, shown, and not offered for change', async () => {
+    // `encode` rides the wire (crew configView spreads the stored auth) ahead of api-types naming it (wicked-crew#2025).
+    const s = stdioServer({ auth: { ref: 'keychain:wicked-mcp/notes', env: 'PERSONAL_ACCESS_TOKEN', encode: 'basic-user' } as McpAuthConfig });
+    wire([s]);
+    render(<McpToolsPage navigate={navigate} search="" />);
+    const panel = await openFrom('notes', 'Replace secret…');
+    expect(within(panel).getByTestId('mcp-rotate-into').textContent).toBe('Sent in env var PERSONAL_ACCESS_TOKEN as base64(crew:<the secret>)');
+    expect(within(panel).queryByTestId('mcp-add-auth-basic')).toBeNull();
+    await previewed(panel);
+    const asked = calls.find((c) => c.path === '/mcp/servers/preview')!;
+    expect((asked.body as { auth: unknown }).auth).toEqual({ ref: 'keychain:wicked-mcp/notes', env: 'PERSONAL_ACCESS_TOKEN', encode: 'basic-user' });
+  });
+
   it('a re-read while an Add a secret… save is in flight never closes the form; the save’s answer decides', async () => {
     wire([httpServer({ auth: null, authState: 'none' })]);
     render(<McpToolsPage navigate={navigate} search="" />);
@@ -433,7 +446,7 @@ describe('Replace secret… on a saved row', () => {
     render(<McpToolsPage navigate={navigate} search="" />);
     const panel = await openFrom('jira', 'Replace secret…');
     const save = await previewed(panel);
-    expect(within(panel).queryByRole('switch')).toBeNull();
+    expect(within(panel).queryByTestId('mcp-add-replace-secret-ok')).toBeNull();
     expect((save as HTMLButtonElement).disabled).toBe(false);
     // The consent sentence sits above Save.
     const consent = within(panel).getByTestId('mcp-add-replace-secret');

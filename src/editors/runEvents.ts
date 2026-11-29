@@ -12,6 +12,7 @@
  */
 
 import type { CoreEvent } from '../api/types.js';
+import { emissionPrint as fingerprint } from '../api/emission.js';
 
 /** One row, as a plugin receives it in `events.batch`. */
 export interface TopicRow {
@@ -229,17 +230,6 @@ export function toRow(e: CoreEvent, runId: string, at: number, id: string, names
       return { ...base, topic: 'wicked.run.usage.reported', data: { attempt: num(ev['attempt']), costUsd: num(ev['costUsd']), inputTokens: num(ev['inputTokens']), outputTokens: num(ev['outputTokens']) } };
     default: return null;
   }
-}
-
-/** The identity of one emission: the live copy and the recorded copy (which adds `ts`/`seq`) print the same
- *  (as `store/events.ts` dedupes them). */
-export function fingerprint(e: CoreEvent): string {
-  const bag: Record<string, unknown> = {};
-  for (const key of Object.keys(e).sort()) {
-    if (key === 'ts' || key === 'seq' || key === 'daemon') continue;
-    bag[key] = (e as unknown as Record<string, unknown>)[key];
-  }
-  return JSON.stringify(bag);
 }
 
 /** The most rows one `events.batch` carries; a longer replay is sent as several. */

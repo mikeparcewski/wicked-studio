@@ -515,6 +515,16 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
    */
   const [authPrefix, setAuthPrefix] = useState('');
   /**
+   * (wicked-crew#2011) Send the secret as a user:token pair: crew injects base64 of `crew:<the secret>`
+   * (`McpAuthConfig.encode: 'basic-user'`). The Azure DevOps MCP server's `-a pat` reads its PAT that way.
+   * An MCP server's injection only; crew refuses it for a REST API.
+   */
+  const [authBasic, setAuthBasic] = useState(false);
+  const basicOffered = kind === 'mcp-stdio' || kind === 'mcp-http';
+  /** (studio#1525) The saved server's own user:token encoding: `encode` rides the wire (crew configView spreads the
+   *  stored auth) ahead of api-types naming it, so it is read here and kept as saved. */
+  const savedBasic = (rotate?.auth as (McpAuthConfig & { encode?: unknown }) | null | undefined)?.encode === 'basic-user';
+  /**
    * A pasted secret VALUE (§7: "Paste a command, URL or OpenAPI URL and a secret"). It STAYS in
    * this form and rides the preview body (`secret`, wicked-crew#719): crew probes with it and
    * writes it to the OS keychain as part of the save, so the secret and the registry row commit
@@ -573,9 +583,10 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
     const into = authEnv.trim() !== '' ? (kind === 'mcp-stdio' ? { env: authEnv.trim() } : { header: authEnv.trim() }) : {};
     // A prefix belongs to a HEADER injection only; an env-injected secret is the value itself.
     const scheme = kind !== 'mcp-stdio' && authPrefix.trim() !== '' ? { prefix: schemePrefix(authPrefix) } : {};
-    const auth = ref === '' ? null : { ref, ...into, ...scheme };
-    // (studio#1525) The saved server, with the secret it keeps (Replace) or the one this form gives it (Add). Nothing
-    // else changes: its confirmed ranges stay exactly as saved (this form offers no address ticks).
+    const encoded = basicOffered && authBasic ? { encode: 'basic-user' as const } : {};
+    const auth = ref === '' ? null : { ref, ...into, ...scheme, ...encoded };
+    // (studio#1525) The saved server, with the secret it keeps (Replace: its auth as saved, `encode` included) or the
+    // one this form gives it (Add). Nothing else changes: its confirmed ranges stay exactly as saved (no address ticks).
     if (rotate !== null) return savedServerBody(rotate, replacing ? rotate.auth : auth);
     if (kind === 'mcp-stdio') return { name, kind, command: parts[0] ?? '', args: parts.slice(1), auth,
       ...(settings.env !== undefined ? { env: settings.env } : {}) };
@@ -797,9 +808,10 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
         {replacing && rotate?.auth != null && (
           // Where the saved secret goes, as saved: the new value takes its place there.
           <p data-testid="mcp-rotate-into" className="" style={{ color: 'var(--ink-dim)' }}>
+            {/* A saved user:token encoding (crew#2011) stays as saved, and the line says so. */}
             {rotate.auth.env !== undefined
-              ? <>Sent in env var <code className="wk-src-mono">{rotate.auth.env}</code></>
-              : <>Sent as <code className="wk-src-mono">{rotate.auth.header ?? ''}: {rotate.auth.prefix ?? ''}&lt;the secret&gt;</code></>}
+              ? <>Sent in env var <code className="wk-src-mono">{rotate.auth.env}</code>{savedBasic && <> as <code className="wk-src-mono">base64(crew:&lt;the secret&gt;)</code></>}</>
+              : <>Sent as <code className="wk-src-mono">{rotate.auth.header ?? ''}: {rotate.auth.prefix ?? ''}{savedBasic ? 'base64(crew:<the secret>)' : '<the secret>'}</code></>}
           </p>
         )}
         {!replacing && (
@@ -814,15 +826,23 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
             <input data-testid="mcp-add-auth-prefix" value={authPrefix} onChange={(e) => { setAuthPrefix(e.target.value); setPreview(null); }} placeholder="Bearer" spellCheck={false} className={`${input} w-28`}  />
           </label>
         )}
-        {!replacing && kind !== 'mcp-stdio' && authEnv.trim() !== '' && (
+        {!replacing && authEnv.trim() !== '' && (kind !== 'mcp-stdio' || (basicOffered && authBasic)) && (
           // The header as it will be sent, spacing included — a trailing space is invisible in
           // the box, and `Bearertoken` 401s exactly like no header at all.
           <p data-testid="mcp-add-auth-shape" className="" style={{ color: 'var(--ink-dim)' }}>
-            {authEnv.trim()}: {schemePrefix(authPrefix)}&lt;the secret&gt;
+            {kind === 'mcp-stdio' ? `${authEnv.trim()}=` : `${authEnv.trim()}: ${schemePrefix(authPrefix)}`}{basicOffered && authBasic ? 'base64(crew:<the secret>)' : '<the secret>'}
           </p>
         )}
+        {!replacing && basicOffered && (
+          // Its own line: the hint under it would otherwise sit beside the shape line and read as one sentence.
+          <div className="basis-full">
+            <Switch data-testid="mcp-add-auth-basic" label="Send as user:token" checked={authBasic}
+              hint="For a server that reads a base64 user:token pair, such as the Azure DevOps MCP server's -a pat. Paste the token itself."
+              onChange={(v) => { setAuthBasic(v); setPreview(null); }} />
+          </div>
+        )}
         <p className="max-w-[22rem]" style={{ color: 'var(--ink-dim)' }}>
-          A pasted value is probed with, then written to the OS keychain when you SAVE — together with the server, so neither can land without the other. The registry keeps the reference only. The broker resolves it on each call, sends it {kind === 'mcp-stdio' ? 'in that env var' : 'in that header behind that scheme'}, and no worker ever sees the value.
+          A pasted value is probed with, then written to the OS keychain when you SAVE — together with the server, so neither can land without the other. The registry keeps the reference only. The broker resolves it on each call, sends it {kind === 'mcp-stdio' ? 'in that env var' : 'in that header behind that scheme'}, and takes the value, in the forms crew knows, out of each answer before a worker sees it.
         </p>
         <button type="button" data-testid="mcp-add-preview" disabled={!ready || busy} onClick={() => void doPreview()} className="wk-btn wk-btn--secondary" >
           {busy && preview === null ? 'Probing…' : 'Preview'}
