@@ -363,6 +363,42 @@ describe('the raw copy of a seat\'s output (wicked-crew#2057)', () => {
     expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Reading src/math.js. mean([]) divides by zero.');
   });
 
+  // Core's throttle has no timer (core src/output_throttle.rs:90-99): a chunk inside its 500 ms window is held until the
+  // next chunk or the fold, so only its raw copy has arrived while the seat pauses.
+  it('the last held chunk of a burst shows while the seat pauses, once', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    for (const e of pair('Running the tests. ', 1_000)) ingest(e);
+    ingest({ type: 'cliOutputDelta', chunk: 'Waiting on npm test (about 2 min).', ord: 3, session: RUN, relayAt: 1_200 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Running the tests. Waiting on npm test (about 2 min).');
+    // The next chunk past the window releases the held one with it: nothing shows twice.
+    ingest({ type: 'cliOutputDelta', chunk: ' 12 passed.', ord: 3, session: RUN, relayAt: 121_000 } as unknown as CoreEvent);
+    ingest({ type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: 'Waiting on npm test (about 2 min). 12 passed.', relayAt: 121_000 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Running the tests. Waiting on npm test (about 2 min). 12 passed.');
+  });
+
+  // A cancel sends the run's last raw text as cliOutputDelta only and drops the throttle (core src/actor.rs, CancelRun).
+  it('a cancelled run shows its final text', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    for (const e of pair('Editing src/math.js. ', 1_000)) ingest(e);
+    ingest({ type: 'cliOutputDelta', chunk: 'Stopped: the run was cancelled.', ord: 3, session: RUN, relayAt: 1_300 } as unknown as CoreEvent);
+    ingest({ type: 'runCancelled', session: RUN, relayAt: 1_400 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Editing src/math.js. Stopped: the run was cancelled.');
+  });
+
+  // A page opened mid-run: the replay (the event log keeps only unitOutputDelta), then the live stream. Its first
+  // release carries a chunk held before the page joined (whose raw copy it never saw), then a chunk is held again.
+  it('a run that switches from replay to live shows no chunk twice and drops none', () => {
+    useRuntimeStore.getState().hydrateOutputs(RUN, [
+      { type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: 'A. ', ts: 1_000, seq: 10 } as unknown as CoreEvent,
+      { type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: 'B. ', ts: 2_000, seq: 11 } as unknown as CoreEvent,
+    ]);
+    const ingest = useRuntimeStore.getState().ingest;
+    ingest({ type: 'cliOutputDelta', chunk: 'D. ', ord: 3, session: RUN, relayAt: 3_000 } as unknown as CoreEvent);
+    ingest({ type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: 'C. D. ', relayAt: 3_000 } as unknown as CoreEvent);
+    ingest({ type: 'cliOutputDelta', chunk: 'E.', ord: 3, session: RUN, relayAt: 3_100 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('A. B. C. D. E.');
+  });
+
   it('a copy of a reconnect line moves no clock and keeps the open line', () => {
     const ingest = useRuntimeStore.getState().ingest;
     for (const e of pair('Reading src/math.js.', 1_000)) ingest(e);
