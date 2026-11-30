@@ -140,7 +140,8 @@ const BENEFITS = [
 // one line at every width); the panel's heading carries the full name and labels the panel. Each item is one shipped
 // piece, from the CHANGELOG on the v0.20.0 tag: #1514 (Jira), #1513 (base image), #1519 (Advanced), #1457 (a
 // question on a job's page reads the job), #1476 (Generate it asks the scope), #1517 (open in an installed editor),
-// #1521 (Send as user:token), #1525/#1526 (Replace secret / Add a secret). An item is cut, never softened, if it did not ship.
+// #1521 (Send as user:token), #1525/#1526 (Replace secret / Add a secret: stdio, http and OpenAPI-URL REST servers only,
+// src/components/McpToolsPage.tsx secretAction). An item is cut, never softened, if it did not ship.
 const NEW = [
   { name: 'Publish a plan to Jira', tab: 'Jira', line: 'A product plan publishes to a Jira project linked to the job’s project, beside GitHub. The card lists every issue it would create, in order, and nothing is sent until you confirm.' },
   { name: 'A repository’s own image', tab: 'Base image', line: 'A repository’s settings show the base image its sandboxes are built on, or “This daemon’s default”, and the toolchain layers they get, with the reason a layer is not added.',
@@ -151,8 +152,8 @@ const NEW = [
   { name: 'Requirements: scope first', tab: 'Scope', line: 'Generate it asks what the domain model should cover before anything starts. The job waits in a new chat until you say, and your words become its scope.' },
   { name: 'Open a file in your editor', tab: 'Editors', line: 'A job’s file opens in an editor plugin you installed: Details, then Changes and delivery, then the file, then “Open in” and the editor’s name.' },
   { name: 'A token as user:token', tab: 'Token', line: 'Adding an MCP server has a “Send as user:token” switch for an stdio or http server: crew sends the pair the Azure DevOps MCP server reads in its PAT mode, so you paste the token itself. The line under the fields shows what is sent.' },
-  { name: 'Replace a secret', tab: 'Secrets', line: 'A saved MCP server whose secret has its own keychain entry has Replace secret… under More actions, and one with no secret has Add a secret… there. Preview checks the server with the value and writes nothing; Save writes it.',
-    more: 'The server keeps its id, and its tools keep their settings while their schemas are unchanged.' },
+  { name: 'Replace a secret', tab: 'Secrets', line: 'A saved stdio or http MCP server, or a REST server added from an OpenAPI URL, whose secret has its own keychain entry has Replace secret… under More actions, and one with no secret has Add a secret… there. Preview checks the server with the value and writes nothing; Save writes it.',
+    more: 'A REST server added from a pasted OpenAPI document offers neither. The server keeps its id, and its tools keep their settings while their schemas are unchanged.' },
 ];
 
 // The example search in the projects card: one project, three repos.

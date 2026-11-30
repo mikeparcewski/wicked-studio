@@ -191,6 +191,10 @@ test.describe('the reviewed messaging', () => {
     // 0.20 (bundled by crew 0.23.0): the user:token switch is for stdio and http servers; Preview writes nothing
     await expect(panel('A token as user:token')).toContainText('switch for an stdio or http server');
     await expect(panel('Replace a secret')).toContainText('Preview checks the server with the value and writes nothing; Save writes it.');
+    // Replace/Add a secret: stdio, http and OpenAPI-URL REST servers only; a pasted OpenAPI document gets neither
+    // (studio v0.20.0 src/components/McpToolsPage.tsx:409-413)
+    await expect(panel('Replace a secret')).toContainText('A saved stdio or http MCP server, or a REST server added from an OpenAPI URL, whose secret');
+    await expect(panel('Replace a secret')).toContainText('A REST server added from a pasted OpenAPI document offers neither.');
     const all = ((await page.locator('.new').textContent()) || '').toLowerCase();
     for (const never of ['intercept', 'teams', 'deploys your', 'coming soon']) expect(all).not.toContain(never);
     expect(all).not.toMatch(/adds? an? (step|check|review|gate|approval)/);
