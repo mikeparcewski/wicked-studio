@@ -116,7 +116,8 @@ test.describe('the reviewed messaging', () => {
     await page.goto('/');
     await expect(page.locator('.hero .hero-fine')).toContainText('By default a different agent reviews the work.');
     await expect(page.locator('.hero .hero-fine')).toContainText('or take a stand-in, a fresh session of a signed-in agent');
-    await expect(page.locator('.hero .hero-fine')).not.toContainText('reduced assurance');
+    await expect(page.locator('.hero .hero-fine')).not.toContainText('stops unless you launch it');
+    await expect(page.locator('.hero .hero-fine')).toContainText('(a review, the evals and a demo offer reduced assurance instead)');
     await expect(page.locator('.hero .agent-row li')).toHaveText(['Claude Code', 'Codex', 'GitHub Copilot', 'OpenCode', 'Pi']);
     // the first screen says what studio is and where it runs (critic: "IDE" read as a desktop app)
     await expect(page.locator('.hero .cta-alt')).toContainText('Then wicked-crew serve runs your agents in sandboxes and serves studio at');
@@ -193,11 +194,11 @@ test.describe('the reviewed messaging', () => {
     const all = ((await page.locator('.new').textContent()) || '').toLowerCase();
     for (const never of ['intercept', 'teams', 'deploys your', 'coming soon']) expect(all).not.toContain(never);
     expect(all).not.toMatch(/adds? an? (step|check|review|gate|approval)/);
-    // the install needs follow crew 0.22.0: garden floor, Node, uv, a Kubernetes cluster, two agents
+    // the install needs follow crew 0.23.0 (README:89-91, 100-103): garden floor, Node, uv, a Kubernetes cluster, two agents
     const get = ((await page.locator('#get').textContent()) || '').replace(/\s+/g, ' ');
     expect(get).toContain('wicked-garden 12.68.0 or later');
     expect(get).toContain('Node 22.12 or later');
-    expect(get).toContain('A local Kubernetes cluster: Rancher Desktop');
+    expect(get).toContain('A local Kubernetes cluster: Rancher Desktop, with the dockerd (moby) engine and a pod process limit of 4096 or less');
     expect(get).toContain('Two coding-agent CLIs you can sign in');
     expect(get).not.toMatch(/Podman|Colima|OrbStack/);
   });

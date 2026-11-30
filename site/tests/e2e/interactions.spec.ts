@@ -739,6 +739,9 @@ test('a paused search stops its caret, and a paused tour holds its motion', asyn
   await news.getByRole('tab', { name: 'Base image' }).click();
   await news.getByRole('tab', { name: 'Token' }).click();
   await page.mouse.move(5, 690);
+  // the tour's clock is held: well past two tour intervals (4.5 s each), the picked tab is still the one shown
+  await page.clock.runFor(10_000);
+  await expect(news.getByRole('tab', { name: 'Token' })).toHaveAttribute('aria-selected', 'true');
   await expect(news.locator('.news')).toHaveClass(/is-still/);
   // nothing loops while paused: a picked panel's one-shot entrance (art-in) and a tab's colour transition may play
   const looping = await news.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations === Infinity).length);

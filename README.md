@@ -6,7 +6,8 @@
 agents do the work. A different agent checks it against your rules. You get the evidence.* By
 default a different agent reviews the work. When none can, the job asks you to sign in another agent
 or take a stand-in, a fresh session of a signed-in agent that is labelled on the job, every gate, the
-delivery and the pull request, and never counted as an independent review. A saved workflow may
+delivery and the pull request, and never counted as an independent review (a review, the evals and a
+demo offer reduced assurance instead). A saved workflow may
 require fewer checks; its requirements are listed in the receipts.
 
 wicked-studio is the browser app where you run Claude Code, Codex, GitHub Copilot, OpenCode and Pi
