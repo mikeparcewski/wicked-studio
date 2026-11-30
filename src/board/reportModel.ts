@@ -325,7 +325,20 @@ export function shippedRows(jobs: readonly SessionView[], title: (v: SessionView
 
 // ── Agents ────────────────────────────────────────────────────────────────────────────────────
 
-export interface SystemCliStats { key: string; name: string; medianMs: number | null; rateLimited: number | null }
+export interface SystemCliStats {
+  key: string; name: string; medianMs: number | null; rateLimited: number | null;
+  /** (studio#1528) Why crew's 7-day week is partial (`SystemCli.statsPartial`), or null / absent when whole. */
+  partial?: string | null;
+}
+
+/** (studio#1528) One sentence for the note under "By helper" when crew's week behind the median and 429s columns is
+ *  partial; null when it is whole or `/system` does not apply to the period. Crew's cause is fold-wide (every seat
+ *  carries the same one), so it is said once. */
+export function systemPartialNote(system: readonly SystemCliStats[] | null, systemApplies: boolean): string | null {
+  if (!systemApplies) return null;
+  const why = (system ?? []).find((c) => typeof c.partial === 'string' && c.partial !== '')?.partial;
+  return why === undefined || why === null ? null : `Part of crew’s week is missing (${why}), so the median step and 429s may be off.`;
+}
 
 export interface AgentReportRow {
   cli: string;

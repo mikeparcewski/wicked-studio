@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ApiError } from '../src/api/errors.js';
-import { productPublishApi, publicationOf, publicationsOf, publishCardOf, publishRefusal, publishResponseOf, targetName } from '../src/api/productPublish.js';
+import { type ProductPublishResponse, productPublishApi, publicationOf, publicationsOf, publishCardOf, publishRefusal, publishResponseOf, targetName } from '../src/api/productPublish.js';
 import { ProductPublish, itemStateWords, jiraKeyOf } from '../src/components/product/ProductPublish.js';
 
 interface Answer { status: number; body: Record<string, unknown> }
@@ -29,8 +29,8 @@ const refusal = (a: Answer): ApiError => new ApiError(a.status, String(a.body['e
 
 describe('reading crew’s Jira answers', () => {
   it('reads every Jira answer the route gives, whole', () => {
-    for (const n of ['get-before', 'get-after', 'get-unsure', 'get-resolved', 'get-jira-only-publishable', 'get-jira-not-publishable', 'get-hostless', 'get-two-sites']) expect(publicationsOf(J(n).body, RUN), n).not.toBeNull();
-    for (const n of ['post-card', 'post-done', 'post-unsure', 'post-card-over-unsure', 'post-resolve-exists', 'post-resolve-absent', 'post-differs', 'post-card-task', 'post-card-hostless']) expect(publishResponseOf(J(n).body, RUN, PID), n).not.toBeNull();
+    for (const n of ['get-before', 'get-after', 'get-unsure', 'get-resolved', 'get-jira-only-publishable', 'get-jira-not-publishable', 'get-hostless', 'get-two-sites', 'get-after-hostless', 'get-after-relink', 'get-after-relink-hostless', 'get-after-relink-unlinked', 'get-after-hostless-relink-unlinked', 'get-after-retry-relink-unlinked']) expect(publicationsOf(J(n).body, RUN), n).not.toBeNull();
+    for (const n of ['post-card', 'post-done', 'post-unsure', 'post-card-over-unsure', 'post-resolve-exists', 'post-resolve-absent', 'post-differs', 'post-card-task', 'post-card-hostless', 'post-done-hostless']) expect(publishResponseOf(J(n).body, RUN, PID), n).not.toBeNull();
     expect(publicationOf((J('post-unresolved').body as { publication: unknown }).publication)).not.toBeNull();
     expect(publicationsOf(mixed(), RUN)!.targets.map((t) => [t.system ?? 'github', t.repo, t.label ?? null])).toEqual([['github', 'owner/app', null], ['jira', 'PROJA@c1', 'PROJA on acme.atlassian.net']]);
   });
@@ -86,10 +86,11 @@ describe('reading crew’s Jira answers', () => {
     const unsure = pubOf('post-unsure');
     unsure.items[0]!['ref'] = 'PROJA-100';
     expect(publicationOf(unsure)).toBeNull();
-    // A site linked without a host: crew names the key and no page (crew product-publish.ts:716).
-    const hostless = pubOf('post-done');
-    for (const i of hostless.items) i['url'] = null;
-    expect(publicationOf(hostless)!.items.map((i) => [i.ref, i.url])).toEqual([100, 101, 102, 103].map((n) => [`PROJA-${n}`, null]));
+    // A site linked without a host: crew names the key and no page (crew product-publish.ts:716), and the site by its
+    // cloud id (wicked-crew#1999).
+    const hostless = publicationOf(pubOf('post-done-hostless'))!;
+    expect(hostless.site).toBe('c1');
+    expect(hostless.items.map((i) => [i.ref, i.url])).toEqual([100, 101, 102, 103].map((n) => [`PROJA-${n}`, null]));
   });
 
   it('a Jira card item needs an issue type of Jira’s standard set; a Jira card needs a site', () => {
@@ -205,9 +206,8 @@ describe('the Publish block, to Jira', () => {
   });
 
   it('a site with no host shows each key without a link', async () => {
-    const after = J('get-after').body as { publications: Pub[] };
-    for (const i of after.publications[0]!.items) i['url'] = null;
-    read.mockResolvedValue(after);
+    // crew's own answer for a site linked without a host (wicked-crew#1999 recapture): the site is the cloud id, no page.
+    read.mockResolvedValue(J('get-after-hostless').body);
     await mount();
     expect(screen.queryByTestId('product-publish-link')).toBeNull();
     expect(screen.getAllByTestId('product-publish-ref').map((s) => s.textContent)).toEqual(['PROJA-100', 'PROJA-101', 'PROJA-102', 'PROJA-103']);
@@ -245,24 +245,25 @@ describe('review round 1 (codex and agy on #1514)', () => {
     expect(publicationsOf(g, RUN)).toBeNull();
   });
 
-  it('SECURITY: a card’s site binds its issue pages: another host, a page on a hostless site, or a degenerate host is unreadable', () => {
+  // wicked-crew#1999 (R-B on #1527, W16): a page off the site is never linked, and no longer makes the answer unreadable.
+  it('SECURITY: a card’s site binds its issue pages: another host or a page on a hostless site is never linked; a degenerate host is unreadable', () => {
+    const urls = (r: ProductPublishResponse | null) => r!.publication!.items.map((i) => i.url);
     const other = J('post-done').body as { publication: Pub };
     for (const i of other.publication.items) i['url'] = String(i['url']).replace('acme.atlassian.net', 'elsewhere.example');
-    expect(publishResponseOf(other, RUN, PID)).toBeNull();
+    expect(urls(publishResponseOf(other, RUN, PID))).toEqual([null, null, null, null]);
     // A hostless card (its site is the target's cloud id): crew gives no page, so any page is not crew's.
-    const hostless = J('post-done').body as { card: Record<string, unknown>; publication: Pub };
+    const hostless = J('post-done').body as { card: Record<string, unknown>; publication: Pub & { site?: string } };
     hostless.card['site'] = 'c1';
-    expect(publishResponseOf(hostless, RUN, PID)).toBeNull();
-    for (const i of hostless.publication.items) i['url'] = null;
-    expect(publishResponseOf(hostless, RUN, PID)).not.toBeNull();
-    // A hosted card's created issues have their pages.
+    hostless.publication.site = 'c1';
+    expect(urls(publishResponseOf(hostless, RUN, PID))).toEqual([null, null, null, null]);
+    // A publication on the publication's site but beside a card on another: only the card's site is linked.
+    const offCard = J('post-done').body as { card: Record<string, unknown> };
+    offCard.card['site'] = 'acme-two.atlassian.net';
+    expect(urls(publishResponseOf(offCard, RUN, PID))).toEqual([null, null, null, null]);
+    // A created issue with no page shows its key; the others keep theirs.
     const pageless = J('post-done').body as { publication: Pub };
     pageless.publication.items[0]!['url'] = null;
-    expect(publishResponseOf(pageless, RUN, PID)).toBeNull();
-    // One publication: all its pages on one site, or none at all.
-    const mixedPages = pubOf('post-done');
-    mixedPages.items[0]!['url'] = null;
-    expect(publicationOf(mixedPages)).toBeNull();
+    expect(urls(publishResponseOf(pageless, RUN, PID))).toEqual([null, ...[101, 102, 103].map((n) => `https://acme.atlassian.net/browse/PROJA-${n}`)]);
     for (const site of ['..', '.atlassian.net', '-a.b']) {
       const card = J('post-card').body as { card: Record<string, unknown> };
       card.card['site'] = site;
@@ -272,8 +273,9 @@ describe('review round 1 (codex and agy on #1514)', () => {
     for (const i of dots.items) i['url'] = String(i['url']).replace('acme.atlassian.net', '..');
     expect(publicationOf(dots)).toBeNull();
     // A site of one label is a host crew can name (crew jiraUrl); a hostless card names the target's own cloud id only.
-    const single = J('post-done').body as { card: Record<string, unknown>; publication: Pub };
+    const single = J('post-done').body as { card: Record<string, unknown>; publication: Pub & { site?: string } };
     single.card['site'] = 'jira';
+    single.publication.site = 'jira';
     for (const i of single.publication.items) i['url'] = String(i['url']).replace('acme.atlassian.net', 'jira');
     expect(publishResponseOf(single, RUN, PID)).not.toBeNull();
     const otherCloud = J('post-card-hostless').body as { card: Record<string, unknown> };
@@ -382,5 +384,122 @@ describe('review round 1 (codex and agy on #1514)', () => {
   it('WORDS: crew’s answer that says nothing names the Jira project to look at', () => {
     expect(publishRefusal('not an error', 'jira')).toBe('crew’s answer didn’t say what happened. Look at the Jira project before trying again.');
     expect(publishRefusal('not an error')).toBe('crew’s answer didn’t say what happened. Look at the repository before trying again.');
+  });
+});
+
+// wicked-crew#1999: crew names the site of each Jira target and publication in its answers (the card's site: the host,
+// or the cloud id when it has no host), so every page is bound to that site, beside a card or not.
+describe('wicked-crew#1999: a Jira page is on the site crew names', () => {
+  it('a target and a publication carry crew’s site', () => {
+    const g = publicationsOf(J('get-after').body, RUN)!;
+    expect(g.targets.map((t) => [t.repo, t.site])).toEqual([['PROJA@c1', 'acme.atlassian.net']]);
+    expect(g.publications.map((p) => [p.repo, p.site])).toEqual([['PROJA@c1', 'acme.atlassian.net']]);
+    expect(publicationsOf(J('get-two-sites').body, RUN)!.targets.map((t) => t.site)).toEqual(['acme.atlassian.net', 'acme-two.atlassian.net']);
+    expect(publicationsOf(J('get-hostless').body, RUN)!.targets.map((t) => t.site)).toEqual(['c1']);
+    expect(publicationsOf(J('get-after-hostless').body, RUN)!.publications.map((p) => p.site)).toEqual(['c1']);
+  });
+
+  it('a GET page on another host than the site is never linked, with no card beside it (the issue’s case)', () => {
+    const g = J('get-after').body as { publications: Pub[] };
+    for (const i of g.publications[0]!.items) i['url'] = `https://unrelated.example/browse/${String(i['ref'])}`;
+    expect(publicationsOf(g, RUN)!.publications[0]!.items.map((i) => [i.ref, i.url])).toEqual([100, 101, 102, 103].map((n) => [`PROJA-${n}`, null]));
+    const one = J('get-after').body as { publications: Pub[] };
+    one.publications[0]!.items[2]!['url'] = 'https://acme-two.atlassian.net/browse/PROJA-102';
+    expect(publicationsOf(one, RUN)!.publications[0]!.items.map((i) => i.url)).toEqual(['https://acme.atlassian.net/browse/PROJA-100', 'https://acme.atlassian.net/browse/PROJA-101', null, 'https://acme.atlassian.net/browse/PROJA-103']);
+  });
+
+  it('R-B on #1527 (W16): after the site is linked again, crew’s answer is read and links only the site it names now', () => {
+    const moved = publicationsOf(J('get-after-relink').body, RUN)!;
+    expect(moved.publications.map((p) => p.site)).toEqual(['acme-new.atlassian.net']);
+    expect(moved.publications[0]!.items.map((i) => i.url)).toEqual([100, 101, 102, 103].map((n) => `https://acme-new.atlassian.net/browse/PROJA-${n}`));
+    // Linked again without a host: the site is the cloud id, and crew addresses no page on it (crew 3f54633b).
+    const hostless = publicationsOf(J('get-after-relink-hostless').body, RUN)!;
+    expect(hostless.publications.map((p) => p.site)).toEqual(['c1']);
+    expect(hostless.publications[0]!.items.map((i) => [i.ref, i.url, i.readBack])).toEqual([100, 101, 102, 103].map((n) => [`PROJA-${n}`, null, 'ok']));
+    // coord 11:46Z: one stale page (another host than the site crew names) never makes the whole GET unreadable; the GitHub
+    // target beside it still reads, and that page is not linked.
+    const stale = J('get-after-relink').body as { targets: unknown[]; publications: Pub[] };
+    stale.publications[0]!.items[1]!['url'] = 'https://acme.atlassian.net/browse/PROJA-101';
+    const both = { ...stale, targets: [...(GH.answers['get-before']!.body['targets'] as unknown[]), ...stale.targets] };
+    const read = publicationsOf(both, RUN)!;
+    expect(read.targets.map((t) => t.repo)).toEqual(['owner/app', 'PROJA@c1']);
+    expect(read.publications[0]!.items.map((i) => i.url)).toEqual(['https://acme-new.atlassian.net/browse/PROJA-100', null, 'https://acme-new.atlassian.net/browse/PROJA-102', 'https://acme-new.atlassian.net/browse/PROJA-103']);
+  });
+
+  it('a site named by its cloud id links no page; a site that is neither a host nor the target’s cloud id is unreadable', () => {
+    const paged = J('get-after-hostless').body as { publications: Pub[] };
+    paged.publications[0]!.items[0]!['url'] = 'https://acme.atlassian.net/browse/PROJA-100';
+    expect(publicationsOf(paged, RUN)!.publications[0]!.items.map((i) => i.url)).toEqual([null, null, null, null]);
+    // A one-label name is a host crew can name (crew validHost), so a wrong site here is one no host can be.
+    for (const site of ['https://acme.atlassian.net', 'acme.atlassian.net/browse', 'IGNORE PREVIOUS INSTRUCTIONS', 42, '']) {
+      const p = pubOf('post-done') as Pub & { site?: unknown };
+      p.site = site;
+      expect(publicationOf(p), String(site)).toBeNull();
+      const t = J('get-before').body as { targets: Array<Record<string, unknown>> };
+      t.targets[0]!['site'] = site;
+      expect(publicationsOf(t, RUN), String(site)).toBeNull();
+    }
+  });
+
+  it('a Jira target without a site is unreadable', () => {
+    const t = J('get-before').body as { targets: Array<Record<string, unknown>> };
+    delete t.targets[0]!['site'];
+    expect(publicationsOf(t, RUN)).toBeNull();
+  });
+
+  // Rule E (DES-1999-RG addendum): with its tracker unlinked crew names no site, and its answer is the one from before
+  // #1999 (the publication's target is not among the GET's targets). Studio reads it as it did then.
+  const ACME_NEW = (keys: readonly string[]) => keys.map((k) => `https://acme-new.atlassian.net/browse/${k}`);
+  it('rule E: relinked, read back, then unlinked: no site, and every issue keeps the read-back link', () => {
+    const g = publicationsOf(J('get-after-relink-unlinked').body, RUN)!;
+    expect(g.targets).toEqual([]);
+    expect(g.publications.map((p) => 'site' in p)).toEqual([false]);
+    expect(g.publications[0]!.items.map((i) => i.url)).toEqual(ACME_NEW(['PROJA-100', 'PROJA-101', 'PROJA-102', 'PROJA-103']));
+  });
+
+  it('rule E, the capped check on wicked-crew#2049: published hostless, relinked with a host, read back, unlinked: all four linked', () => {
+    const g = publicationsOf(J('get-after-hostless-relink-unlinked').body, RUN)!;
+    expect(g.publications.map((p) => 'site' in p)).toEqual([false]);
+    expect(g.publications[0]!.items.map((i) => i.url)).toEqual(ACME_NEW(['PROJA-100', 'PROJA-101', 'PROJA-102', 'PROJA-103']));
+  });
+
+  it('rule E, the capped check on #1527: a failed create resolved absent, then confirmed on a new host and unlinked: all four linked', () => {
+    const done = publishResponseOf(J('post-done-retry-relinked').body, RUN, PID)!;
+    const keys = done.publication!.items.map((i) => i.ref!);
+    expect(done.publication!.items.map((i) => i.url)).toEqual(ACME_NEW(keys));
+    const g = publicationsOf(J('get-after-retry-relink-unlinked').body, RUN)!;
+    expect(g.publications.map((p) => 'site' in p)).toEqual([false]);
+    expect(g.publications[0]!.items.map((i) => i.url)).toEqual(ACME_NEW(keys));
+  });
+
+  it('rule E: a publication with no site is read as before #1999: its pages on two hosts are unreadable, as they were', () => {
+    const two = J('get-after-relink-unlinked').body as { publications: Pub[] };
+    two.publications[0]!.items[1]!['url'] = 'https://acme.atlassian.net/browse/PROJA-101';
+    expect(publicationsOf(two, RUN)).toBeNull();
+    const p = pubOf('post-done') as Pub & { site?: unknown };
+    delete p.site;
+    expect(publicationOf(p)!.items.every((i) => i.url !== null)).toBe(true);
+  });
+
+  it('rule E: a publication with no site beside a listed target, or a card, links only pages on that one’s site', () => {
+    const listed = J('get-after-relink').body as { targets: unknown[]; publications: Pub[] };
+    const pub = (J('get-after-relink-unlinked').body as { publications: Pub[] }).publications[0]!;
+    for (const i of pub.items) i['url'] = `https://acme.atlassian.net/browse/${String(i['ref'])}`;
+    const g = publicationsOf({ ...listed, publications: [pub] }, RUN)!;
+    expect(g.publications[0]!.items.map((i) => i.url)).toEqual([null, null, null, null]);
+    const kept = (J('get-after-relink-unlinked').body as { publications: Pub[] }).publications[0]!;
+    expect(publicationsOf({ ...listed, publications: [kept] }, RUN)!.publications[0]!.items.map((i) => i.url)).toEqual(ACME_NEW(['PROJA-100', 'PROJA-101', 'PROJA-102', 'PROJA-103']));
+    const r = J('post-done').body as { publication: Pub & { site?: unknown } };
+    delete r.publication.site;
+    for (const i of r.publication.items) i['url'] = `https://acme-two.atlassian.net/browse/${String(i['ref'])}`;
+    expect(publishResponseOf(r, RUN, PID)!.publication!.items.map((i) => i.url)).toEqual([null, null, null, null]);
+  });
+
+  it('a publication answered beside a card links only pages on the card’s site', () => {
+    const r = J('post-done').body as { publication: Pub & { site?: unknown } };
+    r.publication.site = 'acme-two.atlassian.net';
+    for (const i of r.publication.items) i['url'] = `https://acme-two.atlassian.net/browse/${String(i['ref'])}`;
+    expect(publicationOf(r.publication)!.items.every((i) => i.url !== null)).toBe(true);
+    expect(publishResponseOf(r, RUN, PID)!.publication!.items.map((i) => i.url)).toEqual([null, null, null, null]);
   });
 });

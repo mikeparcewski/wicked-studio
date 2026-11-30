@@ -64,7 +64,7 @@ function at(ms: number): string {
 export function cliTile(c: SystemCli): Tile {
   const base = { id: c.key, name: c.name, tab: 'clis' as const };
   const week = c.units === null ? null
-    : [`${c.units.toLocaleString()} ${c.units === 1 ? 'step' : 'steps'}`, c.passPct !== null ? `${Math.round(c.passPct)}% pass` : null].filter((x): x is string => x !== null).join(' · ');
+    : [`${c.units.toLocaleString()} ${c.units === 1 ? 'step' : 'steps'}`, c.passPct !== null ? `${Math.round(c.passPct)}% pass` : null, c.statsPartial !== null ? 'part of the week' : null].filter((x): x is string => x !== null).join(' · ');
   if (c.state === 'signed_in') return { ...base, state: 'Ready', tone: 'ok', line: week ?? (c.statsNote !== null ? 'Not counted this week' : null) };
   if (c.state === 'benched') {
     const quota = c.reason !== null && /quota|usage limit|rate limit|too many requests|\b429\b/i.test(c.reason);

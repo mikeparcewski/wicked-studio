@@ -13519,6 +13519,12 @@
       ]
     },
     {
+      "testId": "nc-cli-partial",
+      "files": [
+        "src/components/nerve/NerveCenterPage.tsx"
+      ]
+    },
+    {
       "testId": "nc-cli-pass",
       "files": [
         "src/components/nerve/NerveCenterPage.tsx"
@@ -19095,6 +19101,12 @@
     },
     {
       "testId": "report-agents",
+      "files": [
+        "src/components/report/ReportPage.tsx"
+      ]
+    },
+    {
+      "testId": "report-agents-partial",
       "files": [
         "src/components/report/ReportPage.tsx"
       ]
