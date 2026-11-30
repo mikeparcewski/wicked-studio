@@ -25,8 +25,8 @@ test('the sidebar explorer: click, arrows and End pick a page; the box never cha
   await expect(page.getByRole('tabpanel', { name: 'Memory' })).toBeVisible();
   await expect(page.getByRole('tabpanel', { name: 'Memory' })).toContainText('What happened, what you said, what jobs learned.');
   await page.keyboard.press('ArrowDown');
-  await expect(ex.getByRole('tab', { name: 'Agents' })).toBeFocused();
-  await expect(ex.getByRole('tab', { name: 'Agents' })).toHaveAttribute('aria-selected', 'true');
+  await expect(ex.getByRole('tab', { name: 'Helpers' })).toBeFocused();
+  await expect(ex.getByRole('tab', { name: 'Helpers' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Home');
   await expect(ex.getByRole('tab', { name: 'Projects' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('End');
@@ -50,7 +50,7 @@ test('the explorer tours on its own and Pause stops it', async ({ page }) => {
   expect(await ex.locator('[role=tab][aria-selected=true]').textContent()).toBe(on);
 });
 
-test('review: the relay fills the receipt; one agent signed in stops the job with the reduced-assurance line', async ({ page }) => {
+test('review: the relay fills the receipt; one agent signed in stops the job with the stand-in line', async ({ page }) => {
   await page.goto('/');
   const sec = page.locator('.review');
   await bringIntoView(sec.locator('.relay'));
@@ -68,7 +68,7 @@ test('review: the relay fills the receipt; one agent signed in stops the job wit
   await expect(receipt).toHaveClass(/is-stopped/, { timeout: 6000 });
   // only the state on screen is exposed: the other layer keeps its space but is hidden
   await expect(receipt.locator('.relay-stop')).toBeVisible();
-  await expect(receipt.locator('.relay-stop')).toContainText('reduced assurance');
+  await expect(receipt.locator('.relay-stop')).toContainText('start it again with a stand-in');
   await expect(receipt.locator('.receipt-foot')).toBeHidden();
   await expect(receipt.locator('.rv-one').nth(3)).toBeVisible();
   await expect(receipt.locator('.rv-two').nth(3)).toBeHidden();
@@ -262,12 +262,12 @@ test('what is new: eight items, arrows move, one stacked panel', async ({ page }
   await frozen(page, '.new');
   const stage = news.locator('.news-stage');
   const h0 = await box(stage);
-  await news.getByRole('tab', { name: 'Documents' }).click();
+  await news.getByRole('tab', { name: 'Jira' }).click();
   await page.keyboard.press('ArrowRight');
-  await expect(news.getByRole('tab', { name: 'Sources' })).toBeFocused();
-  await expect(news.getByRole('tabpanel', { name: 'Sources you pick' })).toContainText('reading the web and support-pg');
+  await expect(news.getByRole('tab', { name: 'Base image' })).toBeFocused();
+  await expect(news.getByRole('tabpanel', { name: 'A repository’s own image' })).toContainText('This daemon’s default');
   await page.keyboard.press('End');
-  await expect(page.getByRole('tabpanel', { name: 'Demo videos you can review' })).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Replace a secret' })).toBeVisible();
   expect(await box(stage)).toEqual(h0);
 });
 
@@ -721,7 +721,7 @@ test('stacked states never draw over each other: the scenes, the relay, the rece
   expect(seen, 'two stacked states drawn at once').toEqual([]);
 });
 
-test('a paused search stops its caret, and a paused tour stops its chart', async ({ page }) => {
+test('a paused search stops its caret, and a paused tour holds its motion', async ({ page }) => {
   await stoppedClock(page);
   await page.goto('/');
   const reach = page.locator('.reach');
@@ -735,14 +735,20 @@ test('a paused search stops its caret, and a paused tour stops its chart', async
   await news.evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await page.mouse.move(5, 690);
   await news.getByRole('button', { name: 'Pause the tour of what is new' }).click();
-  // pick Run cost while paused: its chart grows in, and it must be held, not running
-  await news.getByRole('tab', { name: 'Sources' }).click();
-  await news.getByRole('tab', { name: 'Run cost' }).click();
+  // pick another item while paused: the tour stays held and nothing in the frame runs
+  await news.getByRole('tab', { name: 'Base image' }).click();
+  await news.getByRole('tab', { name: 'Token' }).click();
   await page.mouse.move(5, 690);
-  const bar = news.locator('.art-cost .ax-bars i').first();
-  const states = await bar.evaluate((el) => el.getAnimations().map((a) => a.playState));
-  expect(states.length, 'the chart has an animation to hold').toBeGreaterThan(0);
-  expect(states.every((st) => st === 'paused'), states.join(',')).toBe(true);
+  // the tour's clock is held: well past two tour intervals (4.5 s each), the picked tab is still the one shown
+  await page.clock.runFor(10_000);
+  await expect(news.getByRole('tab', { name: 'Token' })).toHaveAttribute('aria-selected', 'true');
+  await expect(news.locator('.news')).toHaveClass(/is-still/);
+  // nothing loops while paused: a picked panel's one-shot entrance (art-in) and a tab's colour transition may play
+  const looping = await news.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations === Infinity).length);
+  expect(looping, 'no looping animation runs in a paused What’s new').toBe(0);
+  // the tour's own clock is held: its progress bar is not running
+  const bar = await news.locator('[data-tour-bar]').evaluate((el) => el.getAnimations().filter((a) => a.playState === 'running').length);
+  expect(bar, 'the tour bar is held').toBe(0);
 });
 
 test.describe('Watch a job on a phone', () => {

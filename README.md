@@ -4,8 +4,10 @@
 
 **The ADE (agentic development environment) for running a team of coding agents.** *Your coding
 agents do the work. A different agent checks it against your rules. You get the evidence.* By
-default a different agent reviews the work. When none can, the job stops unless you launch it as
-"reduced assurance", which is labelled on the job, every gate and the delivery. A saved workflow may
+default a different agent reviews the work. When none can, the job asks you to sign in another agent
+or take a stand-in, a fresh session of a signed-in agent that is labelled on the job, every gate, the
+delivery and the pull request, and never counted as an independent review (a review, the evals and a
+demo offer reduced assurance instead). A saved workflow may
 require fewer checks; its requirements are listed in the receipts.
 
 wicked-studio is the browser app where you run Claude Code, Codex, GitHub Copilot, OpenCode and Pi
@@ -33,10 +35,10 @@ reasoning in a scrollback you'll never read. wicked-studio flips that:
   until you confirm it. (Tick "Don't show this again" to go straight to chat next time.) A
   composer's `/` menu lists the same catalog, with the same entries, names and order; a pick starts
   what its New job card starts.
-- **Sign your agents in once.** The **Agents** page signs each agent in: Claude Code and GitHub
+- **Sign your agents in once.** The **Helpers** page signs each agent in: Claude Code and GitHub
   Copilot through a login container; Codex, Pi and OpenCode with their host CLIs and a temporary
   home (wicked-core `src/seat_login.rs`). Jobs run every agent in a hardened sandbox (crew needs a
-  container runtime: Rancher Desktop, Docker, Podman, Colima or OrbStack). Credentials stay in a broker and the sandbox sees placeholders,
+  local Kubernetes cluster: Rancher Desktop, with the dockerd engine). Credentials stay in a broker and the sandbox sees placeholders,
   except a Claude Code seat on a Claude subscription, which receives its sign-in token (if a step writes it
   into the work, the step fails and its delivery is blocked).
 - **Rules and memory, kept apart.** **Steering** holds your rules, each with an explicit reach
@@ -57,9 +59,10 @@ reasoning in a scrollback you'll never read. wicked-studio flips that:
   what each choice would do, then one button and a 10 s undo. Keyboard batch triage helps when several pile up.
 - **"Done" is proven, not claimed — and the gate says how.** By default a run requires a distinct
   evaluator and a judge: review goes to a seat other than the creator's. When no such seat exists, the
-  run stops at a gate that says why. You can then sign a second seat in, or relaunch with **reduced
-  assurance**, an explicit opt-in that the launch form and composer also offer on a one-seat roster.
-  A reduced run is labelled "Reduced assurance" on the session, every gate and the delivery. A team run
+  run stops at a gate that says why. On a short roster a job asks the stand-in question, and a held
+  run starts again with a stand-in; a job that takes stand-ins never offers **reduced assurance**. A
+  review, the evals and a demo keep the reduced-assurance opt-in on one helper, labelled "Reduced
+  assurance" on the session, every gate and the delivery. A team run
   never grades on its creator's seat. A required judge that could not run holds its gate as "Waiting
   for a judge seat"; it is not a rejection. A gate row or delivery whose evaluation the engine
   recorded one for (wicked-core-ts 0.7.46 and later) shows the run's **assurance receipt**:
