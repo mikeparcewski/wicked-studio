@@ -15726,6 +15726,12 @@
       ]
     },
     {
+      "testId": "pm-add-ado",
+      "files": [
+        "src/components/sources/SourcesPage.tsx"
+      ]
+    },
+    {
       "testId": "pm-add-github",
       "files": [
         "src/components/sources/SourcesPage.tsx"
@@ -15735,6 +15741,12 @@
       "testId": "pm-add-jira",
       "files": [
         "src/components/sources/SourcesPage.tsx"
+      ]
+    },
+    {
+      "testId": "pm-ado-org-note",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
       ]
     },
     {
@@ -16093,6 +16105,12 @@
     },
     {
       "testId": "pm-url",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-url-label",
       "files": [
         "src/components/sources/PmSourceSheet.tsx"
       ]
@@ -24372,6 +24390,12 @@
     },
     {
       "testId": "source-host",
+      "files": [
+        "src/components/sources/SourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "source-kind-ado",
       "files": [
         "src/components/sources/SourceSheet.tsx"
       ]

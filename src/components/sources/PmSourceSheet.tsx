@@ -25,7 +25,8 @@ import { keychainRef, NAME_RE } from './sourceModel.js';
 import { useDialogFocus } from './useDialogFocus.js';
 
 /**
- * THE PROJECT-MANAGEMENT SOURCE SHEETS: "Add Jira" and "Add GitHub Issues" (DES-PM-001 §2, §3.1; mockup screens 1a/1b).
+ * THE PROJECT-MANAGEMENT SOURCE SHEETS: "Add Jira", "Add GitHub Issues" (DES-PM-001 §2, §3.1; mockup screens 1a/1b) and
+ * "Add Azure DevOps" (wicked-crew#2011 A2: Microsoft's own server, started by crew over stdio for one organization).
  *
  * COORD DEFAULT (2026-11-04): DES-PM-001 has registration on the generated A2UI connection surface (DES-GENUI-001),
  * which is not built yet. These two sheets are hand-built from studio's own parts so PM-1 ships; the generated surface
@@ -38,12 +39,44 @@ import { useDialogFocus } from './useDialogFocus.js';
  * Save, which registers exactly what the test saw; then Test connection on the saved source, which shows the sites or
  * repositories the token reaches (a live read, no issue read); and the Agents switches.
  */
-export type PmSheetTarget = { mode: 'new'; system: 'jira' | 'github' } | { mode: 'saved'; server: McpServer };
+export type PmSheetSystem = 'jira' | 'github' | 'ado';
+export type PmSheetTarget = { mode: 'new'; system: PmSheetSystem } | { mode: 'saved'; server: McpServer };
 
-const SERVERS: Record<'jira' | 'github', string> = {
+/** The server field's first value: the vendor's URL, or (Azure DevOps) the organization, which the person types. */
+const SERVERS: Record<PmSheetSystem, string> = {
   jira: 'https://mcp.atlassian.com/v2/mcp',
   github: 'https://api.githubcopilot.com/mcp/',
+  ado: '',
 };
+/** The name a new sheet suggests. */
+const NAMES: Record<PmSheetSystem, string> = { jira: 'jira', github: 'github', ado: 'azure-devops' };
+
+/**
+ * (wicked-crew#2011 A2) Azure DevOps: Microsoft's MCP server at the version crew's ado profile was built against, with
+ * the three domains it binds (core for the project picker, work-items, search). crew reads the organization from these
+ * arguments (the launch proof), so it is the one place the organization is named.
+ */
+const ADO_PACKAGE = '@azure-devops/mcp@2.11.1';
+const ADO_ORG = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,48}[A-Za-z0-9])?$/;
+
+/** The organization typed (its name, or the https://dev.azure.com/<organization> address), or `null` when it is not one. */
+export function adoOrgOf(typed: string): string | null {
+  const t = typed.trim();
+  const m = /^https:\/\/dev\.azure\.com\/([^/\s]+)\/?$/i.exec(t);
+  const org = m !== null ? m[1]! : t;
+  return ADO_ORG.test(org) ? org : null;
+}
+
+/**
+ * A saved Azure DevOps source's organization, read from its start as crew reads it (profiles/ado.ts adoLaunchOrg): the
+ * first argument of the package's own bin (`mcp-server-azuredevops`), else the argument after `@azure-devops/mcp[@v]`.
+ */
+export function adoOrgOfLaunch(command: unknown, args: unknown): string | null {
+  if (!Array.isArray(args)) return null;
+  const pkg = args.findIndex((a) => typeof a === 'string' && /^@azure-devops\/mcp(?:@[0-9A-Za-z.+-]{1,40})?$/.test(a));
+  const org = typeof command === 'string' && /(?:^|[/\\])mcp-server-azuredevops(?:\.cmd)?$/.test(command) ? args[0] : pkg === -1 ? undefined : args[pkg + 1];
+  return typeof org === 'string' && ADO_ORG.test(org) ? org : null;
+}
 
 /** What crew found for one tool, as the review list says it. */
 export interface ToolReview {
@@ -65,6 +98,8 @@ const BOUND_NOTES: Record<string, string> = {
   list_issues: 'The repository (owner/repo) must be linked.',
   issue_read: 'The repository must be linked.',
   search_issues: 'crew adds repo: for the linked repositories; foreign items are dropped and the total recounted.',
+  wit_work_item: 'Reads one work item (its comments only after it): its project must be linked, and the organization is the one crew started the server for.',
+  search_workitem: 'crew limits the search to your linked projects; items of any other project are dropped.',
 };
 const UNBOUND_NOTES: Record<string, string> = {
   getVisibleJiraProjects: 'No project argument: it lists the whole site.',
@@ -124,17 +159,18 @@ const GENERIC: ReadonlySet<string> = new Set(['discover', 'search', 'fetch', 'ex
  * crew binds is always the agents'; the rest are grouped by why no agent gets them. Tools of another product are
  * "not part of trackers" whatever their kind (a Confluence write is not a tracker write the deliver gate offers).
  */
-export function toolGroupsOf(system: 'jira' | 'github', reviews: readonly ToolReview[]): ToolGroup[] {
-  const where = system === 'jira' ? 'Jira projects' : 'repositories';
+export function toolGroupsOf(system: PmSheetSystem, reviews: readonly ToolReview[]): ToolGroup[] {
+  const where = system === 'jira' ? 'Jira projects' : system === 'ado' ? 'Azure DevOps projects' : 'repositories';
   const groups: ToolGroup[] = [
-    { key: 'agents', title: 'Helpers can use', reason: `Limited to the ${where} you link: crew names the ${system === 'jira' ? 'site and project' : 'repository'}, and drops anything else from an answer.`, rows: true, tools: [] },
-    { key: 'writes', title: 'Writes', reason: 'You confirm each one at delivery: a helper never sends one itself.', rows: true, tools: [] },
+    { key: 'agents', title: 'Helpers can use', reason: `Limited to the ${where} you link: crew names the ${scopeWords(system)}, and drops anything else from an answer.`, rows: true, tools: [] },
+    // Azure DevOps: no card can ask for a write yet, so they are listed by name, with no "Asks you" row and no grant.
+    { key: 'writes', title: 'Writes', reason: system === 'ado' ? NO_ADO_WRITES : 'You confirm each one at delivery: a helper never sends one itself.', rows: system !== 'ado', tools: [] },
     { key: 'again', title: 'Check again', reason: 'Its review changed since the save, or could not be read, so no helper gets it for now: save this source again.', rows: false, tools: [] },
     { key: 'unscoped', title: 'Not for helpers', reason: `Can’t be limited to your linked ${where}.`, rows: false, tools: [] },
     { key: 'confluence', title: 'Not for helpers', reason: 'Not part of trackers (Confluence).', rows: false, tools: [] },
     { key: 'graph', title: 'Not for helpers', reason: 'Not part of trackers (Teamwork Graph, people and Loom).', rows: false, tools: [] },
     { key: 'product', title: 'Not for helpers', reason: 'Not part of trackers (other Atlassian products).', rows: false, tools: [] },
-    { key: 'code', title: 'Not for helpers', reason: 'Not part of trackers (code, pull requests and the rest of GitHub).', rows: false, tools: [] },
+    { key: 'code', title: 'Not for helpers', reason: system === 'ado' ? 'Not part of trackers (code and wiki search).' : 'Not part of trackers (code, pull requests and the rest of GitHub).', rows: false, tools: [] },
   ];
   const put = (k: ToolGroup['key'], t: ToolReview): void => { groups.find((g) => g.key === k)!.tools.push(t); };
   // crew's review state first (bound, changed, unreadable); then a tool of another product or a generic one, whatever its
@@ -147,11 +183,22 @@ export function toolGroupsOf(system: 'jira' | 'github', reviews: readonly ToolRe
     else if (system === 'jira' && /compass|bitbucket/i.test(t.name)) put('product', t);
     else if (system === 'jira' && GENERIC.has(t.name)) put('unscoped', t);
     else if (system === 'github' && !/issue/i.test(t.name) && t.name !== 'get_me' && t.name !== 'search_repositories') put('code', t);
+    else if (system === 'ado' && (t.name === 'search_code' || t.name === 'search_wiki')) put('code', t);
     else if (t.verdict === 'asks') put('writes', t);
     else put('unscoped', t);
   }
   return groups.filter((g) => g.tools.length > 0);
 }
+
+/** What crew names in each call it limits: the argument a bound tool must carry. */
+const scopeWords = (system: PmSheetSystem): string => (system === 'jira' ? 'site and project' : system === 'ado' ? 'organization and project' : 'repository');
+/** What a sheet can reach on each system, in the Test lines. */
+const reachWords = (system: PmSheetSystem): string => (system === 'jira' ? 'sites' : system === 'ado' ? 'projects' : 'repositories');
+/**
+ * (wicked-crew#2011 A2) crew's ado profile names no signed-in account (the server has no "me" tool), so crew refuses
+ * every comment or transition card on it (409 `pm_writes_unavailable`): a grant would promise a write nothing can ask for.
+ */
+const NO_ADO_WRITES = 'crew offers no comment or move on Azure DevOps yet, so neither a helper nor a delivery card uses these.';
 
 /** What the sheet may say about the saved source when its test failed: no more than crew's answer supports. */
 export function savedWords(crew: { code: string | null; cause: string | null } | null, refKind: 'own' | 'env' | 'other' | 'gh' | 'none' = 'own'): string {
@@ -203,9 +250,24 @@ export function jiraBasic(email: string, token: string): string {
   return btoa(bin);
 }
 
-/** The registration crew previews: the vendor's MCP server over HTTP, marked as a PM system, its token as a header. */
-export function pmConfigBody(system: 'jira' | 'github', name: string, url: string, hasSecret: boolean, ghLogin: string | null = null): McpServerConfigBody {
+/**
+ * The registration crew previews: the vendor's MCP server over HTTP, marked as a PM system, its token as a header. Azure
+ * DevOps: Microsoft's server started by crew over stdio for the organization (`url` holds what was typed), its PAT in
+ * the environment variable the server's `-a pat` mode reads, sent as `<user>:<PAT>` in base64 (`encode: 'basic-user'`,
+ * crew A1): the person pastes the PAT itself.
+ */
+export function pmConfigBody(system: PmSheetSystem, name: string, url: string, hasSecret: boolean, ghLogin: string | null = null): McpServerConfigBody {
   const n = name.trim();
+  if (system === 'ado') {
+    return {
+      name: n,
+      kind: 'mcp-stdio',
+      command: 'npx',
+      args: ['-y', ADO_PACKAGE, adoOrgOf(url) ?? url.trim(), '-a', 'pat', '-d', 'core', 'work-items', 'search'],
+      auth: hasSecret ? { ref: keychainRef(n), env: 'PERSONAL_ACCESS_TOKEN', encode: 'basic-user' } : null,
+      pm: { system },
+    };
+  }
   // The GitHub CLI option: the same header and prefix as a typed token, the ref naming the login crew reads from gh at use
   // (and no secret rides the preview).
   const ref = system === 'github' && ghLogin !== null ? ghCliRef(ghLogin) : hasSecret ? keychainRef(n) : null;
@@ -226,7 +288,7 @@ export function pmConfigBody(system: 'jira' | 'github', name: string, url: strin
  */
 export type GhSheetMode = { kind: 'none' | 'missing' | 'signedOut' } | { kind: 'ready'; accounts: readonly string[]; login: string };
 
-export function ghSheetMode(system: 'jira' | 'github', gh: McpGhCliState | null | undefined): GhSheetMode {
+export function ghSheetMode(system: PmSheetSystem, gh: McpGhCliState | null | undefined): GhSheetMode {
   if (system !== 'github' || gh == null || typeof gh !== 'object') return { kind: 'none' };
   if (gh.available === false) return { kind: 'missing' };
   const accounts = Array.isArray(gh.accounts) ? gh.accounts.filter((a): a is string => typeof a === 'string' && a !== '') : [];
@@ -261,6 +323,11 @@ export function reachLines(system: PmSystem, r: Reach): string[] {
     ];
   }
   const n = r.tenants.reduce((a, t) => a + t.count, 0);
+  if (system === 'ado') {
+    // One organization per source (crew starts the server for it); a reach naming more is said whole.
+    if (n === 0) return ['This token reaches no Azure DevOps project.'];
+    return [`This token reaches ${least}${n} project${n === 1 ? '' : 's'} in ${r.tenants.map((t) => t.label).join(', ')}.`];
+  }
   return [n === 0 ? 'This token reaches no repository.' : `This token reaches ${least}${n} repositor${n === 1 ? 'y' : 'ies'}${r.tenants.length === 1 ? ` on ${r.tenants[0]!.label}` : ''}.`];
 }
 
@@ -315,9 +382,11 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
   // The page's latest read, else this sheet's own record (a saved target starts as it; a re-key or the Agents switches
   // update it).
   const shownServer = followed ?? saved;
-  const system: 'jira' | 'github' = target.mode === 'new' ? target.system : ((shownServer as { pm?: { system?: string } } | null)?.pm?.system === 'jira' ? 'jira' : 'github');
-  const [name, setName] = useState(target.mode === 'saved' ? target.server.name : system === 'jira' ? 'jira' : 'github');
-  const [url, setUrl] = useState(target.mode === 'saved' ? target.server.url ?? '' : SERVERS[system]);
+  const savedSystem = (shownServer as { pm?: { system?: string } } | null)?.pm?.system;
+  const system: PmSheetSystem = target.mode === 'new' ? target.system : savedSystem === 'jira' ? 'jira' : savedSystem === 'ado' ? 'ado' : 'github';
+  const [name, setName] = useState(target.mode === 'saved' ? target.server.name : NAMES[system]);
+  // Azure DevOps keeps no URL: the field shows the organization crew starts the server for.
+  const [url, setUrl] = useState(target.mode === 'saved' ? (system === 'ado' ? adoOrgOfLaunch(target.server.command, target.server.args) ?? '' : target.server.url ?? '') : SERVERS[system]);
   const [email, setEmail] = useState('');
   const secret = useRef<SecretHandle | null>(null);
   const [hasSecret, setHasSecret] = useState(false);
@@ -364,13 +433,15 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
   }, [tokenInChoice]);
   const key = JSON.stringify([pmConfigBody(system, name, url, hasSecret || tokenSent, ghLogin), system === 'jira' ? email.trim() : '', secretEdits]);
   const preview = held !== null && held.key === key ? held.preview : null;
+  const tokenBlocker = !hasSecret ? (tokenSent ? 'Type the token again to test again: it is sent once per test' : system === 'jira' ? 'API token is needed' : 'Personal access token is needed') : null;
   const blocker = !isNew ? null
     : !NAME_RE.test(name.trim()) ? 'Name: 1-63 of a-z 0-9 _ -, starting with a letter or digit'
       : name.trim() === 'crew' ? '"crew" is the built-in source; choose another name'
-        : !/^https:\/\/\S+$/.test(url.trim()) ? 'Server is an https URL'
-          : system === 'jira' && !/^\S+@\S+$/.test(email.trim()) ? 'Account email is needed'
-            : ghLogin !== null ? null
-            : !hasSecret ? (tokenSent ? 'Type the token again to test again: it is sent once per test' : system === 'jira' ? 'API token is needed' : 'Personal access token is needed') : null;
+        : system === 'ado' ? (adoOrgOf(url) === null ? 'Organization: the name in https://dev.azure.com/<organization>' : tokenBlocker)
+          : !/^https:\/\/\S+$/.test(url.trim()) ? 'Server is an https URL'
+            : system === 'jira' && !/^\S+@\S+$/.test(email.trim()) ? 'Account email is needed'
+              : ghLogin !== null ? null
+                : tokenBlocker;
 
   const test = async (): Promise<void> => {
     if (blocker !== null) return;
@@ -616,6 +687,8 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
               <p className="wk-pm-lede">
                 {system === 'jira'
                   ? 'crew talks to Jira through Atlassian’s own MCP server. Helpers read issues only from the Jira projects you link to a project or a repository.'
+                  : system === 'ado'
+                    ? 'crew talks to Azure DevOps through Microsoft’s own MCP server, which it starts where it runs for your organization. Helpers read work items only from the Azure DevOps projects you link to a project or a repository.'
                   : 'crew talks to GitHub through GitHub’s own MCP server. Helpers read issues only from the repositories you link as trackers.'}
               </p>
               <div className="wk-src-pair wk-pm-pair">
@@ -623,8 +696,9 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                   <input data-testid="pm-name" className="wk-field wk-src-input" spellCheck={false} disabled={!isNew || frozen} value={name} onChange={(e) => { setName(e.target.value); setError(null); }} />
                   {replaces && <span className="wk-src-note wk-src-tone-warn" data-testid="pm-replaces">A source named {name.trim()} exists: saving replaces it.</span>}
                 </label>
-                <label className="wk-src-field"><span className="wk-src-label">Server</span>
-                  <input data-testid="pm-url" className="wk-field wk-src-input wk-src-mono" spellCheck={false} disabled={!isNew || frozen} value={url} onChange={(e) => { setUrl(e.target.value); setError(null); }} />
+                <label className="wk-src-field"><span className="wk-src-label" data-testid="pm-url-label">{system === 'ado' ? 'Organization' : 'Server'}</span>
+                  <input data-testid="pm-url" className="wk-field wk-src-input wk-src-mono" spellCheck={false} disabled={!isNew || frozen} value={url} placeholder={system === 'ado' ? 'your-organization' : undefined} onChange={(e) => { setUrl(e.target.value); setError(null); }} />
+                  {system === 'ado' && isNew && <span className="wk-src-note" data-testid="pm-ado-org-note">crew starts {ADO_PACKAGE} for it with npx: the first test may take a minute while npx fetches it.</span>}
                 </label>
               </div>
               {system === 'jira' ? (
@@ -689,7 +763,11 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                 </div>
               )}
               {canRekey && <span role="status" className="wk-src-note wk-src-tone-ok" data-testid="pm-rekey-status">{rekeyStatus}</span>}
-              {system === 'jira' ? (
+              {system === 'ado' ? (
+                <div className="wk-pm-guide" data-tone="ok" data-testid="pm-token-advice">
+                  <b>Use a personal access token for this organization only</b>, with Work Items: Read and Project and Team: Read, and a short expiry. crew still limits every call to the projects you link. It offers no comment or move on Azure DevOps yet, so the token needs no write scope.
+                </div>
+              ) : system === 'jira' ? (
                 <div className="wk-pm-guide" data-tone="warn" data-testid="pm-token-advice">
                   <b>Jira API tokens can’t be limited to projects.</b> crew limits every call to the Jira projects you link: it sets the site, adds your linked projects to every search, and drops anything else from an answer before a helper sees it.
                 </div>
@@ -721,10 +799,10 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                 {isNew && preview !== null && (
                   <ul className="wk-pm-lines" data-testid="pm-test-lines">
                     <li>Connected{serverInfoWords(preview)}: {tools?.length ?? 0} tool{tools?.length === 1 ? '' : 's'}, each listed with its review.</li>
-                    <li>Save it, and crew reads which {system === 'jira' ? 'sites' : 'repositories'} this token reaches.</li>
+                    <li>Save it, and crew reads which {reachWords(system)} this token reaches.</li>
                   </ul>
                 )}
-                {!isNew && reach === null && busy !== 'reach' && <p className="wk-src-note" data-testid="pm-test-note">Test connection reads which {system === 'jira' ? 'sites and projects' : 'repositories'} the saved token reaches. It reads no issues.</p>}
+                {!isNew && reach === null && busy !== 'reach' && <p className="wk-src-note" data-testid="pm-test-note">Test connection reads which {system === 'jira' ? 'sites and projects' : reachWords(system)} the saved token reaches. It reads no issues.</p>}
                 {!isNew && reach?.ok === true && <ul className="wk-pm-lines" data-testid="pm-test-reach-lines">{reachLines(system, reach.r).map((l) => <li key={l}>{l}</li>)}</ul>}
                 {!isNew && reach?.ok === false && (
                   <div data-testid="pm-test-reach-error">
@@ -751,7 +829,7 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
             <div className="wk-src-col" data-testid="pm-sheet-tools">
               <div className="wk-src-field">
                 <span className="wk-src-label">Tools, reviewed before helpers can use them</span>
-                <span className="wk-src-note">Each tool is bound to the trackers a project links: which argument names the {system === 'jira' ? 'site and project' : 'repository'}, and which field says where an answer came from.</span>
+                <span className="wk-src-note">Each tool is bound to the trackers a project links: which argument names the {scopeWords(system)}, and which field says where an answer came from.</span>
               </div>
               {tools === null ? <p className="wk-src-note wk-src-tone-fail" data-testid="pm-tools-unreadable">crew’s list of this source’s tools could not be read, so no review is shown.</p> : tools.length === 0 ? <p className="wk-src-note" data-testid="pm-tools-empty">{isNew ? 'Test the connection, and each tool crew finds is listed here with its review.' : 'crew listed no tools for this source.'}</p> : (
                 <div className="wk-pm-groups" data-testid="pm-tools">
@@ -767,7 +845,7 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                                   <span className={`wk-tag wk-tag--${VERDICT_TONE[t.verdict]}`} data-testid="pm-tool-verdict">{VERDICT_WORDS[t.verdict]}</span>
                                 </div>
                                 <p className="wk-src-note">{t.note}</p>
-                                {t.verdict === 'asks' && isNew && preview !== null && (
+                                {t.verdict === 'asks' && isNew && preview !== null && system !== 'ado' && (
                                   <label className="wk-src-check-row" data-testid="pm-tool-grant">
                                     <input type="checkbox" checked={grants.key === key && grants.names.has(t.name)} disabled={busy !== null}
                                       onChange={(e) => {
@@ -777,7 +855,7 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                                     <span className="wk-src-note">Grant it: the deliver gate may then ask you to use it (a comment, a move). Not granted, no action can use it.</span>
                                   </label>
                                 )}
-                                {t.verdict === 'asks' && !isNew && <p className="wk-src-cap" data-testid="pm-tool-granted">{t.granted === true ? 'Granted at the save.' : t.granted === false ? 'Not granted: save the source again to grant it.' : ''}</p>}
+                                {t.verdict === 'asks' && !isNew && system !== 'ado' && <p className="wk-src-cap" data-testid="pm-tool-granted">{t.granted === true ? 'Granted at the save.' : t.granted === false ? 'Not granted: save the source again to grant it.' : ''}</p>}
                               </li>
                           ))}
                         </ul>

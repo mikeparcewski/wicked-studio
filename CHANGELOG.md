@@ -12,6 +12,10 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+### Added
+
+- **Data sources**: an **Azure DevOps** project-management source (part of wicked-crew#2011, A2). Add Azure DevOps (on the kinds rail and in Project management) asks for the organization (its name, or its https://dev.azure.com/ address) and a personal access token. crew starts Microsoft's own MCP server for that organization (`npx -y @azure-devops/mcp@2.11.1 <organization> -a pat -d core work-items search`, the PAT sent with `auth.encode: 'basic-user'`), and the sheet keeps the token in the keychain, as the Jira and GitHub sheets do. The token advice names the read scopes it needs (Work Items: Read, Project and Team: Read). The tool review lists the two bound reads, then the server's writes by name only: crew offers no comment or move on Azure DevOps yet, so none is offered a grant. Test connection on a saved source says how many projects the token reaches in the organization. Needs a crew release that carries wicked-crew#2063.
+
 ## [0.21.0] — 2026-11-30
 
 Release on the train-22 cut c14defb6, carrying 3 PRs since 0.20.0: #1531, #1534, #1535. The #1534 entry was on main already, but under [0.20.0], which did not ship it; it moves here. The #1531 entry was written from its PR description; #1535 changes only the site and the README. Pairs with wicked-crew 0.24.0: crew#2059 fixes crew's own stall verdict on the reconnect line whose page half is #1534; this studio works with any crew.
