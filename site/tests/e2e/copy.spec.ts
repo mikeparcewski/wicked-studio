@@ -115,9 +115,9 @@ test.describe('the reviewed messaging', () => {
   test('the first screen: the default-review small print, the agents and the one command; then three benefits, what is new, what is coming', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.hero .hero-fine')).toContainText('By default a different agent reviews the work.');
-    await expect(page.locator('.hero .hero-fine')).toContainText('or take a stand-in, a fresh session of a signed-in agent');
+    await expect(page.locator('.hero .hero-fine')).toContainText('the job offers a stand-in, a fresh session of a signed-in agent, labelled everywhere');
     await expect(page.locator('.hero .hero-fine')).not.toContainText('stops unless you launch it');
-    await expect(page.locator('.hero .hero-fine')).toContainText('(a review, the evals and a demo offer reduced assurance instead)');
+    await expect(page.locator('.hero .hero-fine')).toContainText('(a review, evals or a demo offer reduced assurance)');
     await expect(page.locator('.hero .agent-row li')).toHaveText(['Claude Code', 'Codex', 'GitHub Copilot', 'OpenCode', 'Pi']);
     // the first screen says what studio is and where it runs (critic: "IDE" read as a desktop app)
     await expect(page.locator('.hero .cta-alt')).toContainText('Then wicked-crew serve runs your agents in sandboxes and serves studio at');
