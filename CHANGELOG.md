@@ -12,9 +12,22 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-11-30
+
+Release on the train-23 cut 5c83e62d, carrying 3 PRs since 0.21.0: #1529, #1527, #1533. The #1533 entry was on main already; the #1529 and #1527 entries were written from their PR descriptions. All three move the `wicked-crew-api-types` devDependency pin from 0.216.0 to 0.239.0 (crew 0.24.0's contract). Pairs with wicked-crew 0.24.0 or later: #1533 needs crew#2063 (crew 0.24.0); #1529 reads crew#2054's `gapped` and #1527 needs crew#2049's `site` (both in crew 0.23.0 and later). crew 0.25.0 bundles this release.
+
 ### Added
 
-- **Data sources**: an **Azure DevOps** project-management source (part of wicked-crew#2011, A2). Add Azure DevOps (on the kinds rail and in Project management) asks for the organization (its name, or its https://dev.azure.com/ address) and a personal access token. crew starts Microsoft's own MCP server for that organization (`npx -y @azure-devops/mcp@2.11.1 <organization> -a pat -d core work-items search`, the PAT sent with `auth.encode: 'basic-user'`), and the sheet keeps the token in the keychain, as the Jira and GitHub sheets do. The token advice names the read scopes it needs (Work Items: Read, Project and Team: Read). The tool review lists the two bound reads, then the server's writes by name only: crew offers no comment or move on Azure DevOps yet, so none is offered a grant. Test connection on a saved source says how many projects the token reaches in the organization. Needs a crew release that carries wicked-crew#2063.
+- **Data sources**: an **Azure DevOps** project-management source (part of wicked-crew#2011, A2). Add Azure DevOps (on the kinds rail and in Project management) asks for the organization (its name, or its https://dev.azure.com/ address) and a personal access token. crew starts Microsoft's own MCP server for that organization (`npx -y @azure-devops/mcp@2.11.1 <organization> -a pat -d core work-items search`, the PAT sent with `auth.encode: 'basic-user'`), and the sheet keeps the token in the keychain, as the Jira and GitHub sheets do. The token advice names the read scopes it needs (Work Items: Read, Project and Team: Read). The tool review lists the two bound reads, then the server's writes by name only: crew offers no comment or move on Azure DevOps yet, so none is offered a grant. Test connection on a saved source says how many projects the token reaches in the organization. Needs a crew release that carries wicked-crew#2063 (crew 0.24.0 does). Limit: a saved source started as `node @azure-devops/mcp@<v> <org>` pre-fills Organization, where crew reads no organization from that launcher (W4) (#1533)
+
+### Changed
+
+- **Contract pin**: `wicked-crew-api-types` 0.216.0 -> 0.239.0, crew 0.24.0's contract (#1529, #1533, #1527). The Azure DevOps source body is now checked against `McpServerConfigBody` with no cast; test fixtures carry `readAccepted` as crew sends it.
+
+### Fixed
+
+- **System**: a partial 7-day seat week says so on every `/system` surface (part of #1528). Crew's 7-day seat stats can be partial: `gapped` counts the read jobs whose event log marks lost records (wicked-crew#2054), and `truncated` means the run cap cut the read. Studio's parser dropped both, so the numbers read as the whole week. Now one parsed field, `SystemCli.statsPartial`, carries the words for why the week is partial (the gap first, then the cap), or null when the week is whole, when there are no stats, and, for the gap only, when an older crew sends no `gapped`. It shows on the Nerve Center helper cards ("Part of the week: … Counts may miss steps; pass and median may be off."), on the helper tiles ("· part of the week") and in the note under the report's "By helper" table. No number is blanked, matching crew (#1529).
+- **Publish**: every Jira issue page in a product-publish answer is tied to the site crew names (part of wicked-crew#1999; the crew half is wicked-crew#2049, in crew 0.23.0). A Jira target must carry crew's `site` (a host, or the target's own cloud id); a Jira publication that names a `site` links only pages on that site, and a well-formed page anywhere else (or any page when the site is the cloud id) shows as its key with no link. A publication crew names no site for (its tracker was unlinked) is read as before. A publication beside a card links only pages on the card's site. This replaces the old "one host per publication" rule, under which a page on an unrelated host was shown as a link. GitHub answers are unchanged (#1527).
 
 ## [0.21.0] — 2026-11-30
 
