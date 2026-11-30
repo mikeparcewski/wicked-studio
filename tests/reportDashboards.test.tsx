@@ -17,6 +17,7 @@ import { usePageChatHost } from '../src/store/pageChat.js';
 import { useProjectsStore } from '../src/store/projects.js';
 import { framing, REPORT_KEY, resetReportShown, useReportShown } from '../src/store/reportShown.js';
 import { useSystemStore } from '../src/store/systemSnapshot.js';
+import { normalizeSnapshot } from '../src/api/system.js';
 
 /**
  * DES-REPORT-DASHBOARDS-001 §8, slice 1: the 16 negative controls. Each pairs what must happen with what must not, and
@@ -1262,5 +1263,44 @@ describe('xreview r5 fold', () => {
     answer.resolve(json({ settings: shownIs(['a', 'b']) }));
     expect((await add).kind).toBe('ok');
     expect(useReportShown.getState().shown).toStrictEqual(['a', 'b']);
+  });
+});
+
+// ── studio#1528: the "By helper" note says when crew's week is partial ─────────────────────────────
+
+describe('studio#1528: the By-helper note says when crew\'s 7-day week is partial', () => {
+  // The seat stats crew writes (wicked-crew 578cf987 packages/crew/src/api/system-snapshot.ts: emptyStats :867-885,
+  // foldWeek :1043-1046), through studio's own parser.
+  const stats = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    days: 7, since: NOW - 7 * 86_400_000, asOf: NOW, units: 4, gated: 3, firstPass: 2, passPct: 67, medianUnitMs: 90_000,
+    rateLimited: 1, benches: 0, fallbacks: 0, perDay: [0, 0, 1, 1, 0, 2, 0], runsRead: 12, truncated: false, gapped: 0, ...over,
+  });
+  const snapshot = (s: Record<string, unknown>) => normalizeSnapshot({
+    checkedAt: new Date(NOW).toISOString(), attention: [], infra: [], governance: [], runs: [],
+    clis: [{ cli: 'claude', label: 'Claude Code', state: 'signed_in', stateReason: null, canSignIn: true, stats: s }],
+  });
+
+  it('a partial week: the note names why, once; a whole week and an older crew: no note', () => {
+    crew();
+    useSystemStore.setState({ mode: 'system', snapshot: snapshot(stats({ gapped: 2 })) });
+    report();
+    expect(screen.getByTestId('report-agents-partial')).toHaveTextContent('Part of crew’s week is missing (the history of 2 jobs lost records), so the median step and 429s may be off.');
+    cleanup();
+    useSystemStore.setState({ mode: 'system', snapshot: snapshot(stats()) });
+    report();
+    expect(screen.queryByTestId('report-agents-partial')).toBeNull();
+    cleanup();
+    const old = stats();
+    delete old['gapped'];
+    useSystemStore.setState({ mode: 'system', snapshot: snapshot(old) });
+    report();
+    expect(screen.queryByTestId('report-agents-partial')).toBeNull();
+  });
+
+  it('a project report: crew\'s 7-day counts are not this report\'s, so no note', () => {
+    crew();
+    useSystemStore.setState({ mode: 'system', snapshot: snapshot(stats({ gapped: 2 })) });
+    report('pa');
+    expect(screen.queryByTestId('report-agents-partial')).toBeNull();
   });
 });

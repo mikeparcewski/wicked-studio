@@ -329,6 +329,20 @@ describe('against a crew with the system snapshot', () => {
     expect(navigate).toHaveBeenCalledWith(gateOpenPath('', '9b43ee44'));
   });
 
+  it('CLIs (studio#1528): a partial week says so on the card, with why; a whole week and an older crew say nothing', async () => {
+    systemAnswer = () => Promise.resolve({ ...SNAPSHOT, clis: [
+      cli({ cli: 'claude', label: 'Claude Code', stats: stats({ units: 42, passPct: 90, medianUnitMs: 192_000, gapped: 2 }) }),
+      cli({ cli: 'copilot', label: 'GitHub Copilot CLI', stats: stats({ units: 12, gapped: 0 }) }),
+      cli({ cli: 'pi', label: 'Pi', stats: stats({ units: 3 }) }),
+    ] });
+    renderBoth(vi.fn(), '?tab=clis');
+    const cards = await screen.findAllByTestId('nc-cli');
+    expect(within(cards[0]!).getByTestId('nc-cli-partial')).toHaveTextContent('Part of the week: the history of 2 jobs lost records. Counts may miss steps; pass and median may be off.');
+    expect(within(cards[0]!).getByTestId('nc-cli-units')).toHaveTextContent('42');
+    expect(within(cards[1]!).queryByTestId('nc-cli-partial')).toBeNull();
+    expect(within(cards[2]!).queryByTestId('nc-cli-partial')).toBeNull();
+  });
+
   it('CLIs: one card each with the week; a signed-out CLI says why and offers Sign in; a rate-limited one says why, no Sign in', async () => {
     renderBoth(vi.fn(), '?tab=clis');
     const cards = await screen.findAllByTestId('nc-cli');
