@@ -128,7 +128,8 @@ const NOTHING_TO_DELIVER = /nothing to deliver/i;
 export function prUrlFrom(text: string): string | null {
   // studio#1357: an Azure DevOps delivery prints `…/_git/<repo>/pullrequest/<n>` (crew's ADO helper) as its last line.
   // The digits end the number: `…/pullrequest/1garbage` is no PR #1 (xreview of studio#1358).
-  const matches = text.match(/https:\/\/\S+\/(?:pull|pullrequest)\/\d+(?![\w-])/g);
+  // crew#2011 C2: a GitLab delivery prints its merge request's `…/-/merge_requests/<iid>` the same way.
+  const matches = text.match(/https:\/\/\S+\/(?:pull|pullrequest|-\/merge_requests)\/\d+(?![\w-])/g);
   const last = matches === null ? null : (matches[matches.length - 1] ?? null);
   return last === null ? null : (isPrUrl(last) ? last : null);
 }
@@ -184,18 +185,29 @@ export function isPrUrl(candidate: string): boolean {
   // studio#1357: an Azure DevOps pull request, in the one form crew writes (its deliver helper's `ADOWEB` +
   // `/pullrequest/<id>`, always the canonical `https://dev.azure.com` origin, no port, no userinfo):
   // `https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<n>`.
-  return parsed.origin === 'https://dev.azure.com'
-    && /^\/[^/]+\/[^/]+\/_git\/[^/]+\/pullrequest\/\d+$/.test(parsed.pathname);
+  if (parsed.origin === 'https://dev.azure.com')
+    return /^\/[^/]+\/[^/]+\/_git\/[^/]+\/pullrequest\/\d+$/.test(parsed.pathname);
+  // crew#2011 C2: a GitLab merge request, in the one form crew records (its `web_url`, checked against crew's
+  // SAFE_PR_URL, wicked-crew core/deliver.ts): `https://<host>/<group>[/<subgroup>…]/<project>/-/merge_requests/<iid>`,
+  // gitlab.com or a self-managed host. Matched on the RAW string, as crew's check is: `new URL` drops a default
+  // `:443`, an empty `?` or `#`, dot segments and backslashes, so its fields could pass a spelling crew never writes
+  // and the raw string is what becomes the href (xreview of studio#1531). No port, no userinfo, a DNS-style host; no
+  // segment is `-` (GitLab's route separator), `.` or `..`.
+  return GITLAB_MR_URL.test(candidate);
 }
 
+/** The one GitLab merge request URL crew records (see {@link isPrUrl}). */
+const GITLAB_MR_URL =
+  /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?:\/(?!(?:-|\.{1,2})\/)[A-Za-z0-9._-]{1,255}){2,}\/-\/merge_requests\/\d{1,10}$/;
+
 /**
- * The number of a pull request url {@link isPrUrl} admits — GitHub's `…/pull/<n>` or Azure DevOps's
- * `…/_git/<repo>/pullrequest/<n>` (studio#1357) — else `null`. Every "PR #n" studio shows, and the
- * `revisesPr` a Revise this PR sends, reads it here.
+ * The number of a pull request url {@link isPrUrl} admits — GitHub's `…/pull/<n>`, Azure DevOps's
+ * `…/_git/<repo>/pullrequest/<n>` (studio#1357) or a GitLab merge request's `…/-/merge_requests/<iid>` (crew#2011
+ * C2) — else `null`. Every "PR #n" studio shows, and the `revisesPr` a Revise this PR sends, reads it here.
  */
 export function prNumberOf(url: string): number | null {
   if (!isPrUrl(url)) return null;
-  const m = /\/(?:pull|pullrequest)\/(\d+)$/.exec(new URL(url).pathname);
+  const m = /\/(?:pull|pullrequest|-\/merge_requests)\/(\d+)$/.exec(new URL(url).pathname);
   return m === null ? null : parseInt(m[1]!, 10);
 }
 
