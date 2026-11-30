@@ -266,9 +266,7 @@ export function pmConfigBody(system: PmSheetSystem, name: string, url: string, h
       args: ['-y', ADO_PACKAGE, adoOrgOf(url) ?? url.trim(), '-a', 'pat', '-d', 'core', 'work-items', 'search'],
       auth: hasSecret ? { ref: keychainRef(n), env: 'PERSONAL_ACCESS_TOKEN', encode: 'basic-user' } : null,
       pm: { system },
-      // The pinned api-types still type `pm.system` as github | jira; crew takes `ado` from the release carrying A2
-      // (wicked-crew#2063), and api-types next types it as `PmSystem`.
-    } as unknown as McpServerConfigBody;
+    };
   }
   // The GitHub CLI option: the same header and prefix as a typed token, the ref naming the login crew reads from gh at use
   // (and no secret rides the preview).
