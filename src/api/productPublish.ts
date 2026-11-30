@@ -5,15 +5,14 @@
  * back; `POST /projects/:id/product/publish` answers the card (nothing sent), creates on a confirm of the card's hash,
  * and settles one `unsure` item on a resolve.
  *
- * A NARROW mirror of the contract block in `wicked-crew-api-types` 0.229.0 (only the fields studio reads) while studio's
- * pin lags it: every answer is read defensively here, and one unreadable part makes the whole answer unreadable.
+ * A NARROW mirror of the contract block in `wicked-crew-api-types` (only the fields studio reads): every answer is read
+ * defensively here, and one unreadable part makes the whole answer unreadable.
  *
- * The Jira fields (wicked-crew#1901: `system`, `site`, `issueType`, `ref`, a target's `label` and `publishable`) are
- * crew's `(api-types next)` additions in the crew release after 0.21.0, read here at runtime the same way; the TODO below
- * then takes the version that carries them.
+ * The Jira fields (wicked-crew#1901: `system`, `site`, `issueType`, `ref`, a target's `label` and `publishable`; and
+ * wicked-crew#1999's `site` on targets and publications) are read here at runtime the same way.
  *
- * TODO(api-types >= 0.229.0): once studio pins `wicked-crew-api-types` 0.229.0 or later, these types become
- * re-exports from the package.
+ * TODO: studio pins `wicked-crew-api-types` 0.239.0, which carries this whole block, so these types can become re-exports
+ * from the package; not done in the pin bump.
  */
 import { apiFetch } from './client.js';
 import { ApiError, isRouteAbsent } from './errors.js';
