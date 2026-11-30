@@ -184,6 +184,9 @@ test.describe('the reviewed messaging', () => {
     await expect(panel('A repository’s own image')).toContainText('with the reason a layer is not added');
     // Advanced: an environment pin is shown and never sent
     await expect(panel('Advanced settings')).toContainText('is shown pinned, and studio never sends it');
+    // "Use default" is not on every row: Helper isolation never has it, a pinned row and an Open network omit it
+    // (studio v0.20.0 src/components/AdvancedSettings.tsx:95-119, :366, :382, :429-441, :479)
+    await expect(panel('Advanced settings')).toContainText('Each row shows its default, and most rows you can change there have “Use default”.');
     // a question on a job's page reads that job
     await expect(panel('Ask about this job')).toContainText('A question typed on a job’s page reads that job');
     // Generate it waits for the scope; nothing starts first
