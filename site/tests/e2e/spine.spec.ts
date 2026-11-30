@@ -216,15 +216,15 @@ test.describe("What's new: the tab row is one line", () => {
     await page.goto('/');
     await goTo(page, 'new');
     const row = page.locator('.news-tabs');
-    await row.getByRole('tab', { name: 'Documents' }).click();
+    await row.getByRole('tab', { name: 'Jira' }).click();
     const y = await page.evaluate(() => window.scrollY);
-    for (const name of ['Sources', 'Reports', 'Review', 'Publish', 'Plugins']) {
+    for (const name of ['Base image', 'Advanced', 'Ask', 'Scope', 'Editors', 'Token']) {
       await page.keyboard.press('ArrowRight');
       await expect(row.getByRole('tab', { name })).toBeFocused();
       await expect.poll(() => clearOfFades(page), { message: `${name} clear of the fades` }).toBe(true);
     }
     await page.keyboard.press('End');
-    await expect(row.getByRole('tab', { name: 'Demo video' })).toBeFocused();
+    await expect(row.getByRole('tab', { name: 'Secrets' })).toBeFocused();
     await expect.poll(() => clearOfFades(page)).toBe(true);
     expect(await page.evaluate(() => window.scrollY)).toBe(y);
   });
@@ -238,8 +238,8 @@ test.describe("What's new: the tab row is one line", () => {
     const y = await page.evaluate(() => window.scrollY);
     const before = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
     const shown = () => page.locator('.news-tabs [aria-selected="true"]').innerText();
-    await expect.poll(shown, { timeout: 12_000 }).toBe('Sources');
-    await expect.poll(shown, { timeout: 12_000 }).toBe('Reports');
+    await expect.poll(shown, { timeout: 12_000 }).toBe('Base image');
+    await expect.poll(shown, { timeout: 12_000 }).toBe('Advanced');
     expect(await page.evaluate(() => window.scrollY)).toBe(y);
     expect(await page.evaluate(() => document.activeElement && document.activeElement.tagName)).toBe(before);
     await expect.poll(() => clearOfFades(page)).toBe(true);
@@ -249,8 +249,9 @@ test.describe("What's new: the tab row is one line", () => {
     await page.setViewportSize({ width: 1024, height: 800 });
     await page.goto('/');
     await goTo(page, 'new');
-    await page.locator('.news-tabs').getByRole('tab', { name: 'Demo video' }).click();
-    await page.setViewportSize({ width: 800, height: 800 });
+    await page.locator('.news-tabs').getByRole('tab', { name: 'Secrets' }).click();
+    // 600px: the tab row (about 700px) overflows here, so the shown last tab needs the row scrolled
+    await page.setViewportSize({ width: 600, height: 800 });
     await expect(page.locator('.news-tabs')).toHaveAttribute('data-more-l', '');
     await expect.poll(() => clearOfFades(page)).toBe(true);
   });

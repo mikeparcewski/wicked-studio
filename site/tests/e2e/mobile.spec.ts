@@ -95,10 +95,10 @@ test.describe('mobile (390×844)', () => {
     // the tablist jumped 25px under the finger (critic, 390x844).
     await page.goto('/');
     const desk = page.locator('#desk');
-    await page.locator('#ex-tab-agents').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await page.locator('#ex-tab-helpers').evaluate((el) => el.scrollIntoView({ block: 'center' }));
     const d0 = await desk.evaluate((el) => (el as HTMLElement).offsetHeight);
     const doc0 = await page.evaluate(() => document.documentElement.scrollHeight);
-    await page.locator('#ex-tab-agents').tap();
+    await page.locator('#ex-tab-helpers').tap();
     await expect(page.locator('.desk [data-play-toggle]')).toHaveAttribute('aria-pressed', 'true');
     expect(await desk.evaluate((el) => (el as HTMLElement).offsetHeight)).toBe(d0);
     const why = page.locator('#why');

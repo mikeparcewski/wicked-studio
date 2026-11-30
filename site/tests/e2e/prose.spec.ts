@@ -22,7 +22,7 @@ test('prose does not fuse words into the following bold or code span', async ({ 
   const body = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
 
   const mustRead = [
-    'launch it with reduced assurance, labelled everywhere',
+    'The job offers a stand-in, labelled everywhere',
     'need acceptance testing (QE) before they ship',
     'Studio is a pure client of crew’s /api/v1 and /ws',
     'the published contract, wicked-crew-api-types',
@@ -34,7 +34,7 @@ test('prose does not fuse words into the following bold or code span', async ({ 
   }
 
   // And the fused forms must never appear.
-  for (const fused of ['withreduced', 'needacceptance', 'crew’s/api', 'contract,wicked', 'bywicked']) {
+  for (const fused of ['astand-in', 'withreduced', 'needacceptance', 'crew’s/api', 'contract,wicked', 'bywicked']) {
     expect(body, `found the fused form "${fused}"`).not.toContain(fused);
   }
 });
