@@ -42,6 +42,8 @@ function tool(name: string, cls: McpToolClass, annotations: McpTool['annotations
     schemaHash: `h-${name}`,
     observedSchemaHash: `h-${name}`,
     disclosure: null,
+    // crew's toolView (mcp/registry.ts, effectiveReadAccepted): false until a person accepts the saved schema as a read.
+    readAccepted: false,
   };
 }
 
@@ -135,7 +137,9 @@ export function approvals(approved: ReadonlySet<string> = new Set()): McpApprova
 export function preview(name = 'jira'): McpPreviewResponse {
   const tools = TOOLS.map((t) => ({ name: t.name, subject: `mcp:${name}/${t.name}`, description: t.description, annotations: t.annotations, inputSchema: t.inputSchema, class: t.class, schemaHash: t.schemaHash ?? '',
     // api-types 0.111.0+ (crew's wire): no override kept on a fresh preview; a read tool saves on.
-    classOverride: null, enabledOnSave: t.class === 'read', disclosure: null }));
+    classOverride: null, enabledOnSave: t.class === 'read', disclosure: null,
+    // crew's preview (mcp/registry.ts): a tool with no saved acceptance for this schema reads false.
+    readAccepted: false }));
   return {
     previewHash: 'ph-1',
     expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
