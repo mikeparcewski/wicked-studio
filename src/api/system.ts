@@ -57,6 +57,8 @@ export interface WireSystemSnapshot {
       days: number; since: number; asOf: number; units: number; gated: number; firstPass: number; passPct: number | null;
       medianUnitMs: number | null; rateLimited: number; benches: number; fallbacks: number; perDay: number[];
       tokens?: { input: number; output: number }; costUsd?: number; runsRead: number; truncated: boolean;
+      /** (wicked-crew#2050, studio#1528) Of `runsRead`, the jobs whose event log marks lost records; absent from older crews. */
+      gapped?: number;
     } | null;
     statsNote?: string;
     details: Record<string, unknown>;
@@ -172,6 +174,9 @@ export interface SystemCli {
   statsDays: number | null;
   /** Why there are no stats (no event-log binding, the fold ran out of time). */
   statsNote: string | null;
+  /** (studio#1528) Why the week the stats cover is partial, in words, or null when crew says it is whole (or has no
+   *  stats). Crew's `gapped` (jobs whose history lost records) first, then `truncated` (the run cap cut the read). */
+  statsPartial: string | null;
   versionPin: { pinned: string | null; observed: string | null; matched: boolean | null } | null;
   governanceMode: string | null;
   sandbox: string | null;
@@ -314,6 +319,19 @@ export function diskReading(details: unknown): SystemInfra['disk'] {
   return own === null ? null : { freeBytes: own, totalBytes: num(d['totalBytes']), floorBytes: null, availableBytes: available };
 }
 
+/** studio#1528: why crew's 7-day week is partial, one clause per cause, or null. An absent `gapped` (an older crew)
+ *  is "not told", never "whole" and never a claim. */
+function partialWords(s: Bag): string | null {
+  const gapped = num(s['gapped']);
+  const read = num(s['runsRead']);
+  const jobs = (n: number): string => `${n} ${n === 1 ? 'job' : 'jobs'}`;
+  const parts = [
+    gapped !== null && gapped > 0 ? `the history of ${jobs(gapped)} lost records` : null,
+    s['truncated'] === true ? (read !== null ? `only the newest ${jobs(read)} were read` : 'only the newest jobs were read') : null,
+  ].filter((p): p is string => p !== null);
+  return parts.length === 0 ? null : parts.join('; ');
+}
+
 /** The governance mode per scope, in words ("admitted", or "unscoped: admitted · repo: enforced"). */
 function modeWords(v: unknown): string | null {
   const m = bag(v);
@@ -433,6 +451,7 @@ export function normalizeSnapshot(input: unknown): SystemSnapshot {
         perDay: s === null ? [] : list(s['perDay']).map((n) => num(n) ?? 0),
         statsDays: s === null ? null : num(s['days']),
         statsNote: str(c['statsNote']),
+        statsPartial: s === null ? null : partialWords(s),
         versionPin: pin === null ? null : {
           pinned: str(pin['pinned']),
           observed: str(pin['observed']),

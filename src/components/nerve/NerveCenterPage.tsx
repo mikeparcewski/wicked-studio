@@ -458,6 +458,7 @@ function CliCards({ clis, onSignIn }: { clis: SystemCli[]; onSignIn: (key: strin
             </div>
             {c.reason !== null && <p data-testid="nc-cli-reason" className="wk-nc-line wk-nc-why">{healthText(c.reason)}{c.benchedUntil !== null ? ` — back ${clock(c.benchedUntil)}` : ''}</p>}
             {c.units === null && c.statsNote !== null && <p data-testid="nc-cli-statsnote" className="wk-nc-line">{healthText(c.statsNote)}</p>}
+            {c.units !== null && c.statsPartial !== null && <p data-testid="nc-cli-partial" className="wk-nc-line">{healthText(`Part of the week: ${c.statsPartial}. Counts may miss steps; pass and median may be off.`)}</p>}
             {/* The week in one dense line: the number first, its word after (scans as a row). */}
             <dl className="wk-nc-stats">
               <div><dd data-testid="nc-cli-units">{c.units ?? '—'}</dd><dt>units</dt></div>
