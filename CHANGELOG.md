@@ -12,6 +12,18 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.21.0] — 2026-11-30
+
+Release on the train-22 cut c14defb6, carrying 3 PRs since 0.20.0: #1531, #1534, #1535. The #1534 entry was on main already, but under [0.20.0], which did not ship it; it moves here. The #1531 entry was written from its PR description; #1535 changes only the site and the README. Pairs with wicked-crew 0.24.0: crew#2059 fixes crew's own stall verdict on the reconnect line whose page half is #1534; this studio works with any crew.
+
+### Added
+
+- **Delivery**: a GitLab merge request crew delivered (wicked-crew#2042) is a PR on every delivery surface: the Delivery card and its badge, the run tab, the report, the narrator and the campaign views say "PR open" and link it, and the Delivery card offers Revise this PR. Only the one form crew records is a link (`https://<host>/<group>[/<subgroup>…]/<project>/-/merge_requests/<iid>`, no userinfo, port, query or fragment). A missing glab sign-in reads "GitLab credentials not configured", and an unknown provider reads "Delivery" instead of an empty word. Limits: it is labelled "Pull request #3", not "Merge request !3" (W2), and crew can't show a GitLab PR's state, as for Azure DevOps (wicked-crew#2011 C2, #1531).
+
+### Fixed
+
+- **live output**: a seat's live output shows each line once, at once, and the raw copy of a reconnect line no longer moves the page's live clock (wicked-crew#2057). Core sends each chunk twice, raw as `cliOutputDelta` and throttled as `unitOutputDelta`, and crew relays both: the page appended both to the live narration, so every line showed twice, and the copy of a seat's "Reconnecting..." line counted as new output, so the page read Working over crew's quiet or stalled verdict. Now one rule per concern. What the page shows comes from the raw copy, so a burst's last line shows while the seat pauses (core's throttle holds it until the next chunk or the fold) and a cancelled run shows its final text; a `unitOutputDelta` adds only text the page has not shown (a chunk held before the page joined, or a run whose raw copy does not reach the page). A release core shortened (one flush past 16 KiB keeps only its head and tail) adds nothing, because the raw copy already shows the whole text. The page's live clock and reconnect reading come only from `unitOutputDelta`. This works with any crew; crew's own verdict on such a seat is fixed in crew#2059. Limits: held text that core drains for a superseded attempt after its step was handed out again shows a second time, and a release whose end matches the start of the pending raw text by chance shows up to one 2 KiB piece twice (both W2); a cancel drops core's held text from the run's log (wicked-core#2061, W9) (#1534)
+
 ## [0.20.0] — 2026-11-29
 
 Release on the train-21 cut 30fed3ed, carrying 3 PRs since 0.19.0: #1523, #1521, #1526. The entries were written from each PR's description. Pairs with wicked-crew 0.23.0: crew 0.23.0 stamps each live frame with `relayAt` (wicked-crew#2031), which this release reads, so the two ship together. Against an older crew (no `relayAt`) the page never lets a live frame override crew's quiet or stalled word, so it reads silent at most one poll late.
@@ -25,10 +37,6 @@ Release on the train-21 cut 30fed3ed, carrying 3 PRs since 0.19.0: #1523, #1521,
 
 - A silent run no longer reads **Working** because a late live delta reached the page after crew's last evidence. The live override now compares crew's own relay time (`relayAt`, wicked-crew#2031) with `/system`'s `lastEventAt`, server time against server time, instead of two browser arrival times. A live copy and its recorded copy of one emission now match with `ts`, `seq`, `daemon` and `relayAt` set aside, so a reload does not keep a stale `resumed`, a lagging plan gate, a doubled plugin frame or a doubled Desk line (studio#1522, #1523). This closes the 0.19.0 Known limit.
 - The MCP secret field (Add existing, and the new Replace secret) no longer copies the typed value into the input's `value` attribute: the field is uncontrolled and is read once when a preview stages it (#1526).
-
-### Fixed
-
-- **live output**: a seat's live output shows each line once, at once, and the raw copy of a reconnect line no longer moves the page's live clock (wicked-crew#2057). Core sends each chunk twice, raw as `cliOutputDelta` and throttled as `unitOutputDelta`, and crew relays both: the page appended both to the live narration, so every line showed twice, and the copy of a seat's "Reconnecting..." line counted as new output, so the page read Working over crew's quiet or stalled verdict. Now one rule per concern. What the page shows comes from the raw copy, so a burst's last line shows while the seat pauses (core's throttle holds it until the next chunk or the fold) and a cancelled run shows its final text; a `unitOutputDelta` adds only text the page has not shown (a chunk held before the page joined, or a run whose raw copy does not reach the page). A release core shortened (one flush past 16 KiB keeps only its head and tail) adds nothing, because the raw copy already shows the whole text. The page's live clock and reconnect reading come only from `unitOutputDelta`. This works with any crew; crew's own verdict on such a seat is fixed in crew#2059.
 
 ## [0.19.0] — 2026-11-29
 
