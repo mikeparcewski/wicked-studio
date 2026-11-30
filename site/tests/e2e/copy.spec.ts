@@ -53,7 +53,7 @@ test.describe('honest boundaries', () => {
     await bringIntoView(review);
     await expect(review).toContainText('never grades anything');
     await expect(review.getByRole('link', { name: 'crew’s' })).toHaveAttribute('href', 'https://wc.wickedagile.com');
-    await expect(review).toContainText('reduced assurance');
+    await expect(review).toContainText('The job offers a stand-in, labelled everywhere and never counted as an independent review');
 
     // Knowledge is estate's.
     await expect(page.locator('.steer').getByRole('link', { name: 'wicked-estate' })).toHaveAttribute(
@@ -115,7 +115,8 @@ test.describe('the reviewed messaging', () => {
   test('the first screen: the default-review small print, the agents and the one command; then three benefits, what is new, what is coming', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.hero .hero-fine')).toContainText('By default a different agent reviews the work.');
-    await expect(page.locator('.hero .hero-fine')).toContainText('reduced assurance');
+    await expect(page.locator('.hero .hero-fine')).toContainText('or take a stand-in, a fresh session of a signed-in agent');
+    await expect(page.locator('.hero .hero-fine')).not.toContainText('reduced assurance');
     await expect(page.locator('.hero .agent-row li')).toHaveText(['Claude Code', 'Codex', 'GitHub Copilot', 'OpenCode', 'Pi']);
     // the first screen says what studio is and where it runs (critic: "IDE" read as a desktop app)
     await expect(page.locator('.hero .cta-alt')).toContainText('Then wicked-crew serve runs your agents in sandboxes and serves studio at');
@@ -133,7 +134,7 @@ test.describe('the reviewed messaging', () => {
     const news = page.locator('.new');
     await expect(news.getByRole('tab')).toHaveCount(8);
     await expect(news.getByRole('tabpanel', { includeHidden: true })).toHaveCount(8);
-    await expect(news.getByRole('heading', { level: 2 })).toHaveText('What’s new in 0.19');
+    await expect(news.getByRole('heading', { level: 2 })).toHaveText('What’s new in 0.19 and 0.20');
     // nothing is labelled by a future release (operator rule, 2026-11-05)
     await expect(news.locator('.soon')).toHaveCount(0);
     expect((await page.content()).toLowerCase()).not.toContain('coming soon');
@@ -161,7 +162,7 @@ test.describe('the reviewed messaging', () => {
     await expect(rv(4)).toHaveText('nothing: the job waits');
     const stop = page.locator('.review .relay-stop');
     await expect(stop).toContainText('Held.');
-    await expect(stop).toContainText('Sign in a second agent, or launch it again as reduced assurance');
+    await expect(stop).toContainText('Sign in a second agent, or start it again with a stand-in');
     expect(await page.locator('.review .receipt').innerText()).not.toMatch(/Skipped\s*review|stopped before review/i);
   });
 
@@ -172,7 +173,7 @@ test.describe('the reviewed messaging', () => {
     for (const t of await from.allTextContents()) expect(t).toMatch(/^Suggested by Learn, from your /);
   });
 
-  test("what's new in 0.19 states each item's scope plainly", async ({ page }) => {
+  test("what's new in 0.19 and 0.20 states each item's scope plainly", async ({ page }) => {
     await page.goto('/');
     const panel = (name: string) => page.locator('.new').getByRole('tabpanel', { name, includeHidden: true });
     // Jira publish: nothing leaves until the person confirms
@@ -186,11 +187,11 @@ test.describe('the reviewed messaging', () => {
     await expect(panel('Ask about this job')).toContainText('A question typed on a job’s page reads that job');
     // Generate it waits for the scope; nothing starts first
     await expect(panel('Requirements: scope first')).toContainText('before anything starts');
-    // retries and open gates read plainly
-    await expect(panel('Retries you can see')).toContainText('“Trying again · attempt 2”');
-    await expect(panel('Retries you can see')).toContainText('never “Working”');
+    // 0.20 (bundled by crew 0.23.0): the user:token switch is for stdio and http servers; Preview writes nothing
+    await expect(panel('A token as user:token')).toContainText('switch for an stdio or http server');
+    await expect(panel('Replace a secret')).toContainText('Preview checks the server with the value and writes nothing; Save writes it.');
     const all = ((await page.locator('.new').textContent()) || '').toLowerCase();
-    for (const never of ['intercept', 'teams', 'deploys your', 'coming soon', 'user:token', 'replace secret']) expect(all).not.toContain(never);
+    for (const never of ['intercept', 'teams', 'deploys your', 'coming soon']) expect(all).not.toContain(never);
     expect(all).not.toMatch(/adds? an? (step|check|review|gate|approval)/);
     // the install needs follow crew 0.22.0: garden floor, Node, uv, a Kubernetes cluster, two agents
     const get = ((await page.locator('#get').textContent()) || '').replace(/\s+/g, ' ');

@@ -50,7 +50,7 @@ test('the explorer tours on its own and Pause stops it', async ({ page }) => {
   expect(await ex.locator('[role=tab][aria-selected=true]').textContent()).toBe(on);
 });
 
-test('review: the relay fills the receipt; one agent signed in stops the job with the reduced-assurance line', async ({ page }) => {
+test('review: the relay fills the receipt; one agent signed in stops the job with the stand-in line', async ({ page }) => {
   await page.goto('/');
   const sec = page.locator('.review');
   await bringIntoView(sec.locator('.relay'));
@@ -68,7 +68,7 @@ test('review: the relay fills the receipt; one agent signed in stops the job wit
   await expect(receipt).toHaveClass(/is-stopped/, { timeout: 6000 });
   // only the state on screen is exposed: the other layer keeps its space but is hidden
   await expect(receipt.locator('.relay-stop')).toBeVisible();
-  await expect(receipt.locator('.relay-stop')).toContainText('reduced assurance');
+  await expect(receipt.locator('.relay-stop')).toContainText('start it again with a stand-in');
   await expect(receipt.locator('.receipt-foot')).toBeHidden();
   await expect(receipt.locator('.rv-one').nth(3)).toBeVisible();
   await expect(receipt.locator('.rv-two').nth(3)).toBeHidden();
@@ -267,7 +267,7 @@ test('what is new: eight items, arrows move, one stacked panel', async ({ page }
   await expect(news.getByRole('tab', { name: 'Base image' })).toBeFocused();
   await expect(news.getByRole('tabpanel', { name: 'A repository’s own image' })).toContainText('This daemon’s default');
   await page.keyboard.press('End');
-  await expect(page.getByRole('tabpanel', { name: 'Snoozed, not lost' })).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Replace a secret' })).toBeVisible();
   expect(await box(stage)).toEqual(h0);
 });
 
@@ -737,7 +737,7 @@ test('a paused search stops its caret, and a paused tour holds its motion', asyn
   await news.getByRole('button', { name: 'Pause the tour of what is new' }).click();
   // pick another item while paused: the tour stays held and nothing in the frame runs
   await news.getByRole('tab', { name: 'Base image' }).click();
-  await news.getByRole('tab', { name: 'Retries' }).click();
+  await news.getByRole('tab', { name: 'Token' }).click();
   await page.mouse.move(5, 690);
   await expect(news.locator('.news')).toHaveClass(/is-still/);
   // nothing loops while paused: a picked panel's one-shot entrance (art-in) and a tab's colour transition may play

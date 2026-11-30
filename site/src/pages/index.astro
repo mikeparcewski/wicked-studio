@@ -14,14 +14,14 @@
  * files it touched (knowledge), its sandbox (agents). Each section is one frame on a desktop window
  * and carries one thing you can watch or drive. Frames: hook + demo → what it does for you → the
  * sidebar → a different agent checks → rules / memory / knowledge → agents + projects → what's new
- * in 0.19 → the platform map → get it.
+ * in 0.19 and 0.20 → the platform map → get it.
  *
  * MOTION: every scene plays only while it is on screen, pauses on hover or focus, has a visible
  * Pause button where it loops, and shows its final state under prefers-reduced-motion. Every state a
  * scene or a control can reach is laid out up front (one grid cell per stack, fixed heights), so no
  * hover, focus, tap or animation moves anything outside its own box (src/scripts/page.js).
  *
- * ACCURACY (studio 0.19 / crew 0.22.0, the ui-v3 line). Every label in the demo is a real studio label:
+ * ACCURACY (studio 0.20 / crew 0.23.0, the ui-v3 line). Every label in the demo is a real studio label:
  *  - A job's page is a chat: your messages right-aligned, each agent's turn under its name, the
  *    plan card's "Approve plan" / "Not now", one "Working on Build…" line, and the final message
  *    "Done. Tests pass (38), and codex reviewed and approved it. Pull request #12 is open." with
@@ -33,16 +33,17 @@
  *    serves them; Insight: Report, Understand, Evaluate; Govern: Steering, Memory, Helpers) + LEARN_ITEM at
  *    the rail's foot, above Build & settings, with no "Start here" mark (src/board/navModel.ts; names:
  *    src/board/pageNames.ts). The explorer and the demo strip list them in that order.
- *  - What's new in 0.19 (CHANGELOG [0.17.0]..[0.19.0] on the v0.20.0 tag; crew 0.22.0 bundles studio 0.19.0, and
- *    studio 0.20.0 pairs with crew 0.23.0, unpublished): the NEW block names each PR. Nothing unreleased is named
+ *  - What's new in 0.19 and 0.20 (CHANGELOG [0.17.0]..[0.20.0] on the v0.20.0 tag; crew 0.23.0 bundles studio
+ *    0.20.0): the NEW block names each PR. Nothing unreleased is named
  *    (operator rule 2026-11-05). The sign-in page is Helpers (PAGE_NAMES.agents, src/board/pageNames.ts, since 0.16.0).
- *  - Install needs follow crew 0.22.0's README: Node 22.12, uv, a local Kubernetes cluster (Rancher Desktop), two
+ *  - Install needs follow crew 0.23.0's README (as 0.22.0's): Node 22.12, uv, a local Kubernetes cluster (Rancher Desktop), two
  *    agent CLIs, wicked-garden 12.68.0 (REQUIRED_GARDEN_VERSION).
  *  - Themes: Wicked Light, Wicked Dark, Ambient (src/theming/appearance.ts, AppearanceSettings.tsx).
  *  - Voice: the mic beside Send when crew has voice, local transcription (src/components/voice/).
  *    Wherever voice appears, the N6 line sits beside it.
- *  - Review on the builder's own agent is refused unless the job is launched with reduced
- *    assurance, labelled on the job, every gate and the delivery (crew 0.9.0 / core-ts 0.7.46).
+ *  - Review on the builder's own agent is refused. With one helper a job asks the stand-in question
+ *    and never offers reduced assurance (studio 0.18.0, #1508; crew README v0.22.0:182-192); a stand-in
+ *    is labelled on the job, every gate, the delivery and the PR, never an independent review.
  *  - The assurance receipt: required vs ran, who built / reviewed / judged, what was skipped.
  *  - QE acceptance is required for feature / bug / migration / mcp-server / editor-plugin launches,
  *    unless a labelled waiver (lowest score on every measure) or a skip with a reason (core
@@ -52,7 +53,7 @@
  *  - Studio grades nothing: the checks are crew's, the store is estate's. Studio is a pure client
  *    of crew's /api/v1 + /ws; the wire contract wicked-crew-api-types is the only shared code.
  * Never hardcode the installed version in prose: the install stamp is injected at build time (DT-7).
- * The one exception is the "What's new in 0.19" frame, which names the release it describes.
+ * The one exception is the "What's new in 0.19 and 0.20" frame, which names the release it describes.
  * Schematics in the sidebar explorer are labelled "illustration"; the search table is labelled an
  * example. No numbers appear apart from the demo's and the example table's.
  */
@@ -73,7 +74,7 @@ const [HEAD_PRE, HEAD_POST] = HEADLINE.split(ABBR);
 const SUBLINE = 'Chat with them, or talk to them. Watch the work happen, make the calls only you can make, and ship what they changed.';
 // The default-review qualifier (messaging N1), as small print on the first screen.
 const FINE =
-  'By default a different agent reviews the work. When none can, the job stops unless you launch it as “reduced assurance”, which is labelled on the job, every gate and the delivery. A saved workflow may require fewer checks; its requirements are listed in the receipts.';
+  'By default a different agent reviews the work. When none can, the job asks you to sign in another agent or take a stand-in, a fresh session of a signed-in agent that is labelled on the job, every gate, the delivery and the pull request, and never counted as an independent review. A saved workflow may require fewer checks; its requirements are listed in the receipts.';
 // The voice privacy line (messaging N6), beside every mention of voice.
 const VOICE = 'Speech is turned into text on your machine, and the audio is never stored.';
 
@@ -135,12 +136,11 @@ const BENEFITS = [
   { h: 'It learns how you work.', p: 'Learn turns your team docs, your best repos and your writing into suggested rules and memories, and sets the tone the lead agent takes with you. You choose which suggestions become active.' },
 ];
 
-// What's new in 0.19, one line each: studio 0.17.0 to 0.19.0, the studio crew 0.22.0 bundles (studio 0.20.0 pairs with
-// crew 0.23.0, not yet published, so none of 0.20 is named). `tab` is the item's short name on its tab (the row stays
+// What's new in 0.19 and 0.20, one line each: studio 0.17.0 to 0.20.0 (crew 0.23.0 bundles studio 0.20.0). `tab` is the item's short name on its tab (the row stays
 // one line at every width); the panel's heading carries the full name and labels the panel. Each item is one shipped
 // piece, from the CHANGELOG on the v0.20.0 tag: #1514 (Jira), #1513 (base image), #1519 (Advanced), #1457 (a
 // question on a job's page reads the job), #1476 (Generate it asks the scope), #1517 (open in an installed editor),
-// #1496/#1502 (trying again), #1467/#1509 (snoozes). An item is cut, never softened, if it did not ship.
+// #1521 (Send as user:token), #1525/#1526 (Replace secret / Add a secret). An item is cut, never softened, if it did not ship.
 const NEW = [
   { name: 'Publish a plan to Jira', tab: 'Jira', line: 'A product plan publishes to a Jira project linked to the job’s project, beside GitHub. The card lists every issue it would create, in order, and nothing is sent until you confirm.' },
   { name: 'A repository’s own image', tab: 'Base image', line: 'A repository’s settings show the base image its sandboxes are built on, or “This daemon’s default”, and the toolchain layers they get, with the reason a layer is not added.',
@@ -150,8 +150,9 @@ const NEW = [
   { name: 'Ask about this job', tab: 'Ask', line: 'A question typed on a job’s page reads that job: its state, each step and who did it, crew’s reason when a step failed, and its delivery. “Who reviewed this?” gets an answer.' },
   { name: 'Requirements: scope first', tab: 'Scope', line: 'Generate it asks what the domain model should cover before anything starts. The job waits in a new chat until you say, and your words become its scope.' },
   { name: 'Open a file in your editor', tab: 'Editors', line: 'A job’s file opens in an editor plugin you installed: Details, then Changes and delivery, then the file, then “Open in” and the editor’s name.' },
-  { name: 'Retries you can see', tab: 'Retries', line: 'A failed step being tried again says so in the header and in Now: “Trying again · attempt 2”. While a gate is open it says “Waiting on you”, never “Working”.' },
-  { name: 'Snoozed, not lost', tab: 'Snooze', line: 'Snooze a job on Needs you, and your project’s home and the Nerve Center say how many are snoozed, with the way back to them. A snooze also keeps the gate out of the project’s inbox and its count.' },
+  { name: 'A token as user:token', tab: 'Token', line: 'Adding an MCP server has a “Send as user:token” switch for an stdio or http server: crew sends the pair the Azure DevOps MCP server reads in its PAT mode, so you paste the token itself. The line under the fields shows what is sent.' },
+  { name: 'Replace a secret', tab: 'Secrets', line: 'A saved MCP server whose secret has its own keychain entry has Replace secret… under More actions, and one with no secret has Add a secret… there. Preview checks the server with the value and writes nothing; Save writes it.',
+    more: 'The server keeps its id, and its tools keep their settings while their schemas are unchanged.' },
 ];
 
 // The example search in the projects card: one project, three repos.
@@ -541,7 +542,7 @@ const studioVersion = __WICKED_STUDIO_VERSION__;
           </div>
         </div>
         <ul class="facts" role="list">
-          <li>Only one agent signed in? The job stops and says why, unless you launch it with <b>reduced assurance</b>, labelled everywhere.</li>
+          <li>Only one agent signed in? The job offers a <b>stand-in</b>, labelled everywhere and never counted as an independent review.</li>
           <li>Jobs launched as a feature, bug fix, migration, MCP server or editor plugin need <b>acceptance testing (QE)</b> before they ship. A change small on every measure is waived, and skipping takes a reason; either is labelled.</li>
           <li>The checks are <a href="https://wc.wickedagile.com">crew’s</a>. Studio shows them and never grades anything.</li>
         </ul>
@@ -567,7 +568,7 @@ const studioVersion = __WICKED_STUDIO_VERSION__;
           </table>
           <div class="rc-foot">
             <p class="receipt-foot">“Passed checks, nobody reviewed it” never reads like “independently accepted”.</p>
-            <p class="relay-stop"><b>Held.</b> Only one agent is signed in, so no other agent can review the change. Sign in a second agent, or launch it again as reduced assurance; the label goes on the job, every gate and the delivery.</p>
+            <p class="relay-stop"><b>Held.</b> Only one agent is signed in, so no other agent can review the change. Sign in a second agent, or start it again with a stand-in; the label goes on the job, every gate, the delivery and the pull request.</p>
           </div>
         </figure>
       </div>
@@ -706,17 +707,17 @@ const studioVersion = __WICKED_STUDIO_VERSION__;
     </div>
   </section>
 
-  {/* ── 7. What's new in 0.19 ─────────────────────────────────────────────── */}
+  {/* ── 7. What's new in 0.19 and 0.20 ─────────────────────────────────────────────── */}
   <section class="new frame snap-section" id="new" aria-labelledby="new-h" data-autoplay>
     <div class="wrap">
       <div class="sec-head sec-head--row">
         <div>
-          <h2 id="new-h">What’s new in 0.19</h2>
+          <h2 id="new-h">What’s new in 0.19 and 0.20</h2>
         </div>
         <button type="button" class="play-toggle" data-play-toggle aria-pressed="false" aria-label="Pause the tour of what is new"><span class="pt-ic" aria-hidden="true"></span><span class="pt-l" aria-hidden="true"><span class="pt-pause">Pause</span><span class="pt-play">Play</span></span></button>
       </div>
       <div class="news" data-tour data-tour-ms="4500">
-        <div class="news-tabs" role="tablist" aria-label="What is new in 0.19" data-news-row>
+        <div class="news-tabs" role="tablist" aria-label="What is new in 0.19 and 0.20" data-news-row>
           {NEW.map((n, k) => (
             <button type="button" role="tab" class={`news-tab${k === 0 ? ' is-on' : ''}`} id={`new-tab-${k}`} aria-controls={`new-panel-${k}`} aria-selected={k === 0 ? 'true' : 'false'} tabindex={k === 0 ? '0' : '-1'}>{n.tab}</button>
           ))}
@@ -779,17 +780,17 @@ const studioVersion = __WICKED_STUDIO_VERSION__;
                   </div>
                 )}
                 {k === 6 && (
-                  <div class="art art-catalog art-retry">
-                    <span class="tk-k">Rate limits for the public API</span>
-                    <div class="al-row"><b>Build</b><span>Trying again · attempt 2</span></div>
-                    <div class="al-row"><b>Review</b><span>Waiting on you</span></div>
+                  <div class="art art-catalog art-token">
+                    <span class="tk-k">MCP tools · Add existing</span>
+                    <div class="al-row"><b>Switch</b><span>Send as user:token · on</span></div>
+                    <p class="aa-read">Sent: base64 of crew:&lt;your token&gt;</p>
                   </div>
                 )}
                 {k === 7 && (
-                  <div class="art art-catalog art-snooze">
-                    <span class="tk-k">Public API · project home</span>
-                    <div class="al-row"><b>Needs you</b><span>1 waiting</span></div>
-                    <div class="al-row"><b>Snoozed</b><span>2 · show them</span></div>
+                  <div class="art art-catalog art-secret">
+                    <span class="tk-k">MCP tools · ado</span>
+                    <div class="al-row"><b>More actions</b><span>Replace secret… asks only for the new value</span></div>
+                    <div class="km-wait"><span>Preview writes nothing</span><span class="s-btn s-btn--yes">Save</span></div>
                   </div>
                 )}
               </div>
