@@ -5,7 +5,7 @@ import type { CoreEvent } from '../src/api/types.js';
 const reset = (): void =>
   useRuntimeStore.setState({
     outputs: {}, logs: {}, executorTypes: {}, terminalIds: {}, councilStatus: {},
-    deltaSeq: {}, docActivity: {}, seq: 0,
+    deltaSeq: {}, rawPending: {}, docActivity: {}, seq: 0,
   });
 const delta = (session: string, ord: number, chunk: string): CoreEvent =>
   ({ type: 'cliOutputDelta', session, ord, chunk } as CoreEvent);
@@ -93,7 +93,9 @@ describe('runtime store (§11.4 — live output + per-run event log)', () => {
     const relay = (session: string, ord: number, text: string): CoreEvent =>
       ({ type: 'unitOutputDelta', session, ord, attempt: 0, text } as CoreEvent);
 
-    it('folds persisted deltas (both spellings) into the per-(run, unit) buffers', () => {
+    // The replay reads unitOutputDelta only: core's event log never keeps a cliOutputDelta (src/event_log.rs:244), so
+    // one there is not folded (wicked-crew#2057).
+    it('folds persisted deltas into the per-(run, unit) buffers, unitOutputDelta only', () => {
       useRuntimeStore.getState().hydrateOutputs('run-1', [
         relay('run-1', 1, 'hello '),
         { type: 'unitDone', session: 'run-1', ord: 1 } as CoreEvent,
@@ -101,7 +103,7 @@ describe('runtime store (§11.4 — live output + per-run event log)', () => {
         delta('run-1', 2, '!'),
       ]);
       expect(useRuntimeStore.getState().outputs[outputKey('run-1', 1)]).toBe('hello ');
-      expect(useRuntimeStore.getState().outputs[outputKey('run-1', 2)]).toBe('world!');
+      expect(useRuntimeStore.getState().outputs[outputKey('run-1', 2)]).toBe('world');
     });
 
     it('never touches a buffer a live frame already started (no double-count, live wins)', () => {
@@ -336,5 +338,150 @@ describe('runtime store (§11.4 — live output + per-run event log)', () => {
     expect(detail).toContain('…');
     expect(detail).toContain('x'.repeat(159));
     expect(detail).not.toContain('x'.repeat(161));
+  });
+});
+
+// wicked-crew#2057: wicked-core sends each chunk of a seat's output twice, raw as `cliOutputDelta { session, ord, chunk }`
+// (core src/event.rs:329, emitted in src/actor.rs Command::CliOutputDelta) and throttled as
+// `unitOutputDelta { session, ord, attempt, text }` (src/event.rs:343, the same actor arm), and crew relays both on /ws,
+// the copy first, each with its `relayAt` (crew src/api/server.ts onEngineEvent). The pair below is release's /ws tap of
+// the t20 J8 run (16:30:11, quoted in wicked-crew#2057), with the relay time crew now adds.
+describe('the raw copy of a seat\'s output (wicked-crew#2057)', () => {
+  const RUN = 'run-j8';
+  const OPENER = 'Reconnecting... waiting for network (Connection failed: ';
+  const STEADY = 'error sending request)Reconnecting... waiting for network (Connection failed: ';
+  const pair = (text: string, relayAt: number): CoreEvent[] => [
+    { type: 'cliOutputDelta', chunk: text, ord: 3, session: RUN, relayAt } as unknown as CoreEvent,
+    { type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text, relayAt } as unknown as CoreEvent,
+  ];
+  beforeEach(() => {
+    reset();
+    useRuntimeStore.setState({ deltaAt: {}, deltaOrd: {}, reconnectOpen: {}, deltaRelayAt: {} });
+  });
+
+  it('the live narration reads each chunk once, from its unitOutputDelta', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    for (const e of [...pair('Reading src/math.js. ', 1_000), ...pair('mean([]) divides by zero.', 1_600)]) ingest(e);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Reading src/math.js. mean([]) divides by zero.');
+  });
+
+  // Core's throttle has no timer (core src/output_throttle.rs:90-99): a chunk inside its 500 ms window is held until the
+  // next chunk or the fold, so only its raw copy has arrived while the seat pauses.
+  it('the last held chunk of a burst shows while the seat pauses, once', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    for (const e of pair('Running the tests. ', 1_000)) ingest(e);
+    ingest({ type: 'cliOutputDelta', chunk: 'Waiting on npm test (about 2 min).', ord: 3, session: RUN, relayAt: 1_200 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Running the tests. Waiting on npm test (about 2 min).');
+    // The next chunk past the window releases the held one with it: nothing shows twice.
+    ingest({ type: 'cliOutputDelta', chunk: ' 12 passed.', ord: 3, session: RUN, relayAt: 121_000 } as unknown as CoreEvent);
+    ingest({ type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: 'Waiting on npm test (about 2 min). 12 passed.', relayAt: 121_000 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Running the tests. Waiting on npm test (about 2 min). 12 passed.');
+  });
+
+  // A cancel sends the run's last raw text as cliOutputDelta only and drops the throttle (core src/actor.rs, CancelRun).
+  it('a cancelled run shows its final text', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    for (const e of pair('Editing src/math.js. ', 1_000)) ingest(e);
+    ingest({ type: 'cliOutputDelta', chunk: 'Stopped: the run was cancelled.', ord: 3, session: RUN, relayAt: 1_300 } as unknown as CoreEvent);
+    ingest({ type: 'runCancelled', session: RUN, relayAt: 1_400 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Editing src/math.js. Stopped: the run was cancelled.');
+  });
+
+  // A page opened mid-run: the replay (the event log keeps only unitOutputDelta), then the live stream. Its first
+  // release carries a chunk held before the page joined (whose raw copy it never saw), then a chunk is held again.
+  it('a run that switches from replay to live shows no chunk twice and drops none', () => {
+    useRuntimeStore.getState().hydrateOutputs(RUN, [
+      { type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: 'A. ', ts: 1_000, seq: 10 } as unknown as CoreEvent,
+      { type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: 'B. ', ts: 2_000, seq: 11 } as unknown as CoreEvent,
+    ]);
+    const ingest = useRuntimeStore.getState().ingest;
+    ingest({ type: 'cliOutputDelta', chunk: 'D. ', ord: 3, session: RUN, relayAt: 3_000 } as unknown as CoreEvent);
+    ingest({ type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: 'C. D. ', relayAt: 3_000 } as unknown as CoreEvent);
+    ingest({ type: 'cliOutputDelta', chunk: 'E.', ord: 3, session: RUN, relayAt: 3_100 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('A. B. C. D. E.');
+  });
+
+  it('a copy of a reconnect line moves no clock and keeps the open line', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    for (const e of pair('Reading src/math.js.', 1_000)) ingest(e);
+    for (const e of [...pair(OPENER, 61_000), ...pair(STEADY, 124_000), ...pair(STEADY, 187_000)]) ingest(e);
+    const s = useRuntimeStore.getState();
+    expect(s.deltaRelayAt[RUN], 'a copy moved the relay clock').toBe(1_000);
+    expect(s.reconnectOpen[RUN]).toBe(OPENER);
+  });
+
+  it('a raw copy alone moves no liveness field: clock, step, relay time or open reconnect line', () => {
+    useRuntimeStore.setState({ deltaAt: { [RUN]: 5 }, deltaOrd: { [RUN]: 2 }, deltaRelayAt: { [RUN]: 7 }, reconnectOpen: { [RUN]: OPENER } });
+    useRuntimeStore.getState().ingest({ type: 'cliOutputDelta', chunk: 'real words', ord: 3, session: RUN, relayAt: 9_000 } as unknown as CoreEvent);
+    const s = useRuntimeStore.getState();
+    expect([s.deltaAt[RUN], s.deltaOrd[RUN], s.deltaRelayAt[RUN], s.reconnectOpen[RUN]]).toEqual([5, 2, 7, OPENER]);
+    expect(s.outputs[outputKey(RUN, 3)]).toBe('real words');
+  });
+
+  // Core cuts one flush into 2 KiB pieces (core src/output_throttle.rs `pieces`). A page that joined while a chunk was
+  // held sees a big raw chunk, then a release of the held text plus that chunk, in pieces.
+  it('a release cut into pieces after the page joined mid-hold shows the held text and the raw chunk once each', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    const held = 'h'.repeat(1_000);
+    const big = Array.from({ length: 2_500 }, (_, i) => String.fromCharCode(97 + (i % 26))).join('');
+    ingest({ type: 'cliOutputDelta', chunk: big, ord: 3, session: RUN, relayAt: 2_000 } as unknown as CoreEvent);
+    const release = held + big;
+    ingest({ type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: release.slice(0, 2_048), relayAt: 2_000 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe(release);
+    ingest({ type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text: release.slice(2_048), relayAt: 2_000 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe(release);
+  });
+
+  // Core throttles per attempt: a step handed out again starts a new raw stream for the same step.
+  it('a step reassigned while its old attempt had a held chunk shows both attempts\' text once', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    for (const e of pair('Old seat starts. ', 1_000)) ingest(e);
+    ingest({ type: 'cliOutputDelta', chunk: 'old seat held line. ', ord: 3, session: RUN, relayAt: 1_100 } as unknown as CoreEvent);
+    ingest({ type: 'unitReassigned', session: RUN, ord: 3, relayAt: 2_000 } as unknown as CoreEvent);
+    ingest({ type: 'unitDispatched', session: RUN, ord: 3, attempt: 1, relayAt: 2_000 } as unknown as CoreEvent);
+    ingest({ type: 'cliOutputDelta', chunk: 'New seat starts.', ord: 3, session: RUN, relayAt: 3_000 } as unknown as CoreEvent);
+    ingest({ type: 'unitOutputDelta', attempt: 1, ord: 3, session: RUN, text: 'New seat starts.', relayAt: 3_000 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe('Old seat starts. old seat held line. New seat starts.');
+  });
+
+  // Core bounds one flush: past 16 KiB it keeps the head and tail around a `[… N bytes elided …]` marker, then cuts it
+  // into 2 KiB pieces on char boundaries (core src/output_throttle.rs:128 `pieces`, :153 `elide_to`). This is that
+  // writer on bytes. One raw chunk past 16 KiB (a seat printing a whole file) is released elided.
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const coreFlush = (text: string): string[] => {
+    let b = enc.encode(text);
+    if (b.length > 16_384) {
+      const keep = (16_384 - 64) / 2;
+      b = enc.encode(`${dec.decode(b.subarray(0, keep))}\n[… ${b.length - 2 * keep} bytes elided …]\n${dec.decode(b.subarray(b.length - keep))}`);
+    }
+    const out: string[] = [];
+    while (b.length > 0) {
+      let cut = Math.min(2_048, b.length);
+      while (cut < b.length && (b[cut]! & 0xc0) === 0x80) cut -= 1;
+      out.push(dec.decode(b.subarray(0, cut)));
+      b = b.subarray(cut);
+    }
+    return out;
+  };
+
+  it('an elided release of a raw chunk past 16 KiB shows the chunk once, and its raw text does not pile up', () => {
+    const ingest = useRuntimeStore.getState().ingest;
+    const file = Array.from({ length: 2_000 }, (_, i) => `line-${String(i).padStart(4, '0')}\n`).join('');
+    ingest({ type: 'cliOutputDelta', chunk: file, ord: 3, session: RUN, relayAt: 1_000 } as unknown as CoreEvent);
+    const pieces = coreFlush(file);
+    expect(pieces.join('')).toContain('bytes elided');
+    for (const text of pieces) ingest({ type: 'unitOutputDelta', attempt: 0, ord: 3, session: RUN, text, relayAt: 1_000 } as unknown as CoreEvent);
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)], 'the elided release showed again').toBe(file);
+    expect(useRuntimeStore.getState().rawPending[outputKey(RUN, 3)] ?? '').toBe('');
+    // The seat goes on: each later chunk is released at once.
+    let shown = file;
+    for (let i = 0; i < 50; i++) {
+      const line = `next-${i} ${'x'.repeat(2_000)}\n`;
+      shown += line;
+      for (const e of pair(line, 2_000 + i * 600)) ingest(e);
+    }
+    expect(useRuntimeStore.getState().rawPending[outputKey(RUN, 3)] ?? '', 'raw text no release covers piled up').toBe('');
+    expect(useRuntimeStore.getState().outputs[outputKey(RUN, 3)]).toBe(shown);
   });
 });

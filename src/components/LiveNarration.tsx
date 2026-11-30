@@ -5,9 +5,9 @@ import { useRuntimeStore, outputKey } from '../store/runtime.js';
 const NARRATION_TAIL = 4096;
 
 /**
- * Live narration for the ACTIVE unit — the streamed `unitOutputDelta` /
- * `cliOutputDelta` text from the `/ws` CoreEvent stream (accumulated by the
- * runtime store into `outputs`), rendered inside the unit's block in place of
+ * Live narration for the ACTIVE unit — the streamed seat text from the `/ws`
+ * CoreEvent stream (accumulated by the runtime store into `outputs`: each chunk
+ * once, wicked-crew#2057), rendered inside the unit's block in place of
  * the old empty "Working…" wait. Collapsible, autoscrolled to the newest text,
  * and windowed to the trailing ~{@link NARRATION_TAIL} bytes so a chatty
  * worker never grows the thread's DOM unbounded (the store keeps its own
