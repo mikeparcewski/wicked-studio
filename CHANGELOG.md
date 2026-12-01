@@ -12,6 +12,14 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.22.1] — 2026-12-01
+
+Release on the train-24 cut 205d9f6c, carrying 1 PR since 0.22.0: #1539. Patch: it adds words for three refusals and changes no API or contract pin (`wicked-crew-api-types` stays 0.239.0). The entry below was written from the PR's description. Pairs with wicked-crew 0.25.0 or later (the refusals it reads are crew 0.25.0's); crew 0.25.1 bundles this release.
+
+### Fixed
+
+- **Trackers**: an action card that crew refuses before sending anything now says nothing was sent (part of #1538). `trackerActionRefusal` had no words for three refusals crew 0.25.0 names on `POST/GET /runs/:id/tracker-actions`, so each read "crew's answer didn't say whether that was done. Look at the issue before trying again." Now: `pm_writes_unavailable` (409, the AB# card on an Azure DevOps work item, whose MCP server names no signed-in account) reads "crew can't comment on or move issues in this tracker yet: its tool doesn't name a signed-in account, so no card could say who would post. Nothing was sent."; `registry_unavailable` (503) reads "This crew has no tracker registry, so it offers no tracker actions. Nothing was sent."; `bad_request` (400) reads "crew couldn't read what studio asked for" plus crew's sentence, then "Nothing was sent." `pm_writes_unavailable` uses studio's own words because crew's sentence is longer than the 120-character label cap. Limit: the `pm_writes_unavailable` words name one cause (no account tool), the only one crew 0.25.0 can reach; if crew adds a second cause, studio adds its words then (W2) (#1539).
+
 ## [0.22.0] — 2026-11-30
 
 Release on the train-23 cut 5c83e62d, carrying 3 PRs since 0.21.0: #1529, #1527, #1533. The #1533 entry was on main already; the #1529 and #1527 entries were written from their PR descriptions. All three move the `wicked-crew-api-types` devDependency pin from 0.216.0 to 0.239.0 (crew 0.24.0's contract). Pairs with wicked-crew 0.24.0 or later: #1533 needs crew#2063 (crew 0.24.0); #1529 reads crew#2054's `gapped` and #1527 needs crew#2049's `site` (both in crew 0.23.0 and later). crew 0.25.0 bundles this release.
