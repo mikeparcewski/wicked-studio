@@ -341,5 +341,9 @@ export function trackerActionRefusal(e: unknown): string {
   if (code === 'source_unavailable') return 'The tool couldn’t be read just now (the issue, or the account it posts as), so no card is offered. Nothing was sent.';
   if (code === 'record_unavailable') return 'crew couldn’t record the approval, so nothing was sent.';
   if (code === 'run_not_found') return 'crew no longer has this job. Nothing was sent.';
+  // crew's own sentence runs past LABEL_MAX, so the reason is said here (only Azure DevOps has no account tool in crew 0.25.0).
+  if (code === 'pm_writes_unavailable') return 'crew can’t comment on or move issues in this tracker yet: its tool doesn’t name a signed-in account, so no card could say who would post. Nothing was sent.';
+  if (code === 'registry_unavailable') return 'This crew has no tracker registry, so it offers no tracker actions. Nothing was sent.';
+  if (code === 'bad_request') return `crew couldn’t read what studio asked for${said}. Nothing was sent.`;
   return 'crew’s answer didn’t say whether that was done. Look at the issue before trying again.';
 }
