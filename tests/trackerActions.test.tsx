@@ -123,7 +123,8 @@ describe('Tracker actions (deliver gate and delivery)', () => {
     const refusal = { error: 'acme-ado: its MCP server names no signed-in account, so no card can say who would post: crew offers no governed comment or transition on it yet', code: 'pm_writes_unavailable' };
     apiFetch.mockImplementation((path: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
-      calls.push({ path, method, body: undefined });
+      const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
+      calls.push({ path, method, body });
       if (method === 'GET') return Promise.resolve({ runId: 'r1', issues: [{ issue: 'AB#2', ref: 'AB#2', source: 'acme-ado', system: 'ado', trackerId: 'trk_ado', admittedBy: { kind: 'project', id: 'proj_billing' } }] });
       return Promise.reject(new ApiError(409, refusal.error, refusal));
     });
@@ -132,7 +133,16 @@ describe('Tracker actions (deliver gate and delivery)', () => {
     expect(words).toHaveTextContent('crew can’t comment on or move issues in this tracker yet: its tool doesn’t name a signed-in account, so no card could say who would post. Nothing was sent.');
     expect(words.textContent).not.toContain('didn’t say whether');
     expect(screen.queryByTestId('tracker-actions-confirm')).toBeNull();
+    // Only the card was asked for (AB# gets a comment, no move): no confirm went out.
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ issue: 'AB#2', comment: expect.any(String) }]);
     expect(confirms()).toEqual([]);
+  });
+
+  it('a crew with no tracker registry says so on the issue list (503 registry_unavailable on the GET)', async () => {
+    const refusal = { error: 'this daemon has no tracker registry', code: 'registry_unavailable' };
+    apiFetch.mockImplementation(() => Promise.reject(new ApiError(503, refusal.error, refusal)));
+    render(<TrackerActions runId="r1" stage="gate" title="t" />);
+    expect(await screen.findByTestId('tracker-actions-unreadable')).toHaveTextContent('Tracker actions: This crew has no tracker registry, so it offers no tracker actions. Nothing was sent.');
   });
 
   it('crew’s other named action refusals read in plain words and say nothing was sent', () => {
@@ -141,6 +151,7 @@ describe('Tracker actions (deliver gate and delivery)', () => {
       .toBe('This crew has no tracker registry, so it offers no tracker actions. Nothing was sent.');
     expect(trackerActionRefusal(new ApiError(400, 'comment: Required', { error: 'comment: Required', code: 'bad_request' })))
       .toBe('crew couldn’t read what studio asked for (comment: Required). Nothing was sent.');
+    expect(trackerActionRefusal(new ApiError(400, '', { code: 'bad_request' }))).toBe('crew couldn’t read what studio asked for. Nothing was sent.');
   });
 
   it('a card that changed since it was shown comes back as crew’s new card, and a new click sends the same action with the new hash', async () => {
