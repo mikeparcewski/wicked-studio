@@ -81,6 +81,8 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
   }, []);
   useEffect(() => { void readWeb(); }, [readWeb]);
   const [loading, setLoading] = useState(true);
+  /** (studio#1544) Successful reads of crew's list: a PM sheet holds a lost grant answer as not known until the next. */
+  const [listReads, setListReads] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetTarget | null>(null);
   /** What the sheet of ONE source opens on, from the data panel's menu (test at once, or the question):
@@ -115,6 +117,7 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
       setSources(r.servers.filter((x) => appReadable(x) && !hasPmMarker(x as { pm?: unknown })));
       setPmSources(r.servers.filter((x) => hasPmMarker(x as { pm?: unknown })));
       setGhCli(r.ghCli ?? null);
+      setListReads((n) => n + 1);
       setError(null);
       toVerify.current.clear();
       setUnverified((cur) => (cur.size === 0 ? cur : new Set()));
@@ -327,9 +330,11 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
           target={pmSheet}
           existing={[...sources, ...pmSources].map((s) => s.name)}
           servers={pmSources}
+          listReads={listReads}
           ghCli={ghCli}
           agentsUnverified={unverified}
           onReread={() => void refresh()}
+          onTool={(name, tool) => setPmSources((list) => list.map((s) => (s.name === name ? ({ ...s, tools: s.tools.map((x) => (x.name === tool.name ? tool : x)) } as McpServer) : s)))}
           onSaved={(saved) => {
             setPmSources((list) => (list.some((s) => s.name === saved.name) ? list.map((s) => (s.name === saved.name ? saved : s)) : [...list, saved]));
             void refresh();
