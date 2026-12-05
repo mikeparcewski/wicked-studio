@@ -85,10 +85,12 @@ export interface ToolReview {
   kind: 'issues' | 'account' | 'reads' | 'writes';
   verdict: 'reviewed' | 'not_for_agents' | 'asks' | 'review_again' | 'unknown';
   note: string;
-  /** A saved write tool: whether a person granted it (`McpTool.enabled`), at the save or on the saved sheet. */
-  granted?: boolean;
-  /** A saved write tool: the subject and saved schema a grant or revoke names (`PATCH /mcp/tools/:subject`). */
-  grantRef?: { subject: string; schemaHash: string };
+  /** A saved write tool: whether a person granted it (`McpTool.enabled`), at the save or on the saved sheet; `null`:
+   *  crew's answer to a grant or revoke on this sheet was lost, so it is not known until the list is read again. */
+  granted?: boolean | null;
+  /** A saved write tool: the subject and saved schema a grant or revoke names (`PATCH /mcp/tools/:subject`), and whether
+   *  it can be granted: only while crew still has it as saved (`registered`, the server's schema the saved one). */
+  grantRef?: { subject: string; schemaHash: string; current: boolean };
 }
 
 /** The binding notes the mockup names for the tools crew binds (DES-PM-001 §3.1); others get the general line. */
@@ -124,11 +126,12 @@ export function toolReview(tool: { name: string; class: string; binding?: unknow
   // A class this studio can't read claims nothing either way.
   if (!CLASSES.has(tool.class)) return { name: tool.name, kind: 'reads', verdict: 'unknown', note: 'crew named a kind of tool this studio can’t read, so it claims nothing about it.' };
   if (tool.class === 'write' || tool.class === 'destructive') {
-    const { enabled, subject, schemaHash } = tool as { enabled?: unknown; subject?: unknown; schemaHash?: unknown };
+    const { enabled, subject, schemaHash, observedSchemaHash, status } = tool as { enabled?: unknown; subject?: unknown; schemaHash?: unknown; observedSchemaHash?: unknown; status?: unknown };
     return {
       name: tool.name, kind: 'writes', verdict: 'asks', note: 'A write: it happens only through an action the deliver gate asks you about.',
       ...(saved && typeof enabled === 'boolean' ? { granted: enabled } : {}),
-      ...(saved && typeof subject === 'string' && typeof schemaHash === 'string' ? { grantRef: { subject, schemaHash } } : {}),
+      ...(saved && typeof subject === 'string' && subject !== '' && typeof schemaHash === 'string' && schemaHash !== ''
+        ? { grantRef: { subject, schemaHash, current: status === 'registered' && observedSchemaHash === schemaHash } } : {}),
     };
   }
   const b = tool.binding;
@@ -407,8 +410,13 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
   const [grants, setGrants] = useState<{ key: string; names: ReadonlySet<string> }>({ key: '', names: new Set() });
   const [held, setHeld] = useState<{ key: string; preview: McpPreviewResponse } | null>(null);
   const [busy, setBusy] = useState<null | 'test' | 'save' | 'reach' | 'rekey' | 'grant'>(null);
-  /** (studio#1544) A grant or revoke made on this saved sheet, shown until the page's next read of crew's list. */
-  const [grantShown, setGrantShown] = useState<{ from: unknown; on: Readonly<Record<string, boolean>> }>({ from: null, on: {} });
+  /** (studio#1544) The tool subject a grant or revoke is being sent for. */
+  const [granting, setGranting] = useState<string | null>(null);
+  /**
+   * (studio#1544) What crew answered a grant or revoke on this sheet, by tool subject, shown until crew's list says the
+   * same (it is dropped then): `'unknown'` when the answer was lost, until the next list read (`from`: the list then).
+   */
+  const [grantSeen, setGrantSeen] = useState<Readonly<Record<string, { v: boolean | 'unknown'; from: unknown }>>>({});
   /** A saved source whose token is set: the person opened "Replace token" (a missing token's field is always open). */
   const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -641,14 +649,29 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
     else box.current?.querySelector<HTMLInputElement>('[data-testid="pm-secret"]')?.focus();
   }, [replacing, system]);
 
-  const shownGrants = grantShown.from === servers ? grantShown.on : {};
-  const tools: ToolReview[] | null = shownServer !== null && !isNew ? toolReviewsOf((shownServer as { tools?: unknown }).tools, true)?.map((t) => (Object.hasOwn(shownGrants, t.name) && t.granted !== undefined ? { ...t, granted: shownGrants[t.name]! } : t)) ?? null
+  const listed: ToolReview[] | null = shownServer !== null && !isNew ? toolReviewsOf((shownServer as { tools?: unknown }).tools, true) : null;
+  // Drop what this sheet saw once crew's list says the same, or (a lost answer) once the list was read again.
+  useEffect(() => {
+    setGrantSeen((seen) => {
+      const keep = Object.entries(seen).filter(([subject, o]) => {
+        const t = listed?.find((x) => x.grantRef?.subject === subject);
+        return t !== undefined && (o.v === 'unknown' ? o.from === servers : o.v !== t.granted);
+      });
+      return keep.length === Object.keys(seen).length ? seen : Object.fromEntries(keep);
+    });
+  }, [listed, servers]);
+  const tools: ToolReview[] | null = shownServer !== null && !isNew
+    ? listed?.map((t) => {
+      const o = t.grantRef !== undefined && t.granted !== undefined ? grantSeen[t.grantRef.subject] : undefined;
+      return o === undefined ? t : { ...t, granted: o.v === 'unknown' ? null : o.v };
+    }) ?? null
     : preview !== null ? toolReviewsOf((preview as { tools?: unknown }).tools, false) : [];
 
   /**
    * (studio#1544) Grant or revoke a saved source's write tool without removing and adding it again: the tool's own
-   * switch (`PATCH /mcp/tools/:subject`, the one the MCP tools page uses), against the schema this sheet showed. crew
-   * lets only a person turn a write on (403 `write_grant_human_only`) and audits the grant.
+   * switch (`PATCH /mcp/tools/:subject`, the one the MCP tools page uses). A grant names the saved schema this sheet
+   * showed (409 `schema_changed` if another save changed it); crew lets only a person turn a write on (403
+   * `write_grant_human_only`) and audits the grant. A revoke names no schema: turning a write off needs no review.
    */
   const setGrant = async (t: ToolReview, on: boolean): Promise<void> => {
     const ref = t.grantRef;
@@ -656,20 +679,32 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
     if (ref === undefined || n === undefined || inFlight.current) return;
     inFlight.current = true;
     setBusy('grant');
+    setGranting(ref.subject);
     setError(null);
+    const seen = (v: boolean | 'unknown'): void => setGrantSeen((g) => ({ ...g, [ref.subject]: { v, from: servers } }));
     try {
-      const tool = await mcpApi.setTool(ref.subject, { enabled: on, expectedSchemaHash: ref.schemaHash });
-      setSaved((cur) => (cur !== null && cur.name === n ? ({ ...cur, tools: cur.tools.map((x) => (x.name === tool.name ? tool : x)) } as McpServer) : cur));
-      setGrantShown((g) => ({ from: servers, on: { ...(g.from === servers ? g.on : {}), [t.name]: tool.enabled } }));
+      const tool = await mcpApi.setTool(ref.subject, on ? { enabled: true, expectedSchemaHash: ref.schemaHash } : { enabled: false });
+      if (typeof tool?.enabled !== 'boolean' || tool.name !== t.name) {
+        seen('unknown');
+        setError(`crew answered ${on ? 'Grant' : 'Revoke'} for ${t.name} in a form this studio can’t read, so it may or may not have changed: it is read again.`);
+      } else {
+        seen(tool.enabled);
+        setSaved((cur) => (cur !== null && cur.name === n && Array.isArray(cur.tools) ? ({ ...cur, tools: cur.tools.map((x) => (x.name === tool.name ? tool : x)) } as McpServer) : cur));
+      }
       onReread?.();
     } catch (e) {
       const code = codeOf(e);
+      // crew refuses a 4xx before it changes anything; any other failure may have landed after crew made the change.
+      const refused = e instanceof ApiError && e.status >= 400 && e.status < 500;
+      if (!refused) seen('unknown');
       setError(code === 'write_grant_human_only' ? `Only a person signed in to studio can grant ${t.name}. Nothing changed.`
-        : code === 'schema_changed' ? `${t.name} changed on the server since this sheet read it. Nothing changed: close the sheet, open it again and review the tool.`
-          : `${on ? 'Granting' : 'Revoking'} ${t.name} failed: ${words(e)}`);
+        : code === 'schema_changed' ? `${t.name} changed on the server since this sheet read it. Nothing changed: review it on the MCP tools page, then grant it.`
+          : refused ? `${on ? 'Granting' : 'Revoking'} ${t.name} was refused: ${words(e)}. Nothing changed.`
+            : `${on ? 'Granting' : 'Revoking'} ${t.name} got no clear answer (${words(e)}), so it may or may not have changed: it is read again.`);
       onReread?.();
     } finally {
       setBusy(null);
+      setGranting(null);
       inFlight.current = false;
     }
   };
@@ -895,11 +930,15 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                                   </label>
                                 )}
                                 {t.verdict === 'asks' && !isNew && system !== 'ado' && t.granted !== undefined && (
-                                  <div className="wk-src-check-row" data-testid="pm-tool-granted" data-granted={t.granted ? 'yes' : 'no'}>
-                                    <p className="wk-src-cap">{t.granted ? 'Granted: the deliver gate may ask you to use it.' : 'Not granted: no action can use it.'}</p>
-                                    {t.grantRef !== undefined && (
-                                      <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid={t.granted ? 'pm-tool-revoke' : 'pm-tool-grant-saved'} disabled={busy !== null} onClick={() => void setGrant(t, !t.granted)}>
-                                        {busy === 'grant' ? 'Saving…' : t.granted ? 'Revoke' : 'Grant'}
+                                  <div className="wk-src-check-row" data-testid="pm-tool-granted" data-granted={t.granted === null ? 'unknown' : t.granted ? 'yes' : 'no'}>
+                                    <p className="wk-src-cap">{t.granted === null ? 'Not known: crew’s answer was lost, and the list is read again.'
+                                      : t.granted ? 'Granted: the deliver gate may ask you to use it.'
+                                        : t.grantRef !== undefined && !t.grantRef.current ? 'Not granted: it changed on the server since it was saved. Review it on the MCP tools page before granting it.'
+                                          : 'Not granted: no action can use it.'}</p>
+                                    {t.grantRef !== undefined && t.granted !== null && (t.granted || t.grantRef.current) && (
+                                      <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid={t.granted ? 'pm-tool-revoke' : 'pm-tool-grant-saved'} disabled={busy !== null}
+                                        aria-label={`${t.granted ? 'Revoke' : 'Grant'} ${t.name}`} onClick={() => void setGrant(t, !t.granted)}>
+                                        {granting === t.grantRef.subject ? 'Saving…' : t.granted ? 'Revoke' : 'Grant'}
                                       </button>
                                     )}
                                   </div>
