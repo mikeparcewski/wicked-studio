@@ -1,0 +1,95 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+
+const apiFetch = vi.fn();
+vi.mock('../src/api/client.js', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
+
+import { RepoForgeAccess } from '../src/components/RepoForgeAccess.js';
+import type { RepoAccessCheckResponse } from '../src/api/types.js';
+
+/**
+ * (operator order 2026-12-05) A repository's forge is connected by its own browser sign-in; Check access asks crew
+ * `GET /repos/:id/access-check` and shows each row as OK, the forge's own words, or not checked.
+ *
+ * FIXTURE PROVENANCE: the answers are what crew's route answers (crew core/deliver-adapters.ts `repoAccessCheck`, the rows
+ * and words its tests/forge-access-check.test.ts pins: GitLab Owner, GitLab signed out, GitHub read-only, not checked).
+ */
+const SIGN_IN = 'glab auth login --hostname gitlab.com --web --setup-git-credential-helper';
+const glOwner: RepoAccessCheckResponse = {
+  repo: 'r-gl', provider: 'gitlab', host: 'gitlab.com',
+  credentials: { provider: 'gitlab', status: 'configured', source: 'glab_login', missing: [], message: '' },
+  signIn: SIGN_IN,
+  check: { target: 'acme-group/sub/tracker', account: 'gl-user-a', rows: [
+    { check: 'read_issues', ok: true, words: 'Reads issues.' },
+    { check: 'read_repository', ok: true, words: 'Reads the repository.' },
+    { check: 'push_branch', ok: true, words: 'Your role (Owner) can push a branch; protected-branch rules are not checked.' },
+    { check: 'open_change', ok: true, words: 'Can open a merge request.' },
+  ] },
+};
+const glSignedOut: RepoAccessCheckResponse = {
+  repo: 'r-gl', provider: 'gitlab', host: 'gitlab.com',
+  credentials: { provider: 'gitlab', status: 'missing', source: null, missing: [SIGN_IN], message: 'GitLab credentials not configured: glab is not signed in to gitlab.com.' },
+  signIn: SIGN_IN, check: null,
+};
+const ghMixed: RepoAccessCheckResponse = {
+  repo: 'r-gh', provider: 'github', host: 'github.com',
+  credentials: { provider: 'github', status: 'configured', source: 'gh_login', missing: [], message: '' },
+  signIn: 'gh auth login --hostname github.com --web',
+  check: { target: 'acme/widgets', account: 'gh-user', rows: [
+    { check: 'read_issues', ok: true, words: 'Reads issues.' },
+    { check: 'read_repository', ok: null, words: 'Not checked: no answer in time' },
+    { check: 'push_branch', ok: false, words: 'GitHub: your role on acme/widgets is read; pushing a branch needs write or above.' },
+    { check: 'open_change', ok: false, words: 'Needs a branch it can push first.' },
+  ] },
+};
+
+beforeEach(() => { apiFetch.mockReset(); });
+afterEach(cleanup);
+
+const rowText = (check: string): string => screen.getAllByTestId('repo-forge-row').find((r) => r.getAttribute('data-check') === check)!.textContent ?? '';
+
+describe('a repository connects its forge by sign-in, then checks access live', () => {
+  it('asks crew only when Check access is pressed, then shows the account and each row in the forge’s words', async () => {
+    apiFetch.mockResolvedValue(glOwner);
+    render(<RepoForgeAccess repoId="r-gl" />);
+    expect(apiFetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-rows');
+    expect(apiFetch).toHaveBeenCalledWith('/repos/r-gl/access-check');
+    expect(screen.getByTestId('repo-forge-status')).toHaveTextContent('Signed in to GitLab (gitlab.com) as gl-user-a.');
+    expect(rowText('push_branch')).toBe('Push a branch: OK. Your role (Owner) can push a branch; protected-branch rules are not checked.');
+    expect(screen.getAllByTestId('repo-forge-row').map((r) => r.getAttribute('data-ok'))).toEqual(['yes', 'yes', 'yes', 'yes']);
+    expect(within(screen.getByTestId('repo-forge-signin')).getByText(SIGN_IN)).toBeInTheDocument();
+    expect(screen.getByTestId('repo-forge-check')).toHaveTextContent('Check again');
+  });
+
+  it('signed out: the one browser sign-in command, and no rows', async () => {
+    apiFetch.mockResolvedValue(glSignedOut);
+    render(<RepoForgeAccess repoId="r-gl" />);
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-signin');
+    expect(screen.getByTestId('repo-forge-status')).toHaveTextContent('Not signed in to GitLab (gitlab.com) on the computer crew runs on.');
+    expect(screen.getByTestId('repo-forge-signin')).toHaveTextContent(`Sign in${SIGN_IN}`);
+    expect(screen.queryByTestId('repo-forge-rows')).toBeNull();
+  });
+
+  it('a refusal says No with the forge’s words; a read crew could not check says so, never OK or No', async () => {
+    apiFetch.mockResolvedValue(ghMixed);
+    render(<RepoForgeAccess repoId="r-gh" />);
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-rows');
+    expect(screen.getAllByTestId('repo-forge-row').map((r) => r.getAttribute('data-ok'))).toEqual(['yes', 'unknown', 'no', 'no']);
+    expect(rowText('read_repository')).toBe('Read the repository: Not checked: no answer in time');
+    expect(rowText('push_branch')).toBe('Push a branch: No. GitHub: your role on acme/widgets is read; pushing a branch needs write or above.');
+  });
+
+  it('a remote on no forge, and a check crew could not run, say so in plain words', async () => {
+    apiFetch.mockResolvedValueOnce({ repo: 'r-x', provider: null, host: null, credentials: null, signIn: null, check: null });
+    render(<RepoForgeAccess repoId="r-x" />);
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-none');
+    apiFetch.mockRejectedValueOnce(new Error('a forge access check reads what the daemon’s forge sign-in can do: a human operator’s only'));
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    expect(await screen.findByTestId('repo-forge-error')).toHaveTextContent('crew could not run the check: a forge access check reads');
+  });
+});

@@ -78,7 +78,7 @@ describe('the GitLab sheet connects through glab’s sign-in, no token', () => {
     expect(pmConfigBody('gitlab', 'gl', 'gitlab.com', false)).toEqual({ name: 'gl', kind: 'mcp-stdio', command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.com'], auth: null, pm: { system: 'gitlab' } });
     cleanup();
     const saved = { ...pgServer({ name: 'gitlab' }), kind: 'mcp-stdio', sql: undefined, url: null, command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.com'], auth: null, pm: { system: 'gitlab' }, authState: 'none', tools: [], agents: { see: true, query: false, projects: [], everyProject: false }, trackers: [] };
-    render(<PmSourceSheet target={{ mode: 'saved', server: saved as never }} existing={['gitlab']} onClose={vi.fn()} />);
+    render(<PmSourceSheet target={{ mode: 'saved', server: saved as never }} existing={['gitlab']} onSaved={vi.fn()} onClose={vi.fn()} />);
     expect(screen.getByTestId('pm-sheet')).toHaveAttribute('data-system', 'gitlab');
     expect(screen.getByTestId('pm-url')).toHaveValue('gitlab.com');
     expect(screen.getByTestId('pm-test-note')).toHaveTextContent('Test connection reads which projects glab’s sign-in reaches.');
