@@ -81,6 +81,9 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
   }, []);
   useEffect(() => { void readWeb(); }, [readWeb]);
   const [loading, setLoading] = useState(true);
+  /** (studio#1544) The start number (`listGen`) of the latest read of crew's list that landed: a PM sheet holds a lost
+   *  grant answer as not known until a read started after the loss lands. */
+  const [listReads, setListReads] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetTarget | null>(null);
   /** What the sheet of ONE source opens on, from the data panel's menu (test at once, or the question):
@@ -105,26 +108,31 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
   const toVerify = useRef(new Set<string>());
   /** Sources whose re-read after such a write failed: the box says its switches may be out of date, and holds them. */
   const [unverified, setUnverified] = useState<ReadonlySet<string>>(() => new Set());
-  const refresh = useCallback(async (): Promise<void> => {
+  /** Reads crew's list; returns the read's start number at once (a PM sheet waits for the read it started). */
+  const refresh = useCallback((): number => {
     const gen = ++listGen.current;
-    try {
-      const r = await sourcesApi.list();
-      if (gen !== listGen.current) return;
-      // A PM entry is not an app's data source (crew gives Apps no PM entry in PM-1): it is listed on its own.
-      // A record with a PM marker this studio can't read is quarantined with them, never shown as app data.
-      setSources(r.servers.filter((x) => appReadable(x) && !hasPmMarker(x as { pm?: unknown })));
-      setPmSources(r.servers.filter((x) => hasPmMarker(x as { pm?: unknown })));
-      setGhCli(r.ghCli ?? null);
-      setError(null);
-      toVerify.current.clear();
-      setUnverified((cur) => (cur.size === 0 ? cur : new Set()));
-    } catch (e) {
-      if (gen !== listGen.current) return;
-      setError(e instanceof Error ? e.message : String(e));
-      if (toVerify.current.size > 0) setUnverified(new Set(toVerify.current));
-    } finally {
-      if (gen === listGen.current) setLoading(false);
-    }
+    void (async (): Promise<void> => {
+      try {
+        const r = await sourcesApi.list();
+        if (gen !== listGen.current) return;
+        // A PM entry is not an app's data source (crew gives Apps no PM entry in PM-1): it is listed on its own.
+        // A record with a PM marker this studio can't read is quarantined with them, never shown as app data.
+        setSources(r.servers.filter((x) => appReadable(x) && !hasPmMarker(x as { pm?: unknown })));
+        setPmSources(r.servers.filter((x) => hasPmMarker(x as { pm?: unknown })));
+        setGhCli(r.ghCli ?? null);
+        setListReads(gen);
+        setError(null);
+        toVerify.current.clear();
+        setUnverified((cur) => (cur.size === 0 ? cur : new Set()));
+      } catch (e) {
+        if (gen !== listGen.current) return;
+        setError(e instanceof Error ? e.message : String(e));
+        if (toVerify.current.size > 0) setUnverified(new Set(toVerify.current));
+      } finally {
+        if (gen === listGen.current) setLoading(false);
+      }
+    })();
+    return gen;
   }, []);
   // A re-key settles (whichever sheet sent it, this page's or one that closed with an earlier page): crew is read again.
   useEffect(() => onRekeySettled(() => { void refresh(); }), [refresh]);
@@ -327,9 +335,11 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
           target={pmSheet}
           existing={[...sources, ...pmSources].map((s) => s.name)}
           servers={pmSources}
+          listReads={listReads}
           ghCli={ghCli}
           agentsUnverified={unverified}
-          onReread={() => void refresh()}
+          onReread={refresh}
+          onTool={(name, tool) => setPmSources((list) => list.map((s) => (s.name === name ? ({ ...s, tools: s.tools.map((x) => (x.name === tool.name ? tool : x)) } as McpServer) : s)))}
           onSaved={(saved) => {
             setPmSources((list) => (list.some((s) => s.name === saved.name) ? list.map((s) => (s.name === saved.name ? saved : s)) : [...list, saved]));
             void refresh();
