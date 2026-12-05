@@ -140,7 +140,7 @@ describe('a saved PM source grants and revokes its writes on its own sheet (stud
     const view = render(sheet({ server: savedJira(false), servers: [savedJira(false)] as never, onReread }));
     fireEvent.click(within(row()).getByTestId('pm-tool-grant-saved'));
     await waitFor(() => expect(state()).toBe('unknown'));
-    expect(screen.getByTestId('pm-sheet-error')).toHaveTextContent('Granting createJiraIssue got no clear answer');
+    expect(screen.getByTestId('pm-sheet-error')).toHaveTextContent('Granting createJiraIssue got no clear answer (HTTP 502)');
     expect(screen.getByTestId('pm-sheet-error')).toHaveTextContent('it may or may not have changed: it is read again.');
     expect(within(row()).queryByTestId('pm-tool-grant-saved')).toBeNull();
     expect(onReread).toHaveBeenCalled();

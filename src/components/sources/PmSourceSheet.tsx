@@ -700,7 +700,7 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
       setError(code === 'write_grant_human_only' ? `Only a person signed in to studio can grant ${t.name}. Nothing changed.`
         : code === 'schema_changed' ? `${t.name} changed on the server since this sheet read it. Nothing changed: review it on the MCP tools page, then grant it.`
           : refused ? `${on ? 'Granting' : 'Revoking'} ${t.name} was refused: ${words(e)}. Nothing changed.`
-            : `${on ? 'Granting' : 'Revoking'} ${t.name} got no clear answer (${words(e)}), so it may or may not have changed: it is read again.`);
+            : `${on ? 'Granting' : 'Revoking'} ${t.name} got no clear answer (${e instanceof ApiError ? `HTTP ${e.status}` : words(e)}), so it may or may not have changed: it is read again.`);
       onReread?.();
     } finally {
       setBusy(null);
