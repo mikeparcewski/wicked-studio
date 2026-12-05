@@ -5,6 +5,7 @@ const apiFetch = vi.fn();
 vi.mock('../src/api/client.js', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
 
 import { PmSourceSheet } from '../src/components/sources/PmSourceSheet.js';
+import { agentSwitchWrites } from '../src/api/sourceAgents.js';
 import { SourcesPage } from '../src/components/sources/SourcesPage.js';
 import { ApiError } from '../src/api/errors.js';
 import { useCapabilities } from '../src/store/capabilities.js';
@@ -147,6 +148,29 @@ describe('a saved PM source grants and revokes its writes on its own sheet (stud
     heldLists = null;
     patchAnswer = (body) => Promise.resolve(tool('addCommentToJiraIssue', 'write', body.enabled, null));
     fireEvent.click(within(row('addCommentToJiraIssue')).getByTestId('pm-tool-revoke'));
+    await waitFor(() => expect(state()).toBe('yes'));
+  });
+
+  it('a list read that lands while the Grant is pending never clears its lost answer (R-B on fb97b37)', async () => {
+    await page();
+    let lose: () => void = () => undefined;
+    patchAnswer = () => new Promise((_, rej) => { lose = () => { crewOn = true; rej(new ApiError(502, 'bad gateway')); }; });
+    fireEvent.click(within(row()).getByTestId('pm-tool-grant-saved'));
+    await waitFor(() => expect(patches().length).toBe(1));
+    // While the Grant is pending, another write (a Helpers switch) makes the page read crew's list: it lands, unchanged.
+    const before = calls.filter((c) => c.path === '/mcp/servers').length;
+    await act(async () => { agentSwitchWrites.settled('jira'); });
+    await waitFor(() => expect(calls.filter((c) => c.path === '/mcp/servers').length).toBe(before + 1));
+    expect(state()).toBe('no');
+    // crew applies the Grant but its answer is lost; the read started after that fails.
+    heldLists = [];
+    await act(async () => { lose(); });
+    await waitFor(() => expect(state()).toBe('unknown'));
+    await answerLists(true);
+    expect(state()).toBe('unknown');
+    // Only a read started after the loss shows crew's state again: granted.
+    heldLists = null;
+    await act(async () => { agentSwitchWrites.settled('jira'); });
     await waitFor(() => expect(state()).toBe('yes'));
   });
 

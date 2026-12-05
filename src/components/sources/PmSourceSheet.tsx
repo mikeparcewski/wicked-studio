@@ -378,14 +378,16 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   existing: readonly string[];
   /** The page's latest read of the registry: a sheet opened as new follows its saved source there. */
   servers?: readonly McpServer[];
-  /** (studio#1544) The page's count of successful reads of crew's list (a lost grant answer is not known until the next). */
+  /** (studio#1544) The start number of the page's latest read of crew's list that landed (`onReread` returns the number of
+   *  the read it starts): a lost grant answer is not known until a read started after the loss lands. */
   listReads?: number;
   /** (studio#1544) crew's answer to a grant or revoke on this sheet, for the page's list: the source's name and the tool. */
   onTool?: (name: string, tool: McpServer['tools'][number]) => void;
   /** What crew's latest list said about the GitHub CLI (`ghCli`); absent from an older crew, which keeps the token field. */
   ghCli?: McpGhCliState | null;
   agentsUnverified?: ReadonlySet<string>;
-  onReread?: () => void;
+  /** Reads crew's list again; a page returns the read's start number (see `listReads`). */
+  onReread?: () => number | void;
   onSaved: (server: McpServer) => void;
   /**
    * crew wrote the source's token again (its `authState` is `set`): nothing else about the source changed. A page that
@@ -431,10 +433,11 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   /** (studio#1544) The tool subject a grant or revoke is being sent for. */
   const [granting, setGranting] = useState<string | null>(null);
   /**
-   * (studio#1544) A grant or revoke whose answer was lost, by tool subject: the page's count of list reads when it
-   * settled. The row is not known until the page reads crew's list again (a read started after it settled).
+   * (studio#1544) A grant or revoke whose answer was lost, by tool subject: the start number of the list read begun when
+   * it settled. The row is not known until that read, or a later one, lands (`listReads` reaches it); a read that landed
+   * while the answer was pending, or one that fails, never clears it. No number (no page to read): not known.
    */
-  const [lostAt, setLostAt] = useState<Readonly<Record<string, number | null>>>({});
+  const [lostAt, setLostAt] = useState<Readonly<Record<string, number>>>({});
   /** A saved source whose token is set: the person opened "Replace token" (a missing token's field is always open). */
   const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -668,7 +671,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   }, [replacing, system]);
 
   const tools: ToolReview[] | null = shownServer !== null && !isNew
-    ? toolReviewsOf((shownServer as { tools?: unknown }).tools, true)?.map((t) => (t.grantRef !== undefined && t.granted !== undefined && Object.hasOwn(lostAt, t.grantRef.subject) && lostAt[t.grantRef.subject] === (listReads ?? null) ? { ...t, granted: null } : t)) ?? null
+    ? toolReviewsOf((shownServer as { tools?: unknown }).tools, true)?.map((t) => (t.grantRef !== undefined && t.granted !== undefined && Object.hasOwn(lostAt, t.grantRef.subject) && (listReads ?? 0) < (lostAt[t.grantRef.subject] ?? Infinity) ? { ...t, granted: null } : t)) ?? null
     : preview !== null ? toolReviewsOf((preview as { tools?: unknown }).tools, false) : [];
 
   /**
@@ -685,7 +688,15 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     setBusy('grant');
     setGranting(ref.subject);
     setError(null);
-    const lost = (): void => setLostAt((g) => ({ ...g, [ref.subject]: listReads ?? null }));
+    let wasLost = false;
+    const lost = (): void => {
+      wasLost = true;
+    };
+    /** crew is read again; a lost answer waits for that read (one started after it settled). */
+    const reread = (): void => {
+      const gen = onReread?.();
+      if (wasLost) setLostAt((g) => ({ ...g, [ref.subject]: typeof gen === 'number' ? gen : Infinity }));
+    };
     try {
       const tool = await mcpApi.setTool(ref.subject, on ? { enabled: true, expectedSchemaHash: ref.schemaHash! } : { enabled: false });
       if (typeof tool?.enabled !== 'boolean' || tool.name !== t.name || tool.subject !== ref.subject) {
@@ -699,7 +710,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
         setSaved((cur) => (cur !== null && cur.name === n && Array.isArray(cur.tools) ? ({ ...cur, tools: cur.tools.map((x) => (x.name === tool.name ? tool : x)) } as McpServer) : cur));
         if (tool.enabled !== on) setError(`crew kept ${t.name} ${tool.enabled ? 'granted' : 'not granted'}.`);
       }
-      onReread?.();
+      reread();
     } catch (e) {
       const code = codeOf(e);
       // crew refuses a 4xx before it changes anything; any other failure may have landed after crew made the change.
@@ -709,7 +720,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
         : code === 'schema_changed' ? `${t.name} changed on the server since this sheet read it. Nothing changed: review it on the MCP tools page, then grant it.`
           : refused ? `${on ? 'Granting' : 'Revoking'} ${t.name} was refused: ${words(e)}. Nothing changed.`
             : `${on ? 'Granting' : 'Revoking'} ${t.name} got no clear answer (${e instanceof ApiError ? `HTTP ${e.status}` : words(e)}), so it may or may not have changed: it is read again.`);
-      onReread?.();
+      reread();
     } finally {
       setBusy(null);
       setGranting(null);
