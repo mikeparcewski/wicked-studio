@@ -287,6 +287,13 @@ export function plainDeliverSentence(card: string | null | undefined, repo: stri
   if (pushes(String.raw`to origin \(`).test(c) && /\) — a local path, so no pull request/.test(c)) {
     return `Pushes your changes as a new branch to ${whose} on this machine. There is no pull request: the branch is the delivery.`;
   }
+  // crew#1839: an Azure DevOps origin (crew's `org/project/repo on Azure DevOps …` card; its names may hold spaces).
+  // studio#1543 (codex r2, R-B): a name with spaces can spell another card's words, so this card is matched by crew's
+  // whole fixed sentence (deliver.ts newPrTargetSentence), its target never crosses a sentence end (". ": a git author
+  // name sits in a later sentence), and it is read before the GitHub and GitLab cards.
+  const adoPart = String.raw`(?:(?!\. )[^/\n])+`;
+  const ado = pushes(String.raw`to (${adoPart}\/${adoPart}\/${adoPart}) on Azure DevOps and opens a pull request there through its REST API, with the daemon's Azure DevOps credential; merge stays human\.`).exec(c)?.[1];
+  if (ado !== undefined) return `Pushes your changes as a new branch to ${ado} on Azure DevOps and opens a pull request there. Merging stays yours.`;
   const gh = pushes(String.raw`to ([\w.-]+\/[\w.-]+) on GitHub and opens a pull request there`).exec(c)?.[1];
   if (gh !== undefined) return `Pushes your changes as a new branch to ${gh} on GitHub and opens a pull request there. Merging stays yours.`;
   // studio#1543: crew's host-named forge cards: a GitLab project (gitlab.com, or a self-managed host declared in
@@ -303,11 +310,6 @@ export function plainDeliverSentence(card: string | null | undefined, repo: stri
   if (pushes('to origin and opens a pull request').test(c)) {
     return `Pushes your changes as a new branch to ${whose} and opens a pull request. Merging stays yours.`;
   }
-  // crew#1839: an Azure DevOps origin (crew's `org/project/repo on Azure DevOps …` card; its names may hold spaces).
-  // studio#1543 (codex r2): read last, after every card whose target holds no space, so a name or path holding
-  // spaces is never read as an Azure DevOps target.
-  const ado = pushes(String.raw`to ([^/\n]+\/[^/\n]+\/[^/\n]+?) on Azure DevOps and opens a pull request there`).exec(c)?.[1];
-  if (ado !== undefined) return `Pushes your changes as a new branch to ${ado} on Azure DevOps and opens a pull request there. Merging stays yours.`;
   // studio#1543: no closed list of hosts — crew's set of forges grows (GitLab, declared hosts).
   return `Pushes your changes as a new branch to ${whose}. Whether a pull or merge request opens depends on where that origin is hosted.`;
 }
