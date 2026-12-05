@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { ApiError, isGhCliRefusal } from '../../api/errors.js';
+import { mcpApi } from '../../api/mcp.js';
 import { sourcesApi, type McpPreviewResponse, type McpServer, type McpServerConfigBody } from '../../api/sources.js';
 import type { McpGhCliState } from '../../api/mcp-wire.js';
 import { agentAccessOf, type SourceAgentAccess } from '../../api/sourceAgents.js';
@@ -84,8 +85,10 @@ export interface ToolReview {
   kind: 'issues' | 'account' | 'reads' | 'writes';
   verdict: 'reviewed' | 'not_for_agents' | 'asks' | 'review_again' | 'unknown';
   note: string;
-  /** A saved write tool: whether the person granted it at the save (`McpTool.enabled`). */
+  /** A saved write tool: whether a person granted it (`McpTool.enabled`), at the save or on the saved sheet. */
   granted?: boolean;
+  /** A saved write tool: the subject and saved schema a grant or revoke names (`PATCH /mcp/tools/:subject`). */
+  grantRef?: { subject: string; schemaHash: string };
 }
 
 /** The binding notes the mockup names for the tools crew binds (DES-PM-001 §3.1); others get the general line. */
@@ -121,8 +124,12 @@ export function toolReview(tool: { name: string; class: string; binding?: unknow
   // A class this studio can't read claims nothing either way.
   if (!CLASSES.has(tool.class)) return { name: tool.name, kind: 'reads', verdict: 'unknown', note: 'crew named a kind of tool this studio can’t read, so it claims nothing about it.' };
   if (tool.class === 'write' || tool.class === 'destructive') {
-    const enabled = (tool as { enabled?: unknown }).enabled;
-    return { name: tool.name, kind: 'writes', verdict: 'asks', note: 'A write: it happens only through an action the deliver gate asks you about.', ...(saved && typeof enabled === 'boolean' ? { granted: enabled } : {}) };
+    const { enabled, subject, schemaHash } = tool as { enabled?: unknown; subject?: unknown; schemaHash?: unknown };
+    return {
+      name: tool.name, kind: 'writes', verdict: 'asks', note: 'A write: it happens only through an action the deliver gate asks you about.',
+      ...(saved && typeof enabled === 'boolean' ? { granted: enabled } : {}),
+      ...(saved && typeof subject === 'string' && typeof schemaHash === 'string' ? { grantRef: { subject, schemaHash } } : {}),
+    };
   }
   const b = tool.binding;
   if (b === null) return { name: tool.name, kind: 'reads', verdict: 'not_for_agents', note: noteFor(UNBOUND_NOTES, tool.name) ?? 'crew can’t limit it to the trackers you link, so no helper gets it.' };
@@ -399,7 +406,9 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
   /** The write tools the person grants at the save (crew's G1 `enabledWrites`): only a granted write can be asked for at the deliver gate. */
   const [grants, setGrants] = useState<{ key: string; names: ReadonlySet<string> }>({ key: '', names: new Set() });
   const [held, setHeld] = useState<{ key: string; preview: McpPreviewResponse } | null>(null);
-  const [busy, setBusy] = useState<null | 'test' | 'save' | 'reach' | 'rekey'>(null);
+  const [busy, setBusy] = useState<null | 'test' | 'save' | 'reach' | 'rekey' | 'grant'>(null);
+  /** (studio#1544) A grant or revoke made on this saved sheet, shown until the page's next read of crew's list. */
+  const [grantShown, setGrantShown] = useState<{ from: unknown; on: Readonly<Record<string, boolean>> }>({ from: null, on: {} });
   /** A saved source whose token is set: the person opened "Replace token" (a missing token's field is always open). */
   const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -632,8 +641,38 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
     else box.current?.querySelector<HTMLInputElement>('[data-testid="pm-secret"]')?.focus();
   }, [replacing, system]);
 
-  const tools: ToolReview[] | null = shownServer !== null && !isNew ? toolReviewsOf((shownServer as { tools?: unknown }).tools, true)
+  const shownGrants = grantShown.from === servers ? grantShown.on : {};
+  const tools: ToolReview[] | null = shownServer !== null && !isNew ? toolReviewsOf((shownServer as { tools?: unknown }).tools, true)?.map((t) => (Object.hasOwn(shownGrants, t.name) && t.granted !== undefined ? { ...t, granted: shownGrants[t.name]! } : t)) ?? null
     : preview !== null ? toolReviewsOf((preview as { tools?: unknown }).tools, false) : [];
+
+  /**
+   * (studio#1544) Grant or revoke a saved source's write tool without removing and adding it again: the tool's own
+   * switch (`PATCH /mcp/tools/:subject`, the one the MCP tools page uses), against the schema this sheet showed. crew
+   * lets only a person turn a write on (403 `write_grant_human_only`) and audits the grant.
+   */
+  const setGrant = async (t: ToolReview, on: boolean): Promise<void> => {
+    const ref = t.grantRef;
+    const n = shownServer?.name;
+    if (ref === undefined || n === undefined || inFlight.current) return;
+    inFlight.current = true;
+    setBusy('grant');
+    setError(null);
+    try {
+      const tool = await mcpApi.setTool(ref.subject, { enabled: on, expectedSchemaHash: ref.schemaHash });
+      setSaved((cur) => (cur !== null && cur.name === n ? ({ ...cur, tools: cur.tools.map((x) => (x.name === tool.name ? tool : x)) } as McpServer) : cur));
+      setGrantShown((g) => ({ from: servers, on: { ...(g.from === servers ? g.on : {}), [t.name]: tool.enabled } }));
+      onReread?.();
+    } catch (e) {
+      const code = codeOf(e);
+      setError(code === 'write_grant_human_only' ? `Only a person signed in to studio can grant ${t.name}. Nothing changed.`
+        : code === 'schema_changed' ? `${t.name} changed on the server since this sheet read it. Nothing changed: close the sheet, open it again and review the tool.`
+          : `${on ? 'Granting' : 'Revoking'} ${t.name} failed: ${words(e)}`);
+      onReread?.();
+    } finally {
+      setBusy(null);
+      inFlight.current = false;
+    }
+  };
   /** (studio#1184, as studio#1182) The Agents switches come from the page's record, the same list read as
    *  `agentsUnverified`; the sheet's own record only when the page gives no list. A list that no longer holds the
    *  source shows no switches: the sheet's copy is not crew's. */
@@ -855,7 +894,16 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                                     <span className="wk-src-note">Grant it: the deliver gate may then ask you to use it (a comment, a move). Not granted, no action can use it.</span>
                                   </label>
                                 )}
-                                {t.verdict === 'asks' && !isNew && system !== 'ado' && <p className="wk-src-cap" data-testid="pm-tool-granted">{t.granted === true ? 'Granted at the save.' : t.granted === false ? 'Not granted: save the source again to grant it.' : ''}</p>}
+                                {t.verdict === 'asks' && !isNew && system !== 'ado' && t.granted !== undefined && (
+                                  <div className="wk-src-check-row" data-testid="pm-tool-granted" data-granted={t.granted ? 'yes' : 'no'}>
+                                    <p className="wk-src-cap">{t.granted ? 'Granted: the deliver gate may ask you to use it.' : 'Not granted: no action can use it.'}</p>
+                                    {t.grantRef !== undefined && (
+                                      <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid={t.granted ? 'pm-tool-revoke' : 'pm-tool-grant-saved'} disabled={busy !== null} onClick={() => void setGrant(t, !t.granted)}>
+                                        {busy === 'grant' ? 'Saving…' : t.granted ? 'Revoke' : 'Grant'}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                               </li>
                           ))}
                         </ul>
