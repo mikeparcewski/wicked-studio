@@ -927,7 +927,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                 {isNew && preview !== null && (
                   <ul className="wk-pm-lines" data-testid="pm-test-lines">
                     <li>Connected{serverInfoWords(preview)}: {tools?.length ?? 0} tool{tools?.length === 1 ? '' : 's'}, each listed with its review.</li>
-                    <li>Save it, and crew reads which {reachWords(system)} this token reaches.</li>
+                    <li>Save it, and crew reads which {reachWords(system)} {system === 'gitlab' ? 'glab’s sign-in' : 'this token'} reaches.</li>
                   </ul>
                 )}
                 {!isNew && reach === null && busy !== 'reach' && <p className="wk-src-note" data-testid="pm-test-note">Test connection reads which {system === 'jira' ? 'sites and projects' : reachWords(system)} {system === 'gitlab' ? 'glab’s sign-in' : 'the saved token'} reaches. It reads no issues.</p>}

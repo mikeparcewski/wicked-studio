@@ -12,6 +12,8 @@ import { SectionTitle } from './ui/index.js';
  * Asked only when the person presses Check access: each check is a few live calls to the forge.
  */
 const FORGE: Record<string, string> = { gitlab: 'GitLab', github: 'GitHub', azure_devops: 'Azure DevOps' };
+/** A command the person copies (as StartOnLoginSettings shows its own). */
+const CODE: React.CSSProperties = { background: 'var(--surface-rail)', color: 'var(--ink-high)', userSelect: 'all', overflowWrap: 'anywhere' };
 const CHECK: Record<string, string> = { read_issues: 'Read issues', read_repository: 'Read the repository', push_branch: 'Push a branch', open_change: 'Open a merge or pull request' };
 
 export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElement {
@@ -39,16 +41,18 @@ export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElem
   return (
     <section className="wk-card" data-testid="repo-forge-access">
       <SectionTitle>Connect and check access</SectionTitle>
-      <p className="wk-rp-state">crew uses the forge’s own sign-in on this computer (no token). Check access asks the forge what crew can do here: reads only, nothing is pushed or opened.</p>
-      <button type="button" className="wk-btn wk-btn--secondary" data-testid="repo-forge-check" disabled={busy} onClick={() => void check()}>
-        {busy ? 'Checking…' : answer === null ? 'Check access' : 'Check again'}
-      </button>
+      <p className="wk-field-note">crew uses the forge’s own sign-in on this computer (no token). Check access asks the forge what crew can do here: reads only, nothing is pushed or opened.</p>
+      <div className="flex flex-wrap items-center gap-2 mt-2">
+        <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="repo-forge-check" disabled={busy} onClick={() => void check()}>
+          {busy ? 'Checking…' : answer === null ? 'Check access' : 'Check again'}
+        </button>
+      </div>
       {error !== null && <p role="alert" className="wk-rp-state" data-tone="fail" data-testid="repo-forge-error">{error}</p>}
       {answer !== null && answer.provider === null && (
         <p className="wk-rp-state" data-testid="repo-forge-none">This repository’s remote is not on a forge crew delivers to, so there is nothing to sign in to.</p>
       )}
       {answer !== null && forge !== null && (
-        <div data-testid="repo-forge-answer" data-provider={answer.provider} data-status={status ?? 'none'}>
+        <div className="flex flex-col gap-2 mt-3 min-w-0" data-testid="repo-forge-answer" data-provider={answer.provider} data-status={status ?? 'none'}>
           <p className="wk-rp-state" data-testid="repo-forge-status">
             {status === 'configured' ? `Signed in to ${forge} (${answer.host})${answer.check?.account != null ? ` as ${answer.check.account}` : ''}.`
               : status === 'missing' ? `Not signed in to ${forge} (${answer.host}) on the computer crew runs on.`
@@ -56,11 +60,13 @@ export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElem
                   : `${forge}: ${answer.credentials?.message ?? 'no sign-in state.'}`}
           </p>
           {answer.signIn !== null && (
-            <div className="wk-rp-upkeep" data-testid="repo-forge-signin">
+            <div className="flex flex-col gap-1 min-w-0" data-testid="repo-forge-signin">
               <b>{status === 'configured' ? 'Sign in as someone else' : 'Sign in'}</b>
-              <code>{answer.signIn}</code>
-              <CopyButton command={answer.signIn} />
-              <p>Run it on the computer crew runs on: {forge} asks you in your browser. Then check again.</p>
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <code className="px-1 rounded min-w-0" style={CODE}>{answer.signIn}</code>
+                <CopyButton command={answer.signIn} />
+              </div>
+              <p className="wk-field-note">Run it on the computer crew runs on: {forge} asks you in your browser. Then check again.</p>
             </div>
           )}
           {answer.check !== null && (

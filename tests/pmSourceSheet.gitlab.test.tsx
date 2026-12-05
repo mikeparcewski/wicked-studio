@@ -58,6 +58,7 @@ describe('the GitLab sheet connects through glab’s sign-in, no token', () => {
     expect(screen.getByTestId('pm-test-run')).toBeEnabled();
     fireEvent.click(screen.getByTestId('pm-test-run'));
     await screen.findByTestId('pm-test-lines');
+    expect(screen.getByTestId('pm-test-lines')).toHaveTextContent('Save it, and crew reads which projects glab’s sign-in reaches.');
     expect(calls.find((c) => c.path === '/mcp/servers/preview')!.body).toEqual({
       name: 'gitlab', kind: 'mcp-stdio', command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.example.com'], auth: null, pm: { system: 'gitlab' },
     });
