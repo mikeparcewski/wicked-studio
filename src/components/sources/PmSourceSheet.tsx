@@ -40,7 +40,7 @@ import { useDialogFocus } from './useDialogFocus.js';
  * Save, which registers exactly what the test saw; then Test connection on the saved source, which shows the sites or
  * repositories the token reaches (a live read, no issue read); and the Agents switches.
  */
-export type PmSheetSystem = 'jira' | 'github' | 'ado';
+export type PmSheetSystem = 'jira' | 'github' | 'ado' | 'gitlab';
 export type PmSheetTarget = { mode: 'new'; system: PmSheetSystem } | { mode: 'saved'; server: McpServer };
 
 /** The server field's first value: the vendor's URL, or (Azure DevOps) the organization, which the person types. */
@@ -48,9 +48,10 @@ const SERVERS: Record<PmSheetSystem, string> = {
   jira: 'https://mcp.atlassian.com/v2/mcp',
   github: 'https://api.githubcopilot.com/mcp/',
   ado: '',
+  gitlab: 'gitlab.com',
 };
 /** The name a new sheet suggests. */
-const NAMES: Record<PmSheetSystem, string> = { jira: 'jira', github: 'github', ado: 'azure-devops' };
+const NAMES: Record<PmSheetSystem, string> = { jira: 'jira', github: 'github', ado: 'azure-devops', gitlab: 'gitlab' };
 
 /**
  * (wicked-crew#2011 A2) Azure DevOps: Microsoft's MCP server at the version crew's ado profile was built against, with
@@ -66,6 +67,25 @@ export function adoOrgOf(typed: string): string | null {
   const m = /^https:\/\/dev\.azure\.com\/([^/\s]+)\/?$/i.exec(t);
   const org = m !== null ? m[1]! : t;
   return ADO_ORG.test(org) ? org : null;
+}
+
+/**
+ * GitLab: crew's own GitLab server, which reads through glab's sign-in on the computer crew runs on (one GitLab
+ * connection, the one delivery uses; no token is typed or kept). crew answers the reserved command itself and reads the
+ * host from `--hostname` (the launch proof).
+ */
+const GITLAB_COMMAND = 'wicked-crew-gitlab';
+const GITLAB_HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** The GitLab host typed (a host name, or its https:// address), lower-case, or `null` when it is not one. */
+export function gitlabHostOf(typed: string): string | null {
+  const t = typed.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
+  return GITLAB_HOST.test(t) ? t : null;
+}
+
+/** A saved GitLab source's host, read from its start as crew reads it (gitlab-glab.ts `gitlabGlabHost`). */
+export function gitlabHostOfLaunch(command: unknown, args: unknown): string | null {
+  return command === GITLAB_COMMAND && Array.isArray(args) && args.length === 2 && args[0] === '--hostname' && typeof args[1] === 'string' && GITLAB_HOST.test(args[1]) ? args[1] : null;
 }
 
 /**
@@ -184,7 +204,7 @@ const GENERIC: ReadonlySet<string> = new Set(['discover', 'search', 'fetch', 'ex
  * "not part of trackers" whatever their kind (a Confluence write is not a tracker write the deliver gate offers).
  */
 export function toolGroupsOf(system: PmSheetSystem, reviews: readonly ToolReview[]): ToolGroup[] {
-  const where = system === 'jira' ? 'Jira projects' : system === 'ado' ? 'Azure DevOps projects' : 'repositories';
+  const where = system === 'jira' ? 'Jira projects' : system === 'ado' ? 'Azure DevOps projects' : system === 'gitlab' ? 'GitLab projects' : 'repositories';
   const groups: ToolGroup[] = [
     { key: 'agents', title: 'Helpers can use', reason: `Limited to the ${where} you link: crew names the ${scopeWords(system)}, and drops anything else from an answer.`, rows: true, tools: [] },
     // Azure DevOps: no card can ask for a write yet, so they are listed by name, with no "Asks you" row and no grant.
@@ -215,9 +235,9 @@ export function toolGroupsOf(system: PmSheetSystem, reviews: readonly ToolReview
 }
 
 /** What crew names in each call it limits: the argument a bound tool must carry. */
-const scopeWords = (system: PmSheetSystem): string => (system === 'jira' ? 'site and project' : system === 'ado' ? 'organization and project' : 'repository');
+const scopeWords = (system: PmSheetSystem): string => (system === 'jira' ? 'site and project' : system === 'ado' ? 'organization and project' : system === 'gitlab' ? 'project' : 'repository');
 /** What a sheet can reach on each system, in the Test lines. */
-const reachWords = (system: PmSheetSystem): string => (system === 'jira' ? 'sites' : system === 'ado' ? 'projects' : 'repositories');
+const reachWords = (system: PmSheetSystem): string => (system === 'jira' ? 'sites' : system === 'ado' || system === 'gitlab' ? 'projects' : 'repositories');
 /**
  * (wicked-crew#2011 A2) crew's ado profile names no signed-in account (the server has no "me" tool), so crew refuses
  * every comment or transition card on it (409 `pm_writes_unavailable`): a grant would promise a write nothing can ask for.
@@ -282,6 +302,9 @@ export function jiraBasic(email: string, token: string): string {
  */
 export function pmConfigBody(system: PmSheetSystem, name: string, url: string, hasSecret: boolean, ghLogin: string | null = null): McpServerConfigBody {
   const n = name.trim();
+  if (system === 'gitlab') {
+    return { name: n, kind: 'mcp-stdio', command: GITLAB_COMMAND, args: ['--hostname', gitlabHostOf(url) ?? url.trim()], auth: null, pm: { system } } as McpServerConfigBody;
+  }
   if (system === 'ado') {
     return {
       name: n,
@@ -347,6 +370,10 @@ export function reachLines(system: PmSystem, r: Reach): string[] {
     ];
   }
   const n = r.tenants.reduce((a, t) => a + t.count, 0);
+  if (system === 'gitlab') {
+    if (n === 0) return ['glab’s sign-in reaches no GitLab project.'];
+    return [`glab’s sign-in reaches ${least}${n} project${n === 1 ? '' : 's'}${r.tenants.length === 1 ? ` on ${r.tenants[0]!.label}` : ''}.`];
+  }
   if (system === 'ado') {
     // One organization per source (crew starts the server for it); a reach naming more is said whole.
     if (n === 0) return ['This token reaches no Azure DevOps project.'];
@@ -413,10 +440,10 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   // update it).
   const shownServer = followed ?? saved;
   const savedSystem = (shownServer as { pm?: { system?: string } } | null)?.pm?.system;
-  const system: PmSheetSystem = target.mode === 'new' ? target.system : savedSystem === 'jira' ? 'jira' : savedSystem === 'ado' ? 'ado' : 'github';
+  const system: PmSheetSystem = target.mode === 'new' ? target.system : savedSystem === 'jira' ? 'jira' : savedSystem === 'ado' ? 'ado' : savedSystem === 'gitlab' ? 'gitlab' : 'github';
   const [name, setName] = useState(target.mode === 'saved' ? target.server.name : NAMES[system]);
   // Azure DevOps keeps no URL: the field shows the organization crew starts the server for.
-  const [url, setUrl] = useState(target.mode === 'saved' ? (system === 'ado' ? adoOrgOfLaunch(target.server.command, target.server.args) ?? '' : target.server.url ?? '') : SERVERS[system]);
+  const [url, setUrl] = useState(target.mode === 'saved' ? (system === 'ado' ? adoOrgOfLaunch(target.server.command, target.server.args) ?? '' : system === 'gitlab' ? gitlabHostOfLaunch(target.server.command, target.server.args) ?? '' : target.server.url ?? '') : SERVERS[system]);
   const [email, setEmail] = useState('');
   const secret = useRef<SecretHandle | null>(null);
   const [hasSecret, setHasSecret] = useState(false);
@@ -475,6 +502,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   const blocker = !isNew ? null
     : !NAME_RE.test(name.trim()) ? 'Name: 1-63 of a-z 0-9 _ -, starting with a letter or digit'
       : name.trim() === 'crew' ? '"crew" is the built-in source; choose another name'
+        : system === 'gitlab' ? (gitlabHostOf(url) === null ? 'GitLab host: gitlab.com, or your GitLab’s host name' : null)
         : system === 'ado' ? (adoOrgOf(url) === null ? 'Organization: the name in https://dev.azure.com/<organization>' : tokenBlocker)
           : !/^https:\/\/\S+$/.test(url.trim()) ? 'Server is an https URL'
             : system === 'jira' && !/^\S+@\S+$/.test(email.trim()) ? 'Account email is needed'
@@ -488,16 +516,17 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     setBusy('test');
     setError(null);
     setHeld(null);
-    // The GitHub CLI option sends no token: only the ref naming the login.
-    const token = ghLogin !== null ? '' : secret.current?.read() ?? '';
-    if (ghLogin === null) {
+    // The GitHub CLI option sends no token: only the ref naming the login. GitLab has none: glab's sign-in.
+    const noToken = ghLogin !== null || system === 'gitlab';
+    const token = noToken ? '' : secret.current?.read() ?? '';
+    if (!noToken) {
       // Sent once: the field lets go of the token as it goes (a retest needs it typed again; Save uses this preview).
       secret.current?.clear();
       setHasSecret(false);
       setTokenSent(true);
     }
     try {
-      const p = await sourcesApi.preview(pmConfigBody(system, name, url, true, ghLogin), ghLogin !== null ? null : system === 'jira' ? jiraBasic(email.trim(), token) : token);
+      const p = await sourcesApi.preview(pmConfigBody(system, name, url, true, ghLogin), noToken ? null : system === 'jira' ? jiraBasic(email.trim(), token) : token);
       if (mine !== seq.current) return;
       // Held only when it is crew's whole preview: a hash to save, and every tool readable.
       if (!previewReadable(p)) { setError('crew answered the test in a form this studio can’t read, so nothing can be saved from it: update studio or crew.'); return; }
@@ -782,6 +811,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                   ? 'crew talks to Jira through Atlassian’s own MCP server. Helpers read issues only from the Jira projects you link to a project or a repository.'
                   : system === 'ado'
                     ? 'crew talks to Azure DevOps through Microsoft’s own MCP server, which it starts where it runs for your organization. Helpers read work items only from the Azure DevOps projects you link to a project or a repository.'
+                  : system === 'gitlab'
+                    ? 'crew reads GitLab issues through glab’s sign-in where it runs: the same GitLab connection delivery uses. Helpers read issues only from the GitLab projects you link to a project or a repository.'
                   : 'crew talks to GitHub through GitHub’s own MCP server. Helpers read issues only from the repositories you link as trackers.'}
               </p>
               <div className="wk-src-pair wk-pm-pair">
@@ -789,12 +820,16 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                   <input data-testid="pm-name" className="wk-field wk-src-input" spellCheck={false} disabled={!isNew || frozen} value={name} onChange={(e) => { setName(e.target.value); setError(null); }} />
                   {replaces && <span className="wk-src-note wk-src-tone-warn" data-testid="pm-replaces">A source named {name.trim()} exists: saving replaces it.</span>}
                 </label>
-                <label className="wk-src-field"><span className="wk-src-label" data-testid="pm-url-label">{system === 'ado' ? 'Organization' : 'Server'}</span>
+                <label className="wk-src-field"><span className="wk-src-label" data-testid="pm-url-label">{system === 'ado' ? 'Organization' : system === 'gitlab' ? 'GitLab host' : 'Server'}</span>
                   <input data-testid="pm-url" className="wk-field wk-src-input wk-src-mono" spellCheck={false} disabled={!isNew || frozen} value={url} placeholder={system === 'ado' ? 'your-organization' : undefined} onChange={(e) => { setUrl(e.target.value); setError(null); }} />
                   {system === 'ado' && isNew && <span className="wk-src-note" data-testid="pm-ado-org-note">crew starts {ADO_PACKAGE} for it with npx: the first test may take a minute while npx fetches it.</span>}
                 </label>
               </div>
-              {system === 'jira' ? (
+              {system === 'gitlab' ? (
+                <div className="wk-pm-guide" data-tone="ok" data-testid="pm-gitlab-signin">
+                  <b>Sign in with glab, no token.</b> On the computer crew runs on, run <code>{`glab auth login --hostname ${gitlabHostOf(url) ?? '<host>'} --web --setup-git-credential-helper`}</code> once: GitLab asks you in your browser. Test connection says whether glab is signed in.
+                </div>
+              ) : system === 'jira' ? (
                 // New: email and token side by side. Saved: the token under its state, with the email above it while it is
                 // typed again (one wrapper either way, so the field keeps its place and its focus handling).
                 <div className={isNew ? 'wk-src-pair' : 'wk-src-stack'}>
@@ -856,7 +891,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                 </div>
               )}
               {canRekey && <span role="status" className="wk-src-note wk-src-tone-ok" data-testid="pm-rekey-status">{rekeyStatus}</span>}
-              {system === 'ado' ? (
+              {system === 'gitlab' ? null : system === 'ado' ? (
                 <div className="wk-pm-guide" data-tone="ok" data-testid="pm-token-advice">
                   <b>Use a personal access token for this organization only</b>, with Work Items: Read and Project and Team: Read, and a short expiry. crew still limits every call to the projects you link. It offers no comment or move on Azure DevOps yet, so the token needs no write scope.
                 </div>
@@ -888,14 +923,14 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                   {!isNew && reach?.ok === false && <span className="wk-tag wk-tag--fail" data-testid="pm-test-fail">Test failed</span>}
                   <span className="wk-src-cap">reads no issues</span>
                 </div>
-                {isNew && preview === null && busy !== 'test' && <p className="wk-src-note">{blocker ?? `Test connects to the server with ${ghLogin !== null ? 'the GitHub CLI login' : 'your token'} and lists its tools. It reads no issues.`}</p>}
+                {isNew && preview === null && busy !== 'test' && <p className="wk-src-note">{blocker ?? `Test connects to the server with ${system === 'gitlab' ? 'glab’s sign-in' : ghLogin !== null ? 'the GitHub CLI login' : 'your token'} and lists its tools. It reads no issues.`}</p>}
                 {isNew && preview !== null && (
                   <ul className="wk-pm-lines" data-testid="pm-test-lines">
                     <li>Connected{serverInfoWords(preview)}: {tools?.length ?? 0} tool{tools?.length === 1 ? '' : 's'}, each listed with its review.</li>
                     <li>Save it, and crew reads which {reachWords(system)} this token reaches.</li>
                   </ul>
                 )}
-                {!isNew && reach === null && busy !== 'reach' && <p className="wk-src-note" data-testid="pm-test-note">Test connection reads which {system === 'jira' ? 'sites and projects' : reachWords(system)} the saved token reaches. It reads no issues.</p>}
+                {!isNew && reach === null && busy !== 'reach' && <p className="wk-src-note" data-testid="pm-test-note">Test connection reads which {system === 'jira' ? 'sites and projects' : reachWords(system)} {system === 'gitlab' ? 'glab’s sign-in' : 'the saved token'} reaches. It reads no issues.</p>}
                 {!isNew && reach?.ok === true && <ul className="wk-pm-lines" data-testid="pm-test-reach-lines">{reachLines(system, reach.r).map((l) => <li key={l}>{l}</li>)}</ul>}
                 {!isNew && reach?.ok === false && (
                   <div data-testid="pm-test-reach-error">
@@ -1001,7 +1036,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
         </div>
         <footer className="wk-src-sheet-foot">
           {error !== null ? <p role="alert" className="wk-src-note wk-src-tone-fail wk-src-foot-msg" data-testid="pm-sheet-error">{error}</p>
-            : <span className="wk-src-cap wk-src-foot-msg" data-testid="pm-sheet-foot">{isNew ? (preview !== null ? (ghLogin !== null ? 'Saving keeps no token: crew reads the login from the GitHub CLI.' : 'Saving keeps the token in your keychain.') : blocker ?? 'Test it first: Save registers exactly what the test saw.') : 'Saved. Link its trackers on a project or a repository.'}</span>}
+            : <span className="wk-src-cap wk-src-foot-msg" data-testid="pm-sheet-foot">{isNew ? (preview !== null ? (system === 'gitlab' ? 'Saving keeps no token: crew uses glab’s sign-in.' : ghLogin !== null ? 'Saving keeps no token: crew reads the login from the GitHub CLI.' : 'Saving keeps the token in your keychain.') : blocker ?? 'Test it first: Save registers exactly what the test saw.') : 'Saved. Link its trackers on a project or a repository.'}</span>}
           {isNew ? (
             <>
               <button type="button" className="wk-btn wk-btn--secondary" data-testid="pm-cancel" onClick={onClose}>Cancel</button>
