@@ -15,6 +15,10 @@ const FORGE: Record<string, string> = { gitlab: 'GitLab', github: 'GitHub', azur
 /** A command the person copies (as StartOnLoginSettings shows its own). */
 const CODE: React.CSSProperties = { background: 'var(--surface-rail)', color: 'var(--ink-high)', userSelect: 'all', overflowWrap: 'anywhere' };
 const CHECK: Record<string, string> = { read_issues: 'Read issues', read_repository: 'Read the repository', push_branch: 'Push a branch', open_change: 'Open a merge or pull request' };
+/** A credential crew reads from the daemon's environment: a browser sign-in would not change it, so none is offered. */
+const ENV_SOURCE: ReadonlySet<string> = new Set(['gh_token', 'pat', 'service_principal']);
+/** Fails safe: only a boolean is OK or No; anything else reads as not checked. */
+const okOf = (ok: unknown): 'yes' | 'no' | 'unknown' => (ok === true ? 'yes' : ok === false ? 'no' : 'unknown');
 
 export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElement {
   const [answer, setAnswer] = useState<RepoAccessCheckResponse | null>(null);
@@ -23,6 +27,8 @@ export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElem
   const seq = useRef(0);
 
   const check = async (): Promise<void> => {
+    // aria-disabled, not disabled, while busy: the focused button keeps focus (a disabled one drops it to the page).
+    if (busy) return;
     const mine = ++seq.current;
     setBusy(true);
     setError(null);
@@ -30,7 +36,8 @@ export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElem
       const a = await apiFetch<RepoAccessCheckResponse>(`/repos/${encodeURIComponent(repoId)}/access-check`);
       if (mine === seq.current) setAnswer(a);
     } catch (e) {
-      if (mine === seq.current) setError(`crew could not run the check: ${e instanceof Error ? e.message : String(e)}`);
+      // An earlier answer is not this check's: it goes, so old OK rows never stand beside the failure.
+      if (mine === seq.current) { setAnswer(null); setError(`crew could not run the check: ${e instanceof Error ? e.message : String(e)}`); }
     } finally {
       if (mine === seq.current) setBusy(false);
     }
@@ -38,15 +45,25 @@ export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElem
 
   const forge = answer?.provider != null ? FORGE[answer.provider] ?? answer.provider : null;
   const status = answer?.credentials?.status;
+  const where = answer?.host != null ? ` (${answer.host})` : '';
+  const message = answer?.credentials?.message || null;
+  const envCredential = ENV_SOURCE.has(answer?.credentials?.source ?? '');
+  const rows = answer?.check?.rows ?? [];
+  // One short sentence for a screen reader when a check lands; the rows stay a list.
+  const announced = error !== null || answer === null ? ''
+    : forge === null ? 'Checked: this repository is not on a forge.'
+      : status === 'configured' ? `Checked: signed in to ${forge}${rows.length > 0 ? `; ${rows.filter((r) => r.ok === true).length} of ${rows.length} OK` : ''}.`
+        : status === 'missing' ? `Checked: not signed in to ${forge}.` : `Checked: ${forge} did not answer.`;
   return (
-    <section className="wk-card" data-testid="repo-forge-access">
+    <section className="wk-card" data-testid="repo-forge-access" aria-label="Connect and check access">
       <SectionTitle>Connect and check access</SectionTitle>
       <p className="wk-field-note">crew uses the forge’s own sign-in on this computer (no token). Check access asks the forge what crew can do here: reads only, nothing is pushed or opened.</p>
       <div className="flex flex-wrap items-center gap-2 mt-2">
-        <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="repo-forge-check" disabled={busy} onClick={() => void check()}>
+        <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="repo-forge-check" aria-disabled={busy} onClick={() => void check()}>
           {busy ? 'Checking…' : answer === null ? 'Check access' : 'Check again'}
         </button>
       </div>
+      <p role="status" className="sr-only">{announced}</p>
       {error !== null && <p role="alert" className="wk-rp-state" data-tone="fail" data-testid="repo-forge-error">{error}</p>}
       {answer !== null && answer.provider === null && (
         <p className="wk-rp-state" data-testid="repo-forge-none">This repository’s remote is not on a forge crew delivers to, so there is nothing to sign in to.</p>
@@ -54,12 +71,13 @@ export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElem
       {answer !== null && forge !== null && (
         <div className="flex flex-col gap-2 mt-3 min-w-0" data-testid="repo-forge-answer" data-provider={answer.provider} data-status={status ?? 'none'}>
           <p className="wk-rp-state" data-testid="repo-forge-status">
-            {status === 'configured' ? `Signed in to ${forge} (${answer.host})${answer.check?.account != null ? ` as ${answer.check.account}` : ''}.`
-              : status === 'missing' ? `Not signed in to ${forge} (${answer.host}) on the computer crew runs on.`
+            {status === 'configured' ? (envCredential && message !== null ? message : `Signed in to ${forge}${where}${answer.check?.account != null ? ` as ${answer.check.account}` : ''}.`)
+              : status === 'missing' ? `Not signed in to ${forge}${where} on the computer crew runs on.`
                 : status === 'unknown' ? `${forge} did not answer in time; check again.`
-                  : `${forge}: ${answer.credentials?.message ?? 'no sign-in state.'}`}
+                  : `${forge}: ${message ?? 'no sign-in state.'}`}
           </p>
-          {answer.signIn !== null && (
+          {status === 'missing' && answer.signIn === null && message !== null && <p className="wk-field-note" data-testid="repo-forge-message">{message}</p>}
+          {answer.signIn !== null && !envCredential && (
             <div className="flex flex-col gap-1 min-w-0" data-testid="repo-forge-signin">
               <b>{status === 'configured' ? 'Sign in as someone else' : 'Sign in'}</b>
               <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -72,7 +90,7 @@ export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElem
           {answer.check !== null && (
             <ul className="wk-pm-lines" data-testid="repo-forge-rows" aria-label={`What crew can do on ${answer.check.target}`}>
               {answer.check.rows.map((r) => (
-                <li key={r.check} data-testid="repo-forge-row" data-check={r.check} data-ok={r.ok === null ? 'unknown' : r.ok ? 'yes' : 'no'}>
+                <li key={r.check} data-testid="repo-forge-row" data-check={r.check} data-ok={okOf(r.ok)}>
                   <b>{CHECK[r.check] ?? r.check}:</b> {r.ok === true ? 'OK. ' : r.ok === false ? 'No. ' : ''}{r.words}
                 </li>
               ))}

@@ -92,4 +92,59 @@ describe('a repository connects its forge by sign-in, then checks access live', 
     fireEvent.click(screen.getByTestId('repo-forge-check'));
     expect(await screen.findByTestId('repo-forge-error')).toHaveTextContent('crew could not run the check: a forge access check reads');
   });
+  it('xreview: a failed Check again takes the earlier answer away, so old OK rows never stand beside the failure', async () => {
+    apiFetch.mockResolvedValueOnce(glOwner);
+    render(<RepoForgeAccess repoId="r-gl" />);
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-rows');
+    apiFetch.mockRejectedValueOnce(new Error('network down'));
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-error');
+    expect(screen.queryByTestId('repo-forge-answer')).toBeNull();
+    expect(screen.queryByTestId('repo-forge-rows')).toBeNull();
+  });
+
+  it('xreview: a token in the daemon environment says so in crew’s words, and offers no browser sign-in that would not change it', async () => {
+    apiFetch.mockResolvedValue({ ...ghMixed, credentials: { provider: 'github', status: 'configured', source: 'gh_token', missing: [], message: 'GitHub credentials: GH_TOKEN in the daemon environment.' } });
+    render(<RepoForgeAccess repoId="r-gh" />);
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-rows');
+    expect(screen.getByTestId('repo-forge-status')).toHaveTextContent('GitHub credentials: GH_TOKEN in the daemon environment.');
+    expect(screen.queryByTestId('repo-forge-signin')).toBeNull();
+  });
+
+  it('xreview: Azure DevOps with no credential shows crew’s instructions, and a missing host is never printed as (null)', async () => {
+    const message = "Azure DevOps credentials not configured: set CREW_ADO_TENANT_ID, CREW_ADO_CLIENT_ID, CREW_ADO_CLIENT_SECRET (a service principal) or AZURE_DEVOPS_EXT_PAT in the daemon's environment and restart it.";
+    apiFetch.mockResolvedValue({ repo: 'r-ado', provider: 'azure_devops', host: null, credentials: { provider: 'azure_devops', status: 'missing', source: null, missing: ['AZURE_DEVOPS_EXT_PAT'], message }, signIn: null, check: null });
+    render(<RepoForgeAccess repoId="r-ado" />);
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-answer');
+    expect(screen.getByTestId('repo-forge-status')).toHaveTextContent('Not signed in to Azure DevOps on the computer crew runs on.');
+    expect(screen.getByTestId('repo-forge-access')).toHaveTextContent(message);
+    expect(screen.getByTestId('repo-forge-access').textContent).not.toContain('(null)');
+  });
+
+  it('xreview a11y: the card is a named region, the button keeps focus while checking, and the result is announced', async () => {
+    let settle: (v: RepoAccessCheckResponse) => void = () => undefined;
+    apiFetch.mockImplementationOnce(() => new Promise((r) => { settle = r; }));
+    render(<RepoForgeAccess repoId="r-gl" />);
+    expect(screen.getByRole('region', { name: 'Connect and check access' })).toBeInTheDocument();
+    const button = screen.getByTestId('repo-forge-check');
+    fireEvent.click(button);
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(button);
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    settle(glOwner);
+    await screen.findByTestId('repo-forge-rows');
+    expect(screen.getByRole('status')).toHaveTextContent('Checked: signed in to GitLab; 4 of 4 OK.');
+  });
+
+  it('xreview: a row whose answer is missing reads as not checked in its data too', async () => {
+    apiFetch.mockResolvedValue({ ...glOwner, check: { ...glOwner.check!, rows: [{ check: 'read_issues', words: 'Not checked' } as never] } });
+    render(<RepoForgeAccess repoId="r-gl" />);
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-rows');
+    expect(screen.getByTestId('repo-forge-row')).toHaveAttribute('data-ok', 'unknown');
+  });
 });

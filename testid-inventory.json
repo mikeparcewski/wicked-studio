@@ -18481,6 +18481,12 @@
       ]
     },
     {
+      "testId": "repo-forge-message",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
+      ]
+    },
+    {
       "testId": "repo-forge-none",
       "files": [
         "src/components/RepoForgeAccess.tsx"

@@ -80,12 +80,12 @@ const GITLAB_HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,
 /** The GitLab host typed (a host name, or its https:// address), lower-case, or `null` when it is not one. */
 export function gitlabHostOf(typed: string): string | null {
   const t = typed.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
-  return GITLAB_HOST.test(t) ? t : null;
+  return t.length <= 253 && GITLAB_HOST.test(t) ? t : null;
 }
 
 /** A saved GitLab source's host, read from its start as crew reads it (gitlab-glab.ts `gitlabGlabHost`). */
 export function gitlabHostOfLaunch(command: unknown, args: unknown): string | null {
-  return command === GITLAB_COMMAND && Array.isArray(args) && args.length === 2 && args[0] === '--hostname' && typeof args[1] === 'string' && GITLAB_HOST.test(args[1]) ? args[1] : null;
+  return command === GITLAB_COMMAND && Array.isArray(args) && args.length === 2 && args[0] === '--hostname' && typeof args[1] === 'string' && args[1].length <= 253 && GITLAB_HOST.test(args[1]) ? args[1] : null;
 }
 
 /**
@@ -245,8 +245,9 @@ const reachWords = (system: PmSheetSystem): string => (system === 'jira' ? 'site
 const NO_ADO_WRITES = 'crew offers no comment or move on Azure DevOps yet, so neither a helper nor a delivery card uses these.';
 
 /** What the sheet may say about the saved source when its test failed: no more than crew's answer supports. */
-export function savedWords(crew: { code: string | null; cause: string | null } | null, refKind: 'own' | 'env' | 'other' | 'gh' | 'none' = 'own'): string {
+export function savedWords(crew: { code: string | null; cause: string | null } | null, refKind: 'own' | 'env' | 'other' | 'gh' | 'glab' | 'none' = 'own'): string {
   if (crew?.code === 'source_not_found') return 'crew no longer has this source: it was removed since this page was read.';
+  if (refKind === 'glab') return 'The source is saved. This test failed: crew reads GitLab through glab’s sign-in, so check that glab is signed in where crew runs; nothing else changed.';
   if (refKind === 'gh') return 'The source is saved. This test failed: crew reads its login from the GitHub CLI, so check that gh is signed in where crew runs; nothing else changed.';
   if (crew?.cause === 'secret_missing') {
     return refKind === 'env' || refKind === 'other' ? `The source is saved, but crew can’t read its token. ${elsewhereWords(refKind, 'token')}`
@@ -442,7 +443,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   const savedSystem = (shownServer as { pm?: { system?: string } } | null)?.pm?.system;
   const system: PmSheetSystem = target.mode === 'new' ? target.system : savedSystem === 'jira' ? 'jira' : savedSystem === 'ado' ? 'ado' : savedSystem === 'gitlab' ? 'gitlab' : 'github';
   const [name, setName] = useState(target.mode === 'saved' ? target.server.name : NAMES[system]);
-  // Azure DevOps keeps no URL: the field shows the organization crew starts the server for.
+  // Azure DevOps and GitLab keep no URL: the field shows the organization crew starts the server for, or the GitLab
+  // host from its `--hostname`.
   const [url, setUrl] = useState(target.mode === 'saved' ? (system === 'ado' ? adoOrgOfLaunch(target.server.command, target.server.args) ?? '' : system === 'gitlab' ? gitlabHostOfLaunch(target.server.command, target.server.args) ?? '' : target.server.url ?? '') : SERVERS[system]);
   const [email, setEmail] = useState('');
   const secret = useRef<SecretHandle | null>(null);
@@ -934,7 +936,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                 {!isNew && reach?.ok === true && <ul className="wk-pm-lines" data-testid="pm-test-reach-lines">{reachLines(system, reach.r).map((l) => <li key={l}>{l}</li>)}</ul>}
                 {!isNew && reach?.ok === false && (
                   <div data-testid="pm-test-reach-error">
-                    <p className="wk-src-note" data-testid="pm-test-saved">{savedWords(reach.crew ?? null, refKind)}</p>
+                    <p className="wk-src-note" data-testid="pm-test-saved">{savedWords(reach.crew ?? null, system === 'gitlab' ? 'glab' : refKind)}</p>
                     {reach.crew != null ? (
                       <p className="wk-src-note wk-src-tone-fail" data-testid="pm-test-crew-said">
                         crew said: “{reach.crew.said}”{codeWords(reach.crew) !== null && <> <code data-testid="pm-test-crew-code">{codeWords(reach.crew)}</code></>}

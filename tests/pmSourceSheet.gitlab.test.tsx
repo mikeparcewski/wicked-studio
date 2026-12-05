@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 const apiFetch = vi.fn();
 vi.mock('../src/api/client.js', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
 
-import { gitlabHostOf, gitlabHostOfLaunch, PmSourceSheet, pmConfigBody, reachLines, reachOf } from '../src/components/sources/PmSourceSheet.js';
+import { gitlabHostOf, gitlabHostOfLaunch, PmSourceSheet, pmConfigBody, reachLines, reachOf, savedWords } from '../src/components/sources/PmSourceSheet.js';
 import { useCapabilities } from '../src/store/capabilities.js';
 import { pgServer } from './sourcesFixtures.js';
 
@@ -39,6 +39,7 @@ beforeEach(() => {
     calls.push({ path, method, body });
     if (path === '/mcp/servers/preview') return Promise.resolve({ previewHash: 'ph-gl', expiresAt: '2026-12-05T20:00:00Z', server: { ...body, url: null }, serverInfo: { name: 'wicked-crew-gitlab', version: '1' }, tools: glTools, diff: null });
     if (path === '/projects?status=active') return Promise.resolve({ projects: [] });
+    if (path === '/mcp/servers' && method === 'POST') return Promise.resolve({ ...pgServer({ name: 'gitlab' }), kind: 'mcp-stdio', sql: undefined, url: null, command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.example.com'], auth: null, pm: { system: 'gitlab' }, authState: 'none', tools: [], agents: { see: true, query: false, projects: [], everyProject: false }, trackers: [] });
     return Promise.reject(new Error(`unexpected ${method} ${path}`));
   });
 });
@@ -63,6 +64,19 @@ describe('the GitLab sheet connects through glab’s sign-in, no token', () => {
       name: 'gitlab', kind: 'mcp-stdio', command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.example.com'], auth: null, pm: { system: 'gitlab' },
     });
     expect(screen.getByTestId('pm-sheet-foot')).toHaveTextContent('Saving keeps no token: crew uses glab’s sign-in.');
+    // xreview: Save registers exactly what the test saw, by its hash: nothing else, no secret.
+    fireEvent.click(screen.getByTestId('pm-save'));
+    await vi.waitFor(() => expect(calls.some((c) => c.path === '/mcp/servers' && c.method === 'POST')).toBe(true));
+    const saved = calls.find((c) => c.path === '/mcp/servers' && c.method === 'POST')!.body as Record<string, unknown>;
+    expect(saved['previewHash']).toBe('ph-gl');
+    expect(Object.keys(saved).filter((k) => k !== 'previewHash' && k !== 'enabledWrites')).toEqual([]);
+  });
+
+  it('xreview: a saved GitLab source’s failed test speaks of glab’s sign-in, never a token; a host past 253 characters is not one', () => {
+    expect(savedWords(null, 'glab')).toBe('The source is saved. This test failed: crew reads GitLab through glab’s sign-in, so check that glab is signed in where crew runs; nothing else changed.');
+    expect(gitlabHostOf(`${'a'.repeat(60)}.`.repeat(4) + 'com')).toBe(`${'a'.repeat(60)}.`.repeat(4) + 'com');
+    expect(gitlabHostOf(`${'a'.repeat(60)}.`.repeat(5) + 'com')).toBeNull();
+    expect(gitlabHostOfLaunch('wicked-crew-gitlab', ['--hostname', `${'a'.repeat(60)}.`.repeat(5) + 'com'])).toBeNull();
   });
 
   it('a host that is not one blocks Test; a saved source reads its host from the start arguments', () => {
