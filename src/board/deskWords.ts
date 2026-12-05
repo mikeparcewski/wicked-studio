@@ -267,14 +267,29 @@ export function plainDeliverSentence(card: string | null | undefined, repo: stri
   const whose = repo !== null && repo !== '' ? `${repo}’s origin` : 'the repository’s origin';
   const pr = /onto pull request #(\d+)/.exec(c)?.[1];
   if (pr !== undefined) return `Adds your changes to pull request #${pr}.`;
+  // studio#1543: crew's GitLab revision card (`onto merge request !N of <project> on <host>`).
+  const mr = /onto merge request !(\d+)/.exec(c)?.[1];
+  if (mr !== undefined) return `Adds your changes to merge request !${mr}.`;
   if (/has no `?origin`? remote/.test(c)) {
     return `${repo !== null && repo !== '' ? repo : 'This repository'} has no origin to push to, so nothing would be delivered. Add the remote first.`;
+  }
+  // studio#1543: crew's cards that refuse before anything is staged (an origin naming no project or repository on its
+  // forge host, or a host whose forge status the daemon cannot tell): nothing goes out.
+  if (/deliver phase refuses before staging anything/.test(c)) {
+    return `Nothing would be delivered: the delivery refuses ${whose} as it is set up. Show technical details to see what to fix.`;
   }
   const gh = /^Pushes .+? to ([\w.-]+\/[\w.-]+) on GitHub and opens a pull request there/.exec(c)?.[1];
   // crew#1839: an Azure DevOps origin (crew's `org/project/repo on Azure DevOps …` card; its names may hold spaces).
   const ado = /^Pushes .+? to ([^/\n]+\/[^/\n]+\/[^/\n]+?) on Azure DevOps and opens a pull request there/.exec(c)?.[1];
   if (ado !== undefined) return `Pushes your changes as a new branch to ${ado} on Azure DevOps and opens a pull request there. Merging stays yours.`;
   if (gh !== undefined) return `Pushes your changes as a new branch to ${gh} on GitHub and opens a pull request there. Merging stays yours.`;
+  // studio#1543: crew's host-named forge cards: a GitLab project (gitlab.com, or a self-managed host declared in
+  // forgeHosts) gets a merge request, a declared GitHub host a pull request.
+  const forge = /^Pushes .+? to ([\w.-]+(?:\/[\w.-]+)+) on ([\w.-]+)(?: \(declared a Git(?:Hub|Lab) host in forgeHosts\))? and opens a (pull|merge) request there/.exec(c);
+  if (forge !== null) {
+    const [, path, host, kind] = forge;
+    return `Pushes your changes as a new branch to ${path} on ${host === 'gitlab.com' ? 'GitLab' : host} and opens a ${kind} request there. Merging stays yours.`;
+  }
   if (/\) — a local path, so no pull request/.test(c)) {
     return `Pushes your changes as a new branch to ${whose} on this machine. There is no pull request: the branch is the delivery.`;
   }
@@ -285,7 +300,8 @@ export function plainDeliverSentence(card: string | null | undefined, repo: stri
   if (/^Pushes .+? to origin and opens a pull request/.test(c)) {
     return `Pushes your changes as a new branch to ${whose} and opens a pull request. Merging stays yours.`;
   }
-  return `Pushes your changes as a new branch to ${whose}; a pull request opens only if that origin is on GitHub or Azure DevOps.`;
+  // studio#1543: no closed list of hosts — crew's set of forges grows (GitLab, declared hosts).
+  return `Pushes your changes as a new branch to ${whose}. Whether a pull or merge request opens depends on where that origin is hosted.`;
 }
 
 /** A run's repository name as the registry knows it (`repo_ref`), when it is a plain name. */

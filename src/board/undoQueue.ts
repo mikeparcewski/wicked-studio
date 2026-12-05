@@ -573,7 +573,8 @@ export function deliverPreview(t: DeliverTarget): string {
   // `repo` (a registry label) names whose origin, not where a PR opens (R3; Copilot on studio#400).
   const branch = t.branch !== null && t.branch !== '' ? `branch ${t.branch}` : 'the run branch';
   const to = t.repo !== null && t.repo !== '' ? ` to the origin of ${t.repo}` : '';
-  return `Pushes ${branch}${to}, under the daemon's GitHub sign-in; a pull request opens only if that origin is a GitHub repository.`;
+  // studio#1543: no host or sign-in is named — a GitLab origin opens a merge request with glab's sign-in, not gh's.
+  return `Pushes ${branch}${to}. Whether a pull or merge request opens depends on where that origin is hosted.`;
 }
 
 /**
