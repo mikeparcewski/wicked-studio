@@ -5,6 +5,7 @@ const apiFetch = vi.fn();
 vi.mock('../src/api/client.js', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
 
 import { gitlabHostOf, gitlabHostOfLaunch, PmSourceSheet, pmConfigBody, reachLines, reachOf, savedWords } from '../src/components/sources/PmSourceSheet.js';
+import { ApiError } from '../src/api/errors.js';
 import { useCapabilities } from '../src/store/capabilities.js';
 import { pgServer } from './sourcesFixtures.js';
 
@@ -97,6 +98,20 @@ describe('the GitLab sheet connects through glab’s sign-in, no token', () => {
     expect(screen.getByTestId('pm-sheet')).toHaveAttribute('data-system', 'gitlab');
     expect(screen.getByTestId('pm-url')).toHaveValue('gitlab.com');
     expect(screen.getByTestId('pm-test-note')).toHaveTextContent('Test connection reads which projects glab’s sign-in reaches.');
+  });
+
+  it('xreview r2: a saved GitLab source whose Test fails says to check glab’s sign-in, on the sheet itself', async () => {
+    const saved = { ...pgServer({ name: 'gitlab' }), kind: 'mcp-stdio', sql: undefined, url: null, command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.com'], auth: null, pm: { system: 'gitlab' }, authState: 'none', tools: [], agents: { see: true, query: false, projects: [], everyProject: false }, trackers: [] };
+    const said = 'gitlab (list_projects) answered an error (HTTP 401): 401 Unauthorized';
+    apiFetch.mockImplementation((path: string) => {
+      if (path === '/sources/gitlab/trackers') return Promise.reject(new ApiError(503, said, { error: said, code: 'source_unavailable', cause: 'vendor_error' }));
+      if (path === '/projects?status=active') return Promise.resolve({ projects: [] });
+      if (path === '/sources/gitlab/agent-queries') return Promise.resolve({ name: 'gitlab', known: true, queries: [] });
+      return Promise.reject(new Error(`unexpected ${path}`));
+    });
+    render(<PmSourceSheet target={{ mode: 'saved', server: saved as never }} existing={['gitlab']} onSaved={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('pm-test-reach'));
+    expect(await screen.findByTestId('pm-test-saved')).toHaveTextContent('crew reads GitLab through glab’s sign-in, so check that glab is signed in where crew runs');
   });
 
   it('reach lines say what glab’s sign-in reaches', () => {

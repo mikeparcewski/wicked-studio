@@ -110,6 +110,8 @@ describe('a repository connects its forge by sign-in, then checks access live', 
     fireEvent.click(screen.getByTestId('repo-forge-check'));
     await screen.findByTestId('repo-forge-rows');
     expect(screen.getByTestId('repo-forge-status')).toHaveTextContent('GitHub credentials: GH_TOKEN in the daemon environment.');
+    // xreview r2: whose access the rows are still shows.
+    expect(screen.getByTestId('repo-forge-status')).toHaveTextContent('Checked as gh-user.');
     expect(screen.queryByTestId('repo-forge-signin')).toBeNull();
   });
 
@@ -126,18 +128,27 @@ describe('a repository connects its forge by sign-in, then checks access live', 
 
   it('xreview a11y: the card is a named region, the button keeps focus while checking, and the result is announced', async () => {
     let settle: (v: RepoAccessCheckResponse) => void = () => undefined;
-    apiFetch.mockImplementationOnce(() => new Promise((r) => { settle = r; }));
+    apiFetch.mockImplementation(() => new Promise((r) => { settle = r; }));
     render(<RepoForgeAccess repoId="r-gl" />);
     expect(screen.getByRole('region', { name: 'Connect and check access' })).toBeInTheDocument();
     const button = screen.getByTestId('repo-forge-check');
+    button.focus();
     fireEvent.click(button);
-    expect(button).not.toBeDisabled();
-    expect(button).toHaveAttribute('aria-disabled', 'true');
+    // Two presses before React re-renders start one check (xreview r2: a ref guards it, not the rendered state).
     fireEvent.click(button);
     expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveFocus();
     settle(glOwner);
     await screen.findByTestId('repo-forge-rows');
+    expect(button).toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent('Checked: signed in to GitLab; 4 of 4 OK.');
+    // xreview r2: the same result again is announced again: the status empties while checking, then fills.
+    fireEvent.click(button);
+    expect(screen.getByRole('status')).toHaveTextContent('Checking access…');
+    settle(glOwner);
+    await vi.waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Checked: signed in to GitLab; 4 of 4 OK.'));
   });
 
   it('xreview: a row whose answer is missing reads as not checked in its data too', async () => {
@@ -146,5 +157,26 @@ describe('a repository connects its forge by sign-in, then checks access live', 
     fireEvent.click(screen.getByTestId('repo-forge-check'));
     await screen.findByTestId('repo-forge-rows');
     expect(screen.getByTestId('repo-forge-row')).toHaveAttribute('data-ok', 'unknown');
+  });
+  it('xreview r2: crew’s missing-credential words show beside the sign-in command (a push identity names its account)', async () => {
+    const message = 'GitHub credentials not configured: gh holds no token for bob on this machine and no GH_TOKEN is exported. Run `gh auth login` as bob on this machine or export GH_TOKEN in the daemon’s environment.';
+    apiFetch.mockResolvedValue({ repo: 'r-gh', provider: 'github', host: 'github.com', credentials: { provider: 'github', status: 'missing', source: null, missing: ['gh auth login (as bob)', 'GH_TOKEN'], message }, signIn: 'gh auth login --hostname github.com --web', check: null });
+    render(<RepoForgeAccess repoId="r-gh" />);
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-signin');
+    expect(screen.getByTestId('repo-forge-message')).toHaveTextContent(message);
+  });
+
+  it('xreview r2: empty or absent words fall back to plain ones, and what is said aloud matches what is shown', async () => {
+    apiFetch.mockResolvedValueOnce({ repo: 'r-x', provider: 'gitlab', host: '', credentials: null, signIn: null, check: null });
+    render(<RepoForgeAccess repoId="r-x" />);
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-answer');
+    expect(screen.getByTestId('repo-forge-status')).toHaveTextContent('GitLab: no sign-in state.');
+    expect(screen.getByRole('status')).toHaveTextContent('Checked: GitLab: no sign-in state.');
+    apiFetch.mockResolvedValueOnce({ ...glOwner, host: '', credentials: { ...glOwner.credentials!, source: 'gh_token', message: '' }, check: { ...glOwner.check!, account: '' } });
+    fireEvent.click(screen.getByTestId('repo-forge-check'));
+    await screen.findByTestId('repo-forge-rows');
+    expect(screen.getByTestId('repo-forge-status')).toHaveTextContent(/^Signed in to GitLab\.$/);
   });
 });

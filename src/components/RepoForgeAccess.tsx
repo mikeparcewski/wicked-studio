@@ -25,10 +25,13 @@ export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElem
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
+  // Re-entry is guarded here, not by `busy`: two presses before React re-renders both read the old state.
+  const inFlight = useRef(false);
 
   const check = async (): Promise<void> => {
     // aria-disabled, not disabled, while busy: the focused button keeps focus (a disabled one drops it to the page).
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     const mine = ++seq.current;
     setBusy(true);
     setError(null);
@@ -39,21 +42,24 @@ export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElem
       // An earlier answer is not this check's: it goes, so old OK rows never stand beside the failure.
       if (mine === seq.current) { setAnswer(null); setError(`crew could not run the check: ${e instanceof Error ? e.message : String(e)}`); }
     } finally {
-      if (mine === seq.current) setBusy(false);
+      if (mine === seq.current) { setBusy(false); inFlight.current = false; }
     }
   };
 
   const forge = answer?.provider != null ? FORGE[answer.provider] ?? answer.provider : null;
   const status = answer?.credentials?.status;
-  const where = answer?.host != null ? ` (${answer.host})` : '';
+  const where = answer?.host ? ` (${answer.host})` : '';
   const message = answer?.credentials?.message || null;
+  const account = answer?.check?.account || null;
   const envCredential = ENV_SOURCE.has(answer?.credentials?.source ?? '');
   const rows = answer?.check?.rows ?? [];
-  // One short sentence for a screen reader when a check lands; the rows stay a list.
-  const announced = error !== null || answer === null ? ''
+  // One short sentence for a screen reader when a check lands; the rows stay a list. It changes while checking, so the
+  // same result twice is announced twice.
+  const announced = busy ? 'Checking access…' : error !== null || answer === null ? ''
     : forge === null ? 'Checked: this repository is not on a forge.'
       : status === 'configured' ? `Checked: signed in to ${forge}${rows.length > 0 ? `; ${rows.filter((r) => r.ok === true).length} of ${rows.length} OK` : ''}.`
-        : status === 'missing' ? `Checked: not signed in to ${forge}.` : `Checked: ${forge} did not answer.`;
+        : status === 'missing' ? `Checked: not signed in to ${forge}.`
+          : status === 'unknown' ? `Checked: ${forge} did not answer in time.` : `Checked: ${forge}: ${message ?? 'no sign-in state.'}`;
   return (
     <section className="wk-card" data-testid="repo-forge-access" aria-label="Connect and check access">
       <SectionTitle>Connect and check access</SectionTitle>
@@ -71,12 +77,12 @@ export function RepoForgeAccess({ repoId }: { repoId: string }): React.ReactElem
       {answer !== null && forge !== null && (
         <div className="flex flex-col gap-2 mt-3 min-w-0" data-testid="repo-forge-answer" data-provider={answer.provider} data-status={status ?? 'none'}>
           <p className="wk-rp-state" data-testid="repo-forge-status">
-            {status === 'configured' ? (envCredential && message !== null ? message : `Signed in to ${forge}${where}${answer.check?.account != null ? ` as ${answer.check.account}` : ''}.`)
+            {status === 'configured' ? (envCredential && message !== null ? `${message}${account !== null ? ` Checked as ${account}.` : ''}` : `Signed in to ${forge}${where}${account !== null ? ` as ${account}` : ''}.`)
               : status === 'missing' ? `Not signed in to ${forge}${where} on the computer crew runs on.`
                 : status === 'unknown' ? `${forge} did not answer in time; check again.`
                   : `${forge}: ${message ?? 'no sign-in state.'}`}
           </p>
-          {status === 'missing' && answer.signIn === null && message !== null && <p className="wk-field-note" data-testid="repo-forge-message">{message}</p>}
+          {status === 'missing' && message !== null && <p className="wk-field-note" data-testid="repo-forge-message">{message}</p>}
           {answer.signIn !== null && !envCredential && (
             <div className="flex flex-col gap-1 min-w-0" data-testid="repo-forge-signin">
               <b>{status === 'configured' ? 'Sign in as someone else' : 'Sign in'}</b>
