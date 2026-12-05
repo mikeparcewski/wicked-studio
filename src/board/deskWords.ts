@@ -265,39 +265,45 @@ export const DELIVERED_LINE = 'Finished · delivered';
 export function plainDeliverSentence(card: string | null | undefined, repo: string | null): string {
   const c = (card ?? '').trim();
   const whose = repo !== null && repo !== '' ? `${repo}’s origin` : 'the repository’s origin';
-  const pr = /onto pull request #(\d+)/.exec(c)?.[1];
+  // studio#1543 (codex r1): every match starts at crew's own lead, so a name or path inside the card (a git author
+  // name, an Azure DevOps project name, a local origin path) is never read as the target. A new push is
+  // `Pushes branch <ref> ` or `Pushes the run branch `; a revision `Pushes <ref> onto …` (deliver.ts
+  // newPrTargetSentence / deliverGateInstructions).
+  const pushes = (rest: string): RegExp => new RegExp(String.raw`^Pushes (?:branch \S+|the run branch) ` + rest);
+  const revision = (rest: string): RegExp => new RegExp(String.raw`^Pushes (?:\S+|the run branch) onto ` + rest);
+  const pr = revision(String.raw`pull request #(\d+) `).exec(c)?.[1];
   if (pr !== undefined) return `Adds your changes to pull request #${pr}.`;
   // studio#1543: crew's GitLab revision card (`onto merge request !N of <project> on <host>`).
-  const mr = /onto merge request !(\d+)/.exec(c)?.[1];
+  const mr = revision(String.raw`merge request !(\d+) of `).exec(c)?.[1];
   if (mr !== undefined) return `Adds your changes to merge request !${mr}.`;
-  if (/has no `?origin`? remote/.test(c)) {
+  if (pushes('to origin — but this repository has no `origin` remote').test(c)) {
     return `${repo !== null && repo !== '' ? repo : 'This repository'} has no origin to push to, so nothing would be delivered. Add the remote first.`;
   }
-  // studio#1543: crew's cards that refuse before anything is staged (an origin naming no project or repository on its
-  // forge host, or a host whose forge status the daemon cannot tell): nothing goes out.
-  if (/deliver phase refuses before staging anything/.test(c)) {
+  // studio#1543: crew's cards that refuse before anything is staged: an origin naming no project or repository on its
+  // forge host, or a host whose forge status the daemon cannot tell. Nothing goes out.
+  if (/^Pushes nothing: /.test(c) || pushes(String.raw`to origin on [\w.-]+(?: \(declared a Git(?:Hub|Lab) host in forgeHosts\))?, but its URL names no `).test(c)) {
     return `Nothing would be delivered: the delivery refuses ${whose} as it is set up. Show technical details to see what to fix.`;
   }
-  const gh = /^Pushes .+? to ([\w.-]+\/[\w.-]+) on GitHub and opens a pull request there/.exec(c)?.[1];
+  const gh = pushes(String.raw`to ([\w.-]+\/[\w.-]+) on GitHub and opens a pull request there`).exec(c)?.[1];
   // crew#1839: an Azure DevOps origin (crew's `org/project/repo on Azure DevOps …` card; its names may hold spaces).
-  const ado = /^Pushes .+? to ([^/\n]+\/[^/\n]+\/[^/\n]+?) on Azure DevOps and opens a pull request there/.exec(c)?.[1];
+  const ado = pushes(String.raw`to ([^/\n]+\/[^/\n]+\/[^/\n]+?) on Azure DevOps and opens a pull request there`).exec(c)?.[1];
   if (ado !== undefined) return `Pushes your changes as a new branch to ${ado} on Azure DevOps and opens a pull request there. Merging stays yours.`;
   if (gh !== undefined) return `Pushes your changes as a new branch to ${gh} on GitHub and opens a pull request there. Merging stays yours.`;
   // studio#1543: crew's host-named forge cards: a GitLab project (gitlab.com, or a self-managed host declared in
   // forgeHosts) gets a merge request, a declared GitHub host a pull request.
-  const forge = /^Pushes .+? to ([\w.-]+(?:\/[\w.-]+)+) on ([\w.-]+)(?: \(declared a Git(?:Hub|Lab) host in forgeHosts\))? and opens a (pull|merge) request there/.exec(c);
+  const forge = pushes(String.raw`to ([\w.-]+(?:\/[\w.-]+)+) on ([\w.-]+)(?: \(declared a Git(?:Hub|Lab) host in forgeHosts\))? and opens a (pull|merge) request there`).exec(c);
   if (forge !== null) {
     const [, path, host, kind] = forge;
     return `Pushes your changes as a new branch to ${path} on ${host === 'gitlab.com' ? 'GitLab' : host} and opens a ${kind} request there. Merging stays yours.`;
   }
-  if (/\) — a local path, so no pull request/.test(c)) {
+  if (pushes(String.raw`to origin \(`).test(c) && /\) — a local path, so no pull request/.test(c)) {
     return `Pushes your changes as a new branch to ${whose} on this machine. There is no pull request: the branch is the delivery.`;
   }
-  const host = /^Pushes .+? to origin \(([^)\s]+)\) and opens a pull request only if/.exec(c)?.[1];
+  const host = pushes(String.raw`to origin \(([^)\s]+)\) and opens a pull request only if`).exec(c)?.[1];
   if (host !== undefined) {
     return `Pushes your changes as a new branch to ${whose} on ${host}. A pull request opens only if that is a GitHub host you’re signed in to; otherwise the branch is the delivery.`;
   }
-  if (/^Pushes .+? to origin and opens a pull request/.test(c)) {
+  if (pushes('to origin and opens a pull request').test(c)) {
     return `Pushes your changes as a new branch to ${whose} and opens a pull request. Merging stays yours.`;
   }
   // studio#1543: no closed list of hosts — crew's set of forges grows (GitLab, declared hosts).
