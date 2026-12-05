@@ -16,3 +16,29 @@ interface McpPreviewResponse extends WireMcpPreviewResponse {
    */
   envNames?: Array<{ name: string; class: 'runtime_control' | 'app_setting' }>;
 }
+
+// ── Sign in to a remote MCP server (wicked-crew DES-MCP-OAUTH, api-types 0.240.0) ──
+// Local until studio pins the api-types that publishes them; the shapes are crew's `McpSignInStarted`,
+// `McpSignInState` and `McpSignOutResponse`.
+
+/** `POST /mcp/oauth/signins`: the server's own sign-in page for the person to open, and the id to poll. */
+export interface McpSignInStarted {
+  id: string;
+  authorizeUrl: string;
+  host: string;
+}
+
+export type McpSignInStatus = 'pending' | 'signed-in' | 'failed' | 'expired';
+
+/** `GET /mcp/oauth/signins/:id`: `words` says why a sign-in failed, in the server's own words. */
+export interface McpSignInState {
+  status: McpSignInStatus;
+  host: string;
+  words?: string;
+}
+
+/** `DELETE /mcp/servers/:name/oauth`. `revoked`: the server confirmed it. */
+export interface McpSignOutResponse {
+  signedOut: true;
+  revoked: boolean;
+}

@@ -70,6 +70,10 @@ describe('the Jira sheet (mockup screen 1a)', () => {
     render(<PmSourceSheet target={{ mode: 'new', system: 'jira' }} existing={[]} onSaved={onSaved} onClose={vi.fn()} />);
     expect(screen.getByTestId('pm-sheet-title')).toHaveTextContent('Add Jira');
     expect(screen.getByTestId('pm-url')).toHaveValue('https://mcp.atlassian.com/v2/mcp');
+    // (wicked-crew DES-MCP-OAUTH) A sign-in is the default; the token is behind "Use an API token instead".
+    expect(screen.getByTestId('pm-auth-signin')).toBeChecked();
+    expect(screen.queryByTestId('pm-email')).toBeNull();
+    fireEvent.click(screen.getByTestId('pm-auth-token'));
     expect(screen.getByTestId('pm-token-advice')).toHaveTextContent('Jira API tokens can’t be limited to projects. crew limits every call to the Jira projects you link');
     expect(screen.getByTestId('pm-test-run')).toBeDisabled();
     fireEvent.change(screen.getByTestId('pm-email'), { target: { value: 'crew-bot@acme.example' } });
@@ -115,6 +119,90 @@ describe('the Jira sheet (mockup screen 1a)', () => {
     const box = await screen.findByTestId('pm-agent-controls');
     expect(within(box).getByText('Helpers can see its structure')).toBeInTheDocument();
     expect(within(box).getByText('Helpers can read issues')).toBeInTheDocument();
+  });
+
+  describe('Sign in with Atlassian (wicked-crew DES-MCP-OAUTH)', () => {
+    const AUTHORIZE = 'https://auth.atlassian.com/authorize?client_id=c1&state=s1';
+    let states: string[];
+    let win: { opener: unknown; location: { href: string }; close: ReturnType<typeof vi.fn> } | null;
+    beforeEach(() => {
+      states = ['pending', 'signed-in'];
+      win = { opener: {}, location: { href: '' }, close: vi.fn() };
+      vi.spyOn(window, 'open').mockImplementation(() => win as unknown as Window);
+      const base = apiFetch.getMockImplementation()!;
+      apiFetch.mockImplementation((path: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        if (path === '/mcp/oauth/signins' && method === 'POST') {
+          calls.push({ path, method, body: JSON.parse(String(init?.body)) });
+          return Promise.resolve({ id: 'si-1', authorizeUrl: AUTHORIZE, host: 'mcp.atlassian.com' });
+        }
+        if (path === '/mcp/oauth/signins/si-1') {
+          const status = states.length > 1 ? states.shift()! : states[0]!;
+          return Promise.resolve({ status, host: 'mcp.atlassian.com', ...(status === 'failed' ? { words: 'auth.atlassian.com did not sign you in: access_denied: The user declined' } : {}) });
+        }
+        if (path === '/mcp/servers' && method === 'POST') {
+          const signedIn = jiraServer({ auth: { ref: 'keychain:wicked-mcp/jira', header: 'Authorization', prefix: 'Bearer ', oauth: true } });
+          calls.push({ path, method, body: JSON.parse(String(init?.body)) });
+          servers = [signedIn];
+          return Promise.resolve(signedIn);
+        }
+        if (path === '/mcp/servers/jira/oauth' && method === 'DELETE') { calls.push({ path, method, body: undefined }); return Promise.resolve({ signedOut: true, revoked: true }); }
+        return base(path, init);
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('opens Atlassian’s page in a window it cuts off from studio, waits, then tests with the sign-in: no token anywhere', async () => {
+      render(<PmSourceSheet target={{ mode: 'new', system: 'jira' }} existing={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+      expect(screen.getByTestId('pm-token-advice')).toHaveTextContent('The sign-in acts as you');
+      expect(screen.getByTestId('pm-test-run')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      await waitFor(() => expect(win!.location.href).toBe(AUTHORIZE));
+      expect(win!.opener).toBeNull();
+      expect(calls.find((c) => c.path === '/mcp/oauth/signins')!.body).toEqual({ name: 'jira', url: 'https://mcp.atlassian.com/v2/mcp', pm: { system: 'jira' } });
+      expect(screen.getByTestId('pm-signin-note')).toHaveTextContent('Finish signing in on Atlassian’s page');
+      await screen.findByTestId('pm-test-lines', {}, { timeout: 6000 });
+      const preview = calls.find((c) => c.path === '/mcp/servers/preview')!;
+      expect(preview.body).toEqual({
+        name: 'jira', kind: 'mcp-http', url: 'https://mcp.atlassian.com/v2/mcp',
+        auth: { ref: 'keychain:wicked-mcp/jira', header: 'Authorization', prefix: 'Bearer ', oauth: true }, pm: { system: 'jira' },
+        signin: 'si-1',
+      });
+      expect(screen.getByTestId('pm-signin-ok')).toHaveTextContent('Signed in');
+      expect(screen.getByTestId('pm-signin-note')).toHaveTextContent('The test used this sign-in: Save keeps it.');
+      expect(screen.getByTestId('pm-sheet-foot')).toHaveTextContent('Saving keeps the sign-in in your keychain.');
+      expect(screen.getByTestId('pm-test-lines')).toHaveTextContent('crew reads which sites this sign-in reaches');
+      fireEvent.click(screen.getByTestId('pm-save'));
+      await screen.findByTestId('pm-test-reach-lines');
+      expect(calls.find((c) => c.path === '/mcp/servers' && c.method === 'POST')!.body).toEqual({ previewHash: 'ph-1' });
+      // What the saved sign-in reaches is said of the sign-in, not of a token.
+      expect(screen.getByTestId('pm-test-reach-lines')).toHaveTextContent('This sign-in reaches at least 2 sites: acme.atlassian.net, acme-labs.atlassian.net.');
+    }, 10_000);
+
+    it('a held window leaves a link to the page; Atlassian’s refusal is said in its words', async () => {
+      win = null;
+      states = ['pending', 'failed'];
+      render(<PmSourceSheet target={{ mode: 'new', system: 'jira' }} existing={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      const link = await screen.findByTestId('pm-signin-link');
+      expect(link).toHaveAttribute('href', AUTHORIZE);
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      await waitFor(() => expect(screen.getByTestId('pm-signin-note')).toHaveTextContent('access_denied: The user declined'), { timeout: 6000 });
+      expect(screen.getByTestId('pm-signin-run')).toHaveTextContent('Sign in again');
+      expect(calls.find((c) => c.path === '/mcp/servers/preview')).toBeUndefined();
+    }, 10_000);
+
+    it('a saved signed-in source offers Sign in again and Sign out, never a token field', async () => {
+      const server = jiraServer({ auth: { ref: 'keychain:wicked-mcp/jira', header: 'Authorization', prefix: 'Bearer ', oauth: true } });
+      render(<PmSourceSheet target={{ mode: 'saved', server: server as never }} existing={['jira']} onSaved={vi.fn()} onClose={vi.fn()} />);
+      expect(screen.getByTestId('pm-auth-saved')).toHaveTextContent('Signed in with Atlassian.');
+      expect(screen.queryByTestId('pm-secret')).toBeNull();
+      expect(screen.getByTestId('pm-signin-run')).toHaveTextContent('Sign in again');
+      fireEvent.click(screen.getByTestId('pm-signout'));
+      await waitFor(() => expect(screen.getByTestId('pm-rekey-status')).toHaveTextContent('Signed out. Atlassian revoked the sign-in'));
+      expect(calls.some((c) => c.path === '/mcp/servers/jira/oauth' && c.method === 'DELETE')).toBe(true);
+      expect(screen.getByTestId('pm-auth-saved')).toHaveTextContent('Not signed in.');
+    });
   });
 
   it('a saved tool whose binding is no longer in force says to review it again', () => {
