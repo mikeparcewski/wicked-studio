@@ -295,8 +295,9 @@ export function plainDeliverSentence(card: string | null | undefined, repo: stri
   const ado = pushes(String.raw`to (${adoPart}\/${adoPart}\/${adoPart}) on Azure DevOps and opens a pull request there through its REST API, with the daemon's Azure DevOps credential; merge stays human\.`).exec(c)?.[1];
   if (ado !== undefined) return `Pushes your changes as a new branch to ${ado} on Azure DevOps and opens a pull request there. Merging stays yours.`;
   // studio#1543 (R-B delta): the GitHub and forge-host cards are matched through crew's whole fixed sentence, which
-  // holds a `;` (and a forge host's an `'`): characters no Azure DevOps project or repository name may hold (Microsoft's
-  // Azure DevOps naming restrictions), so an Azure DevOps name can never spell one of these cards.
+  // holds a `;` ("; merge stays human"): Microsoft's Azure DevOps naming restrictions bar `;` from project and Git
+  // repository names (organization names are letters, digits and hyphens), so an Azure DevOps name can never spell
+  // one of these cards.
   const gh = pushes(String.raw`to ([\w.-]+\/[\w.-]+) on GitHub and opens a pull request there; merge stays human\.`).exec(c)?.[1];
   if (gh !== undefined) return `Pushes your changes as a new branch to ${gh} on GitHub and opens a pull request there. Merging stays yours.`;
   // studio#1543: crew's host-named forge cards: a GitLab project (gitlab.com, or a self-managed host declared in
