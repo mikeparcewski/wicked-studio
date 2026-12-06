@@ -1036,7 +1036,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                                 )}
                                 {/* studio#1552: a granted publish write is asked for in a finished plan's job: the jobs ready now. */}
                                 {t.verdict === 'asks' && !isNew && shownServer !== null && t.granted === true && t.grantRef?.stale == null && writeAskOf(system, t.name) !== 'deliver' && (
-                                  <PublishReady source={shownServer.name} {...(navigate !== undefined ? { navigate } : {})} />
+                                  <PublishReady source={shownServer.name} readKey={shownServer.authState} {...(navigate !== undefined ? { navigate } : {})} />
                                 )}
                               </li>
                           ))}
