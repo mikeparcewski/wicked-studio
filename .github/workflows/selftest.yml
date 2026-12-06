@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
       checks: write
-    uses: mikeparcewski/wicked-ci/.github/workflows/selftest.yml@aea26cb9520a3f14d24f8d6a55494a9f327ca5b5
+    uses: mikeparcewski/wicked-ci/.github/workflows/selftest.yml@0bec8f4b531ccb740b180276f08571f6cdf7bc0f
     with:
       under_test: studio
-      wicked_ci_ref: aea26cb9520a3f14d24f8d6a55494a9f327ca5b5
+      wicked_ci_ref: 0bec8f4b531ccb740b180276f08571f6cdf7bc0f
