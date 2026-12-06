@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { ApiError, isGhCliRefusal } from '../../api/errors.js';
+import { mcpApi } from '../../api/mcp.js';
 import { sourcesApi, type McpPreviewResponse, type McpServer, type McpServerConfigBody } from '../../api/sources.js';
 import type { McpGhCliState, McpSignInStatus } from '../../api/mcp-wire.js';
 import { agentAccessOf, type SourceAgentAccess } from '../../api/sourceAgents.js';
@@ -39,7 +40,7 @@ import { useDialogFocus } from './useDialogFocus.js';
  * Save, which registers exactly what the test saw; then Test connection on the saved source, which shows the sites or
  * repositories the token reaches (a live read, no issue read); and the Agents switches.
  */
-export type PmSheetSystem = 'jira' | 'github' | 'ado';
+export type PmSheetSystem = 'jira' | 'github' | 'ado' | 'gitlab';
 export type PmSheetTarget = { mode: 'new'; system: PmSheetSystem } | { mode: 'saved'; server: McpServer };
 
 /** The server field's first value: the vendor's URL, or (Azure DevOps) the organization, which the person types. */
@@ -47,9 +48,10 @@ const SERVERS: Record<PmSheetSystem, string> = {
   jira: 'https://mcp.atlassian.com/v2/mcp',
   github: 'https://api.githubcopilot.com/mcp/',
   ado: '',
+  gitlab: 'gitlab.com',
 };
 /** The name a new sheet suggests. */
-const NAMES: Record<PmSheetSystem, string> = { jira: 'jira', github: 'github', ado: 'azure-devops' };
+const NAMES: Record<PmSheetSystem, string> = { jira: 'jira', github: 'github', ado: 'azure-devops', gitlab: 'gitlab' };
 
 /**
  * (wicked-crew#2011 A2) Azure DevOps: Microsoft's MCP server at the version crew's ado profile was built against, with
@@ -65,6 +67,25 @@ export function adoOrgOf(typed: string): string | null {
   const m = /^https:\/\/dev\.azure\.com\/([^/\s]+)\/?$/i.exec(t);
   const org = m !== null ? m[1]! : t;
   return ADO_ORG.test(org) ? org : null;
+}
+
+/**
+ * GitLab: crew's own GitLab server, which reads through glab's sign-in on the computer crew runs on (one GitLab
+ * connection, the one delivery uses; no token is typed or kept). crew answers the reserved command itself and reads the
+ * host from `--hostname` (the launch proof).
+ */
+const GITLAB_COMMAND = 'wicked-crew-gitlab';
+const GITLAB_HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** The GitLab host typed (a host name, or its https:// address), lower-case, or `null` when it is not one. */
+export function gitlabHostOf(typed: string): string | null {
+  const t = typed.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
+  return t.length <= 253 && GITLAB_HOST.test(t) ? t : null;
+}
+
+/** A saved GitLab source's host, read from its start as crew reads it (gitlab-glab.ts `gitlabGlabHost`). */
+export function gitlabHostOfLaunch(command: unknown, args: unknown): string | null {
+  return command === GITLAB_COMMAND && Array.isArray(args) && args.length === 2 && args[0] === '--hostname' && typeof args[1] === 'string' && args[1].length <= 253 && GITLAB_HOST.test(args[1]) ? args[1] : null;
 }
 
 /**
@@ -84,9 +105,22 @@ export interface ToolReview {
   kind: 'issues' | 'account' | 'reads' | 'writes';
   verdict: 'reviewed' | 'not_for_agents' | 'asks' | 'review_again' | 'unknown';
   note: string;
-  /** A saved write tool: whether the person granted it at the save (`McpTool.enabled`). */
-  granted?: boolean;
+  /** A saved write tool: whether a person granted it (`McpTool.enabled`), at the save or on the saved sheet; `null`:
+   *  crew's answer to a grant or revoke on this sheet was lost, so it is not known until the list is read again. */
+  granted?: boolean | null;
+  /**
+   * A saved write tool: the subject a grant or revoke names (`PATCH /mcp/tools/:subject`), the saved schema a grant
+   * names (`null`: none saved), and why it cannot be granted now (`null`: it can): crew no longer has it as saved
+   * (`status` not `registered`), or the server's schema is not the saved one. A revoke is always possible.
+   */
+  grantRef?: { subject: string; schemaHash: string | null; stale: null | 'not_registered' | 'changed' };
 }
+
+/** (studio#1544) Why a saved write cannot be granted now (`ToolReview.grantRef.stale`). */
+const STALE_WORDS: Record<'not_registered' | 'changed', string> = {
+  not_registered: 'the server no longer offers it as it was saved.',
+  changed: 'it changed on the server since it was saved.',
+};
 
 /** The binding notes the mockup names for the tools crew binds (DES-PM-001 §3.1); others get the general line. */
 const BOUND_NOTES: Record<string, string> = {
@@ -121,8 +155,18 @@ export function toolReview(tool: { name: string; class: string; binding?: unknow
   // A class this studio can't read claims nothing either way.
   if (!CLASSES.has(tool.class)) return { name: tool.name, kind: 'reads', verdict: 'unknown', note: 'crew named a kind of tool this studio can’t read, so it claims nothing about it.' };
   if (tool.class === 'write' || tool.class === 'destructive') {
-    const enabled = (tool as { enabled?: unknown }).enabled;
-    return { name: tool.name, kind: 'writes', verdict: 'asks', note: 'A write: it happens only through an action the deliver gate asks you about.', ...(saved && typeof enabled === 'boolean' ? { granted: enabled } : {}) };
+    const { enabled, subject, schemaHash, observedSchemaHash, status } = tool as { enabled?: unknown; subject?: unknown; schemaHash?: unknown; observedSchemaHash?: unknown; status?: unknown };
+    return {
+      name: tool.name, kind: 'writes', verdict: 'asks', note: 'A write: it happens only through an action the deliver gate asks you about.',
+      ...(saved && typeof enabled === 'boolean' ? { granted: enabled } : {}),
+      ...(saved && typeof subject === 'string' && subject !== '' ? {
+        grantRef: {
+          subject,
+          schemaHash: typeof schemaHash === 'string' && schemaHash !== '' ? schemaHash : null,
+          stale: status !== 'registered' ? 'not_registered' as const : typeof schemaHash !== 'string' || schemaHash === '' || observedSchemaHash !== schemaHash ? 'changed' as const : null,
+        },
+      } : {}),
+    };
   }
   const b = tool.binding;
   if (b === null) return { name: tool.name, kind: 'reads', verdict: 'not_for_agents', note: noteFor(UNBOUND_NOTES, tool.name) ?? 'crew can’t limit it to the trackers you link, so no helper gets it.' };
@@ -160,7 +204,7 @@ const GENERIC: ReadonlySet<string> = new Set(['discover', 'search', 'fetch', 'ex
  * "not part of trackers" whatever their kind (a Confluence write is not a tracker write the deliver gate offers).
  */
 export function toolGroupsOf(system: PmSheetSystem, reviews: readonly ToolReview[]): ToolGroup[] {
-  const where = system === 'jira' ? 'Jira projects' : system === 'ado' ? 'Azure DevOps projects' : 'repositories';
+  const where = system === 'jira' ? 'Jira projects' : system === 'ado' ? 'Azure DevOps projects' : system === 'gitlab' ? 'GitLab projects' : 'repositories';
   const groups: ToolGroup[] = [
     { key: 'agents', title: 'Helpers can use', reason: `Limited to the ${where} you link: crew names the ${scopeWords(system)}, and drops anything else from an answer.`, rows: true, tools: [] },
     // Azure DevOps: no card can ask for a write yet, so they are listed by name, with no "Asks you" row and no grant.
@@ -191,9 +235,9 @@ export function toolGroupsOf(system: PmSheetSystem, reviews: readonly ToolReview
 }
 
 /** What crew names in each call it limits: the argument a bound tool must carry. */
-const scopeWords = (system: PmSheetSystem): string => (system === 'jira' ? 'site and project' : system === 'ado' ? 'organization and project' : 'repository');
+const scopeWords = (system: PmSheetSystem): string => (system === 'jira' ? 'site and project' : system === 'ado' ? 'organization and project' : system === 'gitlab' ? 'project' : 'repository');
 /** What a sheet can reach on each system, in the Test lines. */
-const reachWords = (system: PmSheetSystem): string => (system === 'jira' ? 'sites' : system === 'ado' ? 'projects' : 'repositories');
+const reachWords = (system: PmSheetSystem): string => (system === 'jira' ? 'sites' : system === 'ado' || system === 'gitlab' ? 'projects' : 'repositories');
 /**
  * (wicked-crew#2011 A2) crew's ado profile names no signed-in account (the server has no "me" tool), so crew refuses
  * every comment or transition card on it (409 `pm_writes_unavailable`): a grant would promise a write nothing can ask for.
@@ -201,8 +245,9 @@ const reachWords = (system: PmSheetSystem): string => (system === 'jira' ? 'site
 const NO_ADO_WRITES = 'crew offers no comment or move on Azure DevOps yet, so neither a helper nor a delivery card uses these.';
 
 /** What the sheet may say about the saved source when its test failed: no more than crew's answer supports. */
-export function savedWords(crew: { code: string | null; cause: string | null } | null, refKind: 'own' | 'env' | 'other' | 'gh' | 'none' = 'own'): string {
+export function savedWords(crew: { code: string | null; cause: string | null } | null, refKind: 'own' | 'env' | 'other' | 'gh' | 'glab' | 'none' = 'own'): string {
   if (crew?.code === 'source_not_found') return 'crew no longer has this source: it was removed since this page was read.';
+  if (refKind === 'glab') return 'The source is saved. This test failed: crew reads GitLab through glab’s sign-in, so check that glab is signed in where crew runs; nothing else changed.';
   if (refKind === 'gh') return 'The source is saved. This test failed: crew reads its login from the GitHub CLI, so check that gh is signed in where crew runs; nothing else changed.';
   if (crew?.cause === 'secret_missing') {
     return refKind === 'env' || refKind === 'other' ? `The source is saved, but crew can’t read its token. ${elsewhereWords(refKind, 'token')}`
@@ -258,6 +303,9 @@ export function jiraBasic(email: string, token: string): string {
  */
 export function pmConfigBody(system: PmSheetSystem, name: string, url: string, hasSecret: boolean, ghLogin: string | null = null, signIn = false): McpServerConfigBody {
   const n = name.trim();
+  if (system === 'gitlab') {
+    return { name: n, kind: 'mcp-stdio', command: GITLAB_COMMAND, args: ['--hostname', gitlabHostOf(url) ?? url.trim()], auth: null, pm: { system } } as McpServerConfigBody;
+  }
   if (system === 'ado') {
     return {
       name: n,
@@ -326,6 +374,10 @@ export function reachLines(system: PmSystem, r: Reach, signedIn = false): string
     ];
   }
   const n = r.tenants.reduce((a, t) => a + t.count, 0);
+  if (system === 'gitlab') {
+    if (n === 0) return ['glab’s sign-in reaches no GitLab project.'];
+    return [`glab’s sign-in reaches ${least}${n} project${n === 1 ? '' : 's'}${r.tenants.length === 1 ? ` on ${r.tenants[0]!.label}` : ''}.`];
+  }
   if (system === 'ado') {
     // One organization per source (crew starts the server for it); a reach naming more is said whole.
     if (n === 0) return [`${who} reaches no Azure DevOps project.`];
@@ -376,15 +428,21 @@ const codeOf = (e: unknown): string | null => {
   return typeof c === 'string' ? c : null;
 };
 
-export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverified, onReread, onSaved, onRekeyed, onAgents, onClose }: {
+export function PmSourceSheet({ target, existing, servers, listReads, ghCli, agentsUnverified, onReread, onTool, onSaved, onRekeyed, onAgents, onClose }: {
   target: PmSheetTarget;
   existing: readonly string[];
   /** The page's latest read of the registry: a sheet opened as new follows its saved source there. */
   servers?: readonly McpServer[];
+  /** (studio#1544) The start number of the page's latest read of crew's list that landed (`onReread` returns the number of
+   *  the read it starts): a lost grant answer is not known until a read started after the loss lands. */
+  listReads?: number;
+  /** (studio#1544) crew's answer to a grant or revoke on this sheet, for the page's list: the source's name and the tool. */
+  onTool?: (name: string, tool: McpServer['tools'][number]) => void;
   /** What crew's latest list said about the GitHub CLI (`ghCli`); absent from an older crew, which keeps the token field. */
   ghCli?: McpGhCliState | null;
   agentsUnverified?: ReadonlySet<string>;
-  onReread?: () => void;
+  /** Reads crew's list again; a page returns the read's start number (see `listReads`). */
+  onReread?: () => number | void;
   onSaved: (server: McpServer) => void;
   /**
    * crew wrote the source's token again (its `authState` is `set`): nothing else about the source changed. A page that
@@ -410,10 +468,11 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
   // update it).
   const shownServer = followed ?? saved;
   const savedSystem = (shownServer as { pm?: { system?: string } } | null)?.pm?.system;
-  const system: PmSheetSystem = target.mode === 'new' ? target.system : savedSystem === 'jira' ? 'jira' : savedSystem === 'ado' ? 'ado' : 'github';
+  const system: PmSheetSystem = target.mode === 'new' ? target.system : savedSystem === 'jira' ? 'jira' : savedSystem === 'ado' ? 'ado' : savedSystem === 'gitlab' ? 'gitlab' : 'github';
   const [name, setName] = useState(target.mode === 'saved' ? target.server.name : NAMES[system]);
-  // Azure DevOps keeps no URL: the field shows the organization crew starts the server for.
-  const [url, setUrl] = useState(target.mode === 'saved' ? (system === 'ado' ? adoOrgOfLaunch(target.server.command, target.server.args) ?? '' : target.server.url ?? '') : SERVERS[system]);
+  // Azure DevOps and GitLab keep no URL: the field shows the organization crew starts the server for, or the GitLab
+  // host from its `--hostname`.
+  const [url, setUrl] = useState(target.mode === 'saved' ? (system === 'ado' ? adoOrgOfLaunch(target.server.command, target.server.args) ?? '' : system === 'gitlab' ? gitlabHostOfLaunch(target.server.command, target.server.args) ?? '' : target.server.url ?? '') : SERVERS[system]);
   const [email, setEmail] = useState('');
   const secret = useRef<SecretHandle | null>(null);
   const [hasSecret, setHasSecret] = useState(false);
@@ -431,7 +490,15 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
   /** The write tools the person grants at the save (crew's G1 `enabledWrites`): only a granted write can be asked for at the deliver gate. */
   const [grants, setGrants] = useState<{ key: string; names: ReadonlySet<string> }>({ key: '', names: new Set() });
   const [held, setHeld] = useState<{ key: string; preview: McpPreviewResponse } | null>(null);
-  const [busy, setBusy] = useState<null | 'test' | 'save' | 'reach' | 'rekey'>(null);
+  const [busy, setBusy] = useState<null | 'test' | 'save' | 'reach' | 'rekey' | 'grant'>(null);
+  /** (studio#1544) The tool subject a grant or revoke is being sent for. */
+  const [granting, setGranting] = useState<string | null>(null);
+  /**
+   * (studio#1544) A grant or revoke whose answer was lost, by tool subject: the start number of the list read begun when
+   * it settled. The row is not known until that read, or a later one, lands (`listReads` reaches it); a read that landed
+   * while the answer was pending, or one that fails, never clears it. No number (no page to read): not known.
+   */
+  const [lostAt, setLostAt] = useState<Readonly<Record<string, number>>>({});
   /** A saved source whose token is set: the person opened "Replace token" (a missing token's field is always open). */
   const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -473,6 +540,7 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
   const blocker = !isNew ? null
     : !NAME_RE.test(name.trim()) ? 'Name: 1-63 of a-z 0-9 _ -, starting with a letter or digit'
       : name.trim() === 'crew' ? '"crew" is the built-in source; choose another name'
+        : system === 'gitlab' ? (gitlabHostOf(url) === null ? 'GitLab host: gitlab.com, or your GitLab’s host name' : null)
         : system === 'ado' ? (adoOrgOf(url) === null ? 'Organization: the name in https://dev.azure.com/<organization>' : tokenBlocker)
           : !/^https:\/\/\S+$/.test(url.trim()) ? 'Server is an https URL'
             : useSignIn ? signInBlocker
@@ -493,9 +561,11 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
     setBusy('test');
     setError(null);
     setHeld(null);
-    // The GitHub CLI option sends no token: only the ref naming the login. A sign-in sends none either: only its id.
-    const token = ghLogin !== null || useSignIn ? '' : secret.current?.read() ?? '';
-    if (ghLogin === null && !useSignIn) {
+    // The GitHub CLI option sends no token: only the ref naming the login. GitLab has none: glab's sign-in. A sign-in
+    // sends none either: only its id.
+    const noToken = ghLogin !== null || system === 'gitlab' || useSignIn;
+    const token = noToken ? '' : secret.current?.read() ?? '';
+    if (!noToken) {
       // Sent once: the field lets go of the token as it goes (a retest needs it typed again; Save uses this preview).
       secret.current?.clear();
       setHasSecret(false);
@@ -504,7 +574,7 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
     try {
       const p = useSignIn
         ? await sourcesApi.preview(pmConfigBody(system, name, url, false, null, true), null, sid ?? undefined)
-        : await sourcesApi.preview(pmConfigBody(system, name, url, true, ghLogin), ghLogin !== null ? null : system === 'jira' ? jiraBasic(email.trim(), token) : token);
+        : await sourcesApi.preview(pmConfigBody(system, name, url, true, ghLogin), noToken ? null : system === 'jira' ? jiraBasic(email.trim(), token) : token);
       if (mine !== seq.current) return;
       // Held only when it is crew's whole preview: a hash to save, and every tool readable.
       if (!previewReadable(p)) { setError('crew answered the test in a form this studio can’t read, so nothing can be saved from it: update studio or crew.'); return; }
@@ -769,8 +839,63 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
     else box.current?.querySelector<HTMLInputElement>('[data-testid="pm-secret"]')?.focus();
   }, [replacing, system]);
 
-  const tools: ToolReview[] | null = shownServer !== null && !isNew ? toolReviewsOf((shownServer as { tools?: unknown }).tools, true)
+  const tools: ToolReview[] | null = shownServer !== null && !isNew
+    ? toolReviewsOf((shownServer as { tools?: unknown }).tools, true)?.map((t) => (t.grantRef !== undefined && t.granted !== undefined && Object.hasOwn(lostAt, t.grantRef.subject) && (listReads ?? 0) < (lostAt[t.grantRef.subject] ?? Infinity) ? { ...t, granted: null } : t)) ?? null
     : preview !== null ? toolReviewsOf((preview as { tools?: unknown }).tools, false) : [];
+
+  /**
+   * (studio#1544) Grant or revoke a saved source's write tool without removing and adding it again: the tool's own
+   * switch (`PATCH /mcp/tools/:subject`, the one the MCP tools page uses). A grant names the saved schema this sheet
+   * showed (409 `schema_changed` if another save changed it); crew lets only a person turn a write on (403
+   * `write_grant_human_only`) and audits the grant. A revoke names no schema: turning a write off needs no review.
+   */
+  const setGrant = async (t: ToolReview, on: boolean): Promise<void> => {
+    const ref = t.grantRef;
+    const n = shownServer?.name;
+    if (ref === undefined || n === undefined || inFlight.current || (on && (ref.stale !== null || ref.schemaHash === null))) return;
+    inFlight.current = true;
+    setBusy('grant');
+    setGranting(ref.subject);
+    setError(null);
+    let wasLost = false;
+    const lost = (): void => {
+      wasLost = true;
+    };
+    /** crew is read again; a lost answer waits for that read (one started after it settled). */
+    const reread = (): void => {
+      const gen = onReread?.();
+      if (wasLost) setLostAt((g) => ({ ...g, [ref.subject]: typeof gen === 'number' ? gen : Infinity }));
+    };
+    try {
+      const tool = await mcpApi.setTool(ref.subject, on ? { enabled: true, expectedSchemaHash: ref.schemaHash! } : { enabled: false });
+      if (typeof tool?.enabled !== 'boolean' || tool.name !== t.name || tool.subject !== ref.subject) {
+        lost();
+        setError(`crew answered ${on ? 'Grant' : 'Revoke'} for ${t.name} in a form this studio can’t read, so it may or may not have changed: it is read again.`);
+      } else {
+        // crew's answer goes into the page's list (and this sheet's copy); the page then reads crew's list again, and
+        // that read, started after this answer, is what the sheet shows from then on.
+        setLostAt((g) => (Object.hasOwn(g, ref.subject) ? Object.fromEntries(Object.entries(g).filter(([k]) => k !== ref.subject)) : g));
+        onTool?.(n, tool);
+        setSaved((cur) => (cur !== null && cur.name === n && Array.isArray(cur.tools) ? ({ ...cur, tools: cur.tools.map((x) => (x.name === tool.name ? tool : x)) } as McpServer) : cur));
+        if (tool.enabled !== on) setError(`crew kept ${t.name} ${tool.enabled ? 'granted' : 'not granted'}.`);
+      }
+      reread();
+    } catch (e) {
+      const code = codeOf(e);
+      // crew refuses a 4xx before it changes anything; any other failure may have landed after crew made the change.
+      const refused = e instanceof ApiError && e.status >= 400 && e.status < 500;
+      if (!refused) lost();
+      setError(code === 'write_grant_human_only' ? `Only a person signed in to studio can grant ${t.name}. Nothing changed.`
+        : code === 'schema_changed' ? `${t.name} changed on the server since this sheet read it. Nothing changed: review it on the MCP tools page, then grant it.`
+          : refused ? `${on ? 'Granting' : 'Revoking'} ${t.name} was refused: ${words(e)}. Nothing changed.`
+            : `${on ? 'Granting' : 'Revoking'} ${t.name} got no clear answer (${e instanceof ApiError ? `HTTP ${e.status}` : words(e)}), so it may or may not have changed: it is read again.`);
+      reread();
+    } finally {
+      setBusy(null);
+      setGranting(null);
+      inFlight.current = false;
+    }
+  };
   /** (studio#1184, as studio#1182) The Agents switches come from the page's record, the same list read as
    *  `agentsUnverified`; the sheet's own record only when the page gives no list. A list that no longer holds the
    *  source shows no switches: the sheet's copy is not crew's. */
@@ -853,6 +978,8 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                   ? 'crew talks to Jira through Atlassian’s own MCP server. Helpers read issues only from the Jira projects you link to a project or a repository.'
                   : system === 'ado'
                     ? 'crew talks to Azure DevOps through Microsoft’s own MCP server, which it starts where it runs for your organization. Helpers read work items only from the Azure DevOps projects you link to a project or a repository.'
+                  : system === 'gitlab'
+                    ? 'crew reads GitLab issues through glab’s sign-in where it runs: the same GitLab connection delivery uses. Helpers read issues only from the GitLab projects you link to a project or a repository.'
                   : 'crew talks to GitHub through GitHub’s own MCP server. Helpers read issues only from the repositories you link as trackers.'}
               </p>
               <div className="wk-src-pair wk-pm-pair">
@@ -860,12 +987,16 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                   <input data-testid="pm-name" className="wk-field wk-src-input" spellCheck={false} disabled={!isNew || frozen} value={name} onChange={(e) => { setName(e.target.value); setError(null); }} />
                   {replaces && <span className="wk-src-note wk-src-tone-warn" data-testid="pm-replaces">A source named {name.trim()} exists: saving replaces it.</span>}
                 </label>
-                <label className="wk-src-field"><span className="wk-src-label" data-testid="pm-url-label">{system === 'ado' ? 'Organization' : 'Server'}</span>
+                <label className="wk-src-field"><span className="wk-src-label" data-testid="pm-url-label">{system === 'ado' ? 'Organization' : system === 'gitlab' ? 'GitLab host' : 'Server'}</span>
                   <input data-testid="pm-url" className="wk-field wk-src-input wk-src-mono" spellCheck={false} disabled={!isNew || frozen} value={url} placeholder={system === 'ado' ? 'your-organization' : undefined} onChange={(e) => { setUrl(e.target.value); setError(null); }} />
                   {system === 'ado' && isNew && <span className="wk-src-note" data-testid="pm-ado-org-note">crew starts {ADO_PACKAGE} for it with npx: the first test may take a minute while npx fetches it.</span>}
                 </label>
               </div>
-              {system === 'jira' && isNew ? (
+              {system === 'gitlab' ? (
+                <div className="wk-pm-guide" data-tone="ok" data-testid="pm-gitlab-signin">
+                  <b>Sign in with glab, no token.</b> On the computer crew runs on, run <code>{`glab auth login --hostname ${gitlabHostOf(url) ?? '<host>'} --web --setup-git-credential-helper`}</code> once: GitLab asks you in your browser. Test connection says whether glab is signed in.
+                </div>
+              ) : system === 'jira' && isNew ? (
                 // (wicked-crew DES-MCP-OAUTH) New: a browser sign-in by default; the email and token behind the second option.
                 <fieldset className="wk-pm-auth" data-testid="pm-auth-mode" disabled={frozen || busy === 'test'}>
                   <legend className="wk-src-label">Connect to Jira with</legend>
@@ -958,7 +1089,7 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                 </div>
               )}
               {(canRekey || signedInSource) && <span role="status" className="wk-src-note wk-src-tone-ok" data-testid="pm-rekey-status">{rekeyStatus}</span>}
-              {system === 'ado' ? (
+              {system === 'gitlab' ? null : system === 'ado' ? (
                 <div className="wk-pm-guide" data-tone="ok" data-testid="pm-token-advice">
                   <b>Use a personal access token for this organization only</b>, with Work Items: Read and Project and Team: Read, and a short expiry. crew still limits every call to the projects you link. It offers no comment or move on Azure DevOps yet, so the token needs no write scope.
                 </div>
@@ -994,18 +1125,18 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                   {!isNew && reach?.ok === false && <span className="wk-tag wk-tag--fail" data-testid="pm-test-fail">Test failed</span>}
                   <span className="wk-src-cap">reads no issues</span>
                 </div>
-                {isNew && preview === null && busy !== 'test' && <p className="wk-src-note">{blocker ?? `Test connects to the server with ${ghLogin !== null ? 'the GitHub CLI login' : useSignIn ? 'your Atlassian sign-in' : 'your token'} and lists its tools. It reads no issues.`}</p>}
+                {isNew && preview === null && busy !== 'test' && <p className="wk-src-note">{blocker ?? `Test connects to the server with ${system === 'gitlab' ? 'glab’s sign-in' : ghLogin !== null ? 'the GitHub CLI login' : useSignIn ? 'your Atlassian sign-in' : 'your token'} and lists its tools. It reads no issues.`}</p>}
                 {isNew && preview !== null && (
                   <ul className="wk-pm-lines" data-testid="pm-test-lines">
                     <li>Connected{serverInfoWords(preview)}: {tools?.length ?? 0} tool{tools?.length === 1 ? '' : 's'}, each listed with its review.</li>
-                    <li>Save it, and crew reads which {reachWords(system)} this {useSignIn ? 'sign-in' : 'token'} reaches.</li>
+                    <li>Save it, and crew reads which {reachWords(system)} {system === 'gitlab' ? 'glab’s sign-in' : useSignIn ? 'this sign-in' : 'this token'} reaches.</li>
                   </ul>
                 )}
-                {!isNew && reach === null && busy !== 'reach' && <p className="wk-src-note" data-testid="pm-test-note">Test connection reads which {system === 'jira' ? 'sites and projects' : reachWords(system)} the saved {signedInSource ? 'sign-in' : 'token'} reaches. It reads no issues.</p>}
+                {!isNew && reach === null && busy !== 'reach' && <p className="wk-src-note" data-testid="pm-test-note">Test connection reads which {system === 'jira' ? 'sites and projects' : reachWords(system)} {system === 'gitlab' ? 'glab’s sign-in' : signedInSource ? 'the saved sign-in' : 'the saved token'} reaches. It reads no issues.</p>}
                 {!isNew && reach?.ok === true && <ul className="wk-pm-lines" data-testid="pm-test-reach-lines">{reachLines(system, reach.r, signedInSource).map((l) => <li key={l}>{l}</li>)}</ul>}
                 {!isNew && reach?.ok === false && (
                   <div data-testid="pm-test-reach-error">
-                    <p className="wk-src-note" data-testid="pm-test-saved">{savedWords(reach.crew ?? null, refKind)}</p>
+                    <p className="wk-src-note" data-testid="pm-test-saved">{savedWords(reach.crew ?? null, system === 'gitlab' ? 'glab' : refKind)}</p>
                     {reach.crew != null ? (
                       <p className="wk-src-note wk-src-tone-fail" data-testid="pm-test-crew-said">
                         crew said: “{reach.crew.said}”{codeWords(reach.crew) !== null && <> <code data-testid="pm-test-crew-code">{codeWords(reach.crew)}</code></>}
@@ -1054,7 +1185,20 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
                                     <span className="wk-src-note">Grant it: the deliver gate may then ask you to use it (a comment, a move). Not granted, no action can use it.</span>
                                   </label>
                                 )}
-                                {t.verdict === 'asks' && !isNew && system !== 'ado' && <p className="wk-src-cap" data-testid="pm-tool-granted">{t.granted === true ? 'Granted at the save.' : t.granted === false ? 'Not granted: save the source again to grant it.' : ''}</p>}
+                                {t.verdict === 'asks' && !isNew && system !== 'ado' && t.granted !== undefined && (
+                                  <div className="wk-src-check-row" data-testid="pm-tool-granted" data-granted={t.granted === null ? 'unknown' : t.granted ? 'yes' : 'no'}>
+                                    <p className="wk-src-cap">{t.granted === null ? 'Not known: crew’s answer was lost, and the list is read again.'
+                                      : t.granted ? (t.grantRef?.stale == null ? 'Granted: the deliver gate may ask you to use it.' : `Granted, but no action can use it: ${STALE_WORDS[t.grantRef.stale]} Revoke it, or review it on the MCP tools page.`)
+                                        : t.grantRef !== undefined && t.grantRef.stale !== null ? `Not granted: ${STALE_WORDS[t.grantRef.stale]} Review it on the MCP tools page before granting it.`
+                                          : 'Not granted: no action can use it.'}</p>
+                                    {t.grantRef !== undefined && t.granted !== null && (t.granted || t.grantRef.stale === null) && (
+                                      <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid={t.granted ? 'pm-tool-revoke' : 'pm-tool-grant-saved'} disabled={busy !== null}
+                                        aria-label={`${t.granted ? 'Revoke' : 'Grant'} ${t.name}`} onClick={() => void setGrant(t, !t.granted)}>
+                                        {granting === t.grantRef.subject ? 'Saving…' : t.granted ? 'Revoke' : 'Grant'}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                               </li>
                           ))}
                         </ul>
@@ -1094,7 +1238,7 @@ export function PmSourceSheet({ target, existing, servers, ghCli, agentsUnverifi
         </div>
         <footer className="wk-src-sheet-foot">
           {error !== null ? <p role="alert" className="wk-src-note wk-src-tone-fail wk-src-foot-msg" data-testid="pm-sheet-error">{error}</p>
-            : <span className="wk-src-cap wk-src-foot-msg" data-testid="pm-sheet-foot">{isNew ? (preview !== null ? (ghLogin !== null ? 'Saving keeps no token: crew reads the login from the GitHub CLI.' : useSignIn ? 'Saving keeps the sign-in in your keychain.' : 'Saving keeps the token in your keychain.') : blocker ?? 'Test it first: Save registers exactly what the test saw.') : 'Saved. Link its trackers on a project or a repository.'}</span>}
+            : <span className="wk-src-cap wk-src-foot-msg" data-testid="pm-sheet-foot">{isNew ? (preview !== null ? (system === 'gitlab' ? 'Saving keeps no token: crew uses glab’s sign-in.' : ghLogin !== null ? 'Saving keeps no token: crew reads the login from the GitHub CLI.' : useSignIn ? 'Saving keeps the sign-in in your keychain.' : 'Saving keeps the token in your keychain.') : blocker ?? 'Test it first: Save registers exactly what the test saw.') : 'Saved. Link its trackers on a project or a repository.'}</span>}
           {isNew ? (
             <>
               <button type="button" className="wk-btn wk-btn--secondary" data-testid="pm-cancel" onClick={onClose}>Cancel</button>

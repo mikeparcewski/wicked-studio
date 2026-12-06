@@ -139,7 +139,7 @@ describe('the deliver approve toast says what the gate card says (R1/R3)', () =>
     // No card (a def authored without one): today's reading.
     // No card (a lift retry, the palette): the PR is a condition, and the label names whose origin.
     expect(deliverPreview({ branch: 'wicked/r1', repo: 'acme/x' })).toBe(
-      "Pushes branch wicked/r1 to the origin of acme/x, under the daemon's GitHub sign-in; a pull request opens only if that origin is a GitHub repository.",
+      "Pushes branch wicked/r1 to the origin of acme/x. Whether a pull or merge request opens depends on where that origin is hosted.",
     );
   });
 });

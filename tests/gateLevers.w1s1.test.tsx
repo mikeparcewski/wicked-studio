@@ -180,12 +180,12 @@ describe('studio#368 — approving the deliver gate says it pushes and opens a P
   it('describeDecision names the branch and repo for a deliver approve; other gates keep "resumes"', () => {
     const t = { branch: 'wicked/abc123', repo: 'wicked-crew' };
     expect(describeDecision({ approve: true }, 1, t).preview).toBe(
-      'Pushes branch wicked/abc123 to the origin of wicked-crew, under the daemon\'s GitHub sign-in; a pull request opens only if that origin is a GitHub repository.',
+      'Pushes branch wicked/abc123 to the origin of wicked-crew. Whether a pull or merge request opens depends on where that origin is hosted.',
     );
     expect(describeDecision({ approve: true, amend: 'squash it' }, 1, t).preview).toContain('carrying your note as guidance');
     expect(describeDecision({ approve: true }).preview).toBe('The run resumes past this gate.');
     expect(describeDecision({ approve: false }, 1, t).preview).toBe('The run is cancelled at this gate.');
-    expect(deliverPreview({ branch: null, repo: null })).toBe('Pushes the run branch, under the daemon\'s GitHub sign-in; a pull request opens only if that origin is a GitHub repository.');
+    expect(deliverPreview({ branch: null, repo: null })).toBe('Pushes the run branch. Whether a pull or merge request opens depends on where that origin is hosted.');
   });
 
 });

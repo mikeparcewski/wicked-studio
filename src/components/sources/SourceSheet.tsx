@@ -611,6 +611,7 @@ export function SourceSheet({ target, existing, servers, agentsUnverified: agent
                 <button type="button" className="wk-src-kind" data-testid="source-kind-jira" disabled={busy !== null} onClick={() => onPickPm('jira')}><TrackerBadge system="jira" small /><span>Jira</span></button>
                 <button type="button" className="wk-src-kind" data-testid="source-kind-github" disabled={busy !== null} onClick={() => onPickPm('github')}><TrackerBadge system="github" small /><span>GitHub Issues</span></button>
                 <button type="button" className="wk-src-kind" data-testid="source-kind-ado" disabled={busy !== null} onClick={() => onPickPm('ado')}><TrackerBadge system="ado" small /><span>Azure DevOps</span></button>
+                <button type="button" className="wk-src-kind" data-testid="source-kind-gitlab" disabled={busy !== null} onClick={() => onPickPm('gitlab')}><TrackerBadge system="gitlab" small /><span>GitLab</span></button>
               </div>
             )}
             </div>
