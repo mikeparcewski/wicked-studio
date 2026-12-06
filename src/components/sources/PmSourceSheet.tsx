@@ -1033,7 +1033,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
         {!signingIn && signInStartBlocker !== null && <span className="wk-src-note wk-src-tone-warn" data-testid="pm-signin-blocker">{signInStartBlocker}</span>}
         <span role="status" className={`wk-src-note${failed ? ' wk-src-tone-fail' : ''}`} data-testid="pm-signin-note">{signInWords(signin, forSaved, !spent, savedAuth === 'set')}</span>
         {signin?.status === 'pending' && signin.authorizeUrl !== undefined && (
-          <a className="wk-src-note" data-testid="pm-signin-link" data-blocked={signin.blocked === true ? 'true' : 'false'} href={signin.authorizeUrl} target="_blank" rel="noopener noreferrer">
+          <a className="wk-src-note wk-link" data-testid="pm-signin-link" data-blocked={signin.blocked === true ? 'true' : 'false'} href={signin.authorizeUrl} target="_blank" rel="noopener noreferrer">
             {signin.blocked === true ? 'The browser held the new window: open Atlassian’s sign-in page' : 'Open Atlassian’s sign-in page again'}
           </a>
         )}
