@@ -137,6 +137,10 @@ describe('the Jira sheet (mockup screen 1a)', () => {
     let revoked: boolean;
     /** Holds `POST /mcp/servers/jira/oauth` until it is called. */
     let againGate: Promise<void> | null;
+    /** A poll answer crew gives in place of the next state (a malformed one, or a refusal). */
+    let pollAnswer: unknown;
+    /** What `DELETE /mcp/servers/jira/oauth` answers: a body, or an Error it fails with. */
+    let signOutAnswer: unknown;
     beforeEach(() => {
       states = ['pending', 'signed-in'];
       win = { opener: {}, location: { href: '' }, close: vi.fn() };
@@ -147,6 +151,8 @@ describe('the Jira sheet (mockup screen 1a)', () => {
       previewFails = false;
       revoked = true;
       againGate = null;
+      pollAnswer = undefined;
+      signOutAnswer = undefined;
       vi.spyOn(window, 'open').mockImplementation(() => win as unknown as Window);
       const base = apiFetch.getMockImplementation()!;
       apiFetch.mockImplementation((path: string, init?: RequestInit) => {
@@ -159,6 +165,7 @@ describe('the Jira sheet (mockup screen 1a)', () => {
         if (path === '/mcp/oauth/signins/si-1') {
           calls.push({ path, method, body: undefined });
           if (pollFails > 0) { pollFails -= 1; return Promise.reject(new TypeError('Failed to fetch')); }
+          if (pollAnswer !== undefined) return pollAnswer instanceof Error ? Promise.reject(pollAnswer) : Promise.resolve(pollAnswer);
           const status = states.length > 1 ? states.shift()! : states[0]!;
           return Promise.resolve({ status, host: 'mcp.atlassian.com', ...(status === 'failed' ? { words: 'auth.atlassian.com did not sign you in: access_denied: The user declined' } : {}) } satisfies McpSignInState);
         }
@@ -174,7 +181,11 @@ describe('the Jira sheet (mockup screen 1a)', () => {
           servers = [signedIn];
           return Promise.resolve(signedIn);
         }
-        if (path === '/mcp/servers/jira/oauth' && method === 'DELETE') { calls.push({ path, method, body: undefined }); return Promise.resolve({ signedOut: true, revoked } satisfies McpSignOutResponse); }
+        if (path === '/mcp/servers/jira/oauth' && method === 'DELETE') {
+          calls.push({ path, method, body: undefined });
+          if (signOutAnswer instanceof Error) return Promise.reject(signOutAnswer);
+          return Promise.resolve(signOutAnswer !== undefined ? signOutAnswer : ({ signedOut: true, revoked } satisfies McpSignOutResponse));
+        }
         return base(path, init);
       });
     });
@@ -355,6 +366,106 @@ describe('the Jira sheet (mockup screen 1a)', () => {
       fireEvent.click(screen.getByTestId('pm-signin-run'));
       await waitFor(() => expect(screen.getByTestId('pm-signin-note')).toHaveTextContent('The sign-in took over 10 minutes. Sign in again.'), { timeout: 6000 });
       expect(screen.getByTestId('pm-signin-run')).toHaveTextContent('Sign in again');
+    }, 10_000);
+
+    it('a malformed answer from crew is said in the sheet, never thrown into the page', async () => {
+      pollAnswer = { status: 'failed', words: { message: 'access_denied' } };
+      states = ['pending'];
+      const view = render(<PmSourceSheet target={{ mode: 'new', system: 'jira' }} existing={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      // A failed state with words that are not text is read as a failure in studio's own words.
+      await waitFor(() => expect(screen.getByTestId('pm-signin')).toHaveAttribute('data-state', 'failed'), { timeout: 6000 });
+      expect(screen.getByTestId('pm-signin-note')).toHaveTextContent('Atlassian did not sign you in.');
+      view.unmount();
+      pollAnswer = { status: 'done' };
+      render(<PmSourceSheet target={{ mode: 'new', system: 'jira' }} existing={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('crew answered the sign-in in a form this studio can’t read'), { timeout: 6000 });
+      expect(screen.getByTestId('pm-signin')).toHaveAttribute('data-state', 'none');
+    }, 15_000);
+
+    it('a start answer with no sign-in id opens nothing and polls nothing', async () => {
+      started = { authorizeUrl: AUTHORIZE, host: 'mcp.atlassian.com' } as never;
+      render(<PmSourceSheet target={{ mode: 'new', system: 'jira' }} existing={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('crew answered the sign-in in a form this studio can’t read');
+      expect(win!.location.href).toBe('');
+      expect(win!.close).toHaveBeenCalled();
+      await new Promise((r) => setTimeout(r, 1700));
+      expect(calls.some((c) => c.path.startsWith('/mcp/oauth/signins/'))).toBe(false);
+    });
+
+    it('crew no longer knowing the sign-in ends the wait at once', async () => {
+      pollAnswer = new ApiError(404, 'x', { error: 'unknown sign-in', code: 'oauth_signin_unknown' });
+      render(<PmSourceSheet target={{ mode: 'new', system: 'jira' }} existing={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      await waitFor(() => expect(screen.getByTestId('pm-signin')).toHaveAttribute('data-state', 'none'), { timeout: 6000 });
+      expect(calls.filter((c) => c.path === '/mcp/oauth/signins/si-1')).toHaveLength(1);
+    }, 10_000);
+
+    it('switching to an API token while a sign-in waits stops the wait', async () => {
+      states = ['pending', 'signed-in'];
+      render(<PmSourceSheet target={{ mode: 'new', system: 'jira' }} existing={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      await waitFor(() => expect(screen.getByTestId('pm-signin')).toHaveAttribute('data-state', 'pending'));
+      fireEvent.click(screen.getByTestId('pm-auth-token'));
+      await new Promise((r) => setTimeout(r, 3300));
+      expect(calls.some((c) => c.path === '/mcp/servers/preview')).toBe(false);
+      expect(screen.queryByTestId('pm-signin')).toBeNull();
+    }, 10_000);
+
+    it('a sign-out whose answer is lost reads crew again; one with no body still says it signed out', async () => {
+      const onReread = vi.fn();
+      signOutAnswer = new TypeError('Failed to fetch');
+      const view = render(<PmSourceSheet target={{ mode: 'saved', server: signedIn() as never }} existing={['jira']} onReread={onReread} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-signout'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Signing out got no clear answer (Failed to fetch), so the sign-in may or may not be deleted: crew is read again.');
+      expect(onReread).toHaveBeenCalled();
+      view.unmount();
+      signOutAnswer = null;
+      render(<PmSourceSheet target={{ mode: 'saved', server: signedIn() as never }} existing={['jira']} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-signout'));
+      await waitFor(() => expect(screen.getByTestId('pm-rekey-status')).toHaveTextContent('Signed out. crew deleted the sign-in from your keychain; Atlassian did not confirm it revoked it.'));
+      // Signed out: the line no longer speaks of a sign-in crew keeps.
+      expect(screen.getByTestId('pm-signin-note')).toHaveTextContent('crew keeps the new sign-in in your keychain.');
+      expect(screen.getByTestId('pm-signin-note')).not.toHaveTextContent('replaces');
+    });
+
+    it('a sign-in again whose answer is lost reads crew again, even after the sheet closed', async () => {
+      let fail!: (e: Error) => void;
+      againGate = new Promise((_res, rej) => { fail = rej; });
+      const onReread = vi.fn();
+      const view = render(<PmSourceSheet target={{ mode: 'saved', server: signedIn() as never }} existing={['jira']} onReread={onReread} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      await waitFor(() => expect(calls.some((c) => c.path === '/mcp/servers/jira/oauth' && c.method === 'POST')).toBe(true), { timeout: 6000 });
+      view.unmount();
+      fail(new TypeError('Failed to fetch'));
+      await waitFor(() => expect(onReread).toHaveBeenCalled());
+    }, 10_000);
+
+    it('a write cannot be granted or revoked while a sign-in waits', async () => {
+      render(<PmSourceSheet target={{ mode: 'saved', server: signedIn() as never }} existing={['jira']} onSaved={vi.fn()} onClose={vi.fn()} />);
+      const grants = [...screen.queryAllByTestId('pm-tool-revoke'), ...screen.queryAllByTestId('pm-tool-grant-saved')];
+      expect(grants.length).toBeGreaterThan(0);
+      states = ['pending'];
+      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      await waitFor(() => expect(screen.getByTestId('pm-signin')).toHaveAttribute('data-state', 'pending'));
+      for (const b of [...screen.queryAllByTestId('pm-tool-revoke'), ...screen.queryAllByTestId('pm-tool-grant-saved')]) expect(b).toBeDisabled();
+    });
+
+    it('a saved source’s name and server are crew’s: Sign in again is offered even when they would not pass as new', () => {
+      render(<PmSourceSheet target={{ mode: 'saved', server: jiraServer({ url: 'http://127.0.0.1:9/mcp', auth: { ref: 'keychain:wicked-mcp/jira', header: 'Authorization', prefix: 'Bearer ', oauth: true } }) as never }} existing={['jira']} onSaved={vi.fn()} onClose={vi.fn()} />);
+      expect(screen.getByTestId('pm-signin-run')).toBeEnabled();
+      expect(screen.queryByTestId('pm-signin-blocker')).toBeNull();
+    });
+
+    it('after a sign-in ended, a name crew can’t take is still said in words', async () => {
+      states = ['pending', 'expired'];
+      render(<PmSourceSheet target={{ mode: 'new', system: 'jira' }} existing={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      await waitFor(() => expect(screen.getByTestId('pm-signin')).toHaveAttribute('data-state', 'expired'), { timeout: 6000 });
+      fireEvent.change(screen.getByTestId('pm-name'), { target: { value: 'crew' } });
+      expect(screen.getByTestId('pm-signin-blocker')).toHaveTextContent('"crew" is the built-in source');
     }, 10_000);
 
     it('a name crew can’t take is said in words beside the button, not only in its tooltip', () => {

@@ -400,6 +400,15 @@ const SIGNIN_POLL_MS = 1500;
 /** Polls that fail in a row before the sheet stops waiting: one lost answer does not end a sign-in. */
 const SIGNIN_POLL_MISSES = 3;
 
+const SIGNIN_STATES: readonly McpSignInStatus[] = ['pending', 'signed-in', 'failed', 'expired'];
+/** crew's answer to a sign-in's state, when this studio can read it: a known status, and words only as text. */
+export function signInStateOf(raw: unknown): McpSignInState | null {
+  const o = raw as { status?: unknown; host?: unknown; words?: unknown } | null;
+  if (typeof o !== 'object' || o === null || !SIGNIN_STATES.includes(o.status as McpSignInStatus)) return null;
+  return { status: o.status as McpSignInStatus, host: typeof o.host === 'string' ? o.host : '', ...(typeof o.words === 'string' ? { words: o.words } : {}) };
+}
+const UNREADABLE_SIGNIN = 'crew answered the sign-in in a form this studio can’t read: update studio or crew, then sign in again.';
+
 /** crew's sign-in page, when studio may open it: https, or http on a loopback host. Anything else is not opened or linked. */
 export function safeAuthorizeUrl(u: unknown): string | null {
   if (typeof u !== 'string') return null;
@@ -417,9 +426,9 @@ export function savedSignIn(server: unknown): boolean {
   return auth != null && auth.oauth === true;
 }
 
-/** What the sign-in line says now. `held`: a new source holds the test's result (a test that failed, or whose name or server changed since, holds none). */
-export function signInWords(s: SheetSignIn | null, saved: boolean, held = true): string {
-  if (s === null) return saved ? 'Your browser opens Atlassian’s sign-in. The new sign-in replaces the one crew keeps.' : 'Your browser opens Atlassian’s sign-in. crew keeps the sign-in in your keychain and renews it: no token is typed.';
+/** What the sign-in line says now. `held`: a new source holds the test's result (a test that failed, or whose name or server changed since, holds none). `kept`: crew holds a sign-in for the saved source. */
+export function signInWords(s: SheetSignIn | null, saved: boolean, held = true, kept = true): string {
+  if (s === null) return saved ? (kept ? 'Your browser opens Atlassian’s sign-in. The new sign-in replaces the one crew keeps.' : 'Your browser opens Atlassian’s sign-in. crew keeps the new sign-in in your keychain.') : 'Your browser opens Atlassian’s sign-in. crew keeps the sign-in in your keychain and renews it: no token is typed.';
   switch (s.status) {
     case 'opening': return 'Opening Atlassian’s sign-in…';
     case 'pending': return s.blocked === true
@@ -431,7 +440,7 @@ export function signInWords(s: SheetSignIn | null, saved: boolean, held = true):
         : 'The test used this sign-in, and there is no result to save. Sign in again to test again.';
     case 'expired': return 'The sign-in took over 10 minutes. Sign in again.';
     default: {
-      const w = s.words?.trim();
+      const w = typeof s.words === 'string' ? s.words.trim() : undefined;
       return w !== undefined && w !== '' ? w : saved ? 'Atlassian did not sign you in. Sign in again.' : 'Atlassian did not sign you in. Sign in again, or use an API token instead.';
     }
   }
@@ -577,7 +586,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                 : ghLogin !== null ? null
                   : tokenBlocker;
   /** Name and server are what a sign-in is started for: it can start once they read right. */
-  const signInStartBlocker = !NAME_RE.test(name.trim()) ? 'Name: 1-63 of a-z 0-9 _ -, starting with a letter or digit'
+  const signInStartBlocker = !isNew ? null
+    : !NAME_RE.test(name.trim()) ? 'Name: 1-63 of a-z 0-9 _ -, starting with a letter or digit'
     : name.trim() === 'crew' ? '"crew" is the built-in source; choose another name'
       : !/^https:\/\/\S+$/.test(url.trim()) ? 'Server is an https URL' : null;
 
@@ -635,6 +645,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     const win = window.open('', '_blank');
     /** The window went to the sign-in page: from then on it is the person's, and studio never closes it. */
     let navigated = false;
+    /** crew was asked to keep the new sign-in: an answer that did not come back may hide a change. */
+    let committing = false;
     setError(null);
     setRekeyStatus('');
     setHeld(null);
@@ -643,22 +655,24 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     try {
       const r = await sourcesApi.startSignIn(sourceName, url.trim(), system);
       if (!current()) { win?.close(); return; }
+      if (typeof r?.id !== 'string' || r.id === '') throw new Error(UNREADABLE_SIGNIN);
       const page = safeAuthorizeUrl(r.authorizeUrl);
       if (page === null) throw new Error('crew answered a sign-in page that is not an https address, so studio did not open it.');
+      const host = typeof r.host === 'string' && r.host !== '' ? r.host : 'Atlassian';
       if (win !== null) {
         // The page it opens must not reach back into studio.
         win.opener = null;
         win.location.href = page;
         navigated = true;
       }
-      setSignin({ id: r.id, status: 'pending', authorizeUrl: page, host: r.host, blocked: win === null });
+      setSignin({ id: r.id, status: 'pending', authorizeUrl: page, host, blocked: win === null });
       let misses = 0;
       for (;;) {
         await new Promise((res) => setTimeout(res, SIGNIN_POLL_MS));
         if (!current()) return;
-        let st: McpSignInState;
+        let raw: unknown;
         try {
-          st = await sourcesApi.signInState(r.id);
+          raw = await sourcesApi.signInState(r.id);
           misses = 0;
         } catch (e) {
           // A lost answer is asked again; crew no longer knowing the sign-in, or a run of failures, ends the wait.
@@ -666,17 +680,20 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
           continue;
         }
         if (!current()) return;
+        const st = signInStateOf(raw);
+        if (st === null) throw new Error(UNREADABLE_SIGNIN);
         if (st.status === 'pending') continue;
-        setSignin({ id: r.id, status: st.status, host: r.host, ...(st.words !== undefined ? { words: st.words } : {}) });
+        setSignin({ id: r.id, status: st.status, host, ...(st.words !== undefined ? { words: st.words } : {}) });
         if (st.status !== 'signed-in') return;
         if (!forSaved) { await test(r.id); return; }
         setBusy('rekey');
+        committing = true;
         try {
           await sourcesApi.signInAgain(sourceName, r.id);
           // crew keeps the new sign-in now: the page's record follows even when this sheet closed or moved on.
           onRekeyed?.(sourceName);
           if (!current()) return;
-          setSignin({ id: r.id, status: 'used', host: r.host });
+          setSignin({ id: r.id, status: 'used', host });
           setSaved((cur) => (cur !== null && cur.name === sourceName ? ({ ...cur, authState: 'set' } as McpServer) : cur));
         } finally {
           setBusy((b) => (b === 'rekey' ? null : b));
@@ -686,6 +703,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
       }
     } catch (e) {
       if (!navigated) win?.close();
+      // Only a refusal (4xx) says crew kept nothing: any other failure may hide a sign-in crew kept, so crew is read again.
+      if (committing && !(e instanceof ApiError && e.status >= 400 && e.status < 500)) onReread?.();
       if (!current()) return;
       setSignin(null);
       setError(codeOf(e) === 'oauth_human_only' ? 'Only a person signed in to studio can sign in for crew.' : words(e));
@@ -710,10 +729,13 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
       const r = await sourcesApi.signOut(sourceName);
       setSaved((cur) => (cur !== null && cur.name === sourceName ? ({ ...cur, authState: 'missing' } as McpServer) : cur));
       onSignedOut?.(sourceName);
-      setRekeyStatus(r.revoked ? 'Signed out. Atlassian revoked the sign-in, and crew deleted it from your keychain.' : 'Signed out. crew deleted the sign-in from your keychain; Atlassian did not confirm it revoked it.');
+      setRekeyStatus((r as { revoked?: unknown } | null)?.revoked === true ? 'Signed out. Atlassian revoked the sign-in, and crew deleted it from your keychain.' : 'Signed out. crew deleted the sign-in from your keychain; Atlassian did not confirm it revoked it.');
       onReread?.();
     } catch (e) {
-      setError(words(e));
+      // Only a refusal (4xx) says the sign-in is still kept: any other failure may hide a sign-out, so crew is read again.
+      const refused = e instanceof ApiError && e.status >= 400 && e.status < 500;
+      setError(refused ? `Signing out was refused: ${words(e)}. The sign-in is kept.` : `Signing out got no clear answer (${words(e)}), so the sign-in may or may not be deleted: crew is read again.`);
+      if (!refused) onReread?.();
     } finally {
       setBusy(null);
     }
@@ -905,7 +927,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   const setGrant = async (t: ToolReview, on: boolean): Promise<void> => {
     const ref = t.grantRef;
     const n = shownServer?.name;
-    if (ref === undefined || n === undefined || inFlight.current || (on && (ref.stale !== null || ref.schemaHash === null))) return;
+    if (ref === undefined || n === undefined || inFlight.current || signingIn || (on && (ref.stale !== null || ref.schemaHash === null))) return;
     inFlight.current = true;
     setBusy('grant');
     setGranting(ref.subject);
@@ -944,7 +966,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
             : `${on ? 'Granting' : 'Revoking'} ${t.name} got no clear answer (${e instanceof ApiError ? `HTTP ${e.status}` : words(e)}), so it may or may not have changed: it is read again.`);
       reread();
     } finally {
-      setBusy(null);
+      setBusy((b) => (b === 'grant' ? null : b));
       setGranting(null);
       inFlight.current = false;
     }
@@ -1008,8 +1030,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
           )}
           {!forSaved && done && !spent && <span className="wk-tag wk-tag--ok" data-testid="pm-signin-ok"><Check size={12} aria-hidden />Signed in</span>}
         </div>
-        {signin === null && signInStartBlocker !== null && <span className="wk-src-note wk-src-tone-warn" data-testid="pm-signin-blocker">{signInStartBlocker}</span>}
-        <span role="status" className={`wk-src-note${failed ? ' wk-src-tone-fail' : ''}`} data-testid="pm-signin-note">{signInWords(signin, forSaved, !spent)}</span>
+        {!signingIn && signInStartBlocker !== null && <span className="wk-src-note wk-src-tone-warn" data-testid="pm-signin-blocker">{signInStartBlocker}</span>}
+        <span role="status" className={`wk-src-note${failed ? ' wk-src-tone-fail' : ''}`} data-testid="pm-signin-note">{signInWords(signin, forSaved, !spent, savedAuth === 'set')}</span>
         {signin?.status === 'pending' && signin.authorizeUrl !== undefined && (
           <a className="wk-src-note" data-testid="pm-signin-link" data-blocked={signin.blocked === true ? 'true' : 'false'} href={signin.authorizeUrl} target="_blank" rel="noopener noreferrer">
             {signin.blocked === true ? 'The browser held the new window: open Atlassian’s sign-in page' : 'Open Atlassian’s sign-in page again'}
@@ -1250,7 +1272,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                                         : t.grantRef !== undefined && t.grantRef.stale !== null ? `Not granted: ${STALE_WORDS[t.grantRef.stale]} Review it on the MCP tools page before granting it.`
                                           : 'Not granted: no action can use it.'}</p>
                                     {t.grantRef !== undefined && t.granted !== null && (t.granted || t.grantRef.stale === null) && (
-                                      <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid={t.granted ? 'pm-tool-revoke' : 'pm-tool-grant-saved'} disabled={busy !== null}
+                                      <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid={t.granted ? 'pm-tool-revoke' : 'pm-tool-grant-saved'} disabled={busy !== null || signingIn}
                                         aria-label={`${t.granted ? 'Revoke' : 'Grant'} ${t.name}`} onClick={() => void setGrant(t, !t.granted)}>
                                         {granting === t.grantRef.subject ? 'Saving…' : t.granted ? 'Revoke' : 'Grant'}
                                       </button>
