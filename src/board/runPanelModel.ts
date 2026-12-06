@@ -52,6 +52,12 @@ export const PANEL_SECTIONS: readonly PanelSection[] = [
   ] },
 ];
 
+/**
+ * (studio#1552) A run address with this hash (a PM source sheet's "Plans ready to publish" link) opens the run panel at
+ * "Changes and delivery", where a finished Compose run's "Publish the plan" block is.
+ */
+export const PUBLISH_HASH = '#publish';
+
 export const PANEL_SECTION_IDS: readonly PanelSectionId[] = PANEL_SECTIONS.map((s) => s.id);
 
 /** Where an old session-sheet tab lives now; unknown tabs land on Now. */

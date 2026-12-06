@@ -79,6 +79,8 @@ export const productPublishApi = {
   read: (projectId: string, runId: string) => apiFetch<unknown>(`/projects/${enc(projectId)}/product/publish/${enc(runId)}`),
   /** No `confirm`/`resolve`: the card, nothing sent. With either: a person's click only (`ProductPublish` is the one caller). */
   post: (projectId: string, body: ProductPublishBody) => apiFetch<unknown>(`/projects/${enc(projectId)}/product/publish`, { method: 'POST', body: JSON.stringify(body) }),
+  /** (studio#1552) `GET /runs`: where a PM source's sheet looks for a finished Compose run (`composedRunsOf`). */
+  runs: () => apiFetch<unknown>('/runs'),
 };
 
 // ── reading crew's answers ────────────────────────────────────────────────────────────────────────────
@@ -448,4 +450,43 @@ function jiraRefusal(code: string | null, because: string): string | null {
     case 'source_unavailable': return `The Jira source couldn’t be read just now${because}. Nothing was sent: try again.`;
     default: return null;
   }
+}
+
+// ── a PM source's sheet: the plans ready to publish to it (studio#1552) ─────────────────────────────────────────────
+
+/** A finished Compose run in a project: one a source's sheet asks about publishing. */
+export interface ComposedRun { runId: string; projectId: string }
+
+/** How many finished Compose runs a sheet asks about (newest first): one publish read each. */
+export const COMPOSED_RUNS_MAX = 8;
+
+/**
+ * The finished Compose runs in crew's `GET /runs` answer, newest first (by `created_at`), at most `max`. A run with no
+ * project (`project_id` null or absent) is left out: its publish read names a project. Pure.
+ */
+export function composedRunsOf(raw: unknown, max = COMPOSED_RUNS_MAX): ComposedRun[] {
+  if (!isObj(raw) || !Array.isArray(raw.runs)) return [];
+  const out: Array<ComposedRun & { at: number }> = [];
+  for (const v of raw.runs) {
+    const s = isObj(v) ? v.session : undefined;
+    if (!isObj(s) || !isText(s.id) || s.status !== 'completed' || !looksComposed(s.problem) || !isText(s.project_id)) continue;
+    out.push({ runId: s.id, projectId: s.project_id, at: typeof s.created_at === 'number' ? s.created_at : 0 });
+  }
+  return out.sort((a, b) => b.at - a.at).slice(0, max).map(({ runId, projectId }) => ({ runId, projectId }));
+}
+
+/**
+ * What a run's publish answer offers `source`: the first of its targets on that source whose plan crew says can be
+ * sent (the target's own `publishable`, else the run's) and that is not published yet, with its issue count and its
+ * name. `null`: nothing to publish to this source from this run. Pure.
+ */
+export function readyFor(answer: ProductPublicationsResponse, source: string): { items: number; target: string } | null {
+  for (const t of answer.targets) {
+    if (t.source !== source) continue;
+    const p = t.publishable ?? answer.publishable;
+    if (!p.ok) continue;
+    const done = answer.publications.some((x) => x.repo === t.repo && x.source === t.source && x.published);
+    if (!done) return { items: p.items, target: targetName(t) };
+  }
+  return null;
 }

@@ -15852,6 +15852,42 @@
       ]
     },
     {
+      "testId": "pm-publish-ready",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-failed",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-job",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-list",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-none",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-unread",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
       "testId": "pm-rekey",
       "files": [
         "src/components/sources/PmSourceSheet.tsx"
@@ -28885,6 +28921,12 @@
       ]
     },
     {
+      "pattern": "*-head",
+      "files": [
+        "src/components/sources/AgentAccess.tsx"
+      ]
+    },
+    {
       "pattern": "*-headline",
       "files": [
         "src/components/RequirementsCoverageSummary.tsx"
@@ -29066,6 +29108,12 @@
       "pattern": "*-readonly",
       "files": [
         "src/components/apps/AppComposer.tsx"
+      ]
+    },
+    {
+      "pattern": "*-reads-only",
+      "files": [
+        "src/components/sources/AgentAccess.tsx"
       ]
     },
     {

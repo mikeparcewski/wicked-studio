@@ -71,6 +71,8 @@ beforeEach(() => {
       return new Promise((res, rej) => heldLists!.push((fail) => (fail === true ? rej(new ApiError(503, 'unavailable')) : res(read()))));
     }
     if (path === '/projects?status=active') return Promise.resolve({ projects: [] });
+    // studio#1552: a granted createJiraIssue looks for jobs whose plan is ready to publish (none here).
+    if (path === '/runs' && method === 'GET') return Promise.resolve({ runs: [] });
     if (path === '/sources/jira/agent-queries') return Promise.resolve({ name: 'jira', known: true, queries: [] });
     return Promise.reject(new Error(`unexpected ${method} ${path}`));
   });
@@ -100,7 +102,8 @@ describe('a saved PM source grants and revokes its writes on its own sheet (stud
     fireEvent.click(within(row()).getByTestId('pm-tool-grant-saved'));
     await waitFor(() => expect(state()).toBe('yes'));
     expect(patches()).toEqual([{ path: CREATE, method: 'PATCH', body: { enabled: true, expectedSchemaHash: savedHash('createJiraIssue') } }]);
-    expect(within(row()).getByTestId('pm-tool-granted')).toHaveTextContent('Granted: the deliver gate may ask you to use it.');
+    // studio#1552: createJiraIssue is publish's write: it is asked in a finished plan's job, not at a deliver gate.
+    expect(within(row()).getByTestId('pm-tool-granted')).toHaveTextContent('Granted: a finished plan’s job asks you before it creates issues, in its “Publish the plan” block.');
     expect(within(row()).getByTestId('pm-tool-revoke')).toHaveAccessibleName('Revoke createJiraIssue');
     // The page read crew's list again after the answer (and that read is what the sheet shows).
     expect(calls.filter((c) => c.path === '/mcp/servers').length).toBeGreaterThanOrEqual(2);

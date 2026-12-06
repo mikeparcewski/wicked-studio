@@ -18,8 +18,10 @@ import {
 } from '../../api/trackers.js';
 import { useProjectsStore } from '../../store/projects.js';
 import { useModalEscape } from '../Modal.js';
+import type { Navigate } from '../../hooks/useRoute.js';
 import { TrackerBadge } from '../trackers/TrackerParts.js';
 import { AgentAccess } from './AgentAccess.js';
+import { PublishReady } from './PublishReady.js';
 import { SecretField, type SecretHandle } from './SecretField.js';
 import { elsewhereWords, ghCliLoginOf, ghCliRef, refusalWords, rekeyFailure, rekeyPending, rekeySource, secretRefKind, secretShapeProblem, takeRekeyOutcome } from './rekey.js';
 import { keychainRef, NAME_RE } from './sourceModel.js';
@@ -36,7 +38,8 @@ import { useDialogFocus } from './useDialogFocus.js';
  * What it does: the vendor's own MCP server and a token, kept in the keychain (the token is typed once into an
  * uncontrolled field, sent only with the preview, and never shown again); the advice on restricting the token; Test,
  * which connects and lists the tools crew found, each reviewed for agents ("Reviewed": bound to the linked trackers;
- * "Not for agents": crew can't bind it; "Asks you": a write, only through an action the deliver gate asks you about);
+ * "Not for agents": crew can't bind it; "Asks you": a write, asked where it is used: a plan's issues in the job's Publish
+ * the plan block, a comment or a move at the deliver gate);
  * Save, which registers exactly what the test saw; then Test connection on the saved source, which shows the sites or
  * repositories the token reaches (a live read, no issue read); and the Agents switches.
  */
@@ -151,13 +154,43 @@ const UNBOUND_NOTES: Record<string, string> = {
 const noteFor = (notes: Record<string, string>, name: string): string | undefined => (Object.hasOwn(notes, name) ? notes[name] : undefined);
 const CLASSES: ReadonlySet<string> = new Set(['read', 'write', 'destructive']);
 
-export function toolReview(tool: { name: string; class: string; binding?: unknown }, saved = false): ToolReview {
+/**
+ * (studio#1552) The write each system's product publish sends (crew's PM profile `write.tool`): the job's "Publish the
+ * plan" block asks for it ("Create N issues"), never the deliver gate. GitHub's is also its move (`transition`).
+ */
+const PUBLISH_TOOLS: Partial<Record<PmSheetSystem, string>> = { jira: 'createJiraIssue', github: 'issue_write' };
+
+/** Where a write is asked for: the job's Publish block, the deliver gate, or (GitHub's `issue_write`) both. */
+export type WriteAsk = 'publish' | 'both' | 'deliver';
+export function writeAskOf(system: PmSheetSystem | undefined, name: string): WriteAsk {
+  if (system === undefined || PUBLISH_TOOLS[system] !== name) return 'deliver';
+  return system === 'github' ? 'both' : 'publish';
+}
+const WRITE_NOTES: Record<WriteAsk, string> = {
+  publish: 'A write: crew sends it only when you publish a finished plan, from the job’s “Publish the plan” block (Create N issues).',
+  both: 'A write: crew sends it when you publish a finished plan, from the job’s “Publish the plan” block (Create N issues), and for a helper’s move, which the deliver gate asks you about.',
+  deliver: 'A write: it happens only through an action the deliver gate asks you about.',
+};
+/** The grant checkbox's words on a new source. */
+export const GRANT_WORDS: Record<WriteAsk, string> = {
+  publish: 'Grant it: a finished plan’s job can then ask you to create its issues, in its “Publish the plan” block. Not granted, nothing can use it.',
+  both: 'Grant it: a finished plan’s job can then ask you to create its issues (its “Publish the plan” block), and the deliver gate can ask you to use it for a move. Not granted, nothing can use it.',
+  deliver: 'Grant it: the deliver gate may then ask you to use it (a comment, a move). Not granted, no action can use it.',
+};
+/** A saved source's granted line. */
+export const GRANTED_WORDS: Record<WriteAsk, string> = {
+  publish: 'Granted: a finished plan’s job asks you before it creates issues, in its “Publish the plan” block.',
+  both: 'Granted: a finished plan’s job asks you in its “Publish the plan” block, and the deliver gate asks before a move.',
+  deliver: 'Granted: the deliver gate may ask you to use it.',
+};
+
+export function toolReview(tool: { name: string; class: string; binding?: unknown }, saved = false, system?: PmSheetSystem): ToolReview {
   // A class this studio can't read claims nothing either way.
   if (!CLASSES.has(tool.class)) return { name: tool.name, kind: 'reads', verdict: 'unknown', note: 'crew named a kind of tool this studio can’t read, so it claims nothing about it.' };
   if (tool.class === 'write' || tool.class === 'destructive') {
     const { enabled, subject, schemaHash, observedSchemaHash, status } = tool as { enabled?: unknown; subject?: unknown; schemaHash?: unknown; observedSchemaHash?: unknown; status?: unknown };
     return {
-      name: tool.name, kind: 'writes', verdict: 'asks', note: 'A write: it happens only through an action the deliver gate asks you about.',
+      name: tool.name, kind: 'writes', verdict: 'asks', note: WRITE_NOTES[writeAskOf(system, tool.name)],
       ...(saved && typeof enabled === 'boolean' ? { granted: enabled } : {}),
       ...(saved && typeof subject === 'string' && subject !== '' ? {
         grantRef: {
@@ -208,7 +241,7 @@ export function toolGroupsOf(system: PmSheetSystem, reviews: readonly ToolReview
   const groups: ToolGroup[] = [
     { key: 'agents', title: 'Helpers can use', reason: `Limited to the ${where} you link: crew names the ${scopeWords(system)}, and drops anything else from an answer.`, rows: true, tools: [] },
     // Azure DevOps: no card can ask for a write yet, so they are listed by name, with no "Asks you" row and no grant.
-    { key: 'writes', title: 'Writes', reason: system === 'ado' ? NO_ADO_WRITES : 'You confirm each one at delivery: a helper never sends one itself.', rows: system !== 'ado', tools: [] },
+    { key: 'writes', title: 'Writes', reason: system === 'ado' ? NO_ADO_WRITES : PUBLISH_TOOLS[system] !== undefined ? 'You confirm each one where it is asked: a plan’s issues in its job’s “Publish the plan” block, a comment or a move at the deliver gate. A helper never sends one itself.' : 'You confirm each one at the deliver gate: a helper never sends one itself.', rows: system !== 'ado', tools: [] },
     { key: 'again', title: 'Check again', reason: 'Its review changed since the save, or could not be read, so no helper gets it for now: save this source again.', rows: false, tools: [] },
     { key: 'unscoped', title: 'Not for helpers', reason: `Can’t be limited to your linked ${where}.`, rows: false, tools: [] },
     { key: 'confluence', title: 'Not for helpers', reason: 'Not part of trackers (Confluence).', rows: false, tools: [] },
@@ -274,12 +307,12 @@ export function reachFailureOf(e: unknown): { said: string; code: string | null;
 }
 
 /** Every tool crew listed, reviewed, or `null` when the list is not crew's whole list (one unreadable entry included). */
-export function toolReviewsOf(tools: unknown, saved: boolean): ToolReview[] | null {
+export function toolReviewsOf(tools: unknown, saved: boolean, system?: PmSheetSystem): ToolReview[] | null {
   if (!Array.isArray(tools)) return null;
   const out: ToolReview[] = [];
   for (const t of tools as unknown[]) {
     if (typeof t !== 'object' || t === null || typeof (t as { name?: unknown }).name !== 'string' || typeof (t as { class?: unknown }).class !== 'string') return null;
-    out.push(toolReview(t as { name: string; class: string; binding?: unknown }, saved));
+    out.push(toolReview(t as { name: string; class: string; binding?: unknown }, saved, system));
   }
   return out;
 }
@@ -401,7 +434,7 @@ const codeOf = (e: unknown): string | null => {
   return typeof c === 'string' ? c : null;
 };
 
-export function PmSourceSheet({ target, existing, servers, listReads, ghCli, agentsUnverified, onReread, onTool, onSaved, onRekeyed, onAgents, onClose }: {
+export function PmSourceSheet({ target, existing, servers, listReads, ghCli, agentsUnverified, onReread, onTool, onSaved, onRekeyed, onAgents, onClose, navigate }: {
   target: PmSheetTarget;
   existing: readonly string[];
   /** The page's latest read of the registry: a sheet opened as new follows its saved source there. */
@@ -424,6 +457,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   onRekeyed?: (name: string) => void;
   onAgents?: (name: string, agents: SourceAgentAccess) => void;
   onClose: () => void;
+  /** (studio#1552) Opens a job: the link from a granted publish write to a job whose plan is ready to publish. */
+  navigate?: Navigate;
 }): React.ReactElement {
   const titleId = useId();
   const emailRef = useRef<HTMLInputElement | null>(null);
@@ -702,8 +737,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   }, [replacing, system]);
 
   const tools: ToolReview[] | null = shownServer !== null && !isNew
-    ? toolReviewsOf((shownServer as { tools?: unknown }).tools, true)?.map((t) => (t.grantRef !== undefined && t.granted !== undefined && Object.hasOwn(lostAt, t.grantRef.subject) && (listReads ?? 0) < (lostAt[t.grantRef.subject] ?? Infinity) ? { ...t, granted: null } : t)) ?? null
-    : preview !== null ? toolReviewsOf((preview as { tools?: unknown }).tools, false) : [];
+    ? toolReviewsOf((shownServer as { tools?: unknown }).tools, true, system)?.map((t) => (t.grantRef !== undefined && t.granted !== undefined && Object.hasOwn(lostAt, t.grantRef.subject) && (listReads ?? 0) < (lostAt[t.grantRef.subject] ?? Infinity) ? { ...t, granted: null } : t)) ?? null
+    : preview !== null ? toolReviewsOf((preview as { tools?: unknown }).tools, false, system) : [];
 
   /**
    * (studio#1544) Grant or revoke a saved source's write tool without removing and adding it again: the tool's own
@@ -982,13 +1017,13 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                                         const on = e.target.checked;
                                         setGrants((g) => { const names = new Set(g.key === key ? g.names : []); if (on) names.add(t.name); else names.delete(t.name); return { key, names }; });
                                       }} />
-                                    <span className="wk-src-note">Grant it: the deliver gate may then ask you to use it (a comment, a move). Not granted, no action can use it.</span>
+                                    <span className="wk-src-note">{GRANT_WORDS[writeAskOf(system, t.name)]}</span>
                                   </label>
                                 )}
                                 {t.verdict === 'asks' && !isNew && system !== 'ado' && t.granted !== undefined && (
                                   <div className="wk-src-check-row" data-testid="pm-tool-granted" data-granted={t.granted === null ? 'unknown' : t.granted ? 'yes' : 'no'}>
                                     <p className="wk-src-cap">{t.granted === null ? 'Not known: crew’s answer was lost, and the list is read again.'
-                                      : t.granted ? (t.grantRef?.stale == null ? 'Granted: the deliver gate may ask you to use it.' : `Granted, but no action can use it: ${STALE_WORDS[t.grantRef.stale]} Revoke it, or review it on the MCP tools page.`)
+                                      : t.granted ? (t.grantRef?.stale == null ? GRANTED_WORDS[writeAskOf(system, t.name)] : `Granted, but no action can use it: ${STALE_WORDS[t.grantRef.stale]} Revoke it, or review it on the MCP tools page.`)
                                         : t.grantRef !== undefined && t.grantRef.stale !== null ? `Not granted: ${STALE_WORDS[t.grantRef.stale]} Review it on the MCP tools page before granting it.`
                                           : 'Not granted: no action can use it.'}</p>
                                     {t.grantRef !== undefined && t.granted !== null && (t.granted || t.grantRef.stale === null) && (
@@ -998,6 +1033,10 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                                       </button>
                                     )}
                                   </div>
+                                )}
+                                {/* studio#1552: a granted publish write is asked for in a finished plan's job: the jobs ready now. */}
+                                {t.verdict === 'asks' && !isNew && shownServer !== null && t.granted === true && t.grantRef?.stale == null && writeAskOf(system, t.name) !== 'deliver' && (
+                                  <PublishReady source={shownServer.name} {...(navigate !== undefined ? { navigate } : {})} />
                                 )}
                               </li>
                           ))}

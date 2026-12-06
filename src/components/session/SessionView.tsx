@@ -91,7 +91,7 @@ import { RunRibbon, RunTab } from './RunTab.js';
 import { useRunHostValue } from './RunHost.js';
 import { HostPanel, useNarrow } from '../editorHost/HostPanel.js';
 import { RUN_TAB, useHostPanel } from '../../editors/hostApi.js';
-import { panelPlaceOf } from '../../board/runPanelModel.js';
+import { panelPlaceOf, PUBLISH_HASH } from '../../board/runPanelModel.js';
 import { useRunPanel } from '../../store/runPanel.js';
 import { RunHostProvider } from '../editorHost/RunHostContext.js';
 import { RunBlock } from './RunConversation.js';
@@ -1180,6 +1180,16 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     if (!runHere && !runsLoaded) return;
     governed.current = ref.runId;
     openSheet({ kind: 'session', sessionId: `run:${ref.runId}` }, 'governance');
+  }, [ref, runHere, runsLoaded]);
+  // studio#1552: `#publish` (a PM source sheet's "Plans ready to publish" link) opens the run panel at Changes and
+  // delivery, where the finished Compose run's "Publish the plan" block is (closed by default on a narrow screen).
+  const publishing = useRef<string | null>(null);
+  useEffect(() => {
+    if (ref.kind !== 'run' || window.location.hash !== PUBLISH_HASH || publishing.current === ref.runId) return;
+    if (!runHere && !runsLoaded) return;
+    publishing.current = ref.runId;
+    openSheet({ kind: 'session', sessionId: `run:${ref.runId}` });
+    useRunPanel.getState().focusOn('changes', null);
   }, [ref, runHere, runsLoaded]);
 
   // DES §7.4: the retired "Demo video" header button is an ordinary turn suggestion — a run here that made a deck or a
