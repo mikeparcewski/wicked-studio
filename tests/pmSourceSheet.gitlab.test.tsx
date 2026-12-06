@@ -135,7 +135,7 @@ describe('the GitLab sheet connects through glab’s sign-in, no token', () => {
     // (crew saves the tested config by its preview hash).
     fireEvent.change(screen.getByTestId('pm-gitlab-prefix'), { target: { value: 'corp-' } });
     expect(screen.queryByTestId('pm-test-lines')).toBeNull();
-    expect(pmConfigBody('gitlab', 'gl', 'gitlab.com', false, null, '')).toEqual(pmConfigBody('gitlab', 'gl', 'gitlab.com', false));
+    expect(pmConfigBody('gitlab', 'gl', 'gitlab.com', false, null, false, '')).toEqual(pmConfigBody('gitlab', 'gl', 'gitlab.com', false));
     expect(gitlabLaunchOf('wicked-crew-gitlab', ['--hostname', 'gitlab.example.com', '--token-prefix', 'acme-'])).toEqual({ host: 'gitlab.example.com', tokenPrefix: 'acme-' });
     expect(gitlabLaunchOf('wicked-crew-gitlab', ['--hostname', 'gitlab.example.com', '--token-prefix', '-x'])).toBeNull();
     cleanup();

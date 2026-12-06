@@ -15786,6 +15786,12 @@
       ]
     },
     {
+      "testId": "pm-auth-signin",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
       "testId": "pm-auth-token",
       "files": [
         "src/components/sources/PmSourceSheet.tsx"
@@ -15861,6 +15867,48 @@
       "testId": "pm-name",
       "files": [
         "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-failed",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-job",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-list",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-none",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-older",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
+      ]
+    },
+    {
+      "testId": "pm-publish-ready-unread",
+      "files": [
+        "src/components/sources/PublishReady.tsx"
       ]
     },
     {
@@ -15949,6 +15997,60 @@
     },
     {
       "testId": "pm-sheet-tools",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-signin",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-signin-blocker",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-signin-link",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-signin-note",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-signin-ok",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-signin-run",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-signin-saved",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-signin-stop",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-signout",
       "files": [
         "src/components/sources/PmSourceSheet.tsx"
       ]
@@ -28897,6 +28999,12 @@
       ]
     },
     {
+      "pattern": "*-head",
+      "files": [
+        "src/components/sources/AgentAccess.tsx"
+      ]
+    },
+    {
       "pattern": "*-headline",
       "files": [
         "src/components/RequirementsCoverageSummary.tsx"
@@ -29078,6 +29186,12 @@
       "pattern": "*-readonly",
       "files": [
         "src/components/apps/AppComposer.tsx"
+      ]
+    },
+    {
+      "pattern": "*-reads-only",
+      "files": [
+        "src/components/sources/AgentAccess.tsx"
       ]
     },
     {

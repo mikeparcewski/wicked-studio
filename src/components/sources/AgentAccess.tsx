@@ -148,7 +148,9 @@ export function AgentAccess({ source, dialect, agents, unverified = false, onRer
 
   return (
     <div className="wk-src-box wk-src-writes" data-testid={testId} data-see={a.see ? 'on' : 'off'} data-query={a.query ? 'on' : 'off'} data-verified={unverified ? 'false' : 'true'} aria-busy={busy}>
-      <p className="wk-src-strong">Helpers</p>
+      {/* studio#1552: on a PM source these switches look like the write grants; they only say what helpers may read. */}
+      <p className="wk-src-strong" data-testid={`${testId}-head`}>{pm ? 'Helpers: reading only' : 'Helpers'}</p>
+      {pm && <p className="wk-src-note" data-testid={`${testId}-reads-only`}>These switches say which projects’ helpers may see and read this source. They grant no write: each write tool’s row says how it is asked for.</p>}
       {unverified && (
         <p role="status" className="wk-src-note wk-src-tone-fail" data-testid={`${testId}-unverified`}>
           crew couldn’t be asked again after a change, so these switches may be out of date. They stay put until crew answers.{' '}

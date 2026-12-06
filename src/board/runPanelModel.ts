@@ -1,4 +1,5 @@
 import type { SessionView } from '../api/types.js';
+import { sessionPath } from './sessionModel.js';
 
 /**
  * THE RUN PANEL (one right panel on the run page). The Details panel's Run tab (11 blocks) and the ⋯ session sheet
@@ -51,6 +52,22 @@ export const PANEL_SECTIONS: readonly PanelSection[] = [
     { id: 'whatwhere', label: 'What and where' },
   ] },
 ];
+
+/**
+ * (studio#1552) A PM source sheet's "Plans ready to publish" link: the run's page with `?publish=<run>` (a run launched
+ * from a chat moves to the chat's page, which holds many runs) and `&target=<source>\0<repo>` (the target to start on,
+ * ProductPublish's pick id). It opens the run panel at "Changes and delivery", where the "Publish the plan" block is.
+ */
+export function publishPath(runId: string, source: string, repo: string): string {
+  return `${sessionPath(`run:${runId}`)}?${new URLSearchParams({ publish: runId, target: `${source}\u0000${repo}` }).toString()}`;
+}
+
+/** The run (and target) a page address asks to publish from: `null` when it asks none. */
+export function publishAskOf(search: string): { runId: string; target: string | null } | null {
+  const q = new URLSearchParams(search);
+  const runId = q.get('publish');
+  return runId === null || runId === '' ? null : { runId, target: q.get('target') };
+}
 
 export const PANEL_SECTION_IDS: readonly PanelSectionId[] = PANEL_SECTIONS.map((s) => s.id);
 
