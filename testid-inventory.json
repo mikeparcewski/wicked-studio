@@ -15738,6 +15738,12 @@
       ]
     },
     {
+      "testId": "pm-add-gitlab",
+      "files": [
+        "src/components/sources/SourcesPage.tsx"
+      ]
+    },
+    {
       "testId": "pm-add-jira",
       "files": [
         "src/components/sources/SourcesPage.tsx"
@@ -15817,6 +15823,12 @@
     },
     {
       "testId": "pm-gh-state",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-gitlab-signin",
       "files": [
         "src/components/sources/PmSourceSheet.tsx"
       ]
@@ -18442,6 +18454,66 @@
       "testId": "repo-findings",
       "files": [
         "src/components/RepoFindings.tsx"
+      ]
+    },
+    {
+      "testId": "repo-forge-access",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
+      ]
+    },
+    {
+      "testId": "repo-forge-answer",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
+      ]
+    },
+    {
+      "testId": "repo-forge-check",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
+      ]
+    },
+    {
+      "testId": "repo-forge-error",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
+      ]
+    },
+    {
+      "testId": "repo-forge-message",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
+      ]
+    },
+    {
+      "testId": "repo-forge-none",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
+      ]
+    },
+    {
+      "testId": "repo-forge-row",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
+      ]
+    },
+    {
+      "testId": "repo-forge-rows",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
+      ]
+    },
+    {
+      "testId": "repo-forge-signin",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
+      ]
+    },
+    {
+      "testId": "repo-forge-status",
+      "files": [
+        "src/components/RepoForgeAccess.tsx"
       ]
     },
     {
@@ -24414,6 +24486,12 @@
     },
     {
       "testId": "source-kind-github",
+      "files": [
+        "src/components/sources/SourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "source-kind-gitlab",
       "files": [
         "src/components/sources/SourceSheet.tsx"
       ]

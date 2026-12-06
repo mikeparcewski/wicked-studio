@@ -28,6 +28,7 @@ import { linksOf, useRepoLinks, useRepoLinksFor } from '../store/repoLinks.js';
 import { TrackerReadLine } from './trackers/TrackerReadLine.js';
 import { overlayLiveRuns } from '../board/liveRunOverlay.js';
 import { AddRepoToProject } from './AddRepoToProject.js';
+import { RepoForgeAccess } from './RepoForgeAccess.js';
 import { RepoWatchControls, RepoWatchLine } from './RepoWatchLine.js';
 import { useRepoWatch, watchDotTone, watchLine } from '../api/repoWatch.js';
 import { CommitCadence } from './CommitCadence.js';
@@ -719,6 +720,8 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
                     <TechDetails data-testid="repo-detail-path" summary="Its folder on this computer" text={repo.root_path} />
                     {gitLink !== null && <a className="wk-link wk-rp-more" href={gitLink} target="_blank" rel="noopener noreferrer">View on the web</a>}
                   </section>
+                  {/* Operator order 2026-12-05: connect the forge by its own sign-in, then check access live. */}
+                  <RepoForgeAccess key={`access:${repo.id}`} repoId={repo.id} />
                   {/* crew#1984: the edit state is the page's, reset per repository (useSeatEdit); keyed by repository as well. */}
                   <RepoSeatBase key={repo.id} repo={repo} edit={seatEdit} />
                 </div>

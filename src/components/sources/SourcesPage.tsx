@@ -388,9 +388,10 @@ function PmSourcesList({ sources, onOpen, onAdd }: { sources: readonly McpServer
         <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="pm-add-jira" onClick={() => onAdd('jira')}>Add Jira</button>
         <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="pm-add-github" onClick={() => onAdd('github')}>Add GitHub Issues</button>
         <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="pm-add-ado" onClick={() => onAdd('ado')}>Add Azure DevOps</button>
+        <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="pm-add-gitlab" onClick={() => onAdd('gitlab')}>Add GitLab</button>
       </div>
       {sources.length === 0 ? (
-        <p className="wk-src-note" data-testid="pm-sources-empty">No tracker tool yet. Add Jira, GitHub Issues or Azure DevOps, then link its projects to your projects and repositories: helpers read issues only from what you link.</p>
+        <p className="wk-src-note" data-testid="pm-sources-empty">No tracker tool yet. Add Jira, GitHub Issues, Azure DevOps or GitLab, then link its projects to your projects and repositories: helpers read issues only from what you link.</p>
       ) : (
         <ul className="wk-src-list">
           {sources.map((s) => {
