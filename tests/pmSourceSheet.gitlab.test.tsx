@@ -120,7 +120,7 @@ describe('the GitLab sheet connects through glab’s sign-in, no token', () => {
     expect(screen.getByTestId('pm-gitlab-prefix')).toHaveAttribute('placeholder', 'glpat-');
     expect(screen.getByTestId('pm-gitlab-prefix-note')).toHaveTextContent('gitlab.com needs nothing here.');
     fireEvent.change(screen.getByTestId('pm-url'), { target: { value: 'gitlab.example.com' } });
-    for (const bad of ['a', '-acme', 'ac me', 'x'.repeat(21), 'ac/me']) {
+    for (const bad of ['a', '-acme', '_acme', '.acme', 'ac me', 'x'.repeat(21), 'ac/me']) {
       fireEvent.change(screen.getByTestId('pm-gitlab-prefix'), { target: { value: bad } });
       expect(screen.getByTestId('pm-test-run'), bad).toBeDisabled();
       expect(screen.getByTestId('pm-sheet-foot')).toHaveTextContent('Token prefix: 2 to 20 of a-z A-Z 0-9 _ . -, starting with a letter or digit');
@@ -131,6 +131,10 @@ describe('the GitLab sheet connects through glab’s sign-in, no token', () => {
     expect(calls.find((c) => c.path === '/mcp/servers/preview')!.body).toEqual({
       name: 'gitlab', kind: 'mcp-stdio', command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.example.com', '--token-prefix', 'acme-'], auth: null, pm: { system: 'gitlab' },
     });
+    // xreview P3: a prefix changed after Test drops the held answer, so Save cannot keep the one tested with another prefix
+    // (crew saves the tested config by its preview hash).
+    fireEvent.change(screen.getByTestId('pm-gitlab-prefix'), { target: { value: 'corp-' } });
+    expect(screen.queryByTestId('pm-test-lines')).toBeNull();
     expect(pmConfigBody('gitlab', 'gl', 'gitlab.com', false, null, '')).toEqual(pmConfigBody('gitlab', 'gl', 'gitlab.com', false));
     expect(gitlabLaunchOf('wicked-crew-gitlab', ['--hostname', 'gitlab.example.com', '--token-prefix', 'acme-'])).toEqual({ host: 'gitlab.example.com', tokenPrefix: 'acme-' });
     expect(gitlabLaunchOf('wicked-crew-gitlab', ['--hostname', 'gitlab.example.com', '--token-prefix', '-x'])).toBeNull();
