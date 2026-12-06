@@ -1190,6 +1190,8 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     publishing.current = ref.runId;
     openSheet({ kind: 'session', sessionId: `run:${ref.runId}` });
     useRunPanel.getState().focusOn('changes', null);
+    // A remount (React's StrictMode check included) closes the overlay as it leaves (HostPanel): it opens again then.
+    return () => { publishing.current = null; };
   }, [ref, runHere, runsLoaded]);
 
   // DES §7.4: the retired "Demo video" header button is an ordinary turn suggestion — a run here that made a deck or a
