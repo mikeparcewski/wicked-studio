@@ -681,7 +681,7 @@ describe('the real Atlassian v2 server (pm-real-jira)', () => {
       ['confluence', ['getConfluenceContent', 'createConfluenceContent', 'searchConfluence']],
       ['graph', ['getLoomObjectsContent', 'getGraphContext', 'getGraphObject', 'addGraphContext', 'getCollaborators', 'getPeopleInfo', 'getWorkActivity', 'getWorkPortfolio']],
     ]);
-    expect(groups.find((g) => g.key === 'writes')!.reason).toBe('You confirm each one at delivery: a helper never sends one itself.');
+    expect(groups.find((g) => g.key === 'writes')!.reason).toBe('You confirm each one where it is asked: a plan’s issues in its job’s “Publish the plan” block, a comment or a move at the deliver gate. A helper never sends one itself.');
     expect(groups.find((g) => g.key === 'confluence')!.reason).toBe('Not part of trackers (Confluence).');
     expect(groups.find((g) => g.key === 'agents')!.tools.filter((t) => t.kind === 'account').map((t) => t.name)).toEqual(['getAccessibleAtlassianResources', 'atlassianUserInfo']);
   });

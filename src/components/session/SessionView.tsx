@@ -91,7 +91,7 @@ import { RunRibbon, RunTab } from './RunTab.js';
 import { useRunHostValue } from './RunHost.js';
 import { HostPanel, useNarrow } from '../editorHost/HostPanel.js';
 import { RUN_TAB, useHostPanel } from '../../editors/hostApi.js';
-import { panelPlaceOf } from '../../board/runPanelModel.js';
+import { panelPlaceOf, publishAskOf } from '../../board/runPanelModel.js';
 import { useRunPanel } from '../../store/runPanel.js';
 import { RunHostProvider } from '../editorHost/RunHostContext.js';
 import { RunBlock } from './RunConversation.js';
@@ -1181,6 +1181,21 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     governed.current = ref.runId;
     openSheet({ kind: 'session', sessionId: `run:${ref.runId}` }, 'governance');
   }, [ref, runHere, runsLoaded]);
+  // studio#1552: `?publish=<run>` (a PM source sheet's "Plans ready to publish" link) opens that run's panel at Changes
+  // and delivery, where its "Publish the plan" block is (closed by default on a narrow screen), once this page holds the
+  // run: its own page, or the chat's page a run launched from a chat moves to (the address's search rides along). Once
+  // per mount: a closed panel stays closed when the runs are read again.
+  const publishAsk = publishAskOf(window.location.search)?.runId ?? null;
+  const publishHeld = publishAsk !== null && mine.some((v) => v.session.id === publishAsk);
+  const publishing = useRef<string | null>(null);
+  // A remount (React's StrictMode check included) closes the overlay as it leaves (HostPanel): the ask is taken again.
+  useEffect(() => () => { publishing.current = null; }, []);
+  useEffect(() => {
+    if (publishAsk === null || !publishHeld || publishing.current === publishAsk) return;
+    publishing.current = publishAsk;
+    openSheet({ kind: 'session', sessionId: `run:${publishAsk}` });
+    useRunPanel.getState().focusOn('changes', null);
+  }, [publishAsk, publishHeld]);
 
   // DES §7.4: the retired "Demo video" header button is an ordinary turn suggestion — a run here that made a deck or a
   // document offers "Make a demo video of this", which opens the New job form's demo video in its project.

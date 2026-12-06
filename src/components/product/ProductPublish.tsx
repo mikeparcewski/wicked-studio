@@ -21,6 +21,7 @@ import {
   type PublicationState,
   type PublishSystem,
 } from '../../api/productPublish.js';
+import { publishAskOf } from '../../board/runPanelModel.js';
 import { DRAFT_EPICS_ID, openLaunchWizard } from '../../store/launchWizard.js';
 
 type Read = { phase: 'loading' } | { phase: 'absent' } | { phase: 'failed'; words: string } | { phase: 'ok'; body: ProductPublicationsResponse };
@@ -125,6 +126,11 @@ export function ProductPublish({ projectId, runId }: { projectId: string; runId:
   const inFlight = useRef<object | null>(null);
   const key = `${projectId}\u0000${runId}`;
   const here = (mine: number): boolean => mounted.current && gen.current === mine;
+  /** studio#1552: the address asks to publish this run (a PM source sheet's link): its target, picked to start with. */
+  const asked = (): { target: string | null } | null => { const a = publishAskOf(window.location.search); return a !== null && a.runId === runId ? a : null; };
+  const box = useRef<HTMLElement | null>(null);
+  /** The run whose asked-for block took the keyboard focus (once: the link that sent the person here is gone). */
+  const focused = useRef<string | null>(null);
 
   const load = useCallback((mine: number, keep: boolean): void => {
     const turn = ++seq.current;
@@ -166,7 +172,8 @@ export function ProductPublish({ projectId, runId }: { projectId: string; runId:
     inFlight.current = null;
     setRead({ phase: 'loading' });
     setAsk({ phase: 'idle' });
-    setPick(null);
+    // A target the address names that crew no longer offers falls back to the first one offered (below).
+    setPick(asked()?.target ?? null);
     setAnswers({});
     setResolving(null);
     setResolveNote({});
@@ -188,6 +195,13 @@ export function ProductPublish({ projectId, runId }: { projectId: string; runId:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [read, tick, sendingNow]);
 
+  useEffect(() => {
+    if (read.phase === 'loading' || read.phase === 'absent' || focused.current === key || asked() === null) return;
+    focused.current = key;
+    box.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `asked` reads the address, which only a new run's page changes
+  }, [read.phase, key]);
+
   if (read.phase === 'absent') return null;
   const titleId = `product-publish-title-${runId}`;
   const head = <h3 id={titleId} className="wk-pub-title">Publish the plan</h3>;
@@ -197,10 +211,10 @@ export function ProductPublish({ projectId, runId }: { projectId: string; runId:
     </div>
   );
   if (read.phase === 'loading') {
-    return <section className="wk-pub" aria-labelledby={titleId} data-testid="product-publish">{head}<p className="wk-src-cap">Asking crew whether this plan can be published…</p></section>;
+    return <section ref={box} tabIndex={-1} className="wk-pub" aria-labelledby={titleId} data-testid="product-publish">{head}<p className="wk-src-cap">Asking crew whether this plan can be published…</p></section>;
   }
   if (read.phase === 'failed') {
-    return <section className="wk-pub" aria-labelledby={titleId} data-testid="product-publish">{head}<p className="wk-src-note wk-src-tone-fail" data-testid="product-publish-unreadable">{read.words}</p>{lookAgain}</section>;
+    return <section ref={box} tabIndex={-1} className="wk-pub" aria-labelledby={titleId} data-testid="product-publish">{head}<p className="wk-src-note wk-src-tone-fail" data-testid="product-publish-unreadable">{read.words}</p>{lookAgain}</section>;
   }
   const { publishable, targets, publications } = read.body;
   // crew keeps ONE publication per run and repository, whichever source sent it: a repository is matched by its name only.
@@ -311,7 +325,7 @@ export function ProductPublish({ projectId, runId }: { projectId: string; runId:
   const toCreate = card === null ? 0 : card.items.filter((i) => !already.has(i.key)).length;
 
   return (
-    <section className="wk-pub" aria-labelledby={titleId} data-testid="product-publish">
+    <section ref={box} tabIndex={-1} className="wk-pub" aria-labelledby={titleId} data-testid="product-publish">
       {head}
       {can !== null && !can.ok && (
         <>

@@ -348,6 +348,7 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
           onSignedOut={(name) => setPmSources((list) => list.map((s) => (s.name === name ? ({ ...s, authState: 'missing' } as McpServer) : s)))}
           onAgents={(name, agents) => setPmSources((list) => list.map((s) => (s.name === name ? ({ ...s, agents } as McpServer) : s)))}
           onClose={() => { setPmSheet(null); if (deep !== null) navigate(sourcesPath()); }}
+          navigate={navigate}
         />
       )}
       {webOpen && web !== null && web !== 'unreadable' && (
