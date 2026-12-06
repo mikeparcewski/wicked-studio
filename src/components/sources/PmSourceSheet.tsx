@@ -846,7 +846,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                 </div>
                 <label className="wk-src-field"><span className="wk-src-label">Token prefix on this instance <span className="wk-src-cap">(optional)</span></span>
                   <input data-testid="pm-gitlab-prefix" className="wk-field wk-src-input wk-src-mono" spellCheck={false} autoComplete="off" disabled={!isNew || frozen} value={tokenPrefix} placeholder="glpat-" onChange={(e) => { setTokenPrefix(e.target.value); setError(null); }} />
-                  <span className="wk-src-note" data-testid="pm-gitlab-prefix-note">gitlab.com needs nothing here. Fill it in only if your GitLab’s administrator changed the token prefix from glpat-: every personal, project and group access token made on your GitLab starts with it. crew then refuses and masks tokens that start with it too.</span>
+                  <span className="wk-src-note" data-testid="pm-gitlab-prefix-note">gitlab.com needs nothing here. Fill it in only if your GitLab’s administrator changed the token prefix from glpat-: every personal, project and group access token made on your GitLab starts with it. crew then also refuses and masks most tokens that start with it.</span>
                 </label>
                 </>
               ) : system === 'jira' ? (
