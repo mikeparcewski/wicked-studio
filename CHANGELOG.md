@@ -12,6 +12,42 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.23.0] — 2026-12-06
+
+Carries #1547, #1551, #1553, #1554 and #1550 since 0.22.2. Updates `wicked-crew-api-types` from 0.239.0 to exact **0.240.0** (#1547). GitLab connections, repository access checks, and Jira browser sign-in need wicked-crew 0.26.0 or later; the GitLab token-prefix option needs a crew release carrying wicked-crew#2088.
+
+### Added
+
+- **Jira sign-in**: the source sheet defaults to **Sign in with Atlassian**, with **Use an API token instead** available as an alternative. It explains the requested access, lets you stop waiting or reopen the sign-in page, and offers **Sign in again** and **Sign out** for a source saved with browser sign-in. Sources refreshes when Sign in again, Sign out, or Save finishes, including after you leave the page and return (part of wicked-crew#2081; studio#1553).
+- **GitLab connections and repository access**: add GitLab through glab's browser sign-in, with a host-specific command and no token field. Repository settings offers **Connect and check access** for GitLab and GitHub: see the signed-in account and separate results for reading issues, reading the repository, pushing a branch, and opening a merge or pull request. **Not checked** stays distinct from **OK** or **No** (part of wicked-crew#2011; studio#1547).
+- **Self-managed GitLab**: an optional **Token prefix on this instance** field lets you name a custom prefix supplied by your administrator. The sheet validates the prefix before testing the connection and shows it on saved sources. This lets crew refuse and mask most matching personal, project, and group access tokens (part of wicked-crew#2083; studio#1550).
+
+### Fixed
+
+- **Finding the publish approval**: publish write rows and grant prompts point to the finished Compose job's **Publish the plan** block. Other write rows name the deliver gate, which handles comments and moves; GitHub's tool that serves both publishing and moving names both places. A saved source with its publish write granted lists plans ready to publish and links to the matching target, opens the job panel on narrow screens, and focuses the Publish block. **Helpers: reading only** makes clear that helper switches grant no write permission (part of studio#1552; studio#1554).
+
+### Maintenance
+
+- **Release checks**: use the repaired S04 mixed-roster selftest harness (studio PR #1551; wicked-ci PR #101).
+
+### Known limits
+
+- **Repository access checks** (wicked-crew#2011; studio#1547):
+  - Azure DevOps shows credential state only.
+  - Checks read the forge when requested; they do not attempt a push or open a request.
+  - Credentials supplied by the daemon environment are identified. The card does not offer a browser sign-in that would leave those credentials unchanged.
+- **Jira sign-in** (wicked-crew#2081; studio#1553):
+  - A Jira source saved with an API token has no **Sign in with Atlassian instead** button. To switch, use **Add Jira** again under the same source name. This turns helper reads off until you switch them back on.
+- **Publish links and write descriptions** (studio#1552; studio#1554):
+  - The ready-plan list checks only the eight newest finished Compose runs and says when there are more.
+  - An archived Compose run launched from chat opens its chat page without the job panel.
+  - The publish-tool names are matched in Studio; a crew profile that changes those names needs a corresponding Studio update.
+  - Every non-publish write row points to the deliver gate, including Jira tools such as `editJiraIssue` that crew never requests there. Crew's Jira flow requests only comments and moves at that gate, so the unused-tool description is misleading.
+- **Custom GitLab prefixes** (wicked-crew#2083; studio#1550):
+  - Ask your administrator for the prefix. The field accepts 2–20 letters, digits, underscores, dots, or hyphens, starting with a letter or digit; some prefixes GitLab allows cannot be entered.
+  - Crew can still miss a token whose random part has no capital letter, or a token immediately after a dot or hyphen.
+  - A saved prefix is changed by adding the source again.
+
 ## [0.22.2] — 2026-12-05
 
 Release on main 7c429355, carrying 2 PRs since 0.22.1: #1545 and #1546. Patch: words and one button on an existing call; no API or contract pin change (`wicked-crew-api-types` stays 0.239.0). The entries below were written from the PR descriptions. Pairs with wicked-crew 0.25.0 or later: #1545 reads crew's GitLab deliver cards (crew#2011) and #1546 uses crew's existing `PATCH /mcp/tools/:subject` and its `write_grant_human_only` rule.
