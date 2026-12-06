@@ -86,9 +86,18 @@ export function gitlabHostOf(typed: string): string | null {
   return t.length <= 253 && GITLAB_HOST.test(t) ? t : null;
 }
 
-/** A saved GitLab source's host, read from its start as crew reads it (gitlab-glab.ts `gitlabGlabHost`). */
-export function gitlabHostOfLaunch(command: unknown, args: unknown): string | null {
-  return command === GITLAB_COMMAND && Array.isArray(args) && args.length === 2 && args[0] === '--hostname' && typeof args[1] === 'string' && args[1].length <= 253 && GITLAB_HOST.test(args[1]) ? args[1] : null;
+/**
+ * (crew#2083) The instance's own token prefix, as crew takes it (profiles/gitlab.ts `TOKEN_PREFIX`): set only when a
+ * self-managed GitLab's administrator replaced `glpat-`; crew then refuses and masks tokens starting with it too.
+ */
+const GITLAB_TOKEN_PREFIX = /^[A-Za-z0-9][A-Za-z0-9_.-]{1,19}$/;
+
+/** A saved GitLab source's host and token prefix, read from its start as crew reads it (profiles/gitlab.ts
+ *  `gitlabGlabEntry`: `--hostname <host>`, then optionally `--token-prefix <prefix>`), or `null`. */
+export function gitlabLaunchOf(command: unknown, args: unknown): { host: string; tokenPrefix: string | null } | null {
+  if (command !== GITLAB_COMMAND || !Array.isArray(args) || args[0] !== '--hostname' || typeof args[1] !== 'string' || args[1].length > 253 || !GITLAB_HOST.test(args[1])) return null;
+  if (args.length === 2) return { host: args[1], tokenPrefix: null };
+  return args.length === 4 && args[2] === '--token-prefix' && typeof args[3] === 'string' && GITLAB_TOKEN_PREFIX.test(args[3]) ? { host: args[1], tokenPrefix: args[3] } : null;
 }
 
 /**
@@ -339,10 +348,11 @@ export function jiraBasic(email: string, token: string): string {
  * the environment variable the server's `-a pat` mode reads, sent as `<user>:<PAT>` in base64 (`encode: 'basic-user'`,
  * crew A1): the person pastes the PAT itself.
  */
-export function pmConfigBody(system: PmSheetSystem, name: string, url: string, hasSecret: boolean, ghLogin: string | null = null, signIn = false): McpServerConfigBody {
+export function pmConfigBody(system: PmSheetSystem, name: string, url: string, hasSecret: boolean, ghLogin: string | null = null, signIn = false, tokenPrefix = ''): McpServerConfigBody {
   const n = name.trim();
   if (system === 'gitlab') {
-    return { name: n, kind: 'mcp-stdio', command: GITLAB_COMMAND, args: ['--hostname', gitlabHostOf(url) ?? url.trim()], auth: null, pm: { system } } as McpServerConfigBody;
+    const prefix = tokenPrefix.trim();
+    return { name: n, kind: 'mcp-stdio', command: GITLAB_COMMAND, args: ['--hostname', gitlabHostOf(url) ?? url.trim(), ...(prefix === '' ? [] : ['--token-prefix', prefix])], auth: null, pm: { system } } as McpServerConfigBody;
   }
   if (system === 'ado') {
     return {
@@ -543,7 +553,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   const [name, setName] = useState(target.mode === 'saved' ? target.server.name : NAMES[system]);
   // Azure DevOps and GitLab keep no URL: the field shows the organization crew starts the server for, or the GitLab
   // host from its `--hostname`.
-  const [url, setUrl] = useState(target.mode === 'saved' ? (system === 'ado' ? adoOrgOfLaunch(target.server.command, target.server.args) ?? '' : system === 'gitlab' ? gitlabHostOfLaunch(target.server.command, target.server.args) ?? '' : target.server.url ?? '') : SERVERS[system]);
+  const [url, setUrl] = useState(target.mode === 'saved' ? (system === 'ado' ? adoOrgOfLaunch(target.server.command, target.server.args) ?? '' : system === 'gitlab' ? gitlabLaunchOf(target.server.command, target.server.args)?.host ?? '' : target.server.url ?? '') : SERVERS[system]);
+  const [tokenPrefix, setTokenPrefix] = useState(target.mode === 'saved' && system === 'gitlab' ? gitlabLaunchOf(target.server.command, target.server.args)?.tokenPrefix ?? '' : '');
   const [email, setEmail] = useState('');
   const secret = useRef<SecretHandle | null>(null);
   const [hasSecret, setHasSecret] = useState(false);
@@ -605,7 +616,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     setSecretEdits((n) => n + 1);
   }, [tokenInChoice]);
   const useSignIn = isNew && system === 'jira' && jiraAuth === 'signin';
-  const keyOf = (signinId: string | null): string => JSON.stringify([pmConfigBody(system, name, url, hasSecret || tokenSent, ghLogin, useSignIn), system === 'jira' && !useSignIn ? email.trim() : '', secretEdits, signinId]);
+  const keyOf = (signinId: string | null): string => JSON.stringify([pmConfigBody(system, name, url, hasSecret || tokenSent, ghLogin, useSignIn, tokenPrefix), system === 'jira' && !useSignIn ? email.trim() : '', secretEdits, signinId]);
   const key = keyOf(useSignIn ? signin?.id ?? null : null);
   const preview = held !== null && held.key === key ? held.preview : null;
   const tokenBlocker = !hasSecret ? (tokenSent ? 'Type the token again to test again: it is sent once per test' : system === 'jira' ? 'API token is needed' : 'Personal access token is needed') : null;
@@ -613,7 +624,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   const blocker = !isNew ? null
     : !NAME_RE.test(name.trim()) ? 'Name: 1-63 of a-z 0-9 _ -, starting with a letter or digit'
       : name.trim() === 'crew' ? '"crew" is the built-in source; choose another name'
-        : system === 'gitlab' ? (gitlabHostOf(url) === null ? 'GitLab host: gitlab.com, or your GitLab’s host name' : null)
+        : system === 'gitlab' ? (gitlabHostOf(url) === null ? 'GitLab host: gitlab.com, or your GitLab’s host name'
+          : tokenPrefix.trim() !== '' && !GITLAB_TOKEN_PREFIX.test(tokenPrefix.trim()) ? 'Token prefix: 2 to 20 of a-z A-Z 0-9 _ . -, starting with a letter or digit' : null)
         : system === 'ado' ? (adoOrgOf(url) === null ? 'Organization: the name in https://dev.azure.com/<organization>' : tokenBlocker)
           : !/^https:\/\/\S+$/.test(url.trim()) ? 'Server is an https URL'
             : useSignIn ? signInBlocker
@@ -648,7 +660,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     try {
       const p = useSignIn
         ? await sourcesApi.preview(pmConfigBody(system, name, url, false, null, true), null, sid ?? undefined)
-        : await sourcesApi.preview(pmConfigBody(system, name, url, true, ghLogin), noToken ? null : system === 'jira' ? jiraBasic(email.trim(), token) : token);
+        : await sourcesApi.preview(pmConfigBody(system, name, url, true, ghLogin, false, tokenPrefix), noToken ? null : system === 'jira' ? jiraBasic(email.trim(), token) : token);
       if (mine !== seq.current) return;
       // Held only when it is crew's whole preview: a hash to save, and every tool readable.
       if (!previewReadable(p)) { setError('crew answered the test in a form this studio can’t read, so nothing can be saved from it: update studio or crew.'); return; }
@@ -1105,9 +1117,15 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                 </label>
               </div>
               {system === 'gitlab' ? (
+                <>
                 <div className="wk-pm-guide" data-tone="ok" data-testid="pm-gitlab-signin">
                   <b>Sign in with glab, no token.</b> On the computer crew runs on, run <code>{`glab auth login --hostname ${gitlabHostOf(url) ?? '<host>'} --web --setup-git-credential-helper`}</code> once: GitLab asks you in your browser. Test connection says whether glab is signed in.
                 </div>
+                <label className="wk-src-field"><span className="wk-src-label">Token prefix on this instance <span className="wk-src-cap">(optional)</span></span>
+                  <input data-testid="pm-gitlab-prefix" className="wk-field wk-src-input wk-src-mono" spellCheck={false} autoComplete="off" disabled={!isNew || frozen} value={tokenPrefix} placeholder="glpat-" onChange={(e) => { setTokenPrefix(e.target.value); setError(null); }} />
+                  <span className="wk-src-note" data-testid="pm-gitlab-prefix-note">gitlab.com needs nothing here. Fill it in only if your GitLab’s administrator changed the token prefix from glpat-: every personal, project and group access token made on your GitLab starts with it. crew then also refuses and masks most tokens that start with it.</span>
+                </label>
+                </>
               ) : system === 'jira' && isNew ? (
                 // (wicked-crew DES-MCP-OAUTH) New: a browser sign-in by default; the email and token behind the second option.
                 <fieldset className="wk-pm-auth" data-testid="pm-auth-mode" disabled={frozen || busy === 'test'}>

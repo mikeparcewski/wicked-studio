@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 const apiFetch = vi.fn();
 vi.mock('../src/api/client.js', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
 
-import { gitlabHostOf, gitlabHostOfLaunch, PmSourceSheet, pmConfigBody, reachLines, reachOf, savedWords } from '../src/components/sources/PmSourceSheet.js';
+import { gitlabHostOf, gitlabLaunchOf, PmSourceSheet, pmConfigBody, reachLines, reachOf, savedWords } from '../src/components/sources/PmSourceSheet.js';
 import { ApiError } from '../src/api/errors.js';
 import { useCapabilities } from '../src/store/capabilities.js';
 import { pgServer } from './sourcesFixtures.js';
@@ -77,7 +77,7 @@ describe('the GitLab sheet connects through glab’s sign-in, no token', () => {
     expect(savedWords(null, 'glab')).toBe('The source is saved. This test failed: crew reads GitLab through glab’s sign-in, so check that glab is signed in where crew runs; nothing else changed.');
     expect(gitlabHostOf(`${'a'.repeat(60)}.`.repeat(4) + 'com')).toBe(`${'a'.repeat(60)}.`.repeat(4) + 'com');
     expect(gitlabHostOf(`${'a'.repeat(60)}.`.repeat(5) + 'com')).toBeNull();
-    expect(gitlabHostOfLaunch('wicked-crew-gitlab', ['--hostname', `${'a'.repeat(60)}.`.repeat(5) + 'com'])).toBeNull();
+    expect(gitlabLaunchOf('wicked-crew-gitlab', ['--hostname', `${'a'.repeat(60)}.`.repeat(5) + 'com'])).toBeNull();
   });
 
   it('a host that is not one blocks Test; a saved source reads its host from the start arguments', () => {
@@ -88,9 +88,9 @@ describe('the GitLab sheet connects through glab’s sign-in, no token', () => {
       expect(screen.getByTestId('pm-sheet-foot')).toHaveTextContent('GitLab host: gitlab.com, or your GitLab’s host name');
     }
     expect(gitlabHostOf(' https://gitlab.com/ ')).toBe('gitlab.com');
-    expect(gitlabHostOfLaunch('wicked-crew-gitlab', ['--hostname', 'gitlab.com'])).toBe('gitlab.com');
-    expect(gitlabHostOfLaunch('wicked-crew-gitlab', ['--hostname', 'gitlab.com', '--x'])).toBeNull();
-    expect(gitlabHostOfLaunch('glab', ['--hostname', 'gitlab.com'])).toBeNull();
+    expect(gitlabLaunchOf('wicked-crew-gitlab', ['--hostname', 'gitlab.com'])).toEqual({ host: 'gitlab.com', tokenPrefix: null });
+    expect(gitlabLaunchOf('wicked-crew-gitlab', ['--hostname', 'gitlab.com', '--x'])).toBeNull();
+    expect(gitlabLaunchOf('glab', ['--hostname', 'gitlab.com'])).toBeNull();
     expect(pmConfigBody('gitlab', 'gl', 'gitlab.com', false)).toEqual({ name: 'gl', kind: 'mcp-stdio', command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.com'], auth: null, pm: { system: 'gitlab' } });
     cleanup();
     const saved = { ...pgServer({ name: 'gitlab' }), kind: 'mcp-stdio', sql: undefined, url: null, command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.com'], auth: null, pm: { system: 'gitlab' }, authState: 'none', tools: [], agents: { see: true, query: false, projects: [], everyProject: false }, trackers: [] };
@@ -112,6 +112,39 @@ describe('the GitLab sheet connects through glab’s sign-in, no token', () => {
     render(<PmSourceSheet target={{ mode: 'saved', server: saved as never }} existing={['gitlab']} onSaved={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByTestId('pm-test-reach'));
     expect(await screen.findByTestId('pm-test-saved')).toHaveTextContent('crew reads GitLab through glab’s sign-in, so check that glab is signed in where crew runs');
+  });
+
+  it('crew#2083: an optional token prefix for a self-managed GitLab goes into the start arguments; gitlab.com needs nothing', async () => {
+    render(<PmSourceSheet target={{ mode: 'new', system: 'gitlab' }} existing={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('pm-gitlab-prefix')).toHaveValue('');
+    expect(screen.getByTestId('pm-gitlab-prefix')).toHaveAttribute('placeholder', 'glpat-');
+    expect(screen.getByTestId('pm-gitlab-prefix-note')).toHaveTextContent('gitlab.com needs nothing here.');
+    fireEvent.change(screen.getByTestId('pm-url'), { target: { value: 'gitlab.example.com' } });
+    for (const bad of ['a', '-acme', '_acme', '.acme', 'ac me', 'x'.repeat(21), 'ac/me']) {
+      fireEvent.change(screen.getByTestId('pm-gitlab-prefix'), { target: { value: bad } });
+      expect(screen.getByTestId('pm-test-run'), bad).toBeDisabled();
+      expect(screen.getByTestId('pm-sheet-foot')).toHaveTextContent('Token prefix: 2 to 20 of a-z A-Z 0-9 _ . -, starting with a letter or digit');
+    }
+    fireEvent.change(screen.getByTestId('pm-gitlab-prefix'), { target: { value: ' acme- ' } });
+    fireEvent.click(screen.getByTestId('pm-test-run'));
+    await screen.findByTestId('pm-test-lines');
+    expect(calls.find((c) => c.path === '/mcp/servers/preview')!.body).toEqual({
+      name: 'gitlab', kind: 'mcp-stdio', command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.example.com', '--token-prefix', 'acme-'], auth: null, pm: { system: 'gitlab' },
+    });
+    // xreview P3: a prefix changed after Test drops the held answer, so Save cannot keep the one tested with another prefix
+    // (crew saves the tested config by its preview hash).
+    fireEvent.change(screen.getByTestId('pm-gitlab-prefix'), { target: { value: 'corp-' } });
+    expect(screen.queryByTestId('pm-test-lines')).toBeNull();
+    expect(pmConfigBody('gitlab', 'gl', 'gitlab.com', false, null, false, '')).toEqual(pmConfigBody('gitlab', 'gl', 'gitlab.com', false));
+    expect(gitlabLaunchOf('wicked-crew-gitlab', ['--hostname', 'gitlab.example.com', '--token-prefix', 'acme-'])).toEqual({ host: 'gitlab.example.com', tokenPrefix: 'acme-' });
+    expect(gitlabLaunchOf('wicked-crew-gitlab', ['--hostname', 'gitlab.example.com', '--token-prefix', '-x'])).toBeNull();
+    cleanup();
+    // A saved source shows its prefix, as crew stores the start arguments; like the host, it is not edited in place.
+    const saved = { ...pgServer({ name: 'gitlab' }), kind: 'mcp-stdio', sql: undefined, url: null, command: 'wicked-crew-gitlab', args: ['--hostname', 'gitlab.example.com', '--token-prefix', 'acme-'], auth: null, pm: { system: 'gitlab' }, authState: 'none', tools: [], agents: { see: true, query: false, projects: [], everyProject: false }, trackers: [] };
+    render(<PmSourceSheet target={{ mode: 'saved', server: saved as never }} existing={['gitlab']} onSaved={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('pm-url')).toHaveValue('gitlab.example.com');
+    expect(screen.getByTestId('pm-gitlab-prefix')).toHaveValue('acme-');
+    expect(screen.getByTestId('pm-gitlab-prefix')).toBeDisabled();
   });
 
   it('reach lines say what glab’s sign-in reaches', () => {

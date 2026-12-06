@@ -15834,6 +15834,18 @@
       ]
     },
     {
+      "testId": "pm-gitlab-prefix",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
+      "testId": "pm-gitlab-prefix-note",
+      "files": [
+        "src/components/sources/PmSourceSheet.tsx"
+      ]
+    },
+    {
       "testId": "pm-gitlab-signin",
       "files": [
         "src/components/sources/PmSourceSheet.tsx"
