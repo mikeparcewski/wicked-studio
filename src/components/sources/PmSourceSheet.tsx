@@ -3,7 +3,7 @@ import { Check, X } from 'lucide-react';
 import { ApiError, isGhCliRefusal } from '../../api/errors.js';
 import { mcpApi } from '../../api/mcp.js';
 import { sourcesApi, type McpPreviewResponse, type McpServer, type McpServerConfigBody } from '../../api/sources.js';
-import type { McpGhCliState, McpSignInStatus } from '../../api/mcp-wire.js';
+import type { McpGhCliState, McpSignInState, McpSignInStatus } from '../../api/mcp-wire.js';
 import { agentAccessOf, type SourceAgentAccess } from '../../api/sourceAgents.js';
 import {
   sourceTrackersOf,
@@ -245,8 +245,13 @@ const reachWords = (system: PmSheetSystem): string => (system === 'jira' ? 'site
 const NO_ADO_WRITES = 'crew offers no comment or move on Azure DevOps yet, so neither a helper nor a delivery card uses these.';
 
 /** What the sheet may say about the saved source when its test failed: no more than crew's answer supports. */
-export function savedWords(crew: { code: string | null; cause: string | null } | null, refKind: 'own' | 'env' | 'other' | 'gh' | 'glab' | 'none' = 'own'): string {
+export function savedWords(crew: { code: string | null; cause: string | null } | null, refKind: 'own' | 'env' | 'other' | 'gh' | 'glab' | 'signin' | 'none' = 'own'): string {
   if (crew?.code === 'source_not_found') return 'crew no longer has this source: it was removed since this page was read.';
+  // A signed-in source has no token to type: its credential is replaced by signing in again.
+  if (refKind === 'signin') {
+    return crew?.cause === 'secret_missing' ? 'The source is saved, but crew has no sign-in for it: sign in again above.'
+      : 'The source is saved. This test, which reads what the sign-in reaches, failed: if the sign-in expired or was revoked, sign in again above; nothing else changed.';
+  }
   if (refKind === 'glab') return 'The source is saved. This test failed: crew reads GitLab through glab’s sign-in, so check that glab is signed in where crew runs; nothing else changed.';
   if (refKind === 'gh') return 'The source is saved. This test failed: crew reads its login from the GitHub CLI, so check that gh is signed in where crew runs; nothing else changed.';
   if (crew?.cause === 'secret_missing') {
@@ -392,6 +397,19 @@ const words = (e: unknown): string => (e instanceof Error ? e.message : String(e
 export type SheetSignIn = { id: string | null; status: 'opening' | McpSignInStatus | 'used'; words?: string; authorizeUrl?: string; host?: string; blocked?: boolean };
 
 const SIGNIN_POLL_MS = 1500;
+/** Polls that fail in a row before the sheet stops waiting: one lost answer does not end a sign-in. */
+const SIGNIN_POLL_MISSES = 3;
+
+/** crew's sign-in page, when studio may open it: https, or http on a loopback host. Anything else is not opened or linked. */
+export function safeAuthorizeUrl(u: unknown): string | null {
+  if (typeof u !== 'string') return null;
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' || (x.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(x.hostname)) ? u : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Whether a saved source's credential is a sign-in (crew's `auth.oauth`). */
 export function savedSignIn(server: unknown): boolean {
@@ -399,16 +417,23 @@ export function savedSignIn(server: unknown): boolean {
   return auth != null && auth.oauth === true;
 }
 
-/** What the sign-in line says now. */
-export function signInWords(s: SheetSignIn | null, saved: boolean): string {
+/** What the sign-in line says now. `held`: a new source holds the test's result (a test that failed, or whose name or server changed since, holds none). */
+export function signInWords(s: SheetSignIn | null, saved: boolean, held = true): string {
   if (s === null) return saved ? 'Your browser opens Atlassian’s sign-in. The new sign-in replaces the one crew keeps.' : 'Your browser opens Atlassian’s sign-in. crew keeps the sign-in in your keychain and renews it: no token is typed.';
   switch (s.status) {
     case 'opening': return 'Opening Atlassian’s sign-in…';
-    case 'pending': return 'Finish signing in on Atlassian’s page, then come back here. This waits up to 10 minutes.';
+    case 'pending': return s.blocked === true
+      ? 'The browser held the new window. Open Atlassian’s sign-in page with the link below, finish signing in there, then come back here. This waits up to 10 minutes.'
+      : 'Finish signing in on Atlassian’s page, then come back here. This waits up to 10 minutes. Closed that page? The link below opens it again.';
     case 'signed-in': return saved ? 'Signed in. crew is saving it.' : `Signed in to ${s.host ?? 'Atlassian'}. crew is testing the connection.`;
-    case 'used': return 'Signed in. The test used this sign-in: Save keeps it. To test again, sign in again.';
+    case 'used': return saved ? 'Signed in again. crew keeps the new sign-in in your keychain.'
+      : held ? 'Signed in. The test used this sign-in: Save keeps it. To test again, sign in again.'
+        : 'The test used this sign-in, and there is no result to save. Sign in again to test again.';
     case 'expired': return 'The sign-in took over 10 minutes. Sign in again.';
-    default: return s.words ?? 'Atlassian did not sign you in. Sign in again, or use an API token instead.';
+    default: {
+      const w = s.words?.trim();
+      return w !== undefined && w !== '' ? w : saved ? 'Atlassian did not sign you in. Sign in again.' : 'Atlassian did not sign you in. Sign in again, or use an API token instead.';
+    }
   }
 }
 
@@ -428,7 +453,7 @@ const codeOf = (e: unknown): string | null => {
   return typeof c === 'string' ? c : null;
 };
 
-export function PmSourceSheet({ target, existing, servers, listReads, ghCli, agentsUnverified, onReread, onTool, onSaved, onRekeyed, onAgents, onClose }: {
+export function PmSourceSheet({ target, existing, servers, listReads, ghCli, agentsUnverified, onReread, onTool, onSaved, onRekeyed, onSignedOut, onAgents, onClose }: {
   target: PmSheetTarget;
   existing: readonly string[];
   /** The page's latest read of the registry: a sheet opened as new follows its saved source there. */
@@ -449,6 +474,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
    * passes `servers` merges it there too, since the sheet shows the page's record before its own.
    */
   onRekeyed?: (name: string) => void;
+  /** crew deleted the source's sign-in (its `authState` is `missing`); a page that passes `servers` merges it there too. */
+  onSignedOut?: (name: string) => void;
   onAgents?: (name: string, agents: SourceAgentAccess) => void;
   onClose: () => void;
 }): React.ReactElement {
@@ -482,6 +509,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   /** Jira, new: a browser sign-in (the default) or, behind "Use an API token instead", the email and token. */
   const [jiraAuth, setJiraAuth] = useState<'signin' | 'token'>('signin');
   const [signin, setSignin] = useState<SheetSignIn | null>(null);
+  /** A sign-in is opening or waiting on the person: its name and server are fixed, and nothing else is tested meanwhile. */
+  const signingIn = signin?.status === 'opening' || signin?.status === 'pending';
   /** The sign-in this sheet waits on: a newer one, a switch or a close stops the older one's poll. */
   const signGen = useRef(0);
   const [loginPick, setLoginPick] = useState<string | null>(null);
@@ -604,6 +633,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     const forSaved = !isNew;
     const sourceName = name.trim();
     const win = window.open('', '_blank');
+    /** The window went to the sign-in page: from then on it is the person's, and studio never closes it. */
+    let navigated = false;
     setError(null);
     setRekeyStatus('');
     setHeld(null);
@@ -612,16 +643,28 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     try {
       const r = await sourcesApi.startSignIn(sourceName, url.trim(), system);
       if (!current()) { win?.close(); return; }
+      const page = safeAuthorizeUrl(r.authorizeUrl);
+      if (page === null) throw new Error('crew answered a sign-in page that is not an https address, so studio did not open it.');
       if (win !== null) {
         // The page it opens must not reach back into studio.
         win.opener = null;
-        win.location.href = r.authorizeUrl;
+        win.location.href = page;
+        navigated = true;
       }
-      setSignin({ id: r.id, status: 'pending', authorizeUrl: r.authorizeUrl, host: r.host, blocked: win === null });
+      setSignin({ id: r.id, status: 'pending', authorizeUrl: page, host: r.host, blocked: win === null });
+      let misses = 0;
       for (;;) {
         await new Promise((res) => setTimeout(res, SIGNIN_POLL_MS));
         if (!current()) return;
-        const st = await sourcesApi.signInState(r.id);
+        let st: McpSignInState;
+        try {
+          st = await sourcesApi.signInState(r.id);
+          misses = 0;
+        } catch (e) {
+          // A lost answer is asked again; crew no longer knowing the sign-in, or a run of failures, ends the wait.
+          if (codeOf(e) === 'oauth_signin_unknown' || ++misses >= SIGNIN_POLL_MISSES) throw e;
+          continue;
+        }
         if (!current()) return;
         if (st.status === 'pending') continue;
         setSignin({ id: r.id, status: st.status, host: r.host, ...(st.words !== undefined ? { words: st.words } : {}) });
@@ -630,11 +673,11 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
         setBusy('rekey');
         try {
           await sourcesApi.signInAgain(sourceName, r.id);
+          // crew keeps the new sign-in now: the page's record follows even when this sheet closed or moved on.
+          onRekeyed?.(sourceName);
           if (!current()) return;
           setSignin({ id: r.id, status: 'used', host: r.host });
           setSaved((cur) => (cur !== null && cur.name === sourceName ? ({ ...cur, authState: 'set' } as McpServer) : cur));
-          onRekeyed?.(sourceName);
-          setRekeyStatus('Signed in again. crew keeps the new sign-in in your keychain.');
         } finally {
           setBusy((b) => (b === 'rekey' ? null : b));
         }
@@ -642,11 +685,17 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
         return;
       }
     } catch (e) {
+      if (!navigated) win?.close();
       if (!current()) return;
-      win?.close();
       setSignin(null);
       setError(codeOf(e) === 'oauth_human_only' ? 'Only a person signed in to studio can sign in for crew.' : words(e));
     }
+  };
+
+  /** Stop waiting on a sign-in (its page was closed, or the person changed their mind): the button starts a new one. */
+  const stopSignIn = (): void => {
+    ++signGen.current;
+    setSignin(null);
   };
 
   const signOut = async (): Promise<void> => {
@@ -660,6 +709,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     try {
       const r = await sourcesApi.signOut(sourceName);
       setSaved((cur) => (cur !== null && cur.name === sourceName ? ({ ...cur, authState: 'missing' } as McpServer) : cur));
+      onSignedOut?.(sourceName);
       setRekeyStatus(r.revoked ? 'Signed out. Atlassian revoked the sign-in, and crew deleted it from your keychain.' : 'Signed out. crew deleted the sign-in from your keychain; Atlassian did not confirm it revoked it.');
       onReread?.();
     } catch (e) {
@@ -672,6 +722,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
   const switchJiraAuth = (to: 'signin' | 'token'): void => {
     if (to === jiraAuth) return;
     ++signGen.current;
+    secret.current?.clear();
     setJiraAuth(to);
     setSignin(null);
     setHasSecret(false);
@@ -716,8 +767,10 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
         if (isGhCliRefusal(codeOf(e)) && codeOf(e) !== 'gh_cli_not_allowed') onReread?.();
         throw e;
       });
-      // crew wrote the token to the keychain with the save: the field lets go of it now.
+      // crew wrote the token to the keychain with the save: the field lets go of it now. A sign-in the test used is the
+      // saved source's now: the sheet's sign-in line starts over.
       setSaved(s);
+      setSignin(null);
       onSaved(s);
       inFlight.current = false;
       // Save registered the held preview (the field let go of the token when the test sent it). Then: which sites or
@@ -936,26 +989,31 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
 
   /** The Sign in button, its state in words, and the link when the browser held the new window. */
   const signInBlock = (forSaved: boolean): React.ReactElement => {
-    const waiting = signin?.status === 'opening' || signin?.status === 'pending';
     const done = signin?.status === 'signed-in' || signin?.status === 'used';
-    const failed = signin?.status === 'failed' || signin?.status === 'expired';
+    // A new source's test used the sign-in: only a result it can save is "Signed in".
+    const spent = !forSaved && signin?.status === 'used' && preview === null;
+    const failed = signin?.status === 'failed' || signin?.status === 'expired' || spent;
     return (
       <div className="wk-pm-auth-pick" data-testid="pm-signin" data-state={signin?.status ?? 'none'}>
         <div className="wk-src-rekey">
           <button type="button" className={`wk-btn ${forSaved ? 'wk-btn--secondary' : 'wk-btn--primary'} wk-btn--sm`} data-testid="pm-signin-run"
-            disabled={waiting || busy !== null || signInStartBlocker !== null} title={signInStartBlocker ?? undefined} onClick={() => void startSignIn()}>
+            disabled={signingIn || busy !== null || signInStartBlocker !== null} title={signInStartBlocker ?? undefined} onClick={() => void startSignIn()}>
             {signin?.status === 'opening' ? 'Opening…' : signin?.status === 'pending' ? 'Waiting for Atlassian…' : done || failed || forSaved ? 'Sign in again' : 'Sign in with Atlassian'}
           </button>
+          {signingIn && <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="pm-signin-stop" onClick={stopSignIn}>Stop waiting</button>}
           {forSaved && savedAuth === 'set' && (
-            <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="pm-signout" disabled={waiting || busy !== null} onClick={() => void signOut()}>
+            <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="pm-signout" disabled={signingIn || busy !== null} onClick={() => void signOut()}>
               {busy === 'rekey' && signin === null ? 'Signing out…' : 'Sign out'}
             </button>
           )}
-          {!forSaved && done && <span className="wk-tag wk-tag--ok" data-testid="pm-signin-ok"><Check size={12} aria-hidden />Signed in</span>}
+          {!forSaved && done && !spent && <span className="wk-tag wk-tag--ok" data-testid="pm-signin-ok"><Check size={12} aria-hidden />Signed in</span>}
         </div>
-        <span role="status" className={`wk-src-note${failed ? ' wk-src-tone-fail' : ''}`} data-testid="pm-signin-note">{signInWords(signin, forSaved)}</span>
-        {signin?.blocked === true && signin.authorizeUrl !== undefined && signin.status === 'pending' && (
-          <a className="wk-src-note" data-testid="pm-signin-link" href={signin.authorizeUrl} target="_blank" rel="noopener noreferrer">The browser held the new window: open Atlassian’s sign-in page</a>
+        {signin === null && signInStartBlocker !== null && <span className="wk-src-note wk-src-tone-warn" data-testid="pm-signin-blocker">{signInStartBlocker}</span>}
+        <span role="status" className={`wk-src-note${failed ? ' wk-src-tone-fail' : ''}`} data-testid="pm-signin-note">{signInWords(signin, forSaved, !spent)}</span>
+        {signin?.status === 'pending' && signin.authorizeUrl !== undefined && (
+          <a className="wk-src-note" data-testid="pm-signin-link" data-blocked={signin.blocked === true ? 'true' : 'false'} href={signin.authorizeUrl} target="_blank" rel="noopener noreferrer">
+            {signin.blocked === true ? 'The browser held the new window: open Atlassian’s sign-in page' : 'Open Atlassian’s sign-in page again'}
+          </a>
         )}
       </div>
     );
@@ -984,11 +1042,11 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
               </p>
               <div className="wk-src-pair wk-pm-pair">
                 <label className="wk-src-field"><span className="wk-src-label">Name</span>
-                  <input data-testid="pm-name" className="wk-field wk-src-input" spellCheck={false} disabled={!isNew || frozen} value={name} onChange={(e) => { setName(e.target.value); setError(null); }} />
+                  <input data-testid="pm-name" className="wk-field wk-src-input" spellCheck={false} disabled={!isNew || frozen || signingIn} value={name} onChange={(e) => { setName(e.target.value); setError(null); }} />
                   {replaces && <span className="wk-src-note wk-src-tone-warn" data-testid="pm-replaces">A source named {name.trim()} exists: saving replaces it.</span>}
                 </label>
                 <label className="wk-src-field"><span className="wk-src-label" data-testid="pm-url-label">{system === 'ado' ? 'Organization' : system === 'gitlab' ? 'GitLab host' : 'Server'}</span>
-                  <input data-testid="pm-url" className="wk-field wk-src-input wk-src-mono" spellCheck={false} disabled={!isNew || frozen} value={url} placeholder={system === 'ado' ? 'your-organization' : undefined} onChange={(e) => { setUrl(e.target.value); setError(null); }} />
+                  <input data-testid="pm-url" className="wk-field wk-src-input wk-src-mono" spellCheck={false} disabled={!isNew || frozen || signingIn} value={url} placeholder={system === 'ado' ? 'your-organization' : undefined} onChange={(e) => { setUrl(e.target.value); setError(null); }} />
                   {system === 'ado' && isNew && <span className="wk-src-note" data-testid="pm-ado-org-note">crew starts {ADO_PACKAGE} for it with npx: the first test may take a minute while npx fetches it.</span>}
                 </label>
               </div>
@@ -1117,7 +1175,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                       {busy === 'test' ? 'Testing…' : held !== null ? 'Test again' : 'Test connection'}
                     </button>
                   ) : (
-                    <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="pm-test-reach" disabled={busy !== null} onClick={() => { if (shownServer !== null) void readReach(shownServer.name); }}>
+                    <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="pm-test-reach" disabled={busy !== null || signingIn} onClick={() => { if (shownServer !== null) void readReach(shownServer.name); }}>
                       {busy === 'reach' ? 'Testing…' : 'Test connection'}
                     </button>
                   )}
@@ -1136,7 +1194,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
                 {!isNew && reach?.ok === true && <ul className="wk-pm-lines" data-testid="pm-test-reach-lines">{reachLines(system, reach.r, signedInSource).map((l) => <li key={l}>{l}</li>)}</ul>}
                 {!isNew && reach?.ok === false && (
                   <div data-testid="pm-test-reach-error">
-                    <p className="wk-src-note" data-testid="pm-test-saved">{savedWords(reach.crew ?? null, system === 'gitlab' ? 'glab' : refKind)}</p>
+                    <p className="wk-src-note" data-testid="pm-test-saved">{savedWords(reach.crew ?? null, system === 'gitlab' ? 'glab' : signedInSource ? 'signin' : refKind)}</p>
                     {reach.crew != null ? (
                       <p className="wk-src-note wk-src-tone-fail" data-testid="pm-test-crew-said">
                         crew said: “{reach.crew.said}”{codeWords(reach.crew) !== null && <> <code data-testid="pm-test-crew-code">{codeWords(reach.crew)}</code></>}
