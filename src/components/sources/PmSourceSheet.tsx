@@ -21,7 +21,7 @@ import { useModalEscape } from '../Modal.js';
 import { TrackerBadge } from '../trackers/TrackerParts.js';
 import { AgentAccess } from './AgentAccess.js';
 import { SecretField, type SecretHandle } from './SecretField.js';
-import { elsewhereWords, ghCliLoginOf, ghCliRef, refusalWords, rekeyFailure, rekeyPending, rekeySource, secretRefKind, secretShapeProblem, takeRekeyOutcome } from './rekey.js';
+import { elsewhereWords, ghCliLoginOf, ghCliRef, refusalWords, rekeyFailure, rekeyPending, rekeySource, secretRefKind, secretShapeProblem, takeRekeyOutcome, tellPagesWhenSettled } from './rekey.js';
 import { keychainRef, NAME_RE } from './sourceModel.js';
 import { useDialogFocus } from './useDialogFocus.js';
 
@@ -645,8 +645,6 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     const win = window.open('', '_blank');
     /** The window went to the sign-in page: from then on it is the person's, and studio never closes it. */
     let navigated = false;
-    /** crew was asked to keep the new sign-in: an answer that did not come back may hide a change. */
-    let committing = false;
     setError(null);
     setRekeyStatus('');
     setHeld(null);
@@ -687,9 +685,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
         if (st.status !== 'signed-in') return;
         if (!forSaved) { await test(r.id); return; }
         setBusy('rekey');
-        committing = true;
         try {
-          await sourcesApi.signInAgain(sourceName, r.id);
+          await tellPagesWhenSettled(sourceName, sourcesApi.signInAgain(sourceName, r.id));
           // crew keeps the new sign-in now: the page's record follows even when this sheet closed or moved on.
           onRekeyed?.(sourceName);
           if (!current()) return;
@@ -703,8 +700,6 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
       }
     } catch (e) {
       if (!navigated) win?.close();
-      // Only a refusal (4xx) says crew kept nothing: any other failure may hide a sign-in crew kept, so crew is read again.
-      if (committing && !(e instanceof ApiError && e.status >= 400 && e.status < 500)) onReread?.();
       if (!current()) return;
       setSignin(null);
       setError(codeOf(e) === 'oauth_human_only' ? 'Only a person signed in to studio can sign in for crew.' : words(e));
@@ -726,16 +721,16 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     setSignin(null);
     setReach(null);
     try {
-      const r = await sourcesApi.signOut(sourceName);
+      const r = await tellPagesWhenSettled(sourceName, sourcesApi.signOut(sourceName));
       setSaved((cur) => (cur !== null && cur.name === sourceName ? ({ ...cur, authState: 'missing' } as McpServer) : cur));
       onSignedOut?.(sourceName);
       setRekeyStatus((r as { revoked?: unknown } | null)?.revoked === true ? 'Signed out. Atlassian revoked the sign-in, and crew deleted it from your keychain.' : 'Signed out. crew deleted the sign-in from your keychain; Atlassian did not confirm it revoked it.');
       onReread?.();
     } catch (e) {
-      // Only a refusal (4xx) says the sign-in is still kept: any other failure may hide a sign-out, so crew is read again.
+      // Only a refusal (4xx) says the sign-in is still kept: any other failure may hide a sign-out (the page reads crew
+      // again as the write settles, tellPagesWhenSettled).
       const refused = e instanceof ApiError && e.status >= 400 && e.status < 500;
       setError(refused ? `Signing out was refused: ${words(e)}. The sign-in is kept.` : `Signing out got no clear answer (${words(e)}), so the sign-in may or may not be deleted: crew is read again.`);
-      if (!refused) onReread?.();
     } finally {
       setBusy(null);
     }
@@ -765,6 +760,8 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
       const r = sourceTrackersOf(await trackersApi.sourceTrackers(sourceName), sourceName);
       if (mine !== reachGen.current) return;
       setReach(r === null ? { ok: false, words: 'crew’s answer could not be read: update studio or crew.' } : { ok: true, r: reachOf(r.trackers, r.next), at: new Date().toISOString() });
+      // crew read the source with its credential while the page says it has none: the page's record is stale, read it again.
+      if (r !== null && shownServer !== null && shownServer.name === sourceName && shownServer.authState !== 'set') onReread?.();
     } catch (e) {
       if (mine === reachGen.current) {
         const crew = reachFailureOf(e);
@@ -784,7 +781,7 @@ export function PmSourceSheet({ target, existing, servers, listReads, ghCli, age
     setError(null);
     try {
       const granted = grants.key === key ? [...grants.names] : [];
-      const s = await sourcesApi.save(preview.previewHash, undefined, granted).catch((e: unknown) => {
+      const s = await tellPagesWhenSettled(name.trim(), sourcesApi.save(preview.previewHash, undefined, granted)).catch((e: unknown) => {
         if (codeOf(e) === 'preview_stale' || codeOf(e) === 'preview_required' || isGhCliRefusal(codeOf(e))) setHeld(null);
         if (isGhCliRefusal(codeOf(e)) && codeOf(e) !== 'gh_cli_not_allowed') onReread?.();
         throw e;

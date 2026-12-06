@@ -70,10 +70,21 @@ export function rekeyPending(name: string): Promise<unknown> | null {
   return pending.get(name) ?? null;
 }
 
-/** Called with the source's name whenever a re-key settles, whichever sheet sent it. Returns the unsubscribe. */
+/** Called with the source's name whenever a re-key or a sign-in write settles, whichever sheet sent it. Returns the unsubscribe. */
 export function onRekeySettled(fn: (name: string) => void): () => void {
   listeners.add(fn);
   return () => { listeners.delete(fn); };
+}
+
+/**
+ * (studio#1553) A sign-in write (sign in again, sign out) or a save: the page on screen when it settles reads crew
+ * again, even when the sheet that sent it, or the page it was on, has gone (a person can leave Sources and come back
+ * while it is out). Returns the same promise.
+ */
+export function tellPagesWhenSettled<T>(name: string, p: Promise<T>): Promise<T> {
+  const tell = (): void => { for (const fn of [...listeners]) fn(name); };
+  p.then(tell, tell);
+  return p;
 }
 
 /** Send the one write. The value rides this request's body only. */

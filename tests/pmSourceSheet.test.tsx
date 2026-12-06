@@ -171,7 +171,8 @@ describe('the Jira sheet (mockup screen 1a)', () => {
         }
         if (path === '/mcp/servers/jira/oauth' && method === 'POST') {
           calls.push({ path, method, body: JSON.parse(String(init?.body)) });
-          return (againGate ?? Promise.resolve()).then(() => ({ signedIn: true }));
+          // crew keeps the new sign-in as it answers: its list says so from then on.
+          return (againGate ?? Promise.resolve()).then(() => { servers = servers.map((x) => ({ ...(x as object), authState: 'set' })); return { signedIn: true }; });
         }
         if (path === '/mcp/servers' && method === 'GET' && listFails) return Promise.reject(new TypeError('Failed to fetch'));
         if (path === '/mcp/servers/preview' && previewFails) return Promise.reject(new ApiError(502, 'x', { error: 'Atlassian’s server did not answer', code: 'upstream_unreachable' }));
@@ -414,14 +415,18 @@ describe('the Jira sheet (mockup screen 1a)', () => {
       expect(screen.queryByTestId('pm-signin')).toBeNull();
     }, 10_000);
 
-    it('a sign-out whose answer is lost reads crew again; one with no body still says it signed out', async () => {
-      const onReread = vi.fn();
+    const listReads = (): number => calls.filter((c) => c.path === '/mcp/servers' && c.method === 'GET').length;
+
+    it('a sign-out whose answer is lost makes the page read crew again; one with no body still says it signed out', async () => {
+      servers = [signedIn()];
+      const page = render(<SourcesPage navigate={vi.fn()} search="?source=jira" />);
+      await screen.findByTestId('pm-signout');
+      const before = listReads();
       signOutAnswer = new TypeError('Failed to fetch');
-      const view = render(<PmSourceSheet target={{ mode: 'saved', server: signedIn() as never }} existing={['jira']} onReread={onReread} onSaved={vi.fn()} onClose={vi.fn()} />);
       fireEvent.click(screen.getByTestId('pm-signout'));
       expect(await screen.findByRole('alert')).toHaveTextContent('Signing out got no clear answer (Failed to fetch), so the sign-in may or may not be deleted: crew is read again.');
-      expect(onReread).toHaveBeenCalled();
-      view.unmount();
+      await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+      page.unmount();
       signOutAnswer = null;
       render(<PmSourceSheet target={{ mode: 'saved', server: signedIn() as never }} existing={['jira']} onSaved={vi.fn()} onClose={vi.fn()} />);
       fireEvent.click(screen.getByTestId('pm-signout'));
@@ -431,17 +436,44 @@ describe('the Jira sheet (mockup screen 1a)', () => {
       expect(screen.getByTestId('pm-signin-note')).not.toHaveTextContent('replaces');
     });
 
-    it('a sign-in again whose answer is lost reads crew again, even after the sheet closed', async () => {
+    it('a person who leaves Sources while crew takes the new sign-in finds it on the page they come back to', async () => {
+      let commit!: () => void;
+      againGate = new Promise((res) => { commit = res; });
+      servers = [{ ...signedIn(), authState: 'missing' }];
+      const first = render(<SourcesPage navigate={vi.fn()} search="?source=jira" />);
+      fireEvent.click(await screen.findByTestId('pm-signin-run'));
+      await waitFor(() => expect(calls.some((c) => c.path === '/mcp/servers/jira/oauth' && c.method === 'POST')).toBe(true), { timeout: 6000 });
+      first.unmount();
+      render(<SourcesPage navigate={vi.fn()} search="?source=jira" />);
+      expect(await screen.findByTestId('pm-auth-saved')).toHaveTextContent('Not signed in');
+      expect(screen.queryByTestId('pm-signout')).toBeNull();
+      commit();
+      expect(await screen.findByTestId('pm-signout')).toBeEnabled();
+      expect(screen.getByTestId('pm-auth-saved')).toHaveTextContent('Signed in with Atlassian.');
+    }, 10_000);
+
+    it('a sign-in again whose answer is lost makes the page read crew again, even after the sheet closed', async () => {
       let fail!: (e: Error) => void;
       againGate = new Promise((_res, rej) => { fail = rej; });
-      const onReread = vi.fn();
-      const view = render(<PmSourceSheet target={{ mode: 'saved', server: signedIn() as never }} existing={['jira']} onReread={onReread} onSaved={vi.fn()} onClose={vi.fn()} />);
-      fireEvent.click(screen.getByTestId('pm-signin-run'));
+      servers = [signedIn()];
+      const first = render(<SourcesPage navigate={vi.fn()} search="?source=jira" />);
+      fireEvent.click(await screen.findByTestId('pm-signin-run'));
       await waitFor(() => expect(calls.some((c) => c.path === '/mcp/servers/jira/oauth' && c.method === 'POST')).toBe(true), { timeout: 6000 });
-      view.unmount();
+      first.unmount();
+      render(<SourcesPage navigate={vi.fn()} search="" />);
+      await waitFor(() => expect(listReads()).toBeGreaterThan(0));
+      const before = listReads();
       fail(new TypeError('Failed to fetch'));
-      await waitFor(() => expect(onReread).toHaveBeenCalled());
+      await waitFor(() => expect(listReads()).toBeGreaterThan(before));
     }, 10_000);
+
+    it('a test that reaches crew through a sign-in the page says is missing reads crew’s list again', async () => {
+      const onReread = vi.fn();
+      render(<PmSourceSheet target={{ mode: 'saved', server: { ...signedIn(), authState: 'missing' } as never }} existing={['jira']} onReread={onReread} onSaved={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('pm-test-reach'));
+      await screen.findByTestId('pm-test-reach-lines');
+      expect(onReread).toHaveBeenCalled();
+    });
 
     it('a write cannot be granted or revoked while a sign-in waits', async () => {
       render(<PmSourceSheet target={{ mode: 'saved', server: signedIn() as never }} existing={['jira']} onSaved={vi.fn()} onClose={vi.fn()} />);
