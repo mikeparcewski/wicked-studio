@@ -87,7 +87,7 @@ export function gitlabHostOf(typed: string): string | null {
 }
 
 /**
- * (crew#2083) The instance's own token prefix, as crew takes it (core/glab-env.ts `TOKEN_PREFIX`): set only when a
+ * (crew#2083) The instance's own token prefix, as crew takes it (profiles/gitlab.ts `TOKEN_PREFIX`): set only when a
  * self-managed GitLab's administrator replaced `glpat-`; crew then refuses and masks tokens starting with it too.
  */
 const GITLAB_TOKEN_PREFIX = /^[A-Za-z0-9][A-Za-z0-9_.-]{1,19}$/;
