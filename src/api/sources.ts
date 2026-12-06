@@ -16,12 +16,14 @@
 
 import { apiFetch } from './client.js';
 import { ApiError } from './errors.js';
+import type { McpSignInAgainBody, McpSignInStarted, McpSignInState, McpSignOutResponse, StartMcpSignInBody } from './mcp-wire.js';
 import type {
   McpPreviewResponse,
   SourceCheckResponse,
   McpServer,
   McpServerConfigBody,
   McpSecretResponse,
+  PmSystem,
   McpServersResponse,
   SourceAllowWritesResponse,
   SourceCatalogResponse,
@@ -146,8 +148,20 @@ export const sourcesApi = {
    * Describe a source that is not saved yet. `secret` is the password or token the person typed: it is
    * sent here, and only here, and crew holds it with the preview until the save.
    */
-  preview: (body: McpServerConfigBody, secret: string | null) =>
-    apiFetch<McpPreviewResponse>('/mcp/servers/preview', post(secret === null || secret === '' ? body : { ...body, secret })),
+  preview: (body: McpServerConfigBody, secret: string | null, signin?: string) =>
+    apiFetch<McpPreviewResponse>('/mcp/servers/preview', post({ ...body, ...(secret === null || secret === '' ? {} : { secret }), ...(signin !== undefined && signin !== '' ? { signin } : {}) })),
+  /**
+   * (wicked-crew DES-MCP-OAUTH) Start a browser sign-in to the server at `url` for the source `name`: crew answers the
+   * server's own sign-in page, which the person opens; the sign-in comes back to crew, never to studio. No token is
+   * typed, sent or answered here. `system`: the PM system the source is, so crew asks for exactly what its tools for it
+   * need (a saved source's own wins).
+   */
+  startSignIn: (name: string, url: string, system: PmSystem) => apiFetch<McpSignInStarted>('/mcp/oauth/signins', post({ name, url, pm: { system } } satisfies StartMcpSignInBody)),
+  signInState: (id: string) => apiFetch<McpSignInState>(`/mcp/oauth/signins/${encodeURIComponent(id)}`),
+  /** A saved signed-in source takes a finished sign-in in place of the one crew kept. The contract names no answer body, and studio reads none. */
+  signInAgain: (name: string, signin: string) => apiFetch<unknown>(`/mcp/servers/${encodeURIComponent(name)}/oauth`, post({ signin } satisfies McpSignInAgainBody)),
+  /** Revoke at the server (where it offers that) and delete the sign-in crew kept; the source stays. */
+  signOut: (name: string) => apiFetch<McpSignOutResponse>(`/mcp/servers/${encodeURIComponent(name)}/oauth`, { method: 'DELETE' }),
   /**
    * Register exactly the preview `previewHash` named (and write its secret to the keychain). `allowOrigin`
    * is the origin a REST preview's calls go to, sent only when the person confirmed it (G2).
