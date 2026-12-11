@@ -221,6 +221,12 @@ export function watchDotTone(line: WatchLine | null): 'warn' | 'none' | null {
   return null;
 }
 
+/** The last successful watcher build for this repo, in the watcher's millisecond clock. */
+export function watchIndexTime(status: RepoWatchStatus | null | undefined, repoId: string): number | null {
+  const at = status?.repos.find((r) => r.repoId === repoId)?.lastIndexedAt;
+  return typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : null;
+}
+
 /** How many of `repoIds` the watcher could not re-index, and how many wait on a job (the Repositories sentence). */
 export function watchCounts(status: RepoWatchStatus | null | undefined, repoIds: readonly string[]): { failed: number; waiting: number } {
   if (status === null || status === undefined || !status.enabled) return { failed: 0, waiting: 0 };

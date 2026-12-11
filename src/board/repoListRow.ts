@@ -14,8 +14,8 @@ import type { RepoLinksRead } from '../store/repoLinks.js';
 export type MapTone = 'ok' | 'run' | 'gate' | 'warn' | 'fail' | 'none';
 
 /** The Code map cell: where the index stands, with the graph's size once it is read. */
-export function mapCell(r: RepoReadiness, m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>, kinds: KindsRead, now: number): { tone: MapTone; words: string; size: string | null } {
-  const w = readinessWords(r, m, now);
+export function mapCell(r: RepoReadiness, m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>, kinds: KindsRead, now: number, watchedAt: number | null = null): { tone: MapTone; words: string; size: string | null } {
+  const w = readinessWords(r, m, now, watchedAt);
   const words = w.charAt(0).toUpperCase() + w.slice(1);
   const size = (r === 'ready' || r === 'stale') && kinds.state === 'ok' && kinds.nodes > 0 ? `${compactCount(kinds.nodes)} symbols` : null;
   // (crew#1042) A held onboarding is not indexing: it waits on you (the gate tint).

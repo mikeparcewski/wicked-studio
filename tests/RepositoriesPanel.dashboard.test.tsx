@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { RepoEntry } from '../src/api/types.js';
+import type { RepoWatchStatus } from '../src/api/repoWatch.js';
 import { makeView } from './factories.js';
 
 /**
@@ -51,6 +52,12 @@ vi.mock('../src/api/client.js', () => ({
   },
 }));
 
+let watchStatus: RepoWatchStatus | null = null;
+vi.mock('../src/api/repoWatch.js', async (original) => ({
+  ...await original<typeof import('../src/api/repoWatch.js')>(),
+  useRepoWatch: () => watchStatus,
+}));
+
 const { RepositoriesPanel } = await import('../src/components/RepositoriesPanel.js');
 const { useMembershipStore } = await import('../src/store/membership.js');
 const { clearRetryPrefill } = await import('../src/store/retryPrefill.js');
@@ -63,6 +70,7 @@ async function panel(navigate: (p: string) => void = () => {}): Promise<void> {
 }
 
 beforeEach(() => {
+  watchStatus = null;
   listRepos.mockClear();
   listRuns.mockClear();
   getRepoGraph.mockClear();
@@ -122,6 +130,27 @@ describe('the list — one row per repository, in columns; a row is a door to it
     expect(map(cards[0]!)).toHaveAttribute('data-tone', 'fail');
     expect(map(cards[1]!)).toHaveAttribute('data-tone', 'ok');
     expect(map(cards[2]!)).toHaveAttribute('data-tone', 'none');
+  });
+
+  it('keeps a watcher-rebuilt map out of the re-index summary and marks the row indexed', async () => {
+    const oldRun = makeView({
+      id: 'o-api', repo_ref: 'studio-api', workflow_id: 'onboarding', status: 'completed',
+      ended_at: Math.floor((NOW - 9 * 86_400_000) / 1000),
+    });
+    listRuns.mockImplementationOnce(() => Promise.resolve({ runs: RUNS.map((v) => v.session.id === 'o-api' ? oldRun : v) }));
+    watchStatus = {
+      enabled: true, disabledBy: null, cap: 10, covers: 'code map',
+      repos: [{
+        repoId: 'studio-api', state: 'current', enabled: true,
+        lastIndexedAt: NOW - 60_000, lastPolledAt: NOW, changedAt: null,
+        waitingOn: [], error: null, remedy: null,
+      }],
+    };
+    await panel();
+    const card = screen.getAllByTestId('repo-card').find((c) => c.getAttribute('data-repo-id') === 'studio-api')!;
+    expect(card).toHaveAttribute('data-graph', 'ready');
+    expect(within(card).getByTestId('repo-row-map')).toHaveTextContent('Indexed');
+    expect(screen.getByTestId('repos-sentence')).toHaveTextContent('One is indexed; one needs re-indexing');
   });
 
   it('a row opens the repository’s page; there is no expander and no box of details under it', async () => {

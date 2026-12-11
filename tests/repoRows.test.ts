@@ -24,9 +24,16 @@ describe('repoReadiness', () => {
     // No clock on record: never a made-up age.
     expect(repoReadiness(model({ onboard: onboard('ready', null) }), NOW)).toBe('ready');
   });
+  it('uses the newer index clock in both readiness and the stale label', () => {
+    const stale = model({ onboard: onboard('ready', 12) });
+    expect(repoReadiness(stale, NOW, NOW - DAY)).toBe('ready');
+    expect(repoReadiness(model(), NOW, NOW - 12 * DAY)).toBe('ready');
+    expect(readinessWords('stale', stale, NOW, NOW - 9 * DAY)).toBe('index is 9 days old');
+  });
+
   it('lets the engine’s findings outrank the run history, except while indexing', () => {
     const gap = { kind: 'no-live-graph' as const, finding: {} as never };
-    expect(repoReadiness(model({ graphGap: gap }), NOW)).toBe('missing');
+    expect(repoReadiness(model({ graphGap: gap }), NOW, NOW - DAY)).toBe('missing');
     expect(repoReadiness(model({ graphGap: gap, onboard: onboard('onboarding') }), NOW)).toBe('onboarding');
     expect(readinessWords('missing', model({ graphGap: { ...gap, kind: 'no-graph-root' } }), NOW)).toBe('no place to keep a code map');
   });

@@ -10,7 +10,7 @@ import { isHeldRun } from './heldRuns.js';
  *
  * Wire honesty: `GET /repos` carries no language, index-freshness or build-guide field. Readiness is
  * the repo's newest onboarding run (as the card always read it), corrected by the engine's checkout
- * findings; freshness is that run's age; the language is read from the repo's code map, which the page
+ * findings; freshness uses the newer of that run and a successful watcher rebuild; the language is read from the repo's code map, which the page
  * fetches lazily per row (`languageWords`). A build guide's state is not on the wire, so the page does
  * not claim one.
  */
@@ -24,26 +24,32 @@ export type RepoTone = 'ready' | 'run' | 'gate' | 'warn' | 'fail' | 'quiet';
 
 function secs(v: unknown): number | null { return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v * 1000 : null; }
 
-/** When the repo's code map was last built: its newest onboarding run's end (else its start). */
+/** The newest onboarding run's end (else its start), independent of later watcher builds. */
 export function indexedAt(m: Pick<RepoFleetModel, 'onboard'>): number | null {
   const s = m.onboard.run?.session;
   if (s === undefined) return null;
   return secs((s as { ended_at?: unknown }).ended_at) ?? secs(s.created_at);
 }
 
+function latestIndexTime(m: Pick<RepoFleetModel, 'onboard'>, watchedAt: number | null): number | null {
+  const onboardedAt = indexedAt(m);
+  if (watchedAt === null) return onboardedAt;
+  return onboardedAt === null ? watchedAt : Math.max(onboardedAt, watchedAt);
+}
+
 /** Where the repo's index stands. The engine's findings outrank the run history (F-2R2-003). */
-export function repoReadiness(m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>, now: number): RepoReadiness {
+export function repoReadiness(m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>, now: number, watchedAt: number | null = null): RepoReadiness {
   if (m.graphGap !== null && m.onboard.state !== 'onboarding') return 'missing';
   if (m.onboard.state !== 'ready') return m.onboard.state;
-  const at = indexedAt(m);
+  const at = latestIndexTime(m, watchedAt);
   return at !== null && now - at > STALE_INDEX_DAYS * DAY_MS ? 'stale' : 'ready';
 }
 
 /** The readiness half of the muted line. */
-export function readinessWords(r: RepoReadiness, m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>, now: number): string {
+export function readinessWords(r: RepoReadiness, m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>, now: number, watchedAt: number | null = null): string {
   if (r === 'ready') return 'indexed';
   if (r === 'stale') {
-    const at = indexedAt(m);
+    const at = latestIndexTime(m, watchedAt);
     const days = at === null ? STALE_INDEX_DAYS : Math.floor((now - at) / DAY_MS);
     return `index is ${days} days old`;
   }
