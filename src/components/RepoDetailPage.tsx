@@ -30,7 +30,7 @@ import { overlayLiveRuns } from '../board/liveRunOverlay.js';
 import { AddRepoToProject } from './AddRepoToProject.js';
 import { RepoForgeAccess } from './RepoForgeAccess.js';
 import { RepoWatchControls, RepoWatchLine } from './RepoWatchLine.js';
-import { useRepoWatch, watchDotTone, watchLine } from '../api/repoWatch.js';
+import { useRepoWatch, watchDotTone, watchIndexTime, watchLine } from '../api/repoWatch.js';
 import { CommitCadence } from './CommitCadence.js';
 import { HotspotsView } from './HotspotsView.js';
 import { LanguageBar } from './LanguageBar.js';
@@ -347,10 +347,11 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
   const onboard = repoOnboard(runs, repo.id);
   const capture = repoCapture(runs, repo.id);
   const state = { onboard, graphGap, capture };
-  const ready = repoReadiness(state, now);
+  const watchedAt = watchIndexTime(watch, repo.id);
+  const ready = repoReadiness(state, now, watchedAt);
   const kinds = knowledgeOf(knowledge, repo.id).kinds;
   // Unread jobs leave the index's state unknown: never "not indexed" from an empty list that was never read.
-  const map = jobsFailed ? { tone: 'none' as const, words: 'Code map state unknown', size: null } : mapCell(ready, state, kinds, now);
+  const map = jobsFailed ? { tone: 'none' as const, words: 'Code map state unknown', size: null } : mapCell(ready, state, kinds, now, watchedAt);
   const lang = languageWords(graph);
 
   const hotspots = graph
