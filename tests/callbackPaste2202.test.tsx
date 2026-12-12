@@ -60,6 +60,19 @@ describe('pasting a host sign-in’s browser address back (wicked-core#2202)', (
     expect(screen.queryByTestId('agents-login-callback-note')).toBeNull();
   });
 
+  it('an earlier send’s answer never annotates an address typed after it (codex r1)', async () => {
+    let release!: (r: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => { release = r; })));
+    render(<CallbackPaste cli="codex" name="Codex" />);
+    fireEvent.change(field(), { target: { value: 'http://localhost:9/x?y=1' } });
+    fireEvent.click(sendButton());
+    fireEvent.change(field(), { target: { value: ADDRESS } });
+    release(new Response(JSON.stringify({ error: 'That is not codex\'s sign-in address.' }), { status: 400, headers: { 'Content-Type': 'application/json' } }));
+    await waitFor(() => expect(sendButton().textContent).toBe('Send'));
+    expect(screen.queryByTestId('agents-login-callback-note')).toBeNull();
+    expect(field().value).toBe(ADDRESS);
+  });
+
   it('an empty paste sends nothing', () => {
     render(<CallbackPaste cli="codex" name="Codex" />);
     fireEvent.change(field(), { target: { value: '   ' } });

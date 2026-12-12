@@ -201,6 +201,15 @@ describe('container sign-in hooks (crew#1006)', () => {
     const paste = within(login).getByTestId('agents-login-callback');
     // Below the terminal, where the person looks after the browser step.
     expect(screen.getByTestId('terminal-stub').compareDocumentPosition(paste) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // codex r1: the empty field is in the window's Tab cycle (Send is disabled while it is empty): it is the last stop,
+    // so Tab from it wraps to Close and Shift+Tab from Close comes back to it.
+    const urlField = within(paste).getByTestId('agents-login-callback-url');
+    urlField.focus();
+    fireEvent.keyDown(login, { key: 'Tab' });
+    expect(document.activeElement).toBe(within(login).getByTestId('agents-login-close'));
+    within(login).getByTestId('agents-login-close').focus();
+    fireEvent.keyDown(login, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(urlField);
     const ADDRESS = 'http://localhost:1455/auth/callback?code=ac_FAKE&state=st_FAKE';
     fireEvent.change(within(paste).getByTestId('agents-login-callback-url'), { target: { value: ADDRESS } });
     fireEvent.click(within(paste).getByTestId('agents-login-callback-send'));

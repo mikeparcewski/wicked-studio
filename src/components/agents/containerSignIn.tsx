@@ -91,7 +91,8 @@ interface Session {
   reject: (err: unknown) => void;
 }
 
-const FOCUSABLE = 'button:not([disabled]), a[href], summary, textarea, [tabindex]:not([tabindex="-1"])';
+// (wicked-core#2202, codex r1) Inputs too: the host sign-in's address field must be reachable by Tab inside the trap.
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href], summary, textarea, [tabindex]:not([tabindex="-1"])';
 
 /** What the sign-in link's Copy button says it did (a refused copy leaves the link selected for the keyboard). */
 export function linkCopyNote(ok: boolean, mac = isMacPlatform()): string {
@@ -165,6 +166,8 @@ export function CallbackPaste({ cli, name }: { cli: string; name: string }): Rea
   const [value, setValue] = useState('');
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // Bumped by every edit (codex r1): an earlier send's answer never annotates an address typed after it.
+  const draft = useRef(0);
   const send = (e: React.FormEvent): void => {
     e.preventDefault();
     const url = value.trim();
@@ -172,9 +175,10 @@ export function CallbackPaste({ cli, name }: { cli: string; name: string }): Rea
     setSending(true);
     setNote(null);
     setValue('');
+    const mine = ++draft.current;
     api.seatLoginCallback(cli, url).then(
-      () => setNote(callbackPasteNote(name)),
-      (err: unknown) => setNote(callbackPasteNote(name, err)),
+      () => { if (draft.current === mine) setNote(callbackPasteNote(name)); },
+      (err: unknown) => { if (draft.current === mine) setNote(callbackPasteNote(name, err)); },
     ).finally(() => setSending(false));
   };
   return (
@@ -183,7 +187,7 @@ export function CallbackPaste({ cli, name }: { cli: string; name: string }): Rea
       <span className="wk-agents-safe" id={`${id}-hint`}>{`After you sign in, your browser goes to a localhost page. If studio runs on another computer than ${name}’s sign-in, that page fails to load: copy its whole address from the address bar and send it here.`}</span>
       <div className="wk-agents-link-row">
         <input id={id} className="wk-field wk-agents-callback-input" data-testid="agents-login-callback-url" type="text" inputMode="url" autoComplete="off" spellCheck={false}
-          placeholder="http://localhost:1455/auth/callback?code=…" aria-describedby={`${id}-hint`} value={value} onChange={(e) => { setValue(e.target.value); setNote(null); }} />
+          placeholder="http://localhost:1455/auth/callback?code=…" aria-describedby={`${id}-hint`} value={value} onChange={(e) => { draft.current += 1; setValue(e.target.value); setNote(null); }} />
         <button type="submit" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="agents-login-callback-send" disabled={sending || value.trim() === ''}>{sending ? 'Sending…' : 'Send'}</button>
       </div>
       {note !== null && <span role="status" data-testid="agents-login-callback-note" className={note.ok ? 'wk-agents-safe' : 'wk-agents-safe wk-agents-link-note--fail'}>{note.text}</span>}
