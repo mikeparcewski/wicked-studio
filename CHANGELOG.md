@@ -12,6 +12,8 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+- A host sign-in's window (codex, pi, opencode) has a field under its terminal: "Browser page didn't load? Paste its address here" (Refs wicked-core#2202). When studio runs on another computer than the daemon, the browser's `localhost` page after the sign-in fails to load; pasting its address sends it to the sign-in on the daemon host (crew's `POST /seats/:cli/login-callback`). The field clears as soon as the address is sent, because it holds a one-time code. A login container's window (claude, copilot, agy) has no such field. An older crew without the route gets a line saying to update it.
+
 ## [0.23.0] — 2026-12-06
 
 Carries #1547, #1551, #1553, #1554 and #1550 since 0.22.2. Updates `wicked-crew-api-types` from 0.239.0 to exact **0.240.0** (#1547). GitLab connections, repository access checks, and Jira browser sign-in need wicked-crew 0.26.0 or later; the GitLab token-prefix option needs a crew release carrying wicked-crew#2088.

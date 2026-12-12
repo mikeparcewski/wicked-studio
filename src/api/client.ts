@@ -620,6 +620,16 @@ export const api = {
   seatContainerLoginOutcome: (cli: string, signal?: AbortSignal) =>
     apiFetch<SeatContainerLoginOutcome>(`/seats/${encodeURIComponent(cli)}/container-login`, signal === undefined ? undefined : { signal }),
 
+  /**
+   * (wicked-core#2202) Paste back the address a HOST sign-in's browser page ended on (codex, pi, opencode:
+   * `http://localhost:1455/auth/callback?code=…`) when that page could not load because studio runs on another
+   * computer than the daemon. Crew replays it once to the CLI's listener on the daemon host and answers the
+   * listener's status. 400: not one of the seat's callback addresses; 404: no host sign-in (or an older crew);
+   * 409: its sign-in is not open; 502: nothing answered. The address holds a one-time code: never log it.
+   */
+  seatLoginCallback: (cli: string, url: string) =>
+    apiFetch<{ delivered: true; status: number }>(`/seats/${encodeURIComponent(cli)}/login-callback`, { method: 'POST', body: JSON.stringify({ url }) }),
+
   /** Sign a container seat out of crew's broker (crew#1006): the broker's files are emptied. 404: no container sign-in. */
   seatContainerLogout: (cli: string) =>
     apiFetch<SeatContainerLogoutResponse>(`/seats/${encodeURIComponent(cli)}/container-logout`, { method: 'POST' }),

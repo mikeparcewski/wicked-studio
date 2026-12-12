@@ -91,7 +91,8 @@ interface Session {
   reject: (err: unknown) => void;
 }
 
-const FOCUSABLE = 'button:not([disabled]), a[href], summary, textarea, [tabindex]:not([tabindex="-1"])';
+// (wicked-core#2202, codex r1) Inputs too: the host sign-in's address field must be reachable by Tab inside the trap.
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href], summary, textarea, [tabindex]:not([tabindex="-1"])';
 
 /** What the sign-in link's Copy button says it did (a refused copy leaves the link selected for the keyboard). */
 export function linkCopyNote(ok: boolean, mac = isMacPlatform()): string {
@@ -144,6 +145,53 @@ export function SignInLink({ url }: { url: string }): React.ReactElement | null 
       </div>
       {shown !== null && <span role="status" data-testid="agents-login-link-note" className={shown.ok ? 'wk-agents-safe' : 'wk-agents-safe wk-agents-link-note--fail'}>{linkCopyNote(shown.ok)}</span>}
     </div>
+  );
+}
+
+/** What studio says after a pasted address was sent, or why it was not. */
+export function callbackPasteNote(name: string, err?: unknown): { ok: boolean; text: string } {
+  if (err === undefined) return { ok: true, text: `Sent to ${name}’s sign-in. Watch its terminal: it finishes there.` };
+  // An older crew has no such route (404 with no seat words): say so rather than a bare refusal.
+  if (err instanceof ApiError && err.status === 404 && !/sign-in/i.test(err.wire)) return { ok: false, text: 'This daemon cannot take a pasted address yet. Update wicked-crew, or open studio on the daemon’s own computer.' };
+  return { ok: false, text: err instanceof Error ? err.message : String(err) };
+}
+
+/**
+ * (wicked-core#2202) A HOST sign-in's browser login ends on a localhost address (codex, pi, opencode) that loads only
+ * on the daemon's own computer. When studio runs elsewhere, that page fails to load; pasting its address here sends
+ * it to the sign-in on the daemon host. The field clears once sent: the address holds a one-time code.
+ */
+export function CallbackPaste({ cli, name }: { cli: string; name: string }): React.ReactElement {
+  const id = useId();
+  const [value, setValue] = useState('');
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // Bumped by every edit (codex r1): an earlier send's answer never annotates an address typed after it.
+  const draft = useRef(0);
+  const send = (e: React.FormEvent): void => {
+    e.preventDefault();
+    const url = value.trim();
+    if (url === '' || sending) return;
+    setSending(true);
+    setNote(null);
+    setValue('');
+    const mine = ++draft.current;
+    api.seatLoginCallback(cli, url).then(
+      () => { if (draft.current === mine) setNote(callbackPasteNote(name)); },
+      (err: unknown) => { if (draft.current === mine) setNote(callbackPasteNote(name, err)); },
+    ).finally(() => setSending(false));
+  };
+  return (
+    <form className="wk-agents-link wk-agents-callback" data-testid="agents-login-callback" onSubmit={send}>
+      <label className="wk-agents-h" htmlFor={id}>Browser page didn’t load? Paste its address here</label>
+      <span className="wk-agents-safe" id={`${id}-hint`}>{`After you sign in, your browser goes to a localhost page. If studio runs on another computer than ${name}’s sign-in, that page fails to load: copy its whole address from the address bar and send it here.`}</span>
+      <div className="wk-agents-link-row">
+        <input id={id} className="wk-field wk-agents-callback-input" data-testid="agents-login-callback-url" type="text" inputMode="url" autoComplete="off" spellCheck={false}
+          placeholder="http://localhost:1455/auth/callback?code=…" aria-describedby={`${id}-hint`} value={value} onChange={(e) => { draft.current += 1; setValue(e.target.value); setNote(null); }} />
+        <button type="submit" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="agents-login-callback-send" disabled={sending || value.trim() === ''}>{sending ? 'Sending…' : 'Send'}</button>
+      </div>
+      {note !== null && <span role="status" data-testid="agents-login-callback-note" className={note.ok ? 'wk-agents-safe' : 'wk-agents-safe wk-agents-link-note--fail'}>{note.text}</span>}
+    </form>
   );
 }
 
@@ -224,6 +272,7 @@ function LoginTerminal({ session, open, onOpenError, onClosed, onExit }: {
             : `Click a sign-in link in the terminal to open it in a new tab. ${selectWords()}`}</p>}
           {opened && link !== null && <SignInLink url={link} />}
           <Terminal cwd="." open={open} onOpenError={onOpenError} onExit={onExit} onLinks={onLinks} />
+          {opened && onHost && <CallbackPaste cli={key} name={name} />}
           <span className="wk-agents-safe">{onHost ? `Studio opens ${name}’s own sign-in on this computer.` : `Studio opens ${name}’s sign-in; follow its steps there.`} Studio never shows your password or token. For Claude, paste only the code your browser shows into claude’s own prompt: the sign-in reads the token claude prints, and asks you to paste it (unechoed) only if it cannot.</span>
         </div>
       </div>
