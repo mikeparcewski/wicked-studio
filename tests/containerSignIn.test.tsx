@@ -36,6 +36,8 @@ const { clearCachedRoster } = await import('../src/store/rosterCache.js');
 interface Daemon {
   signedIn: Record<string, boolean>;
   container: string[];
+  /** Container seats whose sign-in runs the HOST's own CLI (crew `sign_in_on: 'host'`: codex, pi, opencode). */
+  hostSignIn: string[];
   /** Signed-in seats whose last step on the container floor did not answer (crew#1095 codes live_check_failed). */
   noAnswer: string[];
   /** GETs of the outcome that answer 404 before the ingest "lands". */
@@ -63,6 +65,7 @@ const seat = (key: string, name: string): RosterSeat => {
       : d.noAnswer.includes(key) ? [{ code: 'live_check_failed', severity: 'warning', params: {}, message: `${name}'s credential broker says signed in, but its last step on the container floor did not answer` }]
         : [],
     ...(d.container.includes(key) ? { sign_in: 'container' } : {}),
+    ...(d.hostSignIn.includes(key) ? { sign_in_on: 'host' } : {}),
   } as RosterSeat;
 };
 
@@ -82,6 +85,9 @@ async function daemon(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     return respond(200, { roster: [seat('claude', 'Claude Code'), seat('codex', 'Codex')], ...(refresh !== null ? { refresh: { key: refresh, outcome: 'probed' } } : {}) });
   }
   if (method === 'GET' && path === '/roster/record') return respond(200, { days: 7, since: 0, until: 0, runsRead: 0, truncated: false, seats: [] });
+  // (wicked-core#2202) A pasted browser address for an open host sign-in.
+  const cb = /^\/seats\/([^/]+)\/login-callback$/.exec(path);
+  if (cb !== null && method === 'POST') return d.open === cb[1] && d.hostSignIn.includes(cb[1]!) ? respond(200, { delivered: true, status: 302 }) : respond(409, { error: `${cb[1]}'s sign-in is not open. Start it again, then paste the address.` });
   const m = /^\/seats\/([^/]+)\/container-(login|logout)$/.exec(path);
   if (m !== null) {
     const [, cli, verb] = m as unknown as [string, string, string];
@@ -116,7 +122,7 @@ const renderTab = (search: string): ReturnType<typeof render> =>
   render(<ContainerSignInProvider><AgentsPage search={search} navigate={navigate} /></ContainerSignInProvider>);
 
 beforeEach(() => {
-  d = { signedIn: { claude: false, codex: true }, container: ['claude', 'codex'], noAnswer: [], ingestAfter: 2, outcome: {}, open: null, loginStatus: 201, logoutStatus: 200, refreshHold: null, calls: [] };
+  d = { signedIn: { claude: false, codex: true }, container: ['claude', 'codex'], hostSignIn: [], noAnswer: [], ingestAfter: 2, outcome: {}, open: null, loginStatus: 201, logoutStatus: 200, refreshHold: null, calls: [] };
   vi.stubGlobal('fetch', vi.fn(daemon));
   useAuthOps.setState({ pending: {}, checking: {} });
   resetAgentsReads();
@@ -182,6 +188,49 @@ describe('container sign-in hooks (crew#1006)', () => {
     const row = screen.getAllByTestId('agents-row').find((r) => r.getAttribute('data-agent') === 'claude')!;
     expect(row).toHaveTextContent('Signed in');
     expect(row).not.toHaveTextContent('Looks signed in');
+  }, 15_000);
+
+  it('a HOST sign-in’s window takes a pasted browser address once its terminal is open; a login container’s does not (wicked-core#2202)', async () => {
+    d.signedIn.codex = false;
+    d.hostSignIn = ['codex'];
+    renderTab('?fix=codex');
+    const modal = await screen.findByRole('dialog', { name: 'Codex' });
+    fireEvent.click(within(modal).getByTestId('agents-signin'));
+    const login = await screen.findByTestId('agents-login');
+    await waitFor(() => expect(login).toHaveAttribute('data-state', 'open'));
+    const paste = within(login).getByTestId('agents-login-callback');
+    // Below the terminal, where the person looks after the browser step.
+    expect(screen.getByTestId('terminal-stub').compareDocumentPosition(paste) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // codex r1: the empty field is in the window's Tab cycle (Send is disabled while it is empty): it is the last stop,
+    // so Tab from it wraps to Close and Shift+Tab from Close comes back to it.
+    const urlField = within(paste).getByTestId('agents-login-callback-url');
+    urlField.focus();
+    fireEvent.keyDown(login, { key: 'Tab' });
+    expect(document.activeElement).toBe(within(login).getByTestId('agents-login-close'));
+    within(login).getByTestId('agents-login-close').focus();
+    fireEvent.keyDown(login, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(urlField);
+    const ADDRESS = 'http://localhost:1455/auth/callback?code=ac_FAKE&state=st_FAKE';
+    fireEvent.change(within(paste).getByTestId('agents-login-callback-url'), { target: { value: ADDRESS } });
+    fireEvent.click(within(paste).getByTestId('agents-login-callback-send'));
+    await waitFor(() => expect(within(paste).getByTestId('agents-login-callback-note')).toHaveTextContent('Sent to Codex’s sign-in.'));
+    expect(posts()).toEqual([
+      { path: '/seats/codex/container-login', body: { cols: 100, rows: 30 } },
+      { path: '/seats/codex/login-callback', body: { url: ADDRESS } },
+    ]);
+    finishSignIn('codex');
+    await waitFor(() => expect(screen.queryByTestId('agents-login')).toBeNull());
+  }, 15_000);
+
+  it('a login container’s sign-in window has no address field (claude signs in by a pasted code, wicked-core#2202)', async () => {
+    renderTab('?fix=claude');
+    const modal = await screen.findByRole('dialog', { name: 'Claude Code' });
+    fireEvent.click(within(modal).getByTestId('agents-signin'));
+    const login = await screen.findByTestId('agents-login');
+    await waitFor(() => expect(login).toHaveAttribute('data-state', 'open'));
+    expect(within(login).queryByTestId('agents-login-callback')).toBeNull();
+    finishSignIn('claude');
+    await waitFor(() => expect(screen.queryByTestId('agents-login')).toBeNull());
   }, 15_000);
 
   it('the helper’s sign-in link shows above its terminal as a real link with a Copy button (studio#1362)', async () => {

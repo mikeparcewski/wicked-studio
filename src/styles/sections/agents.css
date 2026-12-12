@@ -215,3 +215,6 @@
   .wk-agents-modal .wk-tech-details-summary { display: flex; align-items: center; }
 }
 .wk-agents-nothing-row { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+/* (wicked-core#2202) A host sign-in's browser address, pasted back when its localhost page could not load. */
+.wk-agents-callback { margin-top: 10px; }
+.wk-agents-callback-input { flex: 1 1 0; min-width: 0; font-family: var(--font-mono); font-size: var(--text-code); }
