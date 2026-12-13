@@ -4552,6 +4552,18 @@
       ]
     },
     {
+      "testId": "daemon-signout",
+      "files": [
+        "src/components/DaemonSignOut.tsx"
+      ]
+    },
+    {
+      "testId": "daemon-signout-button",
+      "files": [
+        "src/components/DaemonSignOut.tsx"
+      ]
+    },
+    {
       "testId": "data-panel",
       "files": [
         "src/components/sources/DataPanel.tsx"

@@ -11,6 +11,17 @@
 import { create } from 'zustand';
 
 let token: string | null = null;
+/** Bumps whenever the token changes (set, cleared, refused): a response to a request sent under an older one is stale and
+ *  never moves the sign-in state. */
+let generation = 0;
+/** Stores that cached a startup read made before sign-in (a 401 stored as "no capabilities") register a reset here;
+ *  every accepted sign-in runs them before the app remounts. */
+const resets: Array<() => void> = [];
+export function onSignedIn(reset: () => void): void { resets.push(reset); }
+export function signedIn(): void {
+  for (const r of resets) { try { r(); } catch { /* one store's reset never blocks sign-in */ } }
+  useAuthGate.setState((s) => ({ needsToken: false, expired: false, epoch: s.epoch + 1 }));
+}
 
 /** What the sign-in screen shows. `epoch` bumps when a token is accepted, so the app below remounts and reads again. */
 export interface AuthGateState {
@@ -22,8 +33,10 @@ export interface AuthGateState {
 export const useAuthGate = create<AuthGateState>(() => ({ needsToken: false, expired: false, epoch: 0 }));
 
 export const hasAuthToken = (): boolean => token !== null;
-export function setAuthToken(next: string): void { token = next.trim() === '' ? null : next.trim(); }
-export function clearAuthToken(): void { token = null; }
+export function setAuthToken(next: string): void { token = next.trim() === '' ? null : next.trim(); generation++; }
+export function clearAuthToken(): void { token = null; generation++; }
+/** Forget the token (a log-out): the next call to the daemon asks again. */
+export function signOut(): void { token = null; generation++; useAuthGate.setState({ needsToken: false, expired: false }); }
 
 /** The subprotocols a WebSocket upgrade offers to carry the token as a header, in no URL (crew `subprotocolToken`);
  *  `undefined` when there is no token. */
@@ -33,16 +46,16 @@ export function wsProtocols(): string[] | undefined {
   return ['wicked.bearer', `wicked.token.${b64}`];
 }
 
-const isApiUrl = (url: string): boolean => {
-  try {
-    const u = new URL(url, window.location.href);
-    return /^\/api\/v1(\/|$)/.test(u.pathname) && (u.origin === window.location.origin || u.href.startsWith(apiOrigin()));
-  } catch { return false; }
-};
-const apiOrigin = (): string => {
+/** The one origin the token may go to: the configured daemon host in split-host dev, else this page's own origin. */
+const daemonOrigin = (): string => {
   const host = (import.meta as { env?: Record<string, unknown> }).env?.['VITE_API_HOST'];
-  return typeof host === 'string' && host.length > 0 ? `http://${host}/` : window.location.origin + '/';
+  return typeof host === 'string' && host.length > 0 ? `http://${host}` : window.location.origin;
 };
+/** `input` as the absolute URL fetch will really use (the document's base, not the page address), or null. */
+const absolute = (url: string): URL | null => {
+  try { return new URL(url, document.baseURI); } catch { return null; }
+};
+const isDaemonApi = (u: URL): boolean => u.origin === daemonOrigin() && /^\/api\/v1(\/|$)/.test(u.pathname);
 
 let installed = false;
 /** Wrap `fetch` once. Only requests to the daemon's `/api/v1` get the token. */
@@ -51,20 +64,21 @@ export function installAuthFetch(target: { fetch: typeof fetch } = window): void
   installed = true;
   const original = target.fetch.bind(target);
   target.fetch = async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (!isApiUrl(url)) return original(input, init);
-    const sent = token;
-    let res: Response;
-    if (sent !== null) {
-      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-      if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${sent}`);
-      res = await original(input, { ...init, headers });
-    } else {
-      res = await original(input, init);
-    }
-    if (res.status === 401 && /^bearer/i.test(res.headers.get('WWW-Authenticate') ?? '')) {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const u = absolute(raw);
+    if (u === null || !isDaemonApi(u)) return original(input, init);
+    const target2: RequestInfo | URL = typeof input === 'string' || input instanceof URL ? u.href : input;
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    // A caller that brings its own Authorization keeps it, and a 401 to it says nothing about the held token.
+    const own = headers.has('Authorization');
+    const sent = own ? null : token;
+    const gen = generation;
+    if (sent !== null) headers.set('Authorization', `Bearer ${sent}`);
+    // An authenticated call never follows a redirect off the API (the header would ride along).
+    const res = await original(target2, { ...init, headers, ...(sent !== null && init?.redirect === undefined ? { redirect: 'error' as const } : {}) });
+    if (res.status === 401 && !own && gen === generation && /^bearer/i.test(res.headers.get('WWW-Authenticate') ?? '')) {
       // A token in use was refused: it is gone; the person signs in again.
-      if (sent !== null && token === sent) token = null;
+      if (sent !== null) { token = null; generation++; }
       useAuthGate.setState({ needsToken: true, expired: sent !== null });
     }
     return res;
@@ -72,4 +86,4 @@ export function installAuthFetch(target: { fetch: typeof fetch } = window): void
 }
 
 /** Test seam: forget the install and the token. */
-export function resetAuthForTests(): void { installed = false; token = null; useAuthGate.setState({ needsToken: false, expired: false, epoch: 0 }); }
+export function resetAuthForTests(): void { installed = false; token = null; generation = 0; resets.length = 0; useAuthGate.setState({ needsToken: false, expired: false, epoch: 0 }); }

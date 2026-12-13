@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
  * keeps it in memory only, and sends it on calls to the daemon (and as a WebSocket subprotocol, never in a URL). The fake
  * daemon below answers like crew's own auth hook (`wicked-crew src/api/auth.ts` `deny401`: 401 + `WWW-Authenticate: Bearer realm="wicked-crew"`).
  */
-const { installAuthFetch, resetAuthForTests, hasAuthToken, wsProtocols, setAuthToken, useAuthGate } = await import('../src/api/authToken.js');
+const { installAuthFetch, resetAuthForTests, hasAuthToken, wsProtocols, setAuthToken, useAuthGate, onSignedIn } = await import('../src/api/authToken.js');
 const { AuthBoundary } = await import('../src/components/TokenGate.js');
 
 const GOOD = 'tok-good-123';
@@ -50,7 +50,7 @@ describe('the fetch wrapper', () => {
     expect((await fetch('/api/v1/health')).status).toBe(200);
     await fetch('https://elsewhere.example/api/v1/health');
     await fetch('/assets/app.js');
-    expect(seen.map((s) => [s.url, s.auth])).toEqual([['/api/v1/health', `Bearer ${GOOD}`], ['https://elsewhere.example/api/v1/health', null], ['/assets/app.js', null]]);
+    expect(seen.map((x) => [new URL(x.url, 'http://localhost').hostname + new URL(x.url, 'http://localhost').pathname, x.auth])).toEqual([['localhost/api/v1/health', `Bearer ${GOOD}`], ['elsewhere.example/api/v1/health', null], ['localhost/assets/app.js', null]]);
   });
 
   it('a token in use that is refused is dropped and the person is told it expired', async () => {
@@ -67,6 +67,56 @@ describe('the fetch wrapper', () => {
     expect(bearer).toBe('wicked.bearer');
     expect(carrier).toBe(`wicked.token.${Buffer.from('tok+/=é9').toString('base64url')}`);
     expect(carrier).toMatch(/^wicked\.token\.[A-Za-z0-9_-]+$/);
+  });
+});
+
+describe('fold of the review (stale responses, redirects, hosts, base, own credentials)', () => {
+  it('a stale 401 from before a sign-in does not reopen the gate', async () => {
+    let release: (r: Response) => void = () => {};
+    daemon.mockImplementationOnce(() => new Promise<Response>((r) => { release = r; }));
+    const slow = fetch('/api/v1/slow');
+    setAuthToken(GOOD); // a sign-in completes while the first request is in flight
+    release(new Response('{}', { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } }));
+    await slow;
+    expect(useAuthGate.getState().needsToken).toBe(false);
+    expect(hasAuthToken()).toBe(true);
+  });
+  it('a caller that brings its own Authorization keeps it, and its 401 does not sign the held token out', async () => {
+    setAuthToken(GOOD);
+    await fetch('/api/v1/other', { headers: { Authorization: 'Bearer theirs' } });
+    expect(seen.at(-1)!.auth).toBe('Bearer theirs');
+    expect(hasAuthToken()).toBe(true);
+    expect(useAuthGate.getState().needsToken).toBe(false);
+  });
+  it('authenticated calls refuse to follow a redirect, and the destination is the document-base-resolved absolute URL', async () => {
+    setAuthToken(GOOD);
+    await fetch('/api/v1/health');
+    const call = daemon.mock.calls.at(-1)!;
+    expect(call[1]).toMatchObject({ redirect: 'error' });
+    expect(String(call[0])).toMatch(/^http:\/\/localhost(:\d+)?\/api\/v1\/health$/);
+  });
+  it('a sign-in runs the registered resets (stores that cached a pre-sign-in 401)', async () => {
+    const reset = vi.fn();
+    onSignedIn(reset);
+    render(<AuthBoundary><div /></AuthBoundary>);
+    await fetch('/api/v1/health');
+    fireEvent.input(await screen.findByTestId('token-gate-input'), { target: { value: GOOD } });
+    fireEvent.click(screen.getByTestId('token-gate-submit'));
+    await waitFor(() => expect(reset).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('sign out of the daemon', () => {
+  it('shows only while a token is held; signing out forgets it and the next read opens the sign-in again', async () => {
+    const { DaemonSignOut } = await import('../src/components/DaemonSignOut.js');
+    const none = render(<DaemonSignOut />);
+    expect(none.container).toBeEmptyDOMElement();
+    none.unmount();
+    setAuthToken(GOOD);
+    render(<DaemonSignOut />);
+    fireEvent.click(screen.getByTestId('daemon-signout-button'));
+    expect(hasAuthToken()).toBe(false);
+    await waitFor(() => expect(useAuthGate.getState().needsToken).toBe(true));
   });
 });
 
@@ -94,8 +144,11 @@ describe('the sign-in screen', () => {
     const input = await screen.findByTestId('token-gate-input');
     expect(input).toHaveAttribute('type', 'password');
     expect(input).toHaveAttribute('autocomplete', 'current-password');
-    fireEvent.change(input, { target: { value: GOOD } });
+    fireEvent.input(input, { target: { value: GOOD } });
+    // While it is typed the secret is in no attribute (an uncontrolled field is not mirrored into the DOM).
+    expect(document.body.innerHTML).not.toContain(GOOD);
     fireEvent.click(screen.getByTestId('token-gate-submit'));
+    expect((input as HTMLInputElement).value).toBe('');
     await waitFor(() => expect(screen.queryByTestId('token-gate')).toBeNull());
     expect(screen.getByTestId('app')).not.toBe(first); // remounted: pages read again
     expect(hasAuthToken()).toBe(true);
@@ -108,7 +161,8 @@ describe('the sign-in screen', () => {
   it('a wrong token says so, is forgotten, and keeps the screen', async () => {
     mount();
     await fetch('/api/v1/health');
-    fireEvent.change(await screen.findByTestId('token-gate-input'), { target: { value: 'nope' } });
+    fireEvent.input(await screen.findByTestId('token-gate-input'), { target: { value: 'nope' } });
+    expect(document.body.innerHTML).not.toContain('nope"');
     fireEvent.click(screen.getByTestId('token-gate-submit'));
     expect(await screen.findByTestId('token-gate-note')).toHaveTextContent('That token was not accepted');
     expect(hasAuthToken()).toBe(false);
