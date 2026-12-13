@@ -147,6 +147,17 @@ describe('sign out and a refused token reload the page: nothing of the earlier p
     expect(reload).toHaveBeenCalledTimes(1);
     expect(useAuthGate.getState().needsToken).toBe(true);
   });
+  it('sign out and a refused token empty this tab’s sessionStorage (a reload keeps it): the Ask box thread of the earlier person is gone', async () => {
+    const { signOut } = await import('../src/api/authToken.js');
+    sessionStorage.setItem('studio.ask.session', JSON.stringify({ chat: 'earlier-person' }));
+    setAuthToken(GOOD);
+    signOut();
+    expect(sessionStorage.length).toBe(0);
+    sessionStorage.setItem('studio.ask.session', 'x');
+    setAuthToken('stale');
+    await fetch('/api/v1/health'); // refused while running
+    expect(sessionStorage.length).toBe(0);
+  });
   it('a module store holding the earlier person’s data is gone with the page (the reload is the reset), and sign-in still runs the capability reset', () => {
     // The reload is the guarantee; onSignedIn stays for a first sign-in on a page that cached a pre-sign-in 401.
     expect(typeof onSignedIn).toBe('function');

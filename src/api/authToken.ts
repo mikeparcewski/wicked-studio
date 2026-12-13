@@ -38,7 +38,13 @@ export function clearAuthToken(): void { token = null; generation++; }
 /** Forget the token (a log-out): the next call to the daemon asks again. */
 /** Leave the page: all module state (stores, caches, sockets, terminals) goes with it, so the next person on this browser
  *  sees nothing of the last one's data. A test seam replaces it. */
-let reloadPage: () => void = () => { window.location.reload(); };
+const defaultReload = (): void => {
+  // A reload keeps this tab's sessionStorage (the Ask box's saved thread, chat choices), so it is emptied first: the next
+  // person on this tab starts from nothing of the earlier one's.
+  try { window.sessionStorage.clear(); } catch { /* storage denied: nothing was kept */ }
+  window.location.reload();
+};
+let reloadPage: () => void = defaultReload;
 export function setReloadForTests(fn: () => void): void { reloadPage = fn; }
 /** Forget the token and reload: the page starts clean and the first call asks for a token again. */
 export function signOut(): void { token = null; generation++; reloadPage(); }
@@ -94,4 +100,4 @@ export function installAuthFetch(target: { fetch: typeof fetch } = window): void
 }
 
 /** Test seam: forget the install and the token. */
-export function resetAuthForTests(): void { installed = false; token = null; generation = 0; resets.length = 0; reloadPage = () => { window.location.reload(); }; useAuthGate.setState({ needsToken: false, expired: false, epoch: 0 }); }
+export function resetAuthForTests(): void { installed = false; token = null; generation = 0; resets.length = 0; reloadPage = defaultReload; useAuthGate.setState({ needsToken: false, expired: false, epoch: 0 }); }
