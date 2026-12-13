@@ -1,0 +1,106 @@
+/**
+ * Per-PR changelog fragments (scripts/changelog-fragments.mjs): a PR adds changelog.d/<slug>.md and never
+ * edits CHANGELOG.md. These run the real script in a throwaway git repo (cwd is the repo, as in CI).
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const SCRIPT = resolve(process.cwd(), 'scripts/changelog-fragments.mjs');
+let dir = '';
+const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: dir, encoding: 'utf8' });
+const run = (args: string[], env: Record<string, string> = {}) => {
+  try {
+    const out = execFileSync('node', [SCRIPT, ...args], { cwd: dir, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH ?? '', ...env } });
+    return { code: 0, out };
+  } catch (e) {
+    const x = e as { status: number; stdout: string; stderr: string };
+    return { code: x.status, out: x.stdout + x.stderr };
+  }
+};
+const write = (p: string, t: string) => { mkdirSync(join(dir, p, '..'), { recursive: true }); writeFileSync(join(dir, p), t); };
+const commit = (m: string) => { git('add', '-A'); git('commit', '-q', '-m', m); };
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'chg-'));
+  git('init', '-q', '-b', 'main');
+  write('CHANGELOG.md', '# Changelog\n\n## [Unreleased]\n\n- old hand-written line\n\n## [1.0.0] — 2026-01-01\n\n### Fixed\n\n- ancient\n');
+  write('src/a.ts', 'a');
+  commit('base');
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('changelog fragments', () => {
+  it('validates the format and names every problem', () => {
+    write('changelog.d/Bad Name.md', 'category: nope\n');
+    write('changelog.d/empty.md', 'category: fixed\n');
+    write('changelog.d/nocat.md', 'just text\n');
+    const r = run(['validate']);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/Bad Name\.md: file name must match/);
+    expect(r.out).toMatch(/unknown category "nope"/);
+    expect(r.out).toMatch(/empty\.md: no text after the category line/);
+    expect(r.out).toMatch(/nocat\.md: first line must be "category:/);
+  });
+
+  it('check-pr fails a code PR with no fragment, passes one that adds a fragment', () => {
+    write('src/a.ts', 'b');
+    commit('code');
+    expect(run(['check-pr'], { BASE: 'HEAD^1' }).code).toBe(1);
+    write('changelog.d/pr-1-thing.md', 'category: fixed\nThe thing works.\n');
+    commit('frag');
+    const r = run(['check-pr'], { BASE: 'HEAD~2' });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/adds pr-1-thing\.md/);
+  });
+
+  it('check-pr exempts docs-only, bots, release branches, the label and a category: none fragment', () => {
+    write('docs/x.md', 'd');
+    commit('docs');
+    expect(run(['check-pr'], { BASE: 'HEAD^1' }).out).toMatch(/exempt \(docs-only\)/);
+    write('src/a.ts', 'c');
+    commit('code');
+    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_AUTHOR: 'dependabot[bot]' }).code).toBe(0);
+    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'release/1.2.3' }).code).toBe(0);
+    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_LABELS: 'x, changelog-exempt' }).code).toBe(0);
+    write('changelog.d/pr-2-refactor.md', 'category: none\nInternal rename, no user-visible change.\n');
+    commit('none');
+    expect(run(['check-pr'], { BASE: 'HEAD~2' }).code).toBe(0);
+  });
+
+  it('a PR that edits CHANGELOG.md directly passes with a warning during the transition', () => {
+    write('CHANGELOG.md', readFileSync(join(dir, 'CHANGELOG.md'), 'utf8') + '\nx\n');
+    write('src/a.ts', 'z');
+    commit('legacy');
+    const r = run(['check-pr'], { BASE: 'HEAD^1' });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/::warning::/);
+  });
+
+  it('assemble folds fragments into a dated section, keeps the old Unreleased text, deletes the fragments', () => {
+    write('changelog.d/b-second.md', 'category: fixed\nFixed B.\nSecond line.\n');
+    write('changelog.d/a-first.md', 'category: added\n- Added A.\n');
+    write('changelog.d/c-none.md', 'category: none\nInternal.\n');
+    write('changelog.d/README.md', 'how to\n');
+    const r = run(['assemble', 'v1.1.0', '--date', '2026-02-03']);
+    expect(r.code).toBe(0);
+    const cl = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8');
+    expect(cl).toBe(
+      '# Changelog\n\n## [Unreleased]\n\n## [1.1.0] — 2026-02-03\n\n- old hand-written line\n\n' +
+      '### Added\n\n- Added A.\n\n### Fixed\n\n- Fixed B.\n  Second line.\n\n## [1.0.0] — 2026-01-01\n\n### Fixed\n\n- ancient\n');
+    expect(existsSync(join(dir, 'changelog.d/a-first.md'))).toBe(false);
+    expect(existsSync(join(dir, 'changelog.d/README.md'))).toBe(true);
+    expect(run(['assemble', '1.1.0']).out).toMatch(/already has a section/);
+  });
+
+  it('assemble merges fragments into a legacy Unreleased that already has ### subsections', () => {
+    write('CHANGELOG.md', '# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- legacy fix\n\n### Known limits\n\n- legacy limit\n\n## [1.0.0] — 2026-01-01\n');
+    write('changelog.d/f.md', 'category: fixed\nNew fix.\n');
+    write('changelog.d/s.md', 'category: security\nA hole.\n');
+    expect(run(['assemble', '1.1.0', '--date', '2026-02-03']).code).toBe(0);
+    expect(readFileSync(join(dir, 'CHANGELOG.md'), 'utf8')).toBe(
+      '# Changelog\n\n## [Unreleased]\n\n## [1.1.0] — 2026-02-03\n\n### Fixed\n\n- legacy fix\n\n- New fix.\n\n### Security\n\n- A hole.\n\n### Known limits\n\n- legacy limit\n\n## [1.0.0] — 2026-01-01\n');
+  });
+});

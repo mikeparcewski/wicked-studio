@@ -335,7 +335,8 @@ The repo also carries a `data-testid` selector contract (`testid-inventory.json`
 1. Fork and branch.
 2. `npm install && npm run dev` — SPA on `:4200`, daemon on `:7701`.
 3. `npm test && npm run typecheck && npm run lint` before committing.
-4. Open a PR; CI runs the four gates and the e2e journeys.
+4. Add one `changelog.d/<slug>.md` fragment (`category: fixed` then the text). Never edit `CHANGELOG.md`; see [`changelog.d/README.md`](./changelog.d/README.md).
+5. Open a PR; CI runs the four gates and the e2e journeys.
 
 Keep the wire-contract boundary intact: all crew interaction goes through `/api/v1` and `/ws`, never
 a crew-source import — if a type is missing, it lands in `wicked-crew-api-types` first.

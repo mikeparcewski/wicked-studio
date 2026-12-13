@@ -41,7 +41,8 @@
     "test:e2e": "playwright test",
     "test:watch": "vitest",
     "prepare": "node scripts/prepare-dist.mjs",
-    "gen:themes": "node scripts/gen-wicked-themes.mjs"
+    "gen:themes": "node scripts/gen-wicked-themes.mjs",
+    "changelog:assemble": "node scripts/changelog-fragments.mjs assemble"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.56.0",
