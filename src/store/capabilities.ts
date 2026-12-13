@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { onSignedIn } from '../api/authToken.js';
 
 /**
  * The daemon's `GET /health.capabilities` the session surfaces read (S6a): read once at startup.
@@ -188,3 +189,6 @@ function stubOpsOf(raw: unknown): string[] | null {
 export function proposalIsStub(stub: boolean, stubOps: readonly string[] | null, kind: string): boolean {
   return stub && (stubOps === null || stubOps.includes(kind));
 }
+
+// A 401 before sign-in was stored as "no capabilities"; a sign-in makes the store read again (team mode).
+onSignedIn(() => { inflight = null; useCapabilities.setState({ loaded: false }); });

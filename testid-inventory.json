@@ -4552,6 +4552,18 @@
       ]
     },
     {
+      "testId": "daemon-signout",
+      "files": [
+        "src/components/DaemonSignOut.tsx"
+      ]
+    },
+    {
+      "testId": "daemon-signout-button",
+      "files": [
+        "src/components/DaemonSignOut.tsx"
+      ]
+    },
+    {
       "testId": "data-panel",
       "files": [
         "src/components/sources/DataPanel.tsx"
@@ -11544,6 +11556,120 @@
       "testId": "live-rolling",
       "files": [
         "src/components/session/LiveActivity.tsx"
+      ]
+    },
+    {
+      "testId": "lm-add",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-cancel",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-empty",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-error",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-fetch-models",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-form",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-form-result",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-form-test",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-key-dropped",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-load-error",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-models",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-name",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-name-invalid",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-note",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-page",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-pinned",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-save",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-servers",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "testId": "lm-url",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
       ]
     },
     {
@@ -27156,6 +27282,42 @@
       ]
     },
     {
+      "testId": "token-gate",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-input",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-line",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-note",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-scrim",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-submit",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
       "testId": "topbar-brand",
       "files": [
         "src/components/ui/TopBar.tsx"
@@ -29846,6 +30008,78 @@
       ]
     },
     {
+      "pattern": "lm-default-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-edit-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-key-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-key-input-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-key-save-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-models-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-remove-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-result-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-seat-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-seats-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-server-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-test-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
       "pattern": "match-theme-*",
       "files": [
         "src/components/editorPorts/MatchTheme.tsx"
@@ -30117,6 +30351,7 @@
         "src/components/CaptureDrop.tsx",
         "src/components/FacetAutocomplete.tsx",
         "src/components/HealthRailSection.tsx",
+        "src/components/LocalModelsSettings.tsx",
         "src/components/NeedsYouQueue.tsx",
         "src/components/ProvenanceLine.tsx",
         "src/components/QeOffNote.tsx",
