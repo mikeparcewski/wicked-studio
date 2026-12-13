@@ -9,6 +9,7 @@ import { isShortcutsPaletteOpen } from '../../hooks/useGlobalShortcuts.js';
 import { useLayerStore } from '../../store/layers.js';
 import { isMacPlatform, selectWords } from '../../board/terminalLinks.js';
 import { Terminal } from '../Terminal.js';
+import { LEAVE_KEY } from '../terminalKeys.js';
 import { AgentLoginProvider, SignInNotCompleted } from './agentLogin.js';
 import { holdInert, useLoginCover } from './inertHold.js';
 
@@ -246,6 +247,19 @@ function LoginTerminal({ session, open, onOpenError, onClosed, onExit }: {
     if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
+  // (studio#1564) The terminal keeps Tab for the program, so F6 / Shift+F6 leaves it: focus moves to the window's next
+  // (previous) control, past the terminal's own input, wrapping at the ends.
+  const leaveTerminal = useCallback((dir: 1 | -1): void => {
+    const root = dialog.current;
+    const host = root?.querySelector('[data-testid="terminal"]') ?? null;
+    if (root === null || host === null) return;
+    const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const outside = all.filter((el) => !host.contains(el));
+    if (outside.length === 0) return;
+    const after = (el: HTMLElement): boolean => (host.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const next = dir === 1 ? (outside.find(after) ?? outside[0]) : ([...outside].reverse().find((el) => !after(el)) ?? outside[outside.length - 1]);
+    next?.focus();
+  }, []);
   const { key, name, opened, onHost } = session;
   // (studio#1362) The newest link the helper printed; kept when its screen moves on (the person may still need it).
   const [link, setLink] = useState<string | null>(null);
@@ -267,11 +281,12 @@ function LoginTerminal({ session, open, onOpenError, onClosed, onExit }: {
               : onHost ? `Opening ${name}’s own sign-in on this computer…` : `Opening ${name}’s sign-in… The first sign-in can take a few minutes while it is prepared.`}
           </p>
           {/* (studio#1362) A helper's sign-in can keep the mouse for itself: say how to open its link and copy from it. */}
+          {opened && <p data-testid="agents-login-leave" className="wk-agents-safe">{`Using the keyboard? Tab goes to the sign-in, so press ${LEAVE_KEY} to leave the terminal for the next control (Shift+${LEAVE_KEY} for the previous one); Escape closes this window.`}</p>}
           {opened && <p data-testid="agents-login-copy" className="wk-agents-safe">{link !== null
             ? `Open the sign-in link below, or press Copy link and paste it into your browser. ${selectWords()}`
             : `Click a sign-in link in the terminal to open it in a new tab. ${selectWords()}`}</p>}
           {opened && link !== null && <SignInLink url={link} />}
-          <Terminal cwd="." open={open} onOpenError={onOpenError} onExit={onExit} onLinks={onLinks} />
+          <Terminal cwd="." open={open} onOpenError={onOpenError} onExit={onExit} onLinks={onLinks} onLeave={leaveTerminal} />
           {opened && onHost && <CallbackPaste cli={key} name={name} />}
           <span className="wk-agents-safe">{onHost ? `Studio opens ${name}’s own sign-in on this computer.` : `Studio opens ${name}’s sign-in; follow its steps there.`} Studio never shows your password or token. For Claude, paste only the code your browser shows into claude’s own prompt: the sign-in reads the token claude prints, and asks you to paste it (unechoed) only if it cannot.</span>
         </div>

@@ -1,3 +1,4 @@
+import { LEAVE_KEY } from './terminalKeys.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -50,6 +51,13 @@ interface Props {
    * callback given is the one called).
    */
   onLinks?: (urls: readonly string[]) => void;
+  /**
+   * (studio#1564) Opt-in keyboard way out. xterm takes Tab and Shift+Tab as terminal input, so a keyboard-only person
+   * cannot Tab away from a terminal that holds focus. With this set, F6 (Shift+F6 backwards) is not sent to the program:
+   * it calls `onLeave(1)` (`-1`) so the host can move focus to its next (previous) control. A terminal without it keeps
+   * every key for the shell. Read when the terminal opens, like the other open-time props.
+   */
+  onLeave?: (direction: 1 | -1) => void;
 }
 
 /** How often, at most, a terminal with `onLinks` reads its screen for addresses while the program draws. */
@@ -68,11 +76,11 @@ export const LINK_SCAN_MS = 150;
  * A terminal is a stateful session: it opens ONCE for the component's lifetime.
  * Remount with a React `key` to start a fresh terminal (e.g. a different cwd).
  */
-export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome, open, onOpenError, onExit, onLinks }: Props): React.ReactElement {
+export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome, open, onOpenError, onExit, onLinks, onLeave }: Props): React.ReactElement {
   const hostRef = useRef<HTMLDivElement>(null);
   // Snapshot the open-time props; the session opens once (see effect deps: []).
-  const propsRef = useRef({ cwd, cmd, governed, initialInput, concealHome, open, onOpenError, onExit, onLinks });
-  propsRef.current = { cwd, cmd, governed, initialInput, concealHome, open, onOpenError, onExit, onLinks };
+  const propsRef = useRef({ cwd, cmd, governed, initialInput, concealHome, open, onOpenError, onExit, onLinks, onLeave });
+  propsRef.current = { cwd, cmd, governed, initialInput, concealHome, open, onOpenError, onExit, onLinks, onLeave };
   /** (studio#1362) A copy the terminal's program asked for, waiting on the person, or what the last copy did. */
   const [copy, setCopy] = useState<{ kind: 'ask'; chars: number } | { kind: 'done'; text: string } | null>(null);
   /** The text the program asked to copy (never drawn: it can be a sign-in token), and each request's number. */
@@ -173,6 +181,15 @@ export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome,
         propsRef.current.onLinks?.(urlsIn((i) => readRow(buf.getLine(i), term.cols), buf.length, term.cols));
       }, LINK_SCAN_MS);
     });
+    // (studio#1564) The keyboard way out, only for a terminal whose host asked for it: F6 / Shift+F6 never reaches the
+    // program; xterm is told the key is handled (false) and the host moves focus.
+    if (propsRef.current.onLeave !== undefined) {
+      term.attachCustomKeyEventHandler((e: KeyboardEvent) => {
+        if (e.key !== LEAVE_KEY || e.ctrlKey || e.altKey || e.metaKey) return true;
+        if (e.type === 'keydown') { e.preventDefault(); propsRef.current.onLeave?.(e.shiftKey ? -1 : 1); }
+        return false;
+      });
+    }
     // xterm keystrokes → PTY stdin over the dedicated WS (raw, as a text frame).
     const dataSub = term.onData((chunk: string) => {
       if (socket && socket.readyState === WebSocket.OPEN) socket.send(chunk);

@@ -12,6 +12,8 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+- A keyboard user can leave a helper's sign-in terminal: F6 (Shift+F6 backwards) moves focus to the window's next (previous) control, and the window says so (Refs #1564). Tab still goes to the program in the terminal. Terminals opt in; no other terminal changes.
+
 - A host sign-in's window (codex, pi, opencode) has a field under its terminal: "Browser page didn't load? Paste its address here" (Refs wicked-core#2202). When studio runs on another computer than the daemon, the browser's `localhost` page after the sign-in fails to load; pasting its address sends it to the sign-in on the daemon host (crew's `POST /seats/:cli/login-callback`). The field clears as soon as the address is sent, because it holds a one-time code. A login container's window (claude, copilot, agy) has no such field. An older crew without the route gets a line saying to update it.
 
 ## [0.23.0] — 2026-12-06

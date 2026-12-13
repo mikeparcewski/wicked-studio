@@ -477,6 +477,24 @@ describe('Terminal (DES-TERMINAL-001 §6 — the web bridge)', () => {
       }
     });
 
+    it('with onLeave, F6 / Shift+F6 leave the terminal and never reach the program; every other key, Tab included, stays xterm’s (studio#1564)', async () => {
+      const onLeave = vi.fn();
+      render(<Terminal cwd="." onLeave={onLeave} />);
+      await waitFor(() => expect(h.terminals[0]?.attachCustomKeyEventHandler).toHaveBeenCalled());
+      const handler = h.terminals[0]!.keyHandler!;
+      const key = (k: string, init: KeyboardEventInit = {}, type = 'keydown') => new KeyboardEvent(type, { key: k, cancelable: true, ...init });
+      const f6 = key('F6');
+      expect(handler(f6)).toBe(false);
+      expect(f6.defaultPrevented).toBe(true);
+      expect(handler(key('F6', { shiftKey: true }))).toBe(false);
+      expect(onLeave.mock.calls).toEqual([[1], [-1]]);
+      // The matching keyup is swallowed too, without a second move.
+      expect(handler(key('F6', {}, 'keyup'))).toBe(false);
+      expect(onLeave).toHaveBeenCalledTimes(2);
+      for (const k of [key('Tab'), key('Tab', { shiftKey: true }), key('a'), key('F5'), key('F6', { ctrlKey: true })]) expect(handler(k)).toBe(true);
+      expect(onLeave).toHaveBeenCalledTimes(2);
+    });
+
     it('takes no keys of its own: copying a selection is the browser’s (review r2)', async () => {
       const term = await mounted();
       expect(term.attachCustomKeyEventHandler).not.toHaveBeenCalled();

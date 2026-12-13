@@ -11,13 +11,14 @@ import type { RosterSeat } from '../src/api/types.js';
  * "exit" on demand (xterm needs a real layout). Nothing here signs anyone in.
  */
 vi.mock('../src/components/Terminal.js', () => ({
-  Terminal: ({ open, onOpenError, onExit, onLinks }: { open?: (c: number, r: number) => Promise<{ id: string }>; onOpenError?: (e: unknown) => void; onExit?: () => void; onLinks?: (urls: readonly string[]) => void }) => {
+  Terminal: ({ open, onOpenError, onExit, onLinks, onLeave }: { onLeave?: (d: 1 | -1) => void; open?: (c: number, r: number) => Promise<{ id: string }>; onOpenError?: (e: unknown) => void; onExit?: () => void; onLinks?: (urls: readonly string[]) => void }) => {
     const [id, setId] = useState<string | null>(null);
     useEffect(() => { open?.(100, 30).then((r) => setId(r.id), (e) => onOpenError?.(e)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
     // (studio#1362) What the real terminal tells its host after the helper draws: the addresses on screen, oldest first.
     const draw = (urls: string): void => onLinks?.(urls === '' ? [] : urls.split(' '));
-    return <div data-testid="terminal-stub" data-id={id ?? ''}><button type="button" data-testid="terminal-stub-exit" onClick={() => onExit?.()}>exit</button>
-      <input data-testid="terminal-stub-links" onChange={(e) => draw(e.target.value)} /></div>;
+    // xterm keeps a focusable textarea of its own inside the terminal; F6 on it is the host's way out (studio#1564).
+    return <div data-testid="terminal"><textarea data-testid="terminal-stub-input" aria-label="Terminal input" onKeyDown={(e) => { if (e.key === 'F6') onLeave?.(e.shiftKey ? -1 : 1); }} /><div data-testid="terminal-stub" data-id={id ?? ''}><button type="button" data-testid="terminal-stub-exit" onClick={() => onExit?.()}>exit</button>
+      <input data-testid="terminal-stub-links" onChange={(e) => draw(e.target.value)} /></div></div>;
   },
 }));
 vi.mock('../src/api/diagnostics.js', () => ({
@@ -218,6 +219,29 @@ describe('container sign-in hooks (crew#1006)', () => {
       { path: '/seats/codex/container-login', body: { cols: 100, rows: 30 } },
       { path: '/seats/codex/login-callback', body: { url: ADDRESS } },
     ]);
+    finishSignIn('codex');
+    await waitFor(() => expect(screen.queryByTestId('agents-login')).toBeNull());
+  }, 15_000);
+
+  it('a keyboard user leaves the terminal with F6 (Shift+F6 back) and the window says so (studio#1564)', async () => {
+    d.signedIn.codex = false;
+    d.hostSignIn = ['codex'];
+    renderTab('?fix=codex');
+    const modal = await screen.findByRole('dialog', { name: 'Codex' });
+    fireEvent.click(within(modal).getByTestId('agents-signin'));
+    const login = await screen.findByTestId('agents-login');
+    await waitFor(() => expect(login).toHaveAttribute('data-state', 'open'));
+    expect(within(login).getByTestId('agents-login-leave')).toHaveTextContent('press F6 to leave the terminal');
+    const input = within(login).getByTestId('terminal-stub-input');
+    input.focus();
+    fireEvent.keyDown(input, { key: 'F6' });
+    // Forward: the control after the terminal (the address field of a host sign-in), never the terminal's own input.
+    expect(document.activeElement).toBe(within(login).getByTestId('agents-login-callback-url'));
+    input.focus();
+    fireEvent.keyDown(input, { key: 'F6', shiftKey: true });
+    // Backward: the control before it (the link box's copy button when there is one, else Close).
+    expect(login.contains(document.activeElement) && document.activeElement !== input).toBe(true);
+    expect(document.activeElement).toBe(within(login).getByTestId('agents-login-close'));
     finishSignIn('codex');
     await waitFor(() => expect(screen.queryByTestId('agents-login')).toBeNull());
   }, 15_000);
