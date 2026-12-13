@@ -4552,6 +4552,18 @@
       ]
     },
     {
+      "testId": "daemon-signout",
+      "files": [
+        "src/components/DaemonSignOut.tsx"
+      ]
+    },
+    {
+      "testId": "daemon-signout-button",
+      "files": [
+        "src/components/DaemonSignOut.tsx"
+      ]
+    },
+    {
       "testId": "data-panel",
       "files": [
         "src/components/sources/DataPanel.tsx"
@@ -27267,6 +27279,42 @@
       "testId": "toast-dismiss",
       "files": [
         "src/components/GateNotifications.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-input",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-line",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-note",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-scrim",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-submit",
+      "files": [
+        "src/components/TokenGate.tsx"
       ]
     },
     {

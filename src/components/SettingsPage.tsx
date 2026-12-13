@@ -5,6 +5,7 @@ import { AdvancedSettings } from './AdvancedSettings.js';
 import { LocalModelsSettings } from './LocalModelsSettings.js';
 import { MaintenanceSettings } from './MaintenanceSettings.js';
 import { StartOnLoginSettings } from './StartOnLoginSettings.js';
+import { DaemonSignOut } from './DaemonSignOut.js';
 import { SystemSettings } from './SystemSettings.js';
 import { ThemeSettings } from './ThemePage.js';
 import { PageFrame } from './ui/PageFrame.js';
@@ -41,7 +42,7 @@ export function SettingsPage({ navigate, search }: { navigate: Navigate; search:
       <div id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`} data-testid="settings-panel" data-tab={tab}>
         {tab === 'general' ? (
           // (crew#1475) Maintenance follows the General settings, one gap apart; (studio#1324) Start at login just before it.
-          <div className="wk-pg-set-content"><SystemSettings navigate={navigate} /><StartOnLoginSettings /><MaintenanceSettings navigate={navigate} /></div>
+          <div className="wk-pg-set-content"><SystemSettings navigate={navigate} /><StartOnLoginSettings /><DaemonSignOut /><MaintenanceSettings navigate={navigate} /></div>
         ) : tab === 'advanced' ? <AdvancedSettings /> : tab === 'local' ? <LocalModelsSettings /> : <ThemeSettings navigate={navigate} />}
       </div>
     </PageFrame>

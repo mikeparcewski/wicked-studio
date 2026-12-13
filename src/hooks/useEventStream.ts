@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useConnectionStore } from '../store/connection.js';
 import { wsBase } from '../api/client.js';
+import { wsProtocols } from '../api/authToken.js';
 import type { CoreEvent } from '../api/types.js';
 
 /**
@@ -30,7 +31,8 @@ export function useEventStream(onEvent: EventHandler): void {
 
     function connect(): void {
       if (cancelled) return;
-      const ws = new WebSocket(`${wsBase()}/ws`);
+      const protocols = wsProtocols();
+      const ws = protocols === undefined ? new WebSocket(`${wsBase()}/ws`) : new WebSocket(`${wsBase()}/ws`, protocols);
       activeWs = ws;
 
       // Gate every handler on `activeWs === ws` so stale sockets from a previous
