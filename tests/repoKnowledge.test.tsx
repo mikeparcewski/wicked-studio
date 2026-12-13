@@ -377,6 +377,26 @@ describe('Repositories and a repository’s page: what we know', () => {
     else expect(screen.queryByTestId('repo-map-now')).toBeNull();
   });
 
+  it('moves a confirmed missing map out of Code map ready and into No code map', async () => {
+    mocks.listRuns.mockResolvedValue({ runs: [
+      ...RUNS, makeView({ id: 'onb-pi', repo_ref: 'pi', workflow_id: 'onboarding', status: 'completed', created_at: S }),
+    ] });
+    mocks.kinds.mockImplementation(async (id: string) => id === 'crew'
+      ? { kinds: [], code: 'not_indexed' }
+      : { kinds: [] });
+    render(<RepositoriesPanel navigate={vi.fn()} />);
+    const cards = () => screen.getAllByTestId('repo-card').map((card) => card.getAttribute('data-repo-id'));
+    const chip = (id: string) => screen.getAllByTestId('repos-filter-chip').find((button) => button.getAttribute('data-chip') === id);
+    await vi.waitFor(() => expect(chip('graph-missing')).toHaveTextContent('No code map'));
+    expect(screen.getByTestId('repos-kpis')).toHaveTextContent('1 with a code map');
+    expect(screen.getByTestId('repos-kpis')).toHaveTextContent('1 without a code map');
+    fireEvent.click(chip('ready')!);
+    expect(cards()).toEqual(['pi']);
+    fireEvent.click(chip('graph-missing')!);
+    expect(cards()).toEqual(['crew']);
+    expect(screen.getByTestId('repo-card')).toHaveAttribute('data-graph', 'missing');
+  });
+
   it('an active indexing job takes precedence over a missing graph', async () => {
     mocks.kinds.mockResolvedValue({ kinds: [], code: 'not_indexed' });
     mocks.listRuns.mockResolvedValue({ runs: [
