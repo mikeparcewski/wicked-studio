@@ -13,7 +13,7 @@ shipped theme (wicked-dark, wicked-light, dark, light), on the in-process fixtur
   4. VISIBLE HOVER: every row, the primary action, the filter's other option and the Search-and-filter
      button move dE_OK >= 0.08 (OKLab) from rest when hovered, composited over the page by the browser.
   5. VISIBLE FOCUS: a row reached by keyboard wears the focus ring (a box-shadow).
-  6. A PHONE (390x844): neither page scrolls sideways.
+  6. A PHONE (390x844): neither page scrolls sideways, and row actions and the gate dismiss button leave room for text.
   6b. BY PROJECT (operator 2026-11-01): Jobs' list head has a project picker (All projects, each project, No
      project last); each row's line leads with its project ("No project" when unfiled); No project keeps those.
   7. 0 page errors.
@@ -345,10 +345,18 @@ with sync_playwright() as p:
     page.wait_for_timeout(500)
     jobs_over = overflow(page)
     page.screenshot(path=str(SHOTS / "jobs-repos-jobs-phone.png"))
+    set_fixture(origin, wave1=False, gate_now=["r-upload"], gate_simple=["r-upload"])
     page.goto(f"{origin}/repos", wait_until="networkidle")
     page.get_by_test_id("repo-card").first.wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(300)
     repos_over = overflow(page)
+    waiting_row = page.get_by_test_id("repo-card").filter(has=page.get_by_test_id("repo-needs-you")).first
+    waiting_row.get_by_test_id("repo-needs-you").wait_for(state="visible")
+    repo_spacing = waiting_row.evaluate("""row => {
+      const meta = row.querySelector('[data-testid="repo-row-phone"]').getBoundingClientRect();
+      const actions = row.querySelector('.wk-rl-act').getBoundingClientRect();
+      return {metaBottom: meta.bottom, actionsTop: actions.top};
+    }""")
     page.screenshot(path=str(SHOTS / "jobs-repos-repos-phone.png"))
     page.get_by_test_id("repo-row").first.click()
     page.get_by_test_id("repo-know-band").wait_for(state="visible", timeout=15000)
@@ -358,6 +366,24 @@ with sync_playwright() as p:
     check("phone-repo-page-tiles-side-by-side", marks_in_a_row(phone_marks) and page_over <= 1, marks=phone_marks, over=page_over)
     page.screenshot(path=str(SHOTS / "jobs-repos-repo-page-phone.png"))
     check("phone-no-sideways-scroll", jobs_over <= 1 and repos_over <= 1, jobs=jobs_over, repos=repos_over)
+
+    set_fixture(origin, gate_now=[], gate_simple=[], floor_override=True)
+    page.goto(f"{origin}/repos", wait_until="domcontentloaded")
+    notice = page.get_by_test_id("gate-notification")
+    for _ in range(5):
+        notice.wait_for(state="visible", timeout=10000)
+        if notice.get_attribute("data-run-id") == "r-floor-ovr":
+            break
+        notice.get_by_test_id("toast-dismiss").click()
+    question = notice.get_by_test_id("gate-toast-question")
+    check("phone-floor-gate-shown", question.inner_text() == "A required check failed — how should the step go on?")
+    gate_spacing = notice.evaluate("""card => {
+      const title = card.querySelector('[data-testid="gate-toast-question"]').getBoundingClientRect();
+      const dismiss = card.querySelector('[data-testid="toast-dismiss"]').getBoundingClientRect();
+      return {titleRight: title.right, dismissLeft: dismiss.left};
+    }""")
+    check("phone-text-clears-actions", repo_spacing["metaBottom"] <= repo_spacing["actionsTop"]
+          and gate_spacing["titleRight"] <= gate_spacing["dismissLeft"], repo=repo_spacing, gate=gate_spacing)
     ctx.close()
     browser.close()
 
