@@ -29,7 +29,7 @@ export interface LocalModelsView {
 }
 
 export interface LocalModelsBody {
-  backends: Array<{ name: string; baseUrl: string; models: string[]; key?: { ref: string }; seats: LocalModelSeat[]; wires: LocalModelWire[] }>;
+  backends: Array<{ name: string; baseUrl: string; models: string[]; key?: { ref: string }; seats: LocalModelSeat[]; wires?: LocalModelWire[] }>;
   defaults: Partial<Record<LocalModelSeat, string>>;
 }
 

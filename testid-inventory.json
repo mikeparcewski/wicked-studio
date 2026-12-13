@@ -11613,6 +11613,12 @@
       ]
     },
     {
+      "testId": "lm-key-hint",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
       "testId": "lm-load-error",
       "files": [
         "src/components/LocalModelsSettings.tsx"

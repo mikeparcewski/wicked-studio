@@ -62,7 +62,7 @@ describe('the Local models tab', () => {
     await user.click(screen.getByTestId('lm-save'));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put).toHaveBeenCalledWith({
-      backends: [{ name: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3-coder:30b', 'llama3.3'], seats: ['opencode', 'pi'], wires: ['chat', 'responses'] }],
+      backends: [{ name: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3-coder:30b', 'llama3.3'], seats: ['opencode', 'pi'] }],
       defaults: { pi: 'ollama/qwen3-coder:30b' },
     });
     expect(await screen.findByTestId('lm-server-ollama')).toHaveTextContent('Used by OpenCode and Pi; default for Pi: qwen3-coder:30b');
@@ -285,5 +285,75 @@ describe('codex and claude', () => {
     expect(screen.getByTestId('lm-seat-codex')).toBeDisabled();
     expect(screen.getByTestId('lm-seat-codex')).not.toBeChecked();
     expect(screen.getByTestId('lm-seat-need-codex')).toBeInTheDocument();
+  });
+});
+
+describe('R-B fold: wires belong to the address they were read for', () => {
+  const CODEX = { ...OLLAMA, seats: ['opencode', 'codex'] as Array<'opencode' | 'codex'>, wires: ['chat', 'responses'] as Array<'chat' | 'responses'> };
+
+  it("adopting another server's wires and pasting the original address back never writes the other server's capabilities", async () => {
+    const user = userEvent.setup();
+    vi.mocked(client.api.getLocalModels).mockResolvedValue(view({ backends: [{ ...OLLAMA, seats: ['opencode'] }] }));
+    vi.spyOn(client.api, 'testLocalModel').mockResolvedValue({ ...reached, wires: ['chat', 'responses', 'messages'] });
+    const put = vi.spyOn(client.api, 'putLocalModels').mockResolvedValue(view({ backends: [OLLAMA] }));
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-edit-ollama'));
+    const url = screen.getByTestId('lm-url');
+    await user.clear(url);
+    await user.type(url, 'http://127.0.0.1:9999/v1'); // server B
+    await user.click(screen.getByTestId('lm-form-test'));
+    await user.click(await screen.findByTestId('lm-fetch-models')); // adopts B's wires: Codex and Claude are on offer
+    expect(screen.getByTestId('lm-seat-codex')).toBeEnabled();
+    await user.clear(url);
+    await user.type(url, 'http://127.0.0.1:11434/v1'); // A's original address pasted back
+    expect(screen.getByTestId('lm-seat-codex')).toBeDisabled();
+    expect(screen.getByTestId('lm-seat-claude')).toBeDisabled();
+    await user.click(screen.getByTestId('lm-save'));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    const saved = put.mock.calls[0]![0].backends[0]!;
+    expect(saved.seats).toEqual(['opencode']);
+    expect(saved).not.toHaveProperty('wires'); // chat-only servers send no wires
+  });
+
+  it('a server that needs a key for model discovery is tested by name once saved, and its wires apply', async () => {
+    const user = userEvent.setup();
+    const KEYED = { ...OLLAMA, key: { ref: 'keychain:wicked-mcp/localmodel-ollama', set: true } };
+    vi.mocked(client.api.getLocalModels).mockResolvedValue(view({ backends: [KEYED] }));
+    const probe = vi.spyOn(client.api, 'testLocalModel').mockResolvedValue({ ...reached, wires: ['chat', 'responses'] });
+    const put = vi.spyOn(client.api, 'putLocalModels').mockResolvedValue(view({ backends: [KEYED] }));
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-edit-ollama'));
+    await user.click(screen.getByTestId('lm-form-test'));
+    expect(probe).toHaveBeenCalledWith({ name: 'ollama' }); // by name: the daemon sends the saved key
+    await user.click(await screen.findByTestId('lm-fetch-models'));
+    await user.click(screen.getByTestId('lm-seat-codex'));
+    await user.click(screen.getByTestId('lm-save'));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![0].backends[0]).toMatchObject({ seats: ['opencode', 'pi', 'codex'], wires: ['chat', 'responses'], key: { ref: KEYED.key.ref } });
+  });
+
+  it('a new server that answers 401 says plainly to save it, add its key, then test it from its row', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(client.api, 'testLocalModel').mockResolvedValue({ ok: false, reach: 'reached', status: 401, latencyMs: 5, models: [], wires: [], error: 'the server refused the key (or wants one): set the backend\'s key' });
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-add'));
+    await user.click(screen.getByTestId('lm-form-test'));
+    expect(await screen.findByTestId('lm-key-hint')).toHaveTextContent('save it, add its key');
+    expect(client.api.testLocalModel).toHaveBeenCalledWith({ baseUrl: 'http://127.0.0.1:11434/v1' });
+  });
+
+  it('an OpenCode or Pi server sends no wires, even after a multi-wire probe (an older daemon refuses the field)', async () => {
+    const user = userEvent.setup();
+    vi.mocked(client.api.getLocalModels).mockResolvedValue(view({ backends: [OLLAMA] }));
+    vi.spyOn(client.api, 'testLocalModel').mockResolvedValue({ ...reached, wires: ['chat', 'responses', 'messages'] });
+    const put = vi.spyOn(client.api, 'putLocalModels').mockResolvedValue(view({ backends: [OLLAMA] }));
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-edit-ollama'));
+    await user.click(screen.getByTestId('lm-form-test'));
+    await user.click(await screen.findByTestId('lm-fetch-models'));
+    await user.click(screen.getByTestId('lm-save'));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![0].backends[0]).not.toHaveProperty('wires');
+    expect(CODEX.seats).toContain('codex'); // (fixture used by the codex tests above)
   });
 });
