@@ -55,6 +55,7 @@ const { RepositoriesPanel } = await import('../src/components/RepositoriesPanel.
 const { useMembershipStore } = await import('../src/store/membership.js');
 const { clearRetryPrefill } = await import('../src/store/retryPrefill.js');
 const { resetRepoLanguages } = await import('../src/hooks/useRepoLanguages.js');
+const { readRepoWatch, repoWatchApi, resetRepoWatch } = await import('../src/api/repoWatch.js');
 
 async function panel(navigate: (p: string) => void = () => {}): Promise<void> {
   render(<RepositoriesPanel navigate={navigate} />);
@@ -67,6 +68,7 @@ beforeEach(() => {
   listRuns.mockClear();
   getRepoGraph.mockClear();
   resetRepoLanguages();
+  resetRepoWatch();
   rerunOnboarding.mockClear();
   clearRetryPrefill();
   useMembershipStore.setState({
@@ -81,7 +83,7 @@ beforeEach(() => {
     },
   });
 });
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('the stat line (UI-CONTRACT §4.6: KPI tiles retired)', () => {
   it('states the fleet facts in one sentence-case line above the fleet; zeros hidden', async () => {
@@ -122,6 +124,25 @@ describe('the list — one row per repository, in columns; a row is a door to it
     expect(map(cards[0]!)).toHaveAttribute('data-tone', 'fail');
     expect(map(cards[1]!)).toHaveAttribute('data-tone', 'ok');
     expect(map(cards[2]!)).toHaveAttribute('data-tone', 'none');
+  });
+
+  it('uses a newer watcher index in both the row and the summary', async () => {
+    listRuns.mockResolvedValueOnce({ runs: RUNS.map((run) => run.session.id === 'o-api'
+      ? { ...run, session: { ...run.session, ended_at: (NOW - 8 * 86_400_000) / 1000 } }
+      : run) });
+    vi.spyOn(repoWatchApi, 'get').mockResolvedValueOnce(readRepoWatch({
+      enabled: true,
+      repos: [
+        { repoId: 'studio-api', state: 'current', lastIndexedAt: NOW - 60_000 },
+        { repoId: 'billing', state: 'current', lastIndexedAt: NOW - 60_000 },
+      ],
+    }));
+    await panel();
+    const card = (id: string) => screen.getAllByTestId('repo-card').find((row) => row.dataset.repoId === id)!;
+    expect(within(card('studio-api')).getByTestId('repo-row-line')).toHaveTextContent(/^Indexed$/);
+    expect(within(card('studio-api')).queryByTestId('repo-row-reindex')).not.toBeInTheDocument();
+    expect(within(card('billing')).getByTestId('repo-row-line')).toHaveTextContent('Indexing failed');
+    expect(screen.getByTestId('repos-sentence')).toHaveTextContent('One is indexed; one needs re-indexing; one is not indexed yet.');
   });
 
   it('a row opens the repository’s page; there is no expander and no box of details under it', async () => {

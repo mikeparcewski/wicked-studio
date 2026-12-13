@@ -30,6 +30,15 @@ describe('repoReadiness', () => {
     expect(repoReadiness(model({ graphGap: gap, onboard: onboard('onboarding') }), NOW)).toBe('onboarding');
     expect(readinessWords('missing', model({ graphGap: { ...gap, kind: 'no-graph-root' } }), NOW)).toBe('no place to keep a code map');
   });
+
+  it('uses the newer index time and still reports its age when it is stale', () => {
+    expect(repoReadiness(model(), NOW, NOW - 10 * DAY)).toBe('ready');
+    const oldOnboard = model({ onboard: onboard('ready', 12) });
+    const watchAt = NOW - 8 * DAY;
+    expect(repoReadiness(oldOnboard, NOW, watchAt)).toBe('stale');
+    expect(readinessWords('stale', oldOnboard, NOW, watchAt)).toBe('index is 8 days old');
+    expect(readinessWords('stale', oldOnboard, NOW, null)).toBe('index is 12 days old');
+  });
 });
 
 describe('repoSide', () => {
