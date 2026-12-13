@@ -18,7 +18,7 @@ vi.mock('../src/components/Terminal.js', () => ({ Terminal: () => <div data-test
 const OLLAMA = { name: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3-coder:30b', 'llama3.3'], seats: ['opencode', 'pi'] as Array<'opencode' | 'pi'>, wires: ['chat'] };
 const view = (over: Partial<LocalModelsView> = {}): LocalModelsView => ({ backends: [], defaults: {}, seats: ['opencode', 'pi'], wires: ['chat'], pinned: null, secretStore: true, ...over });
 const reached: LocalModelProbe = { ok: true, reach: 'reached', status: 200, latencyMs: 12, models: ['qwen3-coder:30b', 'llama3.3'], wires: ['chat', 'responses'], error: null };
-const refusal = (status: number, code: string, message = 'refused'): ApiError => new ApiError(status, JSON.stringify({ error: message, code }), { error: message, code } as never);
+const refusal = (status: number, code: string, message = 'refused'): ApiError => new ApiError(status, message, { error: message, code });
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -137,8 +137,86 @@ describe('the Local models tab', () => {
   });
 
   it('an older daemon without the route says to update', async () => {
-    vi.mocked(client.api.getLocalModels).mockRejectedValue(refusal(404, 'not_found'));
+    vi.mocked(client.api.getLocalModels).mockRejectedValue(new ApiError(404, 'Not Found'));
     render(<LocalModelsSettings />);
     expect(await screen.findByTestId('lm-load-error')).toHaveTextContent('Update wicked-crew');
   });
+
+describe('R-B r1 fold: the key surface', () => {
+  const KEYED = { ...OLLAMA, key: { ref: 'keychain:wicked-mcp/localmodel-ollama', set: true } };
+
+  it('editing a server, saving a key from its row, then saving the form keeps the key', async () => {
+    const user = userEvent.setup();
+    vi.mocked(client.api.getLocalModels)
+      .mockResolvedValueOnce(view({ backends: [OLLAMA] }))
+      .mockResolvedValue(view({ backends: [KEYED] })); // after the key was saved
+    vi.spyOn(client.api, 'putLocalModelSecret').mockResolvedValue({ ref: KEYED.key.ref, set: true });
+    const put = vi.spyOn(client.api, 'putLocalModels').mockResolvedValue(view({ backends: [KEYED] }));
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-edit-ollama')); // the form opens with no key
+    await user.type(screen.getByTestId('lm-key-input-ollama'), 'a-made-up-test-value'); // ggignore: a made-up test value
+    await user.click(screen.getByTestId('lm-key-save-ollama'));
+    await waitFor(() => expect(screen.getByTestId('lm-key-ollama')).toHaveTextContent('Key set'));
+    await user.click(screen.getByTestId('lm-save'));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![0].backends[0]!.key).toEqual({ ref: KEYED.key.ref });
+  });
+
+  it('changing the address of a keyed server clears the key reference and says so; it is never carried to the new endpoint', async () => {
+    const user = userEvent.setup();
+    vi.mocked(client.api.getLocalModels).mockResolvedValue(view({ backends: [KEYED] }));
+    const put = vi.spyOn(client.api, 'putLocalModels').mockResolvedValue(view({ backends: [{ ...OLLAMA, baseUrl: 'http://127.0.0.1:9999/v1' }] }));
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-edit-ollama'));
+    const url = screen.getByTestId('lm-url');
+    await user.clear(url);
+    await user.type(url, 'http://127.0.0.1:9999/v1');
+    expect(await screen.findByTestId('lm-key-dropped')).toHaveTextContent('key');
+    await user.click(screen.getByTestId('lm-save'));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![0].backends[0]).not.toHaveProperty('key');
+    // Putting the old address back keeps the key (nothing changed).
+    put.mockClear();
+  });
+
+  it('keeping the address keeps the key', async () => {
+    const user = userEvent.setup();
+    vi.mocked(client.api.getLocalModels).mockResolvedValue(view({ backends: [KEYED] }));
+    const put = vi.spyOn(client.api, 'putLocalModels').mockResolvedValue(view({ backends: [KEYED] }));
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-edit-ollama'));
+    expect(screen.queryByTestId('lm-key-dropped')).toBeNull();
+    await user.click(screen.getByTestId('lm-save'));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![0].backends[0]!.key).toEqual({ ref: KEYED.key.ref });
+  });
+
+  it("a Test connection result belongs to the address it tested: a late answer for the old address fills nothing", async () => {
+    const user = userEvent.setup();
+    let release: (p: LocalModelProbe) => void = () => undefined;
+    vi.spyOn(client.api, 'testLocalModel').mockImplementation(() => new Promise<LocalModelProbe>((r) => { release = r; }));
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-add'));
+    await user.click(screen.getByTestId('lm-form-test')); // tests 127.0.0.1:11434
+    const url = screen.getByTestId('lm-url');
+    await user.clear(url);
+    await user.type(url, 'http://127.0.0.1:8000/v1'); // the address changed while it ran
+    release({ ...reached, models: ['model-of-the-old-address'] });
+    await waitFor(() => expect(screen.queryByTestId('lm-form-test')).toBeEnabled());
+    expect(screen.queryByTestId('lm-fetch-models')).toBeNull();
+    expect(screen.queryByTestId('lm-form-result')).toBeNull();
+  });
+
+  it('a 404 from a named route is not "older daemon"; only the bare route-absent 404 is', async () => {
+    vi.mocked(client.api.getLocalModels).mockRejectedValue(new ApiError(404, 'Not Found'));
+    const { unmount } = render(<LocalModelsSettings />);
+    expect(await screen.findByTestId('lm-load-error')).toHaveTextContent('Update wicked-crew');
+    unmount();
+    vi.mocked(client.api.getLocalModels).mockRejectedValue(refusal(404, 'not_found', 'no such backend'));
+    render(<LocalModelsSettings />);
+    const err = await screen.findByTestId('lm-load-error');
+    expect(err).not.toHaveTextContent('Update wicked-crew');
+    expect(err).toHaveTextContent('no such backend');
+  });
+});
 });

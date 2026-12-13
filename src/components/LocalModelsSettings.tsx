@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
-import { ApiError, apiStatus } from '../api/errors.js';
+import { ApiError, apiStatus, isRouteAbsent } from '../api/errors.js';
 import { LOCAL_SEAT_LABEL, type LocalModelBackend, type LocalModelProbe, type LocalModelSeat, type LocalModelsBody, type LocalModelsView } from '../api/localModels.js';
 import { SectionTitle } from './ui/PageFrame.js';
 import { Skeleton, StateBanner } from './ui/StateBanner.js';
@@ -27,8 +27,8 @@ interface Form {
   modelsText: string;
   seats: LocalModelSeat[];
   defaults: Partial<Record<LocalModelSeat, string>>;
-  /** Keep the saved key reference (`env:NAME`) or its keychain entry as it was. */
-  keyRef: string | null;
+  /** The address the server was saved with (editing only): a key is kept only while it stays. */
+  origUrl?: string;
 }
 
 const lines = (t: string): string[] => t.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
@@ -39,7 +39,9 @@ function sayRefusal(e: unknown): string {
   if (code === 'local_models_human_only') return 'Only the person who runs this Studio can change local models.';
   if (code === 'pinned') return "This computer's environment already names the local models file, so it can't be changed here.";
   if (code === 'inline_key') return 'Keys are not typed into the server list. Use the key field after the server is saved.';
-  if (status === 404) return 'This daemon is older than this Studio and has no local models. Update wicked-crew to use them.';
+  // Only the bare route-absent 404 means an older daemon: a 404 the route itself answers (no such server) is its own sentence.
+  if (isRouteAbsent(e)) return 'This daemon is older than this Studio and has no local models. Update wicked-crew to use them.';
+  void status;
   return e instanceof Error ? e.message : String(e);
 }
 
@@ -50,7 +52,8 @@ export function LocalModelsSettings(): React.ReactElement {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ said: string; tech: string } | null>(null);
   const [probes, setProbes] = useState<Record<string, LocalModelProbe | 'running'>>({});
-  const [formProbe, setFormProbe] = useState<LocalModelProbe | 'running' | null>(null);
+  /** The result of testing `url`: it belongs to that address and is shown for no other. */
+  const [formProbe, setFormProbe] = useState<{ url: string; result: LocalModelProbe | 'running' } | null>(null);
   const [keyDraft, setKeyDraft] = useState<Record<string, string>>({});
   const [note, setNote] = useState<string | null>(null);
 
@@ -83,7 +86,7 @@ export function LocalModelsSettings(): React.ReactElement {
   function startAdd(): void {
     setProblem(null);
     setFormProbe(null);
-    setForm({ orig: null, name: '', baseUrl: 'http://127.0.0.1:11434/v1', modelsText: '', seats: ['opencode', 'pi'], defaults: {}, keyRef: null });
+    setForm({ orig: null, name: '', baseUrl: 'http://127.0.0.1:11434/v1', modelsText: '', seats: ['opencode', 'pi'], defaults: {} });
   }
   function startEdit(b: LocalModelBackend): void {
     setProblem(null);
@@ -93,10 +96,17 @@ export function LocalModelsSettings(): React.ReactElement {
       const d = view?.defaults[s];
       if (d !== undefined && d.startsWith(`${b.name}/`)) defaults[s] = d.slice(b.name.length + 1);
     }
-    setForm({ orig: b.name, name: b.name, baseUrl: b.baseUrl, modelsText: b.models.join('\n'), seats: [...b.seats], defaults, keyRef: b.key?.ref ?? null });
+    setForm({ orig: b.name, name: b.name, baseUrl: b.baseUrl, modelsText: b.models.join('\n'), seats: [...b.seats], defaults, origUrl: b.baseUrl });
   }
 
   const formModels = form === null ? [] : lines(form.modelsText);
+  // The test result for the address in the box right now; a result for another address is never shown or used.
+  const probeHere = formProbe !== null && form !== null && formProbe.url === form.baseUrl.trim() ? formProbe.result : null;
+  const saved = form?.orig != null ? view?.backends.find((b) => b.name === form.orig) : undefined;
+  const addressChanged = form !== null && form.origUrl !== undefined && form.baseUrl.trim() !== form.origUrl;
+  /** The key reference of the server as saved NOW (a key saved from its row while the form was open counts), kept only while the address stays. */
+  const keptKey = saved?.key !== undefined && !addressChanged ? saved.key.ref : null;
+  const keyDropped = saved?.key !== undefined && addressChanged;
   const formNameTaken = form !== null && view !== null && view.backends.some((b) => b.name === form.name && b.name !== form.orig);
   const formInvalid =
     form === null ||
@@ -114,7 +124,7 @@ export function LocalModelsSettings(): React.ReactElement {
       models: formModels,
       seats: form.seats,
       wires: ['chat'],
-      ...(form.keyRef !== null ? { key: { ref: form.keyRef } } : {}),
+      ...(keptKey !== null ? { key: { ref: keptKey } } : {}),
     };
     const others = view.backends.filter((b) => b.name !== form.orig);
     // Defaults of the other servers stay; this server's come from the form (only for helpers it serves and models it lists).
@@ -164,11 +174,13 @@ export function LocalModelsSettings(): React.ReactElement {
 
   async function probeForm(): Promise<void> {
     if (form === null) return;
-    setFormProbe('running');
+    const url = form.baseUrl.trim();
+    setFormProbe({ url, result: 'running' });
     try {
-      setFormProbe(await api.testLocalModel({ baseUrl: form.baseUrl.trim() }));
+      const result = await api.testLocalModel({ baseUrl: url });
+      setFormProbe((cur) => (cur !== null && cur.url === url ? { url, result } : cur));
     } catch (e: unknown) {
-      setFormProbe(null);
+      setFormProbe((cur) => (cur !== null && cur.url === url ? null : cur));
       fail(e);
     }
   }
@@ -248,15 +260,16 @@ export function LocalModelsSettings(): React.ReactElement {
           <div className="wk-pg-set-row">
             <label className="wk-pg-set-label" htmlFor="lm-url">Address</label>
             <input id="lm-url" className="wk-field" data-testid="lm-url" value={form.baseUrl} placeholder="http://127.0.0.1:11434/v1"
-              onChange={(e) => { setFormProbe(null); setForm({ ...form, baseUrl: e.target.value }); }} />
+              onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
             <p className="wk-field-note">The address as it works on this computer. A server in the cluster is http://name.namespace.svc:port/v1.</p>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="wk-btn" data-testid="lm-form-test" disabled={formProbe === 'running' || form.baseUrl.trim() === ''} onClick={() => void probeForm()}>{formProbe === 'running' ? 'Testing…' : 'Test connection'}</button>
-              {formProbe !== null && formProbe !== 'running' && formProbe.models.length > 0 && (
-                <button type="button" className="wk-btn" data-testid="lm-fetch-models" onClick={() => setForm({ ...form, modelsText: formProbe.models.join('\n') })}>Use the server&apos;s models</button>
+              <button type="button" className="wk-btn" data-testid="lm-form-test" disabled={probeHere === 'running' || form.baseUrl.trim() === ''} onClick={() => void probeForm()}>{probeHere === 'running' ? 'Testing…' : 'Test connection'}</button>
+              {probeHere !== null && probeHere !== 'running' && probeHere.models.length > 0 && (
+                <button type="button" className="wk-btn" data-testid="lm-fetch-models" onClick={() => setForm({ ...form, modelsText: probeHere.models.join('\n') })}>Use the server&apos;s models</button>
               )}
             </div>
-            {formProbe !== null && formProbe !== 'running' && <ProbeResult probe={formProbe} testId="lm-form-result" />}
+            {probeHere !== null && probeHere !== 'running' && <ProbeResult probe={probeHere} testId="lm-form-result" />}
+            {keyDropped && <p className="wk-field-note wk-field-note--bad" data-testid="lm-key-dropped">Changing the address removes this server&apos;s saved key, so it is never sent to a different server. Add the key again after saving.</p>}
           </div>
           <div className="wk-pg-set-row">
             <label className="wk-pg-set-label" htmlFor="lm-models">Models</label>
