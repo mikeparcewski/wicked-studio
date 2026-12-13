@@ -89,6 +89,11 @@ export class ApiError extends Error {
   }
 }
 
+/** A repository graph read reports an absent store, as a summary or in a 404 body. */
+export function saysNotIndexed(body: unknown): boolean {
+  return typeof body === 'object' && body !== null && 'code' in body && body.code === 'not_indexed';
+}
+
 /** A refusal because the daemon is draining for maintenance (503 `maintenance_drain`): its full words, else `null`.
  *  Surfaces that say a generic line for a refusal ("Resume was refused.") say these instead. */
 export function drainRefusal(e: unknown): string | null {

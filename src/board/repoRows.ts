@@ -1,5 +1,6 @@
 import type { CodeGraphData, SessionView } from '../api/types.js';
 import { relTime } from './relTime.js';
+import type { KindsRead } from './repoKnowledge.js';
 import type { RepoFleetModel } from './repoStats.js';
 import { isHeldRun } from './heldRuns.js';
 
@@ -32,8 +33,9 @@ export function indexedAt(m: Pick<RepoFleetModel, 'onboard'>): number | null {
 }
 
 /** Where the repo's index stands. The engine's findings outrank the run history (F-2R2-003). */
-export function repoReadiness(m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>, now: number): RepoReadiness {
+export function repoReadiness(m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>, now: number, kinds?: KindsRead): RepoReadiness {
   if (m.graphGap !== null && m.onboard.state !== 'onboarding') return 'missing';
+  if (m.onboard.state === 'ready' && kinds?.state === 'not_indexed') return 'missing';
   if (m.onboard.state !== 'ready') return m.onboard.state;
   const at = indexedAt(m);
   return at !== null && now - at > STALE_INDEX_DAYS * DAY_MS ? 'stale' : 'ready';

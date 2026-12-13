@@ -236,13 +236,25 @@ describe('the knowledge store', () => {
     mocks.kinds.mockResolvedValue({ kinds: [], error: 'this repository has no code graph yet: index it first', code: 'not_indexed' });
     mocks.reqs.mockRejectedValue(new ApiError(404, 'Not Found', { code: 'notGenerated', workflow: 'domain-extraction' }));
     useRepoKnowledge.getState().ensure(['fresh']);
-    await vi.waitFor(() => expect(useRepoKnowledge.getState().reads['fresh']!.kinds.state).toBe('ok'));
+    await vi.waitFor(() => expect(useRepoKnowledge.getState().reads['fresh']!.kinds).toEqual({ state: 'not_indexed' }));
     const read = useRepoKnowledge.getState().reads['fresh']!;
-    expect(read.kinds).toMatchObject({ state: 'ok', nodes: 0 });
     // Kept as fresh: a known answer, not a failure the next page reads again.
     expect(useRepoKnowledge.getState().at['fresh']).toBeTypeOf('number');
     const code = knowledgeMarks(repo('fresh'), [], read, NOW).find((m) => m.id === 'code')!;
     expect(code).toMatchObject({ value: 'not built', tone: 'none', title: 'Code graph: not built yet. Indexing the repository builds it' });
+  });
+
+  it('recognizes the older 404 for a missing store without treating an unknown repository as unindexed', async () => {
+    mocks.kinds.mockImplementation(async (id: string) => {
+      throw new ApiError(404, 'Not Found', id === 'fresh' ? { code: 'not_indexed' } : undefined);
+    });
+    mocks.reqs.mockResolvedValue({ coverage: COV, graphBuild: null });
+    useRepoKnowledge.getState().ensure(['fresh', 'unknown']);
+    await vi.waitFor(() => {
+      const { reads } = useRepoKnowledge.getState();
+      expect(reads['fresh']?.kinds).toEqual({ state: 'not_indexed' });
+      expect(reads['unknown']?.kinds).toEqual({ state: 'failed' });
+    });
   });
 
   it('a failed read lands as failed (the marks say unknown) and is not kept as fresh: the next ask reads it again', async () => {
@@ -342,6 +354,38 @@ describe('Repositories and a repository’s page: what we know', () => {
     const crew = screen.getAllByTestId('repo-card').find((c) => c.getAttribute('data-repo-id') === 'crew')!;
     await vi.waitFor(() => expect(within(crew).getByTestId('repo-row-map')).toHaveTextContent('Indexed · 46k symbols'));
     expect(within(crew).queryByTestId('repo-know')).toBeNull(); // the marks are the page's Overview now
+  });
+
+  it.each([
+    { name: 'missing graph', summary: { kinds: [], code: 'not_indexed', error: 'Graph missing' }, words: 'No code map', canReindex: true, mark: 'not built' },
+    { name: 'empty graph', summary: { kinds: [] }, words: 'Indexed', canReindex: false, mark: 'built, empty' },
+  ])('reconciles a completed onboarding with the graph summary: $name', async ({ summary, words, canReindex, mark }) => {
+    mocks.kinds.mockResolvedValue(summary);
+    const list = render(<RepositoriesPanel navigate={vi.fn()} />);
+    const crew = (await screen.findAllByTestId('repo-card')).find((c) => c.getAttribute('data-repo-id') === 'crew')!;
+    const row = within(crew);
+    await vi.waitFor(() => {
+      expect(row.getByTestId('repo-row-line')).toHaveTextContent(words);
+      expect(row.queryAllByTestId('repo-row-reindex')).toHaveLength(canReindex ? 1 : 0);
+    });
+    list.unmount();
+    render(<RepoDetailPage repoId="crew" navigate={vi.fn()} onSelectRun={vi.fn()} onOpenGraph={vi.fn()} />);
+    expect(await screen.findByTestId('repo-detail-meta')).toHaveTextContent(words);
+    const band = await screen.findByTestId('repo-know');
+    await vi.waitFor(() => expect(within(band).getAllByTestId('repo-know-value')[0]).toHaveTextContent(mark));
+    if (canReindex) expect(screen.getByTestId('repo-map-now')).toBeEnabled();
+    else expect(screen.queryByTestId('repo-map-now')).toBeNull();
+  });
+
+  it('an active indexing job takes precedence over a missing graph', async () => {
+    mocks.kinds.mockResolvedValue({ kinds: [], code: 'not_indexed' });
+    mocks.listRuns.mockResolvedValue({ runs: [
+      ...RUNS, makeView({ id: 'onb-new', repo_ref: 'crew', workflow_id: 'onboarding', status: 'executing', created_at: S }),
+    ] });
+    render(<RepoDetailPage repoId="crew" navigate={vi.fn()} onSelectRun={vi.fn()} onOpenGraph={vi.fn()} />);
+    await vi.waitFor(() => expect(useRepoKnowledge.getState().reads['crew']?.kinds.state).toBe('not_indexed'));
+    expect(await screen.findByTestId('repo-detail-meta')).toHaveTextContent('Indexing now');
+    expect(screen.queryByTestId('repo-map-now')).toBeNull();
   });
 
   it('a repository’s Overview says what we know, and each mark opens the thing itself', async () => {

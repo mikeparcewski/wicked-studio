@@ -37,6 +37,16 @@ describe('LanguageBar (§3.3)', () => {
     expect(bar.textContent).toContain('by number of files');
   });
 
+  it('distinguishes legacy language segments and matches their swatches', () => {
+    render(<LanguageBar breakdown={{ cobol: 90, jcl: 4, copybook: 3, pl1: 2, asm: 1 }} />);
+    const colors = screen.getAllByTestId('language-segment').map((segment) => segment.style.background);
+    expect(new Set(colors).size).toBe(5);
+    expect(screen.getAllByTestId('language-label').map((label) => label.querySelector('span')?.style.background))
+      .toEqual(colors.slice(0, 4));
+    expect(screen.getByText('Cobol 90%')).toBeInTheDocument();
+    expect(screen.getByText('Jcl 4%')).toBeInTheDocument();
+  });
+
   it('renders the honest not-indexed state when the graph is absent or empty', () => {
     for (const breakdown of [null, {}]) {
       const { unmount } = render(<LanguageBar breakdown={breakdown} />);

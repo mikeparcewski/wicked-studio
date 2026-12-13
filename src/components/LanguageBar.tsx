@@ -19,7 +19,7 @@
  * (GitHub's linguist palette); overriding them with the token accent would
  * make TypeScript look indigo-violet, destroying recognition. This is the ONLY
  * sanctioned raw-color exemption in the codebase — each literal carries the
- * design's lint comment. Unlisted languages fall back to `var(--ink-dim)`.
+ * design's lint comment. Legacy language labels use the categorical tokens. Unlisted languages fall back to `var(--ink-dim)`.
  */
 
 /** linguist display names + hex, keyed by estate's lowercase `lang` values. */
@@ -36,13 +36,20 @@ const LANG_META: Record<string, { label: string; color: string }> = {
   rust: { label: 'Rust', color: '#dea584' },
   // eslint-disable-next-line no-restricted-syntax -- linguist palette, convention over token
   go: { label: 'Go', color: '#00add8' },
+  cobol: { label: 'Cobol', color: 'var(--cat-1)' },
+  jcl: { label: 'Jcl', color: 'var(--cat-4)' },
+  copybook: { label: 'Copybook', color: 'var(--cat-2)' },
+  pl1: { label: 'Pl1', color: 'var(--cat-5)' },
+  asm: { label: 'Asm', color: 'var(--cat-3)' },
 };
 const FALLBACK = 'var(--ink-dim)';
 
 const MAX_LABELS = 4;
 
 export function langMeta(lang: string): { label: string; color: string } {
-  return LANG_META[lang.toLowerCase()] ?? {
+  const key = lang.toLowerCase();
+  if (Object.hasOwn(LANG_META, key)) return LANG_META[key]!;
+  return {
     label: lang.charAt(0).toUpperCase() + lang.slice(1) || 'Other',
     color: FALLBACK,
   };
