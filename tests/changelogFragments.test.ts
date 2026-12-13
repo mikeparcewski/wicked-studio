@@ -3,7 +3,7 @@
  * edits CHANGELOG.md. These run the real script in a throwaway git repo (cwd is the repo, as in CI).
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -11,9 +11,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 const SCRIPT = resolve(process.cwd(), 'scripts/changelog-fragments.mjs');
 let dir = '';
 const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: dir, encoding: 'utf8' });
-const run = (args: string[], env: Record<string, string> = {}) => {
+const run = (args: string[], env: Record<string, string> = {}, script = SCRIPT) => {
   try {
-    const out = execFileSync('node', [SCRIPT, ...args], { cwd: dir, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH ?? '', ...env } });
+    const out = execFileSync('node', [script, ...args], { cwd: dir, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH ?? '', ...env } });
     return { code: 0, out };
   } catch (e) {
     const x = e as { status: number; stdout: string; stderr: string };
@@ -102,5 +102,58 @@ describe('changelog fragments', () => {
     expect(run(['assemble', '1.1.0', '--date', '2026-02-03']).code).toBe(0);
     expect(readFileSync(join(dir, 'CHANGELOG.md'), 'utf8')).toBe(
       '# Changelog\n\n## [Unreleased]\n\n## [1.1.0] — 2026-02-03\n\n### Fixed\n\n- legacy fix\n\n- New fix.\n\n### Security\n\n- A hole.\n\n### Known limits\n\n- legacy limit\n\n## [1.0.0] — 2026-01-01\n');
+  });
+
+  it('assemble keeps repeated legacy subsections and does not touch CRLF elsewhere in the file', () => {
+    write('CHANGELOG.md', '# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- one\n\n### fixed\n\n- two\n\n## [1.0.0] — 2026-01-01\r\n\r\n- crlf history\r\n');
+    write('changelog.d/f.md', 'category: fixed\nThree.\n');
+    expect(run(['assemble', '1.1.0', '--date', '2026-02-03']).code).toBe(0);
+    const cl = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8');
+    expect(cl).toContain('### Fixed\n\n- one\n\n- two\n\n- Three.\n');
+    expect(cl.endsWith('## [1.0.0] — 2026-01-01\r\n\r\n- crlf history\r\n')).toBe(true);
+    expect(cl.slice(0, cl.indexOf('## [1.0.0]'))).not.toContain('\r');
+  });
+
+  it('assemble refuses a version the release-notes reader cannot find', () => {
+    write('changelog.d/f.md', 'category: fixed\nx\n');
+    expect(run(['assemble', '1.2.3-rc.1']).code).toBe(1);
+  });
+
+  it('runs from a checkout path with a # in it (the main-module test must not skip silently)', () => {
+    const odd = join(dir, 'studio#1584');
+    mkdirSync(odd);
+    copyFileSync(SCRIPT, join(odd, 'c.mjs'));
+    write('changelog.d/bad.md', 'category: nope\nx\n');
+    expect(run(['validate'], {}, join(odd, 'c.mjs')).code).toBe(1);
+  });
+
+  it('check-pr reads non-ASCII paths and treats docs-only as exempt', () => {
+    write('docs/日本語.md', 'd');
+    commit('docs');
+    expect(run(['check-pr'], { BASE: 'HEAD^1' }).out).toMatch(/exempt \(docs-only\)/);
+  });
+
+  it('a release vehicle must leave no fragment; a fork branch named release/ gets no exemption', () => {
+    write('changelog.d/pending.md', 'category: fixed\nPending.\n');
+    commit('main has a pending fragment');
+    write('src/a.ts', 'v');
+    commit('bump');
+    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'release/1.1.0' }).out).toMatch(/unassembled fragment/);
+    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'release/1.1.0', PR_FORK: 'true' }).code).toBe(1);
+    expect(run(['assemble', '1.1.0', '--date', '2026-02-03']).code).toBe(0);
+    commit('release');
+    const ok = run(['check-pr'], { BASE: 'HEAD^1' });
+    expect(ok.code).toBe(0);
+    expect(ok.out).toMatch(/release vehicle/);
+  });
+
+  it('deleting only the README is not a release vehicle', () => {
+    write('changelog.d/README.md', 'r');
+    commit('readme');
+    rmSync(join(dir, 'changelog.d/README.md'));
+    write('src/a.ts', 'q');
+    write('CHANGELOG.md', readFileSync(join(dir, 'CHANGELOG.md'), 'utf8').replace('## [Unreleased]', '## [Unreleased]\n'));
+    commit('sneaky');
+    expect(run(['check-pr'], { BASE: 'HEAD^1' }).out).not.toMatch(/release vehicle/);
   });
 });

@@ -18,12 +18,15 @@
 //                                 write "## [<version>] — D" into CHANGELOG.md, delete the fragments
 //
 // check-pr environment (set by the workflow): BASE (default HEAD^1), HEAD (default HEAD),
-// PR_LABELS (comma list), PR_AUTHOR, PR_HEAD_REF. Exempt: label `changelog-exempt`, a `[bot]` author, a
-// release-vehicle branch or a PR that deletes fragments (it assembles them), a PR whose files are all in
-// EXEMPT_PATHS, or a fragment with `category: none`.
+// PR_LABELS (comma list), PR_AUTHOR, PR_HEAD_REF, PR_FORK ("true" for a fork PR). Exempt: label
+// `changelog-exempt`, a `[bot]` author, a release vehicle (a same-repo release branch, or a PR that deletes
+// fragments and edits CHANGELOG.md; either must leave NO fragment behind, so a fragment merged after the release
+// was assembled fails the vehicle until it is re-assembled), a PR whose files are all in EXEMPT_PATHS, or a
+// fragment with `category: none`.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const DIR = 'changelog.d';
 const FILE = 'CHANGELOG.md';
@@ -78,8 +81,9 @@ function bullet(body) {
 }
 
 export function assemble(changelog, version, date, frags) {
-  const nl = changelog.includes('\r\n') ? '\r\n' : '\n';
-  const lines = changelog.replace(/\r\n/g, '\n').split('\n');
+  // Split on \n only: each line keeps its own \r, so mixed line endings elsewhere in the file survive byte-for-byte.
+  const crlf = /\r\n/.test(changelog.split(/^## \[Unreleased\]/im)[1]?.split(/^## \[/m)[0] ?? changelog);
+  const lines = changelog.split('\n');
   const isVer = (l) => /^## \[/.test(l);
   let u = lines.findIndex((l) => /^## \[Unreleased\]/i.test(l));
   let at;
@@ -87,7 +91,7 @@ export function assemble(changelog, version, date, frags) {
   if (u >= 0) {
     let e = lines.findIndex((l, k) => k > u && isVer(l));
     if (e < 0) e = lines.length;
-    legacy = lines.slice(u + 1, e);
+    legacy = lines.slice(u + 1, e).map((l) => l.replace(/\r$/, ''));
     at = u + 1; // replace the Unreleased body; it moves into the new section
     lines.splice(u + 1, e - (u + 1));
   } else {
@@ -102,10 +106,15 @@ export function assemble(changelog, version, date, frags) {
   let cur = null;
   for (const l of legacy) {
     const h = /^### (.+?)\s*$/.exec(l);
-    if (h) { cur = { key: h[1].toLowerCase(), label: h[1], lines: [] }; buckets.set(cur.key, { label: h[1], items: [], raw: cur.lines }); continue; }
-    (cur ? cur.lines : pre).push(l);
+    if (h) {
+      const key = h[1].toLowerCase();
+      if (!buckets.has(key)) buckets.set(key, { label: h[1], items: [], raw: [] });
+      cur = buckets.get(key); // a repeated "### Fixed" appends to the first one
+      continue;
+    }
+    (cur ? cur.raw : pre).push(l);
   }
-  for (const v of buckets.values()) { v.items = []; const t = v.raw.join('\n').trim(); if (t) v.items.push(t); }
+  for (const v of buckets.values()) { const t = v.raw.join('\n').trim(); v.items = t ? [t] : []; }
   const preText = pre.join('\n').trim();
   for (const x of frags) {
     if (x.category === 'none') continue;
@@ -124,28 +133,39 @@ export function assemble(changelog, version, date, frags) {
   const before = u >= 0 ? [''] : [];
   // Collapse blank runs only inside the inserted block; the rest of the file stays byte-for-byte.
   const block = out.join('\n').replace(/\n{3,}/g, '\n\n').split('\n');
-  lines.splice(at, 0, ...before, ...block);
-  return lines.join('\n').split('\n').join(nl);
+  const eol = crlf ? '\r' : '';
+  lines.splice(at, 0, ...[...before, ...block].map((l) => l + eol));
+  return lines.join('\n');
 }
 
 function checkPr() {
   const base = process.env.BASE || 'HEAD^1';
   const head = process.env.HEAD || 'HEAD';
-  const rows = git('diff', '--name-status', '--no-renames', base, head).split('\n').filter(Boolean).map((l) => l.split('\t'));
+  // -z: NUL-delimited, unquoted paths (git quotes non-ASCII names otherwise)
+  const tok = git('diff', '--name-status', '--no-renames', '-z', base, head).split('\0').filter(Boolean);
+  const rows = [];
+  for (let i = 0; i + 1 < tok.length; i += 2) rows.push([tok[i], tok[i + 1]]);
   const added = rows.filter(([s, p]) => s === 'A' && p.startsWith(`${DIR}/`) && p !== `${DIR}/README.md`).map(([, p]) => p);
-  const deleted = rows.filter(([s, p]) => s === 'D' && p.startsWith(`${DIR}/`)).length;
+  const deleted = rows.filter(([s, p]) => s === 'D' && p.startsWith(`${DIR}/`) && p !== `${DIR}/README.md`).length;
   const paths = rows.map(([, p]) => p);
   const labels = (process.env.PR_LABELS || '').split(',').map((s) => s.trim());
   const author = process.env.PR_AUTHOR || '';
   const ref = process.env.PR_HEAD_REF || '';
+  const fork = process.env.PR_FORK === 'true';
   const frags = existsSync(DIR) ? validate() : [];
   const mine = frags.filter((x) => added.includes(`${DIR}/${x.f}`));
   if (mine.length) return console.log(`changelog: OK, this PR adds ${mine.map((x) => x.f).join(', ')}`);
+  // A release vehicle must have assembled everything: no fragment may remain in the tree.
+  const vehicle = (!fork && RELEASE_BRANCH.test(ref)) || (deleted > 0 && paths.includes(FILE));
+  if (vehicle && frags.length) {
+    console.error(`changelog: this release PR leaves ${frags.length} unassembled fragment(s) (${frags.map((x) => x.f).join(', ')}). ` +
+      'Run "npm run changelog:assemble -- <version>" again after merging main.');
+    process.exit(1);
+  }
   const why =
     labels.includes('changelog-exempt') ? 'label changelog-exempt' :
     /\[bot\]$/.test(author) ? `bot author ${author}` :
-    RELEASE_BRANCH.test(ref) ? `release-vehicle branch ${ref}` :
-    deleted > 0 ? 'release vehicle (assembles and deletes fragments)' :
+    vehicle ? 'release vehicle (all fragments assembled)' :
     paths.length && paths.every((p) => EXEMPT_PATHS.some((re) => re.test(p))) ? 'docs-only' : '';
   if (why) return console.log(`changelog: exempt (${why})`);
   if (paths.includes(FILE) && LEGACY_CHANGELOG_EDIT_OK) {
@@ -158,12 +178,14 @@ function checkPr() {
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+// Compare real paths: argv[1] may go through a symlink (macOS /var, /tmp) or hold a # or space that a URL compare mangles.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   if (cmd === 'validate') validate();
   else if (cmd === 'check-pr') checkPr();
   else if (cmd === 'assemble') {
     const version = (rest[0] || '').replace(/^v/, '');
-    if (!/^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/.test(version)) fail('assemble needs a version, e.g. assemble 1.2.3');
+    // X.Y.Z only: scripts/changelog-section.py (the Release-notes reader) matches only numeric headings.
+    if (!/^\d+\.\d+\.\d+$/.test(version)) fail('assemble needs a version X.Y.Z, e.g. assemble 1.2.3');
     const di = rest.indexOf('--date');
     const date = di >= 0 ? rest[di + 1] : new Date().toISOString().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) fail('--date must be YYYY-MM-DD');
