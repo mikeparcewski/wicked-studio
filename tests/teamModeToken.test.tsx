@@ -70,6 +70,19 @@ describe('the fetch wrapper', () => {
   });
 });
 
+describe('the lost-connection banner', () => {
+  it('stays quiet while the token screen is up: the daemon answered, it wants a token', async () => {
+    const { ConnectionStatus } = await import('../src/components/ConnectionStatus.js');
+    const { useConnectionStore } = await import('../src/store/connection.js');
+    useConnectionStore.setState({ status: 'disconnected' });
+    render(<ConnectionStatus />);
+    expect(screen.getByTestId('connection-status')).toBeInTheDocument();
+    await fetch('/api/v1/health');
+    await waitFor(() => expect(screen.queryByTestId('connection-status')).toBeNull());
+    useConnectionStore.setState({ status: 'connecting' });
+  });
+});
+
 describe('the sign-in screen', () => {
   const mount = () => render(<AuthBoundary><div data-testid="app" /></AuthBoundary>);
 
@@ -100,6 +113,8 @@ describe('the sign-in screen', () => {
     expect(await screen.findByTestId('token-gate-note')).toHaveTextContent('That token was not accepted');
     expect(hasAuthToken()).toBe(false);
     expect(screen.getByTestId('token-gate')).toBeInTheDocument();
+    // A first wrong try is not "signed out": that wording is for a token that worked and was then refused.
+    expect(screen.getByTestId('token-gate-line')).toHaveTextContent('needs an access token');
   });
 
   it('is a labelled dialog and the field has a real label', async () => {

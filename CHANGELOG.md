@@ -12,6 +12,8 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+- Team mode: when the daemon asks for a bearer token (auth=required), Studio shows a "Sign in to this daemon" screen with a password field instead of failing every call. The token is held in this tab's memory only (no storage, cookie, URL or log), sent as an `Authorization` header to the daemon's `/api/v1`, and offered to WebSocket upgrades as a subprotocol so no URL carries it. A refused token signs the person out again; the lost-connection banner stays quiet while the screen is up. Needs wicked-crew with the WebSocket subprotocol (REST works with any crew). Refs the RC1 known-limits list, item 6.
+
 - A host sign-in's window (codex, pi, opencode) has a field under its terminal: "Browser page didn't load? Paste its address here" (Refs wicked-core#2202). When studio runs on another computer than the daemon, the browser's `localhost` page after the sign-in fails to load; pasting its address sends it to the sign-in on the daemon host (crew's `POST /seats/:cli/login-callback`). The field clears as soon as the address is sent, because it holds a one-time code. A login container's window (claude, copilot, agy) has no such field. An older crew without the route gets a line saying to update it.
 
 ## [0.23.0] — 2026-12-06

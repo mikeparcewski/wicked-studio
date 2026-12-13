@@ -30,6 +30,8 @@ export function TokenGate(): React.ReactElement | null {
         return;
       }
       clearAuthToken();
+      // The fetch wrapper marks a refused token as expired; here it is a first try, not a signed-out session.
+      useAuthGate.setState({ needsToken: true, expired: false });
       setNote(res.status === 401 ? 'That token was not accepted. Check it and try again.' : `The daemon answered ${res.status}. Try again in a moment.`);
     } catch {
       clearAuthToken();
