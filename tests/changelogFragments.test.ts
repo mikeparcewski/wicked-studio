@@ -215,4 +215,27 @@ describe('changelog fragments', () => {
       '# Changelog\n\n## [Unreleased]\n\n- Flushed **A**.\n- old hand-written line\n\n## [1.0.0] — 2026-01-01\n\n### Fixed\n\n- ancient\n');
     expect(existsSync(join(dir, 'changelog.d/a.md'))).toBe(false);
   });
+
+  it('--refresh acts only on the newest section (real shape: 12.74.1 above 12.74.0) and keeps compare links', () => {
+    const real = '# Changelog\n\n## [Unreleased]\n\n## [12.74.1] — 2026-12-08\n\n### Fixed\n\n- newer\n\n[12.74.1]: https://example.com/compare/a...b\n\n## [12.74.0] — 2026-12-06\n\n### Fixed\n\n- older\n';
+    write('CHANGELOG.md', real);
+    write('changelog.d/late.md', 'category: fixed\nLate.\n');
+    const bad = run(['assemble', '12.74.0', '--refresh']);
+    expect(bad.code).toBe(2);
+    expect(bad.out).toMatch(/only refreshes the newest section/);
+    expect(readFileSync(join(dir, 'CHANGELOG.md'), 'utf8')).toBe(real);
+    expect(existsSync(join(dir, 'changelog.d/late.md'))).toBe(true);
+    expect(run(['assemble', '12.74.1', '--refresh']).code).toBe(0);
+    expect(readFileSync(join(dir, 'CHANGELOG.md'), 'utf8')).toBe(
+      '# Changelog\n\n## [Unreleased]\n\n## [12.74.1] — 2026-12-08\n\n### Fixed\n\n- newer\n\n- Late.\n\n[12.74.1]: https://example.com/compare/a...b\n\n## [12.74.0] — 2026-12-06\n\n### Fixed\n\n- older\n');
+  });
+
+  it('release branch names need a full X.Y.Z (or X.Y.Z-rc.N), nothing after', () => {
+    write('src/a.ts', 'h');
+    commit('code');
+    for (const ref of ['release/1.2.3x', 'release/1.2.3-fix', 'version/2fa']) {
+      expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: ref }).code).toBe(1);
+    }
+    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'release/1.2.3-rc.2' }).code).toBe(0);
+  });
 });

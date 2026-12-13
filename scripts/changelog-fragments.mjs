@@ -35,13 +35,14 @@ const DIR = 'changelog.d';
 const FILE = 'CHANGELOG.md';
 // Per-repo: paths whose change is never user-visible (docs only). Keep this list narrow.
 const EXEMPT_PATHS = [/^docs\//, /^README\.md$/, /^CONTRIBUTING\.md$/, /^AGENTS\.md$/, /^CLAUDE\.md$/, /^changelog\.d\/README\.md$/];
-const RELEASE_BRANCH = /^(release|rc|chore\/release|chore-release|version)[/-]v?\d+\.\d+\.\d+/; // release/1.2.3, rc/1.2.3-rc.1, chore/release-1.2.3
+const RELEASE_BRANCH = /^(release|rc|chore\/release|chore-release|version)[/-]v?\d+\.\d+\.\d+(-rc\.\d+)?$/; // release/1.2.3, rc/1.2.3-rc.1, chore/release-1.2.3; not version/2fa
 // Transition: a PR that still edits CHANGELOG.md itself passes with a warning. Set false once in-flight PRs drain.
 const LEGACY_CHANGELOG_EDIT_OK = true;
 const CATEGORIES = [
   ['added', 'Added'], ['changed', 'Changed'], ['deprecated', 'Deprecated'], ['removed', 'Removed'],
   ['fixed', 'Fixed'], ['security', 'Security'], ['known-limits', 'Known limits'],
 ];
+const LINKDEF = /^\[[^\]]+\]:\s*https?:\/\/\S+\s*$/;
 const SLUG = /^[a-z0-9][a-z0-9._-]*\.md$/;
 
 const fail = (m) => { console.error(`changelog: ${m}`); process.exit(1); };
@@ -107,6 +108,17 @@ export function assemble(changelog, version, date, frags, refresh = false) {
   let at;
   let legacy = [];
   let late = [];
+  const linkdefs = [];
+  if (hv >= 0 && refresh) {
+    // Only the NEWEST section (the first one below [Unreleased]) may be refreshed: refreshing an older one would
+    // pull the newer sections into its window and corrupt the release history.
+    const newest = lines.findIndex((l, k) => k > Math.max(u, -1) && isVer(l) && !/^## \[Unreleased\]/i.test(l));
+    if (hv !== newest) {
+      const err = new Error(`--refresh only refreshes the newest section below [Unreleased]; ${version} is not it (${newest >= 0 ? lines[newest].replace(/\r$/, '') : 'none'} is)`);
+      err.code = 2;
+      throw err;
+    }
+  }
   if (hv >= 0 && refresh && u >= 0 && u < hv) {
     // Hand-written [Unreleased] text that landed after the first assemble belongs to this release too.
     late = lines.slice(u + 1, hv).map((l) => l.replace(/\r$/, '')).filter((l) => l.trim() !== '');
@@ -118,7 +130,13 @@ export function assemble(changelog, version, date, frags, refresh = false) {
     if (!refresh) throw new Error(`${FILE} already has a section for ${version} (add --refresh to fold late fragments into it)`);
     let e = lines.findIndex((l, k) => k > hv && isVer(l));
     if (e < 0) e = lines.length;
-    legacy = [...late, ...lines.slice(hv + 1, e).map((l) => l.replace(/\r$/, '')).filter((l) => l.trim() !== 'No user-visible changes.')];
+    legacy = lines.slice(hv + 1, e).map((l) => l.replace(/\r$/, '')).filter((l) => l.trim() !== 'No user-visible changes.');
+    // Trailing compare-link definitions ("[1.2.3]: https://...") are not entries: set them aside, re-append below.
+    while (legacy.length && (legacy[legacy.length - 1].trim() === '' || LINKDEF.test(legacy[legacy.length - 1]))) {
+      const l = legacy.pop();
+      if (l.trim() !== '') linkdefs.unshift(l);
+    }
+    legacy = [...late, ...legacy];
     heading = lines[hv].replace(/\r$/, '');
     at = hv;
     lines.splice(hv, e - hv);
@@ -165,6 +183,7 @@ export function assemble(changelog, version, date, frags, refresh = false) {
     out.push(`### ${b.label}`, '', b.items.join('\n\n'), '');
   }
   if (out.length <= 2) out.push('No user-visible changes.', '');
+  if (linkdefs.length) out.push(...linkdefs, '');
   const before = u >= 0 ? [''] : [];
   // Collapse blank runs only inside the inserted block; the rest of the file stays byte-for-byte.
   const block = out.join('\n').replace(/\n{3,}/g, '\n\n').split('\n');
@@ -235,7 +254,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     const frags = validate();
     const cl = readFileSync(FILE, 'utf8');
     let next;
-    try { next = assemble(cl, version, date, frags, rest.includes('--refresh')); } catch (e) { fail(e.message); }
+    try { next = assemble(cl, version, date, frags, rest.includes('--refresh')); } catch (e) { console.error(`changelog: ${e.message}`); process.exit(e.code || 1); }
     if (rest.includes('--dry-run')) { process.stdout.write(next); process.exit(0); }
     writeFileSync(FILE, next);
     for (const x of frags) unlinkSync(join(DIR, x.f));
