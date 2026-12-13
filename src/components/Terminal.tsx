@@ -3,6 +3,7 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { api, terminalWsUrl } from '../api/client.js';
+import { wsProtocols } from '../api/authToken.js';
 import { homeMasker } from '../board/homePath.js';
 import { splitUtf8 } from '../board/utf8Segments.js';
 import { copyAskWords, copyNote, linksAt, openUrl, opensOnRelease, osc52Text, readRow, urlsIn } from '../board/terminalLinks.js';
@@ -239,7 +240,8 @@ export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome,
         }
         terminalId = id;
 
-        const ws = new WebSocket(terminalWsUrl(id));
+        const protocols = wsProtocols();
+        const ws = protocols === undefined ? new WebSocket(terminalWsUrl(id)) : new WebSocket(terminalWsUrl(id), protocols);
         ws.binaryType = 'arraybuffer';
         // The daemon closes this socket when the PTY's child exits (crew TerminalHub); our own unmount
         // closes it too, and that is not an exit.

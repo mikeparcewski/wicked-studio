@@ -27156,6 +27156,42 @@
       ]
     },
     {
+      "testId": "token-gate",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-input",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-line",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-note",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-scrim",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
+      "testId": "token-gate-submit",
+      "files": [
+        "src/components/TokenGate.tsx"
+      ]
+    },
+    {
       "testId": "topbar-brand",
       "files": [
         "src/components/ui/TopBar.tsx"
