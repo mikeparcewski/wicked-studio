@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client.js';
-import { ApiError } from '../api/errors.js';
+import { ApiError, saysNotIndexed } from '../api/errors.js';
 import type { CoveragePerApp, CoverageReport, GraphKind, RepoEntry, UnaccountedNode } from '../api/types.js';
 
 /**
@@ -311,8 +311,6 @@ function UnaccountedList({ nodes }: { nodes: UnaccountedNode[] }): React.ReactEl
  *  `404 {code: 'not_indexed'}`; its graph summary answers `200 {kinds: [], code: 'not_indexed', error}` (crew#1887),
  *  or the same 404 on a daemon before it. */
 const NOT_INDEXED = Symbol('not indexed');
-const saysNotIndexed = (b: unknown): boolean =>
-  typeof b === 'object' && b !== null && (b as { code?: unknown }).code === 'not_indexed';
 function notIndexedOr(e: unknown): typeof NOT_INDEXED {
   if (e instanceof ApiError && e.status === 404 && saysNotIndexed(e.body)) return NOT_INDEXED;
   throw e;

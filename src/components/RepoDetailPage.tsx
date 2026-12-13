@@ -348,8 +348,8 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
   const capture = repoCapture(runs, repo.id);
   const state = { onboard, graphGap, capture };
   const watchAt = watch?.repos.find((r) => r.repoId === repo.id)?.lastIndexedAt;
-  const ready = repoReadiness(state, now, watchAt);
   const kinds = knowledgeOf(knowledge, repo.id).kinds;
+  const ready = repoReadiness(state, now, watchAt, kinds);
   // Unread jobs leave the index's state unknown: never "not indexed" from an empty list that was never read.
   const map = jobsFailed ? { tone: 'none' as const, words: 'Code map state unknown', size: null } : mapCell(ready, state, kinds, now, watchAt);
   const lang = languageWords(graph);
@@ -360,7 +360,10 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
         .sort((a, b) => b.inDeg - a.inDeg)
         .slice(0, 5)
     : [];
-  const graphStateNow = repoGraphState(graphFailed !== null ? { kind: 'failed', message: graphFailed } : { kind: 'ok', graph }, hotspots.length);
+  const sampledState = repoGraphState(graphFailed !== null ? { kind: 'failed', message: graphFailed } : { kind: 'ok', graph }, hotspots.length);
+  const graphStateNow = sampledState.kind === 'none' && onboard.state === 'ready' && kinds.state === 'ok' && kinds.nodes === 0
+    ? { kind: 'indexed-empty' as const, symbols: 0, files: 0 }
+    : sampledState;
   const graphFailedHere = graphStateNow.kind === 'failed';
 
   const hasFindings = (repo.findings?.length ?? 0) > 0;
@@ -371,7 +374,7 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
   const onboardError = rerunError ?? registrationError;
   const onboardErrorText = onboardError === null ? null : onboardError instanceof Error ? onboardError.message : String(onboardError);
   const notMapped = !jobsFailed && onboard.state !== 'onboarding' && (
-    graphGap !== null || graphStateNow.kind === 'none' ||
+    ready === 'missing' || graphStateNow.kind === 'none' ||
     (graph === null && (onboard.state === 'never' || onboard.state === 'failed'))
   );
   // RepoEntry has findings but no saved launch error; SessionView includes each step's last refusal.

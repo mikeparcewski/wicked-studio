@@ -4,6 +4,7 @@ import type { RepoEntry, RepoFinding, SessionView } from '../api/types.js';
 import { findingNeedsReonboard, REPO_FINDING_ROOT_UNRESOLVABLE } from '../components/RepoFindings.js';
 import { outcomeOf } from './metrics.js';
 import { statusCounts, type StatusCounts } from './windowStats.js';
+import type { KindsRead } from './repoKnowledge.js';
 
 /**
  * The Repositories section's fold layer (lane B, the 0.4.6 command-surface
@@ -132,9 +133,14 @@ export interface RepoFleetModel {
   lastAt: number | null;
 }
 
-/** Whether the repo's graph is READY: the newest onboard completed AND the engine names no gap. */
-export function graphReady(m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>): boolean {
-  return m.onboard.state === 'ready' && m.graphGap === null;
+/** A missing summary overturns a completed onboard while preserving other run states. */
+export function graphSummaryMissing(m: Pick<RepoFleetModel, 'onboard'>, kinds?: KindsRead): boolean {
+  return m.onboard.state === 'ready' && kinds?.state === 'not_indexed';
+}
+
+/** The newest onboard completed and neither the findings nor the summary reports a missing graph. */
+export function graphReady(m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>, kinds?: KindsRead): boolean {
+  return m.onboard.state === 'ready' && m.graphGap === null && !graphSummaryMissing(m, kinds);
 }
 
 /**
@@ -218,13 +224,12 @@ export function repoFleetModels(
 
 export type RepoChip = 'all' | 'needs-you' | 'active' | 'failing' | 'ready' | 'never' | 'graph-missing';
 
-export function matchesRepoChip(m: RepoFleetModel, chip: RepoChip): boolean {
+export function matchesRepoChip(m: RepoFleetModel, chip: RepoChip, kinds?: KindsRead): boolean {
   if (chip === 'all') return true;
   if (chip === 'needs-you') return m.waiting.length > 0;
   if (chip === 'active') return m.activeNow;
   if (chip === 'failing') return m.failing;
-  // Ready means READY: a completed onboard whose live graph the engine does not dispute.
-  if (chip === 'ready') return graphReady(m);
-  if (chip === 'graph-missing') return m.graphGap !== null;
+  if (chip === 'ready') return graphReady(m, kinds);
+  if (chip === 'graph-missing') return m.graphGap !== null || graphSummaryMissing(m, kinds);
   return m.onboard.state === 'never'; // never onboarded (no run on record)
 }
