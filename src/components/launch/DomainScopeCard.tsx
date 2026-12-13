@@ -43,7 +43,11 @@ export function DomainScopeCard({ scope, writer, checker, onDrop, onAdd }: {
       )}
       {scope.status === 'ready' && <Ready card={scope.card} onDrop={onDrop} onAdd={onAdd} refresh={scope.refresh} />}
       {scope.status === 'ready' && (onDrop === undefined || onAdd === undefined) && (
-        <p className="wk-scope-card-size" data-testid="domain-scope-readonly">Start maps what these words cover. To change it, change the words.</p>
+        <p className="wk-scope-card-size" data-testid="domain-scope-readonly">
+          {scope.card.targets === 0
+            ? 'Nothing matched. Name a program, file or function in the chat.'
+            : 'Start maps what these words cover. To change it, change the words.'}
+        </p>
       )}
       <p className="wk-scope-seats" data-testid="domain-scope-seats">
         Writer: {seatWords(writer)} · Checker: {seatWords(checker)}

@@ -27,11 +27,11 @@ beforeEach(() => {
 });
 
 describe('the Advanced tab', () => {
-  it('is the third tab, on its own address', () => {
+  it('is the third of four tabs, on its own address', () => {
     expect(readSettingsTab('?tab=advanced')).toBe('advanced');
     expect(settingsPath('advanced')).toBe(SETTINGS_ADVANCED_PATH);
     render(<SettingsPage navigate={vi.fn()} search="?tab=advanced" />);
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['General', 'Theme', 'Advanced']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['General', 'Theme', 'Advanced', 'Local models']);
     expect(screen.getByTestId('settings-panel')).toHaveAttribute('data-tab', 'advanced');
     expect(screen.getByText('Each change applies the next time Studio uses that setting, including in jobs already running.')).toBeInTheDocument();
   });

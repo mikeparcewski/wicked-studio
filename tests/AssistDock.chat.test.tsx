@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CoreEvent } from '../src/api/types.js';
 import type { AssistVerbs } from '../src/components/AssistDock.js';
@@ -61,6 +61,29 @@ beforeEach(() => {
   getChat.mockReset();
   getChat.mockResolvedValue({ chatId: 'chat-1', seats: ['claude', 'pi'] });
   try { localStorage.clear(); } catch { /* stubbed */ }
+});
+
+describe('AssistDock — Enter sends (studio#1568)', () => {
+  it('plain Enter sends the question; Shift+Enter does not; an IME composition Enter does not', async () => {
+    const user = userEvent.setup();
+    const send = vi.fn().mockResolvedValue({ chatId: 'chat-1' });
+    dock({ send } as AssistVerbs);
+    const box = screen.getByTestId('assist-input');
+    await user.type(box, 'first line{Shift>}{Enter}{/Shift}second');
+    expect(send).not.toHaveBeenCalled();
+    expect((box as HTMLTextAreaElement).value).toBe('first line\nsecond');
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
+    expect(send).not.toHaveBeenCalled();
+    await user.type(box, '{Enter}');
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  });
+  it('Cmd/Ctrl+Enter still sends', async () => {
+    const user = userEvent.setup();
+    const send = vi.fn().mockResolvedValue({ chatId: 'chat-1' });
+    dock({ send } as AssistVerbs);
+    await user.type(screen.getByTestId('assist-input'), 'hi{Control>}{Enter}{/Control}');
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  });
 });
 
 describe('AssistDock — the chat block', () => {

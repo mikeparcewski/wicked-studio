@@ -44,6 +44,8 @@ interface Props {
   onOpenError?: (err: unknown) => void;
   /** Told once its PTY is gone while mounted: the daemon closes the terminal socket when the child exits. */
   onExit?: () => void;
+  /** Use Tab and Shift+Tab for focus navigation in a modal sign-in. */
+  tabNavigates?: boolean;
   /**
    * (studio#1362) Told the web addresses on screen, oldest first, a moment after the program draws (at most every
    * {@link LINK_SCAN_MS}): the sign-in window shows the newest outside the terminal, as a link with a copy button.
@@ -69,11 +71,11 @@ export const LINK_SCAN_MS = 150;
  * A terminal is a stateful session: it opens ONCE for the component's lifetime.
  * Remount with a React `key` to start a fresh terminal (e.g. a different cwd).
  */
-export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome, open, onOpenError, onExit, onLinks }: Props): React.ReactElement {
+export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome, open, onOpenError, onExit, onLinks, tabNavigates = false }: Props): React.ReactElement {
   const hostRef = useRef<HTMLDivElement>(null);
   // Snapshot the open-time props; the session opens once (see effect deps: []).
-  const propsRef = useRef({ cwd, cmd, governed, initialInput, concealHome, open, onOpenError, onExit, onLinks });
-  propsRef.current = { cwd, cmd, governed, initialInput, concealHome, open, onOpenError, onExit, onLinks };
+  const propsRef = useRef({ cwd, cmd, governed, initialInput, concealHome, open, onOpenError, onExit, onLinks, tabNavigates });
+  propsRef.current = { cwd, cmd, governed, initialInput, concealHome, open, onOpenError, onExit, onLinks, tabNavigates };
   /** (studio#1362) A copy the terminal's program asked for, waiting on the person, or what the last copy did. */
   const [copy, setCopy] = useState<{ kind: 'ask'; chars: number } | { kind: 'done'; text: string } | null>(null);
   /** The text the program asked to copy (never drawn: it can be a sign-in token), and each request's number. */
@@ -120,6 +122,10 @@ export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    // Returning false leaves the browser and the surrounding modal in charge of focus.
+    if (propsRef.current.tabNavigates) {
+      term.attachCustomKeyEventHandler((e) => e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey);
+    }
 
     // (studio#1362) A printed web address opens in a new tab on a click, joined across the rows it spans. It works while
     // a program has mouse reporting on (xterm's link layer reads the click before the report is sent). A drag, or a

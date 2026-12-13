@@ -111,6 +111,11 @@
 }
 
 @media (max-width: 767px) {
+  /* Keep the actions below the metadata on a phone, where either can take more than one line. */
+  .wk-rl-row { padding-bottom: 4px; }
+  .wk-rl-name { padding-right: 0; }
+  .wk-rl-act { position: static; justify-content: flex-end; padding: 0 12px 8px; }
+
   /* A repository's page: the header stacks; the tab row scrolls sideways (desk.css). */
   .wk-rp { gap: 16px; }
   .wk-rp .wk-desk2-head { grid-template-columns: minmax(0, 1fr); }
