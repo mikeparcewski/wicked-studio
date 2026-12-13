@@ -8,6 +8,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DomainScopeCard } from '../src/api/domainModel-wire.js';
 import type { ArtifactProposal } from '../src/api/types.js';
 import { foldJobLineages } from '../src/board/jobStream.js';
 import { JobPassage } from '../src/components/session/JobPassage.js';
@@ -17,7 +18,8 @@ import { useJobBinding } from '../src/store/jobBinding.js';
 import { setCachedRoster } from '../src/store/rosterCache.js';
 import { jobProposal, CHAT } from './jobFixtures.js';
 
-const CARD = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'domain-v3', 'scope-mini-cobol.crew.json'), 'utf8')) as unknown;
+const CARD = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'domain-v3', 'scope-mini-cobol.crew.json'), 'utf8')) as DomainScopeCard;
+let scopeCard = CARD;
 const posts: Array<{ path: string; body: Record<string, unknown> }> = [];
 
 function domainProposal(over: Partial<ArtifactProposal> = {}): ArtifactProposal {
@@ -34,6 +36,7 @@ function passage(p: ArtifactProposal): React.ReactElement {
 }
 beforeEach(() => {
   posts.length = 0;
+  scopeCard = CARD;
   resetJobLocal();
   useJobBinding.setState({ binding: null });
   useCapabilities.setState({ loaded: true, chatJobPower: false });
@@ -41,7 +44,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, 'http://x').pathname.replace(/^\/api\/v1/, '');
     if (init?.method === 'POST') posts.push({ path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
-    const body = path === '/runs/preview' ? { posture: { power: false, deliver: 'none', autoDeliver: false }, scopeCard: CARD } : { view: {} };
+    const body = path === '/runs/preview' ? { posture: { power: false, deliver: 'none', autoDeliver: false }, scopeCard } : { view: {} };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   }));
 });
@@ -58,6 +61,21 @@ describe("a domain model chat job's scope card (J6 S1)", () => {
     expect(within(card).getByTestId('domain-scope-readonly')).toHaveTextContent('Start maps what these words cover. To change it, change the words.');
     expect(within(card).queryByTestId('domain-scope-drop')).not.toBeInTheDocument();
     expect(within(card).queryByTestId('domain-scope-add-input')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Start v1/ })).toBeEnabled();
+  });
+
+  it('holds Start and explains how to change the words when no code matches', async () => {
+    scopeCard = { ...CARD, phrases: {}, unmatchedPhrases: [], files: [], targets: 0, reachedFrom: [] };
+    const { rerender } = render(passage(domainProposal({ words: 'map the domain' } as never)));
+    const card = await screen.findByTestId('domain-scope-card');
+    const start = screen.getByRole('button', { name: /^Start v1/ });
+    await waitFor(() => expect(card.dataset.state).toBe('ready'));
+    expect(start).toBeDisabled();
+    expect(within(card).getByTestId('domain-scope-readonly')).toHaveTextContent('Nothing matched. Name a program, file or function in the chat.');
+
+    scopeCard = CARD;
+    rerender(passage(domainProposal({ words: 'map PAYCALC1' } as never)));
+    await waitFor(() => expect(start).toBeEnabled());
   });
 
   it('asks for the words when there is no brief', async () => {
