@@ -15,7 +15,7 @@ import type { LocalModelProbe, LocalModelsView } from '../src/api/localModels.js
 
 vi.mock('../src/components/Terminal.js', () => ({ Terminal: () => <div data-testid="mock-terminal" /> }));
 
-const OLLAMA = { name: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3-coder:30b', 'llama3.3'], seats: ['opencode', 'pi'] as Array<'opencode' | 'pi'>, wires: ['chat'] };
+const OLLAMA = { name: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3-coder:30b', 'llama3.3'], seats: ['opencode', 'pi'] as Array<'opencode' | 'pi'>, wires: ['chat'] as Array<'chat' | 'responses' | 'messages'> };
 const view = (over: Partial<LocalModelsView> = {}): LocalModelsView => ({ backends: [], defaults: {}, seats: ['opencode', 'pi'], wires: ['chat'], pinned: null, secretStore: true, ...over });
 const reached: LocalModelProbe = { ok: true, reach: 'reached', status: 200, latencyMs: 12, models: ['qwen3-coder:30b', 'llama3.3'], wires: ['chat', 'responses'], error: null };
 const refusal = (status: number, code: string, message = 'refused'): ApiError => new ApiError(status, message, { error: message, code });
@@ -56,7 +56,7 @@ describe('the Local models tab', () => {
     await user.click(screen.getByTestId('lm-save'));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put).toHaveBeenCalledWith({
-      backends: [{ name: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3-coder:30b', 'llama3.3'], seats: ['opencode', 'pi'] }],
+      backends: [{ name: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3-coder:30b', 'llama3.3'], seats: ['opencode', 'pi'], wires: ['chat', 'responses'] }],
       defaults: { pi: 'ollama/qwen3-coder:30b' },
     });
     expect(await screen.findByTestId('lm-server-ollama')).toHaveTextContent('Used by OpenCode and Pi; default for Pi: qwen3-coder:30b');
@@ -219,4 +219,65 @@ describe('R-B r1 fold: the key surface', () => {
     expect(err).toHaveTextContent('no such backend');
   });
 });
+});
+
+describe('codex and claude', () => {
+  it('a helper whose wire the server has not answered is off, says what it needs, and turns on after Test connection', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(client.api, 'testLocalModel').mockResolvedValue({ ...reached, wires: ['chat', 'responses', 'messages'] });
+    const put = vi.spyOn(client.api, 'putLocalModels').mockResolvedValue(view());
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-add'));
+    expect(screen.getByTestId('lm-seat-codex')).toBeDisabled();
+    expect(screen.getByTestId('lm-seat-need-codex')).toHaveTextContent('Responses API');
+    expect(screen.getByTestId('lm-seat-claude')).toBeDisabled();
+    expect(screen.getByTestId('lm-seat-need-claude')).toHaveTextContent('Messages API');
+    expect(screen.getByTestId('lm-seat-opencode')).toBeEnabled();
+    await user.type(screen.getByTestId('lm-name'), 'ollama');
+    await user.click(screen.getByTestId('lm-form-test'));
+    await user.click(await screen.findByTestId('lm-fetch-models'));
+    expect(screen.getByTestId('lm-seat-codex')).toBeEnabled();
+    expect(screen.getByTestId('lm-seat-claude')).toBeEnabled();
+    expect(screen.queryByTestId('lm-seat-need-codex')).toBeNull();
+    await user.click(screen.getByTestId('lm-seat-codex'));
+    await user.click(screen.getByTestId('lm-seat-claude'));
+    await user.selectOptions(screen.getByTestId('lm-default-claude'), 'qwen3-coder:30b');
+    await user.click(screen.getByTestId('lm-save'));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![0]).toEqual({
+      backends: [{ name: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3-coder:30b', 'llama3.3'], seats: ['opencode', 'pi', 'codex', 'claude'], wires: ['chat', 'responses', 'messages'] }],
+      defaults: { claude: 'ollama/qwen3-coder:30b' },
+    });
+  });
+
+  it('a server that answers only chat leaves codex off, and a saved server keeps its wires and helpers when edited', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(client.api, 'testLocalModel').mockResolvedValue({ ...reached, wires: ['chat'] });
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-add'));
+    await user.click(screen.getByTestId('lm-form-test'));
+    await user.click(await screen.findByTestId('lm-fetch-models'));
+    expect(screen.getByTestId('lm-seat-codex')).toBeDisabled();
+  });
+
+  it('editing a codex server keeps it, and changing its address returns the wires to chat until it is tested again', async () => {
+    const user = userEvent.setup();
+    const CODEX = { ...OLLAMA, seats: ['opencode', 'codex'] as Array<'opencode' | 'codex'>, wires: ['chat', 'responses'] as Array<'chat' | 'responses'> };
+    vi.mocked(client.api.getLocalModels).mockResolvedValue(view({ backends: [CODEX] }));
+    const put = vi.spyOn(client.api, 'putLocalModels').mockResolvedValue(view({ backends: [CODEX] }));
+    render(<LocalModelsSettings />);
+    await user.click(await screen.findByTestId('lm-edit-ollama'));
+    expect(screen.getByTestId('lm-seat-codex')).toBeChecked();
+    await user.click(screen.getByTestId('lm-save'));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![0].backends[0]).toMatchObject({ seats: ['opencode', 'codex'], wires: ['chat', 'responses'] });
+    put.mockClear();
+    await user.click(await screen.findByTestId('lm-edit-ollama'));
+    const url = screen.getByTestId('lm-url');
+    await user.clear(url);
+    await user.type(url, 'http://127.0.0.1:9999/v1');
+    expect(screen.getByTestId('lm-seat-codex')).toBeDisabled();
+    expect(screen.getByTestId('lm-seat-codex')).not.toBeChecked();
+    expect(screen.getByTestId('lm-seat-need-codex')).toBeInTheDocument();
+  });
 });

@@ -30062,6 +30062,12 @@
       ]
     },
     {
+      "pattern": "lm-seat-need-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
       "pattern": "lm-seats-*",
       "files": [
         "src/components/LocalModelsSettings.tsx"
