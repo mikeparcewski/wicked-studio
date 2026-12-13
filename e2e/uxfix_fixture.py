@@ -6162,6 +6162,7 @@ class W2Handler(SimpleHTTPRequestHandler):
         try:
             self.wfile.write(term_frame(
                 (f"\x1b[1mFixture login container\x1b[0m for {cli} (a stand-in: nothing signs in for real).\r\n"
+                 "https://example.invalid/sign-in\r\n"
                  "Press Enter to finish the fake sign-in: ").encode()))
             self.wfile.flush()
             while True:
