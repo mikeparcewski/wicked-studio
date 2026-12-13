@@ -139,7 +139,6 @@ describe('changelog fragments', () => {
     write('src/a.ts', 'v');
     commit('bump');
     expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'release/1.1.0' }).out).toMatch(/unassembled fragment/);
-    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'release/1.1.0', PR_FORK: 'true' }).code).toBe(1);
     expect(run(['assemble', '1.1.0', '--date', '2026-02-03']).code).toBe(0);
     commit('release');
     const ok = run(['check-pr'], { BASE: 'HEAD^1' });
@@ -155,5 +154,35 @@ describe('changelog fragments', () => {
     write('CHANGELOG.md', readFileSync(join(dir, 'CHANGELOG.md'), 'utf8').replace('## [Unreleased]', '## [Unreleased]\n'));
     commit('sneaky');
     expect(run(['check-pr'], { BASE: 'HEAD^1' }).out).not.toMatch(/release vehicle/);
+  });
+
+  it('a fork branch named release/ gets no exemption; the same branch in the repo does', () => {
+    write('src/a.ts', 'f');
+    commit('code only');
+    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'release/1.1.0', PR_FORK: 'true' }).code).toBe(1);
+    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'release/1.1.0' }).code).toBe(0);
+    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'release-notes-fix' }).code).toBe(1);
+  });
+
+  it('a release vehicle cannot hide unassembled fragments behind a fragment of its own', () => {
+    write('changelog.d/pending.md', 'category: fixed\nPending.\n');
+    commit('pending on main');
+    write('changelog.d/own.md', 'category: none\nrelease housekeeping\n');
+    commit('release');
+    const r = run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'release/1.1.0' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/unassembled/);
+  });
+
+  it('late fragment recovery: assemble --refresh folds it into the existing section and keeps the date', () => {
+    write('changelog.d/a.md', 'category: added\nA.\n');
+    expect(run(['assemble', '1.1.0', '--date', '2026-02-03']).code).toBe(0);
+    commit('release assembled');
+    write('changelog.d/late.md', 'category: fixed\nLate fix.\n');
+    expect(run(['assemble', '1.1.0']).out).toMatch(/--refresh/);
+    expect(run(['assemble', '1.1.0', '--refresh', '--date', '2030-01-01']).code).toBe(0);
+    const cl = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8');
+    expect(cl).toContain('## [1.1.0] — 2026-02-03\n\n- old hand-written line\n\n### Added\n\n- A.\n\n### Fixed\n\n- Late fix.\n\n## [1.0.0]');
+    expect(existsSync(join(dir, 'changelog.d/late.md'))).toBe(false);
   });
 });

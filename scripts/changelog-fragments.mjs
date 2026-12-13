@@ -14,8 +14,9 @@
 // Commands:
 //   validate                      check every fragment in changelog.d/
 //   check-pr                      CI: fail a PR that has no fragment and is not exempt (env below)
-//   assemble <version> [--date D] [--dry-run]
-//                                 write "## [<version>] — D" into CHANGELOG.md, delete the fragments
+//   assemble <version> [--date D] [--dry-run] [--refresh]
+//                                 write "## [<version>] — D" into CHANGELOG.md, delete the fragments;
+//                                 --refresh folds fragments that landed later into that section (date kept)
 //
 // check-pr environment (set by the workflow): BASE (default HEAD^1), HEAD (default HEAD),
 // PR_LABELS (comma list), PR_AUTHOR, PR_HEAD_REF, PR_FORK ("true" for a fork PR). Exempt: label
@@ -32,7 +33,7 @@ const DIR = 'changelog.d';
 const FILE = 'CHANGELOG.md';
 // Per-repo: paths whose change is never user-visible (docs only). Keep this list narrow.
 const EXEMPT_PATHS = [/^docs\//, /^README\.md$/, /^CONTRIBUTING\.md$/, /^AGENTS\.md$/, /^CLAUDE\.md$/, /^changelog\.d\/README\.md$/];
-const RELEASE_BRANCH = /^(release|rc|chore\/release|chore-release|version)([/-]|$)/;
+const RELEASE_BRANCH = /^(release|rc|chore\/release|chore-release|version)[/-]v?\d/; // release/1.2.3, rc/1.2.3-rc.1, chore/release-1.2.3
 // Transition: a PR that still edits CHANGELOG.md itself passes with a warning. Set false once in-flight PRs drain.
 const LEGACY_CHANGELOG_EDIT_OK = true;
 const CATEGORIES = [
@@ -80,15 +81,27 @@ function bullet(body) {
   return t.split('\n').map((l, k) => (k === 0 || l === '' || /^\s/.test(l) || l.startsWith('- ') ? l : `  ${l}`)).join('\n');
 }
 
-export function assemble(changelog, version, date, frags) {
+export function assemble(changelog, version, date, frags, refresh = false) {
   // Split on \n only: each line keeps its own \r, so mixed line endings elsewhere in the file survive byte-for-byte.
   const crlf = /\r\n/.test(changelog.split(/^## \[Unreleased\]/im)[1]?.split(/^## \[/m)[0] ?? changelog);
   const lines = changelog.split('\n');
   const isVer = (l) => /^## \[/.test(l);
   let u = lines.findIndex((l) => /^## \[Unreleased\]/i.test(l));
+  const hv = lines.findIndex((l) => l.startsWith(`## [${version}]`));
   let at;
   let legacy = [];
-  if (u >= 0) {
+  let heading = `## [${version}] — ${date}`;
+  if (hv >= 0) {
+    // --refresh: a fragment landed after this section was assembled; fold it into the section, keep its date.
+    if (!refresh) throw new Error(`${FILE} already has a section for ${version} (add --refresh to fold late fragments into it)`);
+    let e = lines.findIndex((l, k) => k > hv && isVer(l));
+    if (e < 0) e = lines.length;
+    legacy = lines.slice(hv + 1, e).map((l) => l.replace(/\r$/, '')).filter((l) => l.trim() !== 'No user-visible changes.');
+    heading = lines[hv].replace(/\r$/, '');
+    at = hv;
+    lines.splice(hv, e - hv);
+    u = -1;
+  } else if (u >= 0) {
     let e = lines.findIndex((l, k) => k > u && isVer(l));
     if (e < 0) e = lines.length;
     legacy = lines.slice(u + 1, e).map((l) => l.replace(/\r$/, ''));
@@ -121,7 +134,7 @@ export function assemble(changelog, version, date, frags) {
     const label = CATEGORIES.find(([c]) => c === x.category)[1];
     add(label.toLowerCase(), label, bullet(x.body));
   }
-  const out = [`## [${version}] — ${date}`, ''];
+  const out = [heading, ''];
   if (preText) out.push(preText, '');
   const order = [...CATEGORIES.map(([, l]) => l.toLowerCase()), ...[...buckets.keys()].filter((k) => !CATEGORIES.some(([, l]) => l.toLowerCase() === k))];
   for (const k of order) {
@@ -153,15 +166,15 @@ function checkPr() {
   const ref = process.env.PR_HEAD_REF || '';
   const fork = process.env.PR_FORK === 'true';
   const frags = existsSync(DIR) ? validate() : [];
-  const mine = frags.filter((x) => added.includes(`${DIR}/${x.f}`));
-  if (mine.length) return console.log(`changelog: OK, this PR adds ${mine.map((x) => x.f).join(', ')}`);
   // A release vehicle must have assembled everything: no fragment may remain in the tree.
   const vehicle = (!fork && RELEASE_BRANCH.test(ref)) || (deleted > 0 && paths.includes(FILE));
   if (vehicle && frags.length) {
     console.error(`changelog: this release PR leaves ${frags.length} unassembled fragment(s) (${frags.map((x) => x.f).join(', ')}). ` +
-      'Run "npm run changelog:assemble -- <version>" again after merging main.');
+      'After merging main run "npm run changelog:assemble -- <version> --refresh" (folds them into the existing section).');
     process.exit(1);
   }
+  const mine = frags.filter((x) => added.includes(`${DIR}/${x.f}`));
+  if (mine.length) return console.log(`changelog: OK, this PR adds ${mine.map((x) => x.f).join(', ')}`);
   const why =
     labels.includes('changelog-exempt') ? 'label changelog-exempt' :
     /\[bot\]$/.test(author) ? `bot author ${author}` :
@@ -191,11 +204,11 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) fail('--date must be YYYY-MM-DD');
     const frags = validate();
     const cl = readFileSync(FILE, 'utf8');
-    if (cl.includes(`## [${version}]`)) fail(`${FILE} already has a section for ${version}`);
-    const next = assemble(cl, version, date, frags);
+    let next;
+    try { next = assemble(cl, version, date, frags, rest.includes('--refresh')); } catch (e) { fail(e.message); }
     if (rest.includes('--dry-run')) { process.stdout.write(next); process.exit(0); }
     writeFileSync(FILE, next);
     for (const x of frags) unlinkSync(join(DIR, x.f));
     console.log(`changelog: assembled ${frags.length} fragment(s) into ${FILE} for ${version}`);
-  } else fail('usage: changelog-fragments.mjs validate | check-pr | assemble <version> [--date YYYY-MM-DD] [--dry-run]');
+  } else fail('usage: changelog-fragments.mjs validate | check-pr | assemble <version> [--date YYYY-MM-DD] [--dry-run] [--refresh]');
 }
