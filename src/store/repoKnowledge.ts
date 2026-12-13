@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api } from '../api/client.js';
+import { ApiError, saysNotIndexed } from '../api/errors.js';
 import { kindsRead, type KindsRead, type RepoKnowledgeRead, type ReqsRead } from '../board/repoKnowledge.js';
 import { coverageOf, graphBuildOf, requirementsNotGenerated } from '../board/requirementsState.js';
 
@@ -42,9 +43,11 @@ const followUp = new Set<string>();
 
 async function readKinds(id: string, signal: AbortSignal): Promise<KindsRead> {
   try {
-    const { kinds } = await api.getGraphKindsForRepo(id, { signal });
-    return kindsRead(Array.isArray(kinds) ? kinds : []);
-  } catch {
+    const summary = await api.getGraphKindsForRepo(id, { signal });
+    if (saysNotIndexed(summary)) return { state: 'not_indexed' };
+    return kindsRead(Array.isArray(summary.kinds) ? summary.kinds : []);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404 && saysNotIndexed(e.body)) return { state: 'not_indexed' };
     return { state: 'failed' };
   }
 }

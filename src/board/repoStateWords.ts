@@ -1,4 +1,5 @@
-import type { OnboardState, RepoFleetModel } from './repoStats.js';
+import type { KindsRead } from './repoKnowledge.js';
+import { graphSummaryMissing, type OnboardState, type RepoFleetModel } from './repoStats.js';
 import { indexedAt } from './repoRows.js';
 import { ago } from '../components/AgeStamp.js';
 import { isHeldRun } from './heldRuns.js';
@@ -9,9 +10,10 @@ import { isHeldRun } from './heldRuns.js';
  */
 
 /** The graph state: the engine's checkout findings OUTRANK the run verdict (F-2R2-003). */
-export function graphState(m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>): OnboardState | 'missing' {
+export function graphState(m: Pick<RepoFleetModel, 'onboard' | 'graphGap'>, kinds?: KindsRead): OnboardState | 'missing' {
   // An onboard in flight is building the graph the finding says is missing: say so.
   if (m.graphGap !== null && m.onboard.state !== 'onboarding') return 'missing';
+  if (graphSummaryMissing(m, kinds)) return 'missing';
   return m.onboard.state;
 }
 

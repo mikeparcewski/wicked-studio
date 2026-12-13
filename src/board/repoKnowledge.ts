@@ -28,6 +28,7 @@ import { isHeldRun } from './heldRuns.js';
 /** The graph's node kinds, read once per repo. */
 export type KindsRead =
   | { state: 'loading' }
+  | { state: 'not_indexed' }
   | { state: 'ok'; nodes: number; files: number; domains: number; reqGraph: boolean }
   | { state: 'failed' };
 
@@ -122,7 +123,7 @@ function codeMark(onboard: RepoOnboard, lastIndexed: SessionView | null, gap: Re
   // A failed read is unknown, whatever the runs say.
   if (kinds.state === 'failed') return { ...base, value: 'unknown', title: 'Code graph: its size could not be read just now', tone: 'unknown', target: { kind: 'code-graph' } };
   const failedRun = onboard.state === 'failed' ? onboard.run : null;
-  if (kinds.nodes > 0) {
+  if (kinds.state === 'ok' && kinds.nodes > 0) {
     const size = `${kinds.nodes.toLocaleString('en-US')} nodes in ${plural(kinds.files, 'file')}`;
     // The newest indexing job failed: the graph is the older one, and the failure is said (and linked).
     if (failedRun !== null) {
@@ -135,6 +136,9 @@ function codeMark(onboard: RepoOnboard, lastIndexed: SessionView | null, gap: Re
   }
   if (failedRun !== null) {
     return { ...base, value: 'indexing failed', title: 'Code graph: the last indexing job failed', tone: 'fail', target: { kind: 'run', runId: failedRun.session.id } };
+  }
+  if (kinds.state === 'ok' && onboard.state === 'ready') {
+    return { ...base, value: 'built, empty', title: 'Code graph: indexed with zero symbols', tone: 'ok', target: { kind: 'code-graph' } };
   }
   return { ...base, value: 'not built', title: 'Code graph: not built yet. Indexing the repository builds it', tone: 'none', target: { kind: 'code-graph' } };
 }

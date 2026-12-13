@@ -425,11 +425,11 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
     () => repoFleetModels(repos, repoRuns, attachedAt, windowIds),
     [repos, repoRuns, attachedAt, windowIds],
   );
+  // Graph counts and filters also need summaries for rows that a filter currently hides.
+  const knowledge = useRepoKnowledgeFor(fleet.map((m) => m.repo.id));
   const activeRepoN = fleet.filter((m) => m.activeNow).length;
-  // F-2R2-003: READY means the onboard completed AND the engine names no live-graph gap; a
-  // repo whose findings say no live graph exists is an INDEX GAP whatever its run history says.
-  const readyN = fleet.filter((m) => graphReady(m)).length;
-  const gapMissingN = fleet.filter((m) => graphState(m) === 'missing').length;
+  const readyN = fleet.filter((m) => graphReady(m, knowledge[m.repo.id]?.kinds)).length;
+  const gapMissingN = fleet.filter((m) => graphState(m, knowledge[m.repo.id]?.kinds) === 'missing').length;
   const gapFailedN = fleet.filter((m) => m.onboard.state === 'failed' && graphState(m) !== 'missing').length;
   const gapNeverN = fleet.filter((m) => m.onboard.state === 'never' && graphState(m) !== 'missing').length;
 
@@ -442,10 +442,9 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
     q === ''
     || m.repo.name.toLowerCase().includes(q)
     || m.repo.root_path.toLowerCase().includes(q));
-  const visible = searched.filter((m) => matchesRepoChip(m, chip));
+  const visible = searched.filter((m) => matchesRepoChip(m, chip, knowledge[m.repo.id]?.kinds));
 
-  // ── The rows' reads: each repository's code-map size, and (on a crew with tracker links) its projects and trackers ──
-  const knowledge = useRepoKnowledgeFor(visible.map((m) => m.repo.id));
+  // ── The visible rows' projects and trackers (on a crew with tracker links) ──
   const linksSupported = useTrackerLinksSupported();
   const links = useRepoLinksFor(visible.map((m) => m.repo.id), linksSupported);
 
@@ -454,11 +453,11 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
     for (const m of searched) {
       counts.all += 1;
       for (const c of ['needs-you', 'active', 'failing', 'ready', 'never', 'graph-missing'] as const) {
-        if (matchesRepoChip(m, c)) counts[c] += 1;
+        if (matchesRepoChip(m, c, knowledge[m.repo.id]?.kinds)) counts[c] += 1;
       }
     }
     return counts;
-  }, [searched]);
+  }, [searched, knowledge]);
 
   const allChips: { id: RepoChip; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: chipCounts.all },
@@ -467,7 +466,6 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
     { id: 'failing', label: 'Failing', count: chipCounts.failing },
     { id: 'ready', label: 'Code map ready', count: chipCounts.ready },
     { id: 'never', label: 'Not onboarded', count: chipCounts.never },
-    // F-2R2-003: the engine's own "no live graph".
     { id: 'graph-missing', label: 'No code map', count: chipCounts['graph-missing'] },
   ];
   // UI-CONTRACT §4.5: a filter chip hides when its (settled) count is 0 and it is not the active filter.
@@ -493,8 +491,8 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
   // ── The calm rows (v2): readiness, the language, the one word on the right ──
   const watchIndexTimes = useMemo(() => new Map(watch?.repos.map((r) => [r.repoId, r.lastIndexedAt])), [watch]);
   const readiness = useMemo(
-    () => new Map(fleet.map((m) => [m.repo.id, repoReadiness(m, now, watchIndexTimes.get(m.repo.id))])),
-    [fleet, now, watchIndexTimes],
+    () => new Map(fleet.map((m) => [m.repo.id, repoReadiness(m, now, watchIndexTimes.get(m.repo.id), knowledge[m.repo.id]?.kinds)])),
+    [fleet, now, watchIndexTimes, knowledge],
   );
   const languages = useRepoLanguages(useMemo(
     () => fleet.filter((m) => m.onboard.run !== null && m.graphGap === null && m.onboard.state !== 'never').map((m) => m.repo.id),
@@ -834,7 +832,7 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
                       const lang = languages.get(repo.id) ?? null;
                       const app = appOf.get(repo.id) ?? null;
                       // An app's own repository that was never indexed is the app's, not a chore: no "Not indexed yet", no Index.
-                      const appQuiet = app !== null && (ready === 'never' || ready === 'missing');
+                      const appQuiet = app !== null && (ready === 'never' || (ready === 'missing' && m.graphGap !== null));
                       const cell = mapCell(ready, m, knowledgeOf(knowledge, repo.id).kinds, now, watchIndexTimes.get(repo.id));
                       // crew-0183 (coord): a map the watcher cannot keep current never shows a healthy dot.
                       const dotOverride = watchDotTone(watchLine(watch, repo.id, now));
@@ -860,7 +858,7 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
                           data-testid="repo-card"
                           data-repo-id={repo.id}
                           data-state={m.onboard.state}
-                          data-graph={graphState(m)}
+                          data-graph={graphState(m, knowledge[m.repo.id]?.kinds)}
                           data-ready={ready}
                           data-captured={m.capture.state}
                           data-gates={waiting.length}
