@@ -36,7 +36,8 @@ export const hasAuthToken = (): boolean => token !== null;
 export function setAuthToken(next: string): void { token = next.trim() === '' ? null : next.trim(); generation++; }
 export function clearAuthToken(): void { token = null; generation++; }
 /** Forget the token (a log-out): the next call to the daemon asks again. */
-export function signOut(): void { token = null; generation++; useAuthGate.setState({ needsToken: false, expired: false }); }
+/** The app below is remounted, so every socket and terminal the signed-in person had open closes with it. */
+export function signOut(): void { token = null; generation++; useAuthGate.setState((s) => ({ needsToken: false, expired: false, epoch: s.epoch + 1 })); }
 
 /** The subprotocols a WebSocket upgrade offers to carry the token as a header, in no URL (crew `subprotocolToken`);
  *  `undefined` when there is no token. */
@@ -79,7 +80,9 @@ export function installAuthFetch(target: { fetch: typeof fetch } = window): void
     if (res.status === 401 && !own && gen === generation && /^bearer/i.test(res.headers.get('WWW-Authenticate') ?? '')) {
       // A token in use was refused: it is gone; the person signs in again.
       if (sent !== null) { token = null; generation++; }
-      useAuthGate.setState({ needsToken: true, expired: sent !== null });
+      // A live session that ends remounts the app (its sockets and terminals close); a wrong try typed into the sign-in
+      // screen (the gate is already up) does not.
+      useAuthGate.setState((g) => ({ needsToken: true, expired: sent !== null, ...(sent !== null && !g.needsToken ? { epoch: g.epoch + 1 } : {}) }));
     }
     return res;
   };

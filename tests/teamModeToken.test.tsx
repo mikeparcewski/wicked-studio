@@ -120,6 +120,44 @@ describe('sign out of the daemon', () => {
   });
 });
 
+describe('sign out closes what the signed-in person had open (R-B r1)', () => {
+  class FakeWs {
+    static all: FakeWs[] = [];
+    readyState = 1; closed = false; onopen: (() => void) | null = null; onclose: (() => void) | null = null; onmessage: unknown = null; onerror: unknown = null;
+    constructor(public url: string, public protocols?: string[]) { FakeWs.all.push(this); }
+    close(): void { this.closed = true; this.readyState = 3; }
+    static OPEN = 1; static CLOSED = 3; static CLOSING = 2;
+  }
+  it('signing out closes the live event socket and the next connection offers no token', async () => {
+    const { useEventStream } = await import('../src/hooks/useEventStream.js');
+    const { signOut } = await import('../src/api/authToken.js');
+    FakeWs.all = [];
+    vi.stubGlobal('WebSocket', FakeWs);
+    function Streamer(): null { useEventStream(() => undefined); return null; }
+    setAuthToken(GOOD);
+    render(<AuthBoundary><Streamer /></AuthBoundary>);
+    await waitFor(() => expect(FakeWs.all.length).toBeGreaterThan(0));
+    const first = FakeWs.all.at(-1)!;
+    expect(first.protocols?.[0]).toBe('wicked.bearer');
+    signOut();
+    await waitFor(() => expect(first.closed).toBe(true));
+    const next = FakeWs.all.at(-1)!;
+    expect(next).not.toBe(first);
+    expect(next.protocols).toBeUndefined();
+  });
+  it('a refused token on a live session also ends it (the app remounts); a wrong try at the sign-in screen does not', async () => {
+    const { useAuthGate: gate } = await import('../src/api/authToken.js');
+    setAuthToken('stale');
+    const before = gate.getState().epoch;
+    await fetch('/api/v1/health'); // refused: a live session ended
+    expect(gate.getState().epoch).toBe(before + 1);
+    // Now the gate is up; a wrong token typed into it must not remount the app each time.
+    setAuthToken('wrong');
+    await fetch('/api/v1/health');
+    expect(gate.getState().epoch).toBe(before + 1);
+  });
+});
+
 describe('the lost-connection banner', () => {
   it('stays quiet while the token screen is up: the daemon answered, it wants a token', async () => {
     const { ConnectionStatus } = await import('../src/components/ConnectionStatus.js');
