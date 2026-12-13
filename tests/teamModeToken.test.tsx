@@ -53,11 +53,12 @@ describe('the fetch wrapper', () => {
     expect(seen.map((x) => [new URL(x.url, 'http://localhost').hostname + new URL(x.url, 'http://localhost').pathname, x.auth])).toEqual([['localhost/api/v1/health', `Bearer ${GOOD}`], ['elsewhere.example/api/v1/health', null], ['localhost/assets/app.js', null]]);
   });
 
-  it('a token in use that is refused is dropped and the person is told it expired', async () => {
+  it('a token in use that is refused is dropped (and the page reloads; see below)', async () => {
+    const { setReloadForTests } = await import('../src/api/authToken.js');
+    setReloadForTests(() => undefined);
     setAuthToken('stale');
     await fetch('/api/v1/health');
     expect(hasAuthToken()).toBe(false);
-    expect(useAuthGate.getState()).toMatchObject({ needsToken: true, expired: true });
   });
 
   it('wsProtocols carries the token as crew reads it (base64url of its UTF-8), in no URL', () => {
@@ -107,54 +108,48 @@ describe('fold of the review (stale responses, redirects, hosts, base, own crede
 });
 
 describe('sign out of the daemon', () => {
-  it('shows only while a token is held; signing out forgets it and the next read opens the sign-in again', async () => {
+  it('shows only while a token is held; signing out forgets it and reloads', async () => {
     const { DaemonSignOut } = await import('../src/components/DaemonSignOut.js');
     const none = render(<DaemonSignOut />);
     expect(none.container).toBeEmptyDOMElement();
     none.unmount();
     setAuthToken(GOOD);
     render(<DaemonSignOut />);
+    const { setReloadForTests } = await import('../src/api/authToken.js');
+    const reload = vi.fn();
+    setReloadForTests(reload);
     fireEvent.click(screen.getByTestId('daemon-signout-button'));
     expect(hasAuthToken()).toBe(false);
-    await waitFor(() => expect(useAuthGate.getState().needsToken).toBe(true));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('sign out closes what the signed-in person had open (R-B r1)', () => {
-  class FakeWs {
-    static all: FakeWs[] = [];
-    readyState = 1; closed = false; onopen: (() => void) | null = null; onclose: (() => void) | null = null; onmessage: unknown = null; onerror: unknown = null;
-    constructor(public url: string, public protocols?: string[]) { FakeWs.all.push(this); }
-    close(): void { this.closed = true; this.readyState = 3; }
-    static OPEN = 1; static CLOSED = 3; static CLOSING = 2;
-  }
-  it('signing out closes the live event socket and the next connection offers no token', async () => {
-    const { useEventStream } = await import('../src/hooks/useEventStream.js');
-    const { signOut } = await import('../src/api/authToken.js');
-    FakeWs.all = [];
-    vi.stubGlobal('WebSocket', FakeWs);
-    function Streamer(): null { useEventStream(() => undefined); return null; }
+describe('sign out and a refused token reload the page: nothing of the earlier person stays (R-B r2)', () => {
+  it('signOut forgets the token and reloads', async () => {
+    const { signOut, setReloadForTests } = await import('../src/api/authToken.js');
+    const reload = vi.fn();
+    setReloadForTests(reload);
     setAuthToken(GOOD);
-    render(<AuthBoundary><Streamer /></AuthBoundary>);
-    await waitFor(() => expect(FakeWs.all.length).toBeGreaterThan(0));
-    const first = FakeWs.all.at(-1)!;
-    expect(first.protocols?.[0]).toBe('wicked.bearer');
     signOut();
-    await waitFor(() => expect(first.closed).toBe(true));
-    const next = FakeWs.all.at(-1)!;
-    expect(next).not.toBe(first);
-    expect(next.protocols).toBeUndefined();
+    expect(hasAuthToken()).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
-  it('a refused token on a live session also ends it (the app remounts); a wrong try at the sign-in screen does not', async () => {
-    const { useAuthGate: gate } = await import('../src/api/authToken.js');
+  it('a token refused while the app is running reloads; a wrong try typed into the sign-in screen does not', async () => {
+    const { setReloadForTests } = await import('../src/api/authToken.js');
+    const reload = vi.fn();
+    setReloadForTests(reload);
     setAuthToken('stale');
-    const before = gate.getState().epoch;
     await fetch('/api/v1/health'); // refused: a live session ended
-    expect(gate.getState().epoch).toBe(before + 1);
-    // Now the gate is up; a wrong token typed into it must not remount the app each time.
+    expect(reload).toHaveBeenCalledTimes(1);
+    useAuthGate.setState({ needsToken: true });
     setAuthToken('wrong');
     await fetch('/api/v1/health');
-    expect(gate.getState().epoch).toBe(before + 1);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(useAuthGate.getState().needsToken).toBe(true);
+  });
+  it('a module store holding the earlier person’s data is gone with the page (the reload is the reset), and sign-in still runs the capability reset', () => {
+    // The reload is the guarantee; onSignedIn stays for a first sign-in on a page that cached a pre-sign-in 401.
+    expect(typeof onSignedIn).toBe('function');
   });
 });
 

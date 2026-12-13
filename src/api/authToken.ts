@@ -36,8 +36,12 @@ export const hasAuthToken = (): boolean => token !== null;
 export function setAuthToken(next: string): void { token = next.trim() === '' ? null : next.trim(); generation++; }
 export function clearAuthToken(): void { token = null; generation++; }
 /** Forget the token (a log-out): the next call to the daemon asks again. */
-/** The app below is remounted, so every socket and terminal the signed-in person had open closes with it. */
-export function signOut(): void { token = null; generation++; useAuthGate.setState((s) => ({ needsToken: false, expired: false, epoch: s.epoch + 1 })); }
+/** Leave the page: all module state (stores, caches, sockets, terminals) goes with it, so the next person on this browser
+ *  sees nothing of the last one's data. A test seam replaces it. */
+let reloadPage: () => void = () => { window.location.reload(); };
+export function setReloadForTests(fn: () => void): void { reloadPage = fn; }
+/** Forget the token and reload: the page starts clean and the first call asks for a token again. */
+export function signOut(): void { token = null; generation++; reloadPage(); }
 
 /** The subprotocols a WebSocket upgrade offers to carry the token as a header, in no URL (crew `subprotocolToken`);
  *  `undefined` when there is no token. */
@@ -80,13 +84,14 @@ export function installAuthFetch(target: { fetch: typeof fetch } = window): void
     if (res.status === 401 && !own && gen === generation && /^bearer/i.test(res.headers.get('WWW-Authenticate') ?? '')) {
       // A token in use was refused: it is gone; the person signs in again.
       if (sent !== null) { token = null; generation++; }
-      // A live session that ends remounts the app (its sockets and terminals close); a wrong try typed into the sign-in
-      // screen (the gate is already up) does not.
-      useAuthGate.setState((g) => ({ needsToken: true, expired: sent !== null, ...(sent !== null && !g.needsToken ? { epoch: g.epoch + 1 } : {}) }));
+      // A live session that ends (the token was refused while the app was running) reloads the page, so nothing the earlier
+      // session cached stays for the next sign-in; a wrong try typed into the sign-in screen (the gate is up) does not.
+      if (sent !== null && !useAuthGate.getState().needsToken) { reloadPage(); return res; }
+      useAuthGate.setState({ needsToken: true, expired: sent !== null });
     }
     return res;
   };
 }
 
 /** Test seam: forget the install and the token. */
-export function resetAuthForTests(): void { installed = false; token = null; generation = 0; resets.length = 0; useAuthGate.setState({ needsToken: false, expired: false, epoch: 0 }); }
+export function resetAuthForTests(): void { installed = false; token = null; generation = 0; resets.length = 0; reloadPage = () => { window.location.reload(); }; useAuthGate.setState({ needsToken: false, expired: false, epoch: 0 }); }
