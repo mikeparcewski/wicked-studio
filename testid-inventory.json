@@ -477,6 +477,12 @@
       ]
     },
     {
+      "testId": "agents-login-leave",
+      "files": [
+        "src/components/agents/containerSignIn.tsx"
+      ]
+    },
+    {
       "testId": "agents-login-line",
       "files": [
         "src/components/agents/containerSignIn.tsx"
