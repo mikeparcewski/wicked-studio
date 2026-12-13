@@ -237,6 +237,36 @@ with sync_playwright() as p:
     audio = fake_audio()
     browser = p.chromium.launch(args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={audio}"])
 
+    # Use real keyboard focus and pointer hit-testing for push-to-talk.
+    ctx, page = new_page(browser, 1440, 900, "dark")
+    open_voice(page)
+    tap_yes(page)
+    mode = page.get_by_test_id("voice-ask-mode")
+    mode.locator('[data-ask-option="space"]').click()
+    mode.get_by_test_id("ask-confirm").click()
+    badge = page.get_by_test_id("voice-mode")
+    page.wait_for_function("() => document.querySelector('[data-testid=voice-mode]')?.textContent === 'Hold Space to talk'")
+    results = {}
+    for control in ("space", "button"):
+        before = len(wavs)
+        if control == "space":
+            page.keyboard.down("Space")
+        else:
+            page.get_by_test_id("voice-hold").hover()
+            page.mouse.down()
+        page.wait_for_timeout(1100)
+        listening = badge.inner_text() == "● Listening"
+        while_held = len(wavs)
+        if control == "space":
+            page.keyboard.up("Space")
+        else:
+            page.mouse.up()
+        page.wait_for_timeout(800)
+        results[control] = (listening, while_held - before, len(wavs) - before)
+    check("push-to-talk", results == {"space": (True, 0, 1), "button": (True, 0, 1)}, results=results)
+    ctx.close()
+    wavs.clear()
+
     # ── the behaviour, at 1440x900 dark ─────────────────────────────────────────────────────────────
     ctx, page = new_page(browser, 1440, 900, "dark")
     open_voice(page)

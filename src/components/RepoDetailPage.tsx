@@ -380,7 +380,12 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
     : null;
   const mappingReason = onboardErrorText ?? recordedReason ?? repo.findings?.[0]?.message ?? graphFailed;
   const estateMissing = mappingReason !== null && /\b(?:wicked[-_])?estate\b/i.test(mappingReason) && /not (?:installed|found)|missing|no module|ENOENT|cannot find|could not find/i.test(mappingReason);
-  const mappingWords = estateMissing
+  // studio#1569: a team daemon keeps one code map per remote, so a repo added without one can never be mapped; say so, and
+  // what to do, in place of whatever the indexer said (its usage text).
+  const noRemote = (repo.findings ?? []).some((f) => f.code === 'team_graph_no_remote');
+  const mappingWords = noRemote
+    ? "This team keeps one code map per remote, so it needs this repository's remote. Add an origin remote (https or ssh) to the folder, remove it here, then add it again."
+    : estateMissing
     ? "The code map service (wicked-estate) isn't installed. Install it, then map this repository."
     : mappingReason === null ? 'Map this repository so you can explore its code and connections.'
       : `The last mapping attempt failed: ${healthText(mappingReason.replace(/^the daemon refused this[^—]*—\s*/, '').split(/[\r\n]/)[0]!)}`;
@@ -525,7 +530,7 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
                     <p className="wk-state-banner-text">
                       {rerunError !== null ? 'Couldn’t start onboarding: ' : 'Registered. Onboarding couldn’t start: '}
                       {/* first-run C2: a missing code map service is said plainly; crew's words move under Technical details. */}
-                      {estateMissing ? mappingWords : plainFirstLine(onboardErrorText)}
+                      {estateMissing || noRemote ? mappingWords : plainFirstLine(onboardErrorText)}
                     </p>
                     {!findingOffersOnboard && (
                       <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="repo-onboard-error-rerun" disabled={onboarding} onClick={() => void startOnboarding()}>

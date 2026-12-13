@@ -38,6 +38,11 @@ export function VoiceFullScreen(): React.ReactElement {
   useDialogFocus(true, ref, { modal: true, prefer: '[data-testid="voice-trans"] [data-ask-option][tabindex="0"], [data-testid="voice-exit"]' });
 
   useEffect(() => {
+    // Confirming the listening mode removes the focused button from the transcript.
+    if (v.mode === 'space' && document.activeElement === document.body) trans.current?.focus({ preventScroll: true });
+  }, [v.mode]);
+
+  useEffect(() => {
     if (!useDashStore.getState().loaded) void loadDashboard().then(() => readDashboardData());
     const t = setInterval(() => { if (document.visibilityState !== 'hidden') void readDashboardData(); }, DASH_POLL_MS);
     return () => clearInterval(t);
@@ -127,9 +132,14 @@ export function VoiceFullScreen(): React.ReactElement {
               data-testid="voice-hold"
               data-held={v.holding ? 'true' : 'false'}
               aria-pressed={v.holding}
-              onPointerDown={(e) => { e.preventDefault(); holdToTalk(true); }}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                // The footer reflows while recording. Keep receiving this pointer through release.
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                holdToTalk(true);
+              }}
               onPointerUp={() => holdToTalk(false)}
-              onPointerLeave={() => { if (v.holding) holdToTalk(false); }}
+              onLostPointerCapture={() => holdToTalk(false)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); holdToTalk(!v.holding); } }}
             >
               <Mic size={14} aria-hidden /> {v.holding ? 'Release to send' : 'Hold to talk'}

@@ -898,6 +898,17 @@ export const api = {
   getStartOnLogin: () => apiFetch<import('./startOnLogin-wire.js').StartOnLoginStatus>('/settings/start-on-login'),
 
   /** Persist a partial settings update; returns the merged result. */
+  /** Local model servers (crew `/local-models`, core#2204): declared here instead of in a hand-placed file. Writes are the operator's. */
+  getLocalModels: () => apiFetch<import('./localModels.js').LocalModelsView>('/local-models'),
+  putLocalModels: (body: import('./localModels.js').LocalModelsBody) =>
+    apiFetch<import('./localModels.js').LocalModelsView>('/local-models', { method: 'PUT', body: JSON.stringify(body) }),
+  deleteLocalModel: (name: string) =>
+    apiFetch<import('./localModels.js').LocalModelsView>(`/local-models/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  putLocalModelSecret: (name: string, value: string) =>
+    apiFetch<{ ref: string; set: true }>(`/local-models/${encodeURIComponent(name)}/secret`, { method: 'PUT', body: JSON.stringify({ value }) }),
+  testLocalModel: (target: { name: string } | { baseUrl: string }) =>
+    apiFetch<import('./localModels.js').LocalModelProbe>('/local-models/test', { method: 'POST', body: JSON.stringify(target) }),
+
   updateSettings: (patch: Partial<import('./types.js').SystemSettings>) =>
     apiFetch<{ settings: import('./types.js').SystemSettings }>('/settings', {
       method: 'PUT',

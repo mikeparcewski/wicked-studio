@@ -1,4 +1,5 @@
 import { useConnectionStore } from '../store/connection.js';
+import { useAuthGate } from '../api/authToken.js';
 
 /**
  * The lost-connection banner (crew#551). Studio is served by the wicked-crew daemon, so
@@ -13,7 +14,9 @@ export const INSTALL_SERVICE_COMMAND = 'wicked-crew serve --install-service';
 
 export function ConnectionStatus(): React.ReactElement | null {
   const status = useConnectionStore((s) => s.status);
-  if (status !== 'disconnected') return null;
+  // Team mode: while the token screen is up the daemon IS answering (it asked for a token), so "start the daemon" is wrong.
+  const needsToken = useAuthGate((s) => s.needsToken);
+  if (status !== 'disconnected' || needsToken) return null;
 
   return (
     <div
