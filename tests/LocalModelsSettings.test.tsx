@@ -34,9 +34,15 @@ describe('the Local models tab', () => {
     expect(screen.getByTestId('settings-panel')).toHaveAttribute('data-tab', 'local');
   });
 
-  it('says what to do when nothing is declared', async () => {
+  it('says what to do when nothing is declared, and asks no server anything (zero new setup)', async () => {
+    const probe = vi.spyOn(client.api, 'testLocalModel');
+    const put = vi.spyOn(client.api, 'putLocalModels');
     render(<LocalModelsSettings />);
     expect(await screen.findByTestId('lm-empty')).toHaveTextContent('Ollama');
+    // Opening the tab only reads the (empty) setting: nothing probes, detects or declares a server on its own.
+    expect(client.api.getLocalModels).toHaveBeenCalledTimes(1);
+    expect(probe).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
     expect(screen.getByTestId('lm-add')).toBeEnabled();
   });
 
