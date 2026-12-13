@@ -213,11 +213,13 @@ export function LocalModelsSettings(): React.ReactElement {
                 {b.key !== undefined && b.key.ref.startsWith('env:') ? ` (from ${b.key.ref.slice(4)})` : ''}
               </p>
               {!pinned && view.secretStore && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <input type="password" className="wk-field" aria-label={`Key for ${b.name}`} data-testid={`lm-key-input-${b.name}`} autoComplete="off"
+                <div className="wk-pg-set-control flex flex-wrap items-center gap-2">
+                  <input type="password" className="wk-field wk-src-input" aria-label={`Key for ${b.name}`} data-testid={`lm-key-input-${b.name}`} autoComplete="new-password" spellCheck={false}
                     placeholder={b.key === undefined ? 'Add a key' : 'Replace the key'} value={keyDraft[b.name] ?? ''}
                     onChange={(e) => setKeyDraft((d) => ({ ...d, [b.name]: e.target.value }))} />
-                  <button type="button" className="wk-btn" data-testid={`lm-key-save-${b.name}`} disabled={busy || (keyDraft[b.name] ?? '').length < 8} onClick={() => void setKey(b.name)}>Save key</button>
+                  {(keyDraft[b.name] ?? '').length > 0 && (
+                    <button type="button" className="wk-btn" data-testid={`lm-key-save-${b.name}`} disabled={busy || (keyDraft[b.name] ?? '').length < 8} onClick={() => void setKey(b.name)}>Save key</button>
+                  )}
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-2">

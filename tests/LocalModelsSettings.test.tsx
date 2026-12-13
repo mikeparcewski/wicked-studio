@@ -80,7 +80,11 @@ describe('the Local models tab', () => {
     expect(await screen.findByTestId('lm-key-ollama')).toHaveTextContent('Key not found: set it again');
     const input = screen.getByTestId('lm-key-input-ollama') as HTMLInputElement;
     expect(input.type).toBe('password');
+    // Nothing typed: no button that looks disabled; typing a short value shows it disabled until it is long enough.
+    expect(screen.queryByTestId('lm-key-save-ollama')).toBeNull();
+    await user.type(input, 'short');
     expect(screen.getByTestId('lm-key-save-ollama')).toBeDisabled();
+    await user.clear(input);
     await user.type(input, 'a-made-up-test-value'); // ggignore: a made-up test value
     await user.click(screen.getByTestId('lm-key-save-ollama'));
     await waitFor(() => expect(secret).toHaveBeenCalledWith('ollama', 'a-made-up-test-value')); // ggignore: a made-up test value
