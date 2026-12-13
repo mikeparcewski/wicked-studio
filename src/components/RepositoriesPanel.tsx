@@ -491,7 +491,11 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
     : sourceMode === 'remote' ? 'Enter the repository URL to continue.' : 'Enter the repository folder to continue.';
 
   // ── The calm rows (v2): readiness, the language, the one word on the right ──
-  const readiness = useMemo(() => new Map(fleet.map((m) => [m.repo.id, repoReadiness(m, now)])), [fleet, now]);
+  const watchIndexTimes = useMemo(() => new Map(watch?.repos.map((r) => [r.repoId, r.lastIndexedAt])), [watch]);
+  const readiness = useMemo(
+    () => new Map(fleet.map((m) => [m.repo.id, repoReadiness(m, now, watchIndexTimes.get(m.repo.id))])),
+    [fleet, now, watchIndexTimes],
+  );
   const languages = useRepoLanguages(useMemo(
     () => fleet.filter((m) => m.onboard.run !== null && m.graphGap === null && m.onboard.state !== 'never').map((m) => m.repo.id),
     [fleet],
@@ -831,7 +835,7 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
                       const app = appOf.get(repo.id) ?? null;
                       // An app's own repository that was never indexed is the app's, not a chore: no "Not indexed yet", no Index.
                       const appQuiet = app !== null && (ready === 'never' || ready === 'missing');
-                      const cell = mapCell(ready, m, knowledgeOf(knowledge, repo.id).kinds, now);
+                      const cell = mapCell(ready, m, knowledgeOf(knowledge, repo.id).kinds, now, watchIndexTimes.get(repo.id));
                       // crew-0183 (coord): a map the watcher cannot keep current never shows a healthy dot.
                       const dotOverride = watchDotTone(watchLine(watch, repo.id, now));
                       // crew's repo_folder_missing finding: the folder is gone, so the row says so and its step is Remove (beside re-linking).

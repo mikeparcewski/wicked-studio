@@ -347,10 +347,11 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
   const onboard = repoOnboard(runs, repo.id);
   const capture = repoCapture(runs, repo.id);
   const state = { onboard, graphGap, capture };
-  const ready = repoReadiness(state, now);
+  const watchAt = watch?.repos.find((r) => r.repoId === repo.id)?.lastIndexedAt;
+  const ready = repoReadiness(state, now, watchAt);
   const kinds = knowledgeOf(knowledge, repo.id).kinds;
   // Unread jobs leave the index's state unknown: never "not indexed" from an empty list that was never read.
-  const map = jobsFailed ? { tone: 'none' as const, words: 'Code map state unknown', size: null } : mapCell(ready, state, kinds, now);
+  const map = jobsFailed ? { tone: 'none' as const, words: 'Code map state unknown', size: null } : mapCell(ready, state, kinds, now, watchAt);
   const lang = languageWords(graph);
 
   const hotspots = graph
