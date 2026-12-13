@@ -14,6 +14,8 @@
 // Commands:
 //   validate                      check every fragment in changelog.d/
 //   check-pr                      CI: fail a PR that has no fragment and is not exempt (env below)
+//   flush                         put the fragments' bullets at the top of [Unreleased] and delete them (for a repo
+//                                 whose release step curates [Unreleased] by hand, e.g. wicked-core, wicked-crew)
 //   assemble <version> [--date D] [--dry-run] [--refresh]
 //                                 write "## [<version>] — D" into CHANGELOG.md, delete the fragments;
 //                                 --refresh folds fragments that landed later into that section (date kept)
@@ -33,7 +35,7 @@ const DIR = 'changelog.d';
 const FILE = 'CHANGELOG.md';
 // Per-repo: paths whose change is never user-visible (docs only). Keep this list narrow.
 const EXEMPT_PATHS = [/^docs\//, /^README\.md$/, /^CONTRIBUTING\.md$/, /^AGENTS\.md$/, /^CLAUDE\.md$/, /^changelog\.d\/README\.md$/];
-const RELEASE_BRANCH = /^(release|rc|chore\/release|chore-release|version)[/-]v?\d/; // release/1.2.3, rc/1.2.3-rc.1, chore/release-1.2.3
+const RELEASE_BRANCH = /^(release|rc|chore\/release|chore-release|version)[/-]v?\d+\.\d+\.\d+/; // release/1.2.3, rc/1.2.3-rc.1, chore/release-1.2.3
 // Transition: a PR that still edits CHANGELOG.md itself passes with a warning. Set false once in-flight PRs drain.
 const LEGACY_CHANGELOG_EDIT_OK = true;
 const CATEGORIES = [
@@ -81,22 +83,42 @@ function bullet(body) {
   return t.split('\n').map((l, k) => (k === 0 || l === '' || /^\s/.test(l) || l.startsWith('- ') ? l : `  ${l}`)).join('\n');
 }
 
+export function flush(changelog, frags) {
+  const lines = changelog.split('\n');
+  const u = lines.findIndex((l) => /^## \[Unreleased\]/i.test(l));
+  if (u < 0) throw new Error(`${FILE} has no "## [Unreleased]" heading`);
+  const eol = /\r$/.test(lines[u]) ? '\r' : '';
+  const items = frags.filter((x) => x.category !== 'none').map((x) => bullet(x.body));
+  if (!items.length) return changelog;
+  const rest = lines.slice(u + 1);
+  if (rest.length && rest[0].trim() === '') rest.shift(); // our own blank line replaces the existing one
+  const tail = /^- /.test(rest[0] ?? '') ? [] : ['']; // stay one tight list when bullets follow
+  const block = ['', ...items.join('\n').split('\n'), ...tail].map((l) => l + eol);
+  return [...lines.slice(0, u + 1), ...block, ...rest].join('\n');
+}
+
 export function assemble(changelog, version, date, frags, refresh = false) {
   // Split on \n only: each line keeps its own \r, so mixed line endings elsewhere in the file survive byte-for-byte.
   const crlf = /\r\n/.test(changelog.split(/^## \[Unreleased\]/im)[1]?.split(/^## \[/m)[0] ?? changelog);
   const lines = changelog.split('\n');
   const isVer = (l) => /^## \[/.test(l);
   let u = lines.findIndex((l) => /^## \[Unreleased\]/i.test(l));
-  const hv = lines.findIndex((l) => l.startsWith(`## [${version}]`));
+  let hv = lines.findIndex((l) => l.startsWith(`## [${version}]`));
   let at;
   let legacy = [];
+  let late = [];
+  if (hv >= 0 && refresh && u >= 0 && u < hv) {
+    // Hand-written [Unreleased] text that landed after the first assemble belongs to this release too.
+    late = lines.slice(u + 1, hv).map((l) => l.replace(/\r$/, '')).filter((l) => l.trim() !== '');
+    if (late.length) { lines.splice(u + 1, hv - (u + 1), ''); hv = u + 2; }
+  }
   let heading = `## [${version}] — ${date}`;
   if (hv >= 0) {
     // --refresh: a fragment landed after this section was assembled; fold it into the section, keep its date.
     if (!refresh) throw new Error(`${FILE} already has a section for ${version} (add --refresh to fold late fragments into it)`);
     let e = lines.findIndex((l, k) => k > hv && isVer(l));
     if (e < 0) e = lines.length;
-    legacy = lines.slice(hv + 1, e).map((l) => l.replace(/\r$/, '')).filter((l) => l.trim() !== 'No user-visible changes.');
+    legacy = [...late, ...lines.slice(hv + 1, e).map((l) => l.replace(/\r$/, '')).filter((l) => l.trim() !== 'No user-visible changes.')];
     heading = lines[hv].replace(/\r$/, '');
     at = hv;
     lines.splice(hv, e - hv);
@@ -195,7 +217,15 @@ const [cmd, ...rest] = process.argv.slice(2);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   if (cmd === 'validate') validate();
   else if (cmd === 'check-pr') checkPr();
-  else if (cmd === 'assemble') {
+  else if (cmd === 'flush') {
+    const frags = validate();
+    let next;
+    try { next = flush(readFileSync(FILE, 'utf8'), frags); } catch (e) { fail(e.message); }
+    if (rest.includes('--dry-run')) { process.stdout.write(next); process.exit(0); }
+    writeFileSync(FILE, next);
+    for (const x of frags) unlinkSync(join(DIR, x.f));
+    console.log(`changelog: flushed ${frags.length} fragment(s) into [Unreleased]`);
+  } else if (cmd === 'assemble') {
     const version = (rest[0] || '').replace(/^v/, '');
     // X.Y.Z only: scripts/changelog-section.py (the Release-notes reader) matches only numeric headings.
     if (!/^\d+\.\d+\.\d+$/.test(version)) fail('assemble needs a version X.Y.Z, e.g. assemble 1.2.3');
@@ -210,5 +240,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     writeFileSync(FILE, next);
     for (const x of frags) unlinkSync(join(DIR, x.f));
     console.log(`changelog: assembled ${frags.length} fragment(s) into ${FILE} for ${version}`);
-  } else fail('usage: changelog-fragments.mjs validate | check-pr | assemble <version> [--date YYYY-MM-DD] [--dry-run] [--refresh]');
+  } else fail('usage: changelog-fragments.mjs validate | check-pr | flush | assemble <version> [--date YYYY-MM-DD] [--dry-run] [--refresh]');
 }

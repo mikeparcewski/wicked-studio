@@ -185,4 +185,34 @@ describe('changelog fragments', () => {
     expect(cl).toContain('## [1.1.0] — 2026-02-03\n\n- old hand-written line\n\n### Added\n\n- A.\n\n### Fixed\n\n- Late fix.\n\n## [1.0.0]');
     expect(existsSync(join(dir, 'changelog.d/late.md'))).toBe(false);
   });
+
+  it('refresh also takes hand-written [Unreleased] text that landed after the first assemble', () => {
+    write('changelog.d/a.md', 'category: added\nA.\n');
+    expect(run(['assemble', '1.1.0', '--date', '2026-02-03']).code).toBe(0);
+    commit('assembled');
+    write('CHANGELOG.md', readFileSync(join(dir, 'CHANGELOG.md'), 'utf8').replace('## [Unreleased]\n', '## [Unreleased]\n\n- late hand-written line\n'));
+    write('changelog.d/late.md', 'category: fixed\nLate fix.\n');
+    expect(run(['assemble', '1.1.0', '--refresh']).code).toBe(0);
+    const cl = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8');
+    expect(cl.startsWith('# Changelog\n\n## [Unreleased]\n\n## [1.1.0] — 2026-02-03\n\n- late hand-written line\n\n- old hand-written line')).toBe(true);
+    expect(cl).toContain('### Fixed\n\n- Late fix.');
+  });
+
+  it('digit-prefixed non-version branches get no release exemption', () => {
+    write('src/a.ts', 'g');
+    commit('code');
+    for (const ref of ['version/2fa', 'release/1-fix-login', 'rc/3d-view']) {
+      expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: ref }).code).toBe(1);
+    }
+    expect(run(['check-pr'], { BASE: 'HEAD^1', PR_HEAD_REF: 'rc/1.2.3-rc.1' }).code).toBe(0);
+  });
+
+  it('flush puts the bullets at the top of [Unreleased] and deletes the fragments', () => {
+    write('changelog.d/a.md', 'category: fixed\nFlushed **A**.\n');
+    write('changelog.d/n.md', 'category: none\nnothing\n');
+    expect(run(['flush']).code).toBe(0);
+    expect(readFileSync(join(dir, 'CHANGELOG.md'), 'utf8')).toBe(
+      '# Changelog\n\n## [Unreleased]\n\n- Flushed **A**.\n- old hand-written line\n\n## [1.0.0] — 2026-01-01\n\n### Fixed\n\n- ancient\n');
+    expect(existsSync(join(dir, 'changelog.d/a.md'))).toBe(false);
+  });
 });
