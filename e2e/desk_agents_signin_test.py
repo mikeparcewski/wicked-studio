@@ -53,7 +53,7 @@ def check(step: str, ok: bool, **detail) -> None:
 dist = ensure_build(fail)
 origin = start_server(PORT, dist)
 
-from playwright.sync_api import sync_playwright  # noqa: E402
+from playwright.sync_api import expect, sync_playwright  # noqa: E402
 
 SHOTS.mkdir(parents=True, exist_ok=True)
 errors: list[str] = []
@@ -117,7 +117,24 @@ def sign_in(page, theme: str) -> dict:
     seen["waiting"] = modal.get_by_test_id("agents-check-result").get_attribute("data-state")
     page.wait_for_timeout(300)
     page.screenshot(path=str(SHOTS / f"desk-agents-signin-terminal-{theme}.png"))
-    page.locator('[data-testid="agents-login"] .xterm-helper-textarea').focus()
+    terminal = login.locator(".xterm-helper-textarea")
+    expect(terminal).to_be_focused()
+    copy = login.get_by_test_id("agents-login-link-copy")
+    expect(copy).to_be_visible()
+    page.keyboard.press("Shift+Tab")
+    expect(copy).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(login.get_by_test_id("agents-login-link-url")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(login.get_by_test_id("agents-login-close")).to_be_focused()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    expect(terminal).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(login.get_by_test_id("agents-login-close")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(terminal).to_be_focused()
     page.keyboard.press("Enter")
     page.wait_for_function("() => !document.querySelector('[data-testid=\"agents-login\"]')", timeout=10000)
     page.wait_for_function("() => document.querySelector('[data-testid=\"agents-check-result\"]')?.dataset.state === 'container-in'", timeout=20000)
