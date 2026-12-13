@@ -266,8 +266,10 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
   // The words crew's Start sends (crew routes.ts, the job launcher: brief first, then words), never another version.
   const domainWords = (v.proposal.brief ?? v.proposal.words ?? '').trim();
   const chatScope = useDomainScope({ enabled: domainJob && preStart && v.phase !== 'interrupted', repoRef: v.proposal.repoRefs?.[0] ?? null, intent: domainWords, phrases: null });
-  // studio#1473: Start maps the scope, so it is held (with the wizard's words) until one resolves.
-  const scopeHeld = domainJob ? domainScopeHeld(chatScope.status) : null;
+  // Start maps what the preview matched. A ready preview can still have no targets.
+  const scopeHeld = !domainJob ? null
+    : chatScope.status === 'ready' && chatScope.card.targets === 0 ? 'Change the scope before starting.'
+    : domainScopeHeld(chatScope.status);
   const shownReplies = scopeHeld === null ? v.replies : v.replies.map((r) => (r.id === 'start' && r.enabled ? { ...r, enabled: false, held: scopeHeld } : r));
 
   // ── the routes ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -965,7 +967,7 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
       {reducedRetry !== null && reducedRetry.pid === pid && reducedRetry.target === pt && preStart && v.phase !== 'revising' && v.phase !== 'swapPending' && (
         <div role="group" aria-label="Start with reduced assurance" className="wk-pass-acts" data-testid="job-passage-reduced">
           <span className="wk-pass-why">{REDUCED_GO_WORDS}</span>
-          <button type="button" className="wk-pass-act" data-testid="job-passage-reduced-go" disabled={local.deciding[lineage.lineage] === true}
+          <button type="button" className="wk-pass-act" data-testid="job-passage-reduced-go" disabled={scopeHeld !== null || local.deciding[lineage.lineage] === true}
             {...press.bind('reduced-go', `reduced:${pt}`, () => decide('go', true), 'The job changed. Look it over and press again.')}>Start with reduced assurance</button>
         </div>
       )}

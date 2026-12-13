@@ -204,6 +204,7 @@ function LoginTerminal({ session, open, onOpenError, onClosed, onExit }: {
   onExit: () => void;
 }): React.ReactElement {
   const titleId = useId();
+  const tabHintId = `${titleId}-tab-hint`;
   const dialog = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef(onClosed);
   closeRef.current = onClosed;
@@ -255,7 +256,7 @@ function LoginTerminal({ session, open, onOpenError, onClosed, onExit }: {
   }, []);
   return createPortal(
     <div className="wk-agents-scrim wk-agents-scrim--login" data-testid="agents-login-scrim">
-      <div ref={dialog} tabIndex={-1} onKeyDown={trapTab} role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="agents-login" data-agent={key} data-state={opened ? 'open' : 'opening'} className="wk-agents-modal wk-agents-modal--login">
+      <div ref={dialog} tabIndex={-1} onKeyDown={trapTab} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={tabHintId} data-testid="agents-login" data-agent={key} data-state={opened ? 'open' : 'opening'} className="wk-agents-modal wk-agents-modal--login">
         <div className="wk-agents-modal-head">
           <h2 id={titleId} className="wk-agents-modal-title">{`Sign in to ${name}`}</h2>
           <button type="button" data-testid="agents-login-close" aria-label="Close the sign-in" title="Close" onClick={onClosed} className="wk-btn wk-btn--secondary wk-btn--icon wk-agents-close">✕</button>
@@ -271,7 +272,8 @@ function LoginTerminal({ session, open, onOpenError, onClosed, onExit }: {
             ? `Open the sign-in link below, or press Copy link and paste it into your browser. ${selectWords()}`
             : `Click a sign-in link in the terminal to open it in a new tab. ${selectWords()}`}</p>}
           {opened && link !== null && <SignInLink url={link} />}
-          <Terminal cwd="." open={open} onOpenError={onOpenError} onExit={onExit} onLinks={onLinks} />
+          <p id={tabHintId} className="wk-agents-safe">Press Tab or Shift+Tab to move between the terminal and the sign-in controls.</p>
+          <Terminal cwd="." open={open} onOpenError={onOpenError} onExit={onExit} onLinks={onLinks} tabNavigates />
           {opened && onHost && <CallbackPaste cli={key} name={name} />}
           <span className="wk-agents-safe">{onHost ? `Studio opens ${name}’s own sign-in on this computer.` : `Studio opens ${name}’s sign-in; follow its steps there.`} Studio never shows your password or token. For Claude, paste only the code your browser shows into claude’s own prompt: the sign-in reads the token claude prints, and asks you to paste it (unechoed) only if it cannot.</span>
         </div>
