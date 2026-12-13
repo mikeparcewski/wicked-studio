@@ -11595,6 +11595,12 @@
       ]
     },
     {
+      "testId": "lm-key-dropped",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
       "testId": "lm-load-error",
       "files": [
         "src/components/LocalModelsSettings.tsx"
