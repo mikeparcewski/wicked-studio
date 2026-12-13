@@ -223,6 +223,7 @@ describe('changelog fragments', () => {
     const bad = run(['assemble', '12.74.0', '--refresh']);
     expect(bad.code).toBe(2);
     expect(bad.out).toMatch(/only refreshes the newest section/);
+    expect(bad.out).toMatch(/re-cut the release PR from current main/);
     expect(readFileSync(join(dir, 'CHANGELOG.md'), 'utf8')).toBe(real);
     expect(existsSync(join(dir, 'changelog.d/late.md'))).toBe(true);
     expect(run(['assemble', '12.74.1', '--refresh']).code).toBe(0);

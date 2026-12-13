@@ -114,7 +114,7 @@ export function assemble(changelog, version, date, frags, refresh = false) {
     // pull the newer sections into its window and corrupt the release history.
     const newest = lines.findIndex((l, k) => k > Math.max(u, -1) && isVer(l) && !/^## \[Unreleased\]/i.test(l));
     if (hv !== newest) {
-      const err = new Error(`--refresh only refreshes the newest section below [Unreleased]; ${version} is not it (${newest >= 0 ? lines[newest].replace(/\r$/, '') : 'none'} is)`);
+      const err = new Error(`--refresh only refreshes the newest section below [Unreleased]; ${version} is not it (${newest >= 0 ? lines[newest].replace(/\r$/, '') : 'none'} is). Recovery: re-cut the release PR from current main (git switch -c <new-branch> origin/main, then node scripts/changelog-fragments.mjs assemble <version>), or move the late fragment's bullet into the newer section by hand and delete the file.`);
       err.code = 2;
       throw err;
     }
@@ -211,7 +211,8 @@ function checkPr() {
   const vehicle = (!fork && RELEASE_BRANCH.test(ref)) || (deleted > 0 && paths.includes(FILE));
   if (vehicle && frags.length) {
     console.error(`changelog: this release PR leaves ${frags.length} unassembled fragment(s) (${frags.map((x) => x.f).join(', ')}). ` +
-      'After merging main run "npm run changelog:assemble -- <version> --refresh" (folds them into the existing section).');
+      'If this release is still the newest section after merging main, run "npm run changelog:assemble -- <version> --refresh". ' +
+      "If a newer release landed, --refresh refuses: re-cut the release PR from current main (git switch -c <new-branch> origin/main, then node scripts/changelog-fragments.mjs assemble <version>) or move the late fragment's bullet into the newer section by hand and delete the file.");
     process.exit(1);
   }
   const mine = frags.filter((x) => added.includes(`${DIR}/${x.f}`));
