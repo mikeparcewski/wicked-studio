@@ -12,6 +12,8 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+- The chat box under "Ask about …" sends on Enter (Shift+Enter is a new line; Cmd/Ctrl+Enter still sends; never mid-composition) (Refs #1568). A repository added without a git remote on a team daemon now says why it cannot be mapped and what to do (add an origin remote, remove it here, add it again) instead of the indexer's usage text (Refs #1569).
+
 - A host sign-in's window (codex, pi, opencode) has a field under its terminal: "Browser page didn't load? Paste its address here" (Refs wicked-core#2202). When studio runs on another computer than the daemon, the browser's `localhost` page after the sign-in fails to load; pasting its address sends it to the sign-in on the daemon host (crew's `POST /seats/:cli/login-callback`). The field clears as soon as the address is sent, because it holds a one-time code. A login container's window (claude, copilot, agy) has no such field. An older crew without the route gets a line saying to update it.
 
 ## [0.23.0] — 2026-12-06

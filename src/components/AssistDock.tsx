@@ -1550,10 +1550,12 @@ export function AssistDock({ context, verbs, importable, open, onOpenChange, onE
               onFiles(pasted);
             } : undefined}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                void send();
-              }
+              // studio#1568: Enter sends (Shift+Enter is a new line; Cmd/Ctrl+Enter still sends). Never mid-composition
+              // (an IME's Enter confirms its text), and never while Send is held off.
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.shiftKey) return;
+              e.preventDefault();
+              if (text.trim() === '' || sending || turnWait !== null) return;
+              void send();
             }}
           />
           <VoiceMicButton size="xs" testId="assist-voice-open" />
