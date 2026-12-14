@@ -16,6 +16,7 @@ npm publish dates. Every version listed here exists on
 
 Second release candidate for 0.24.0, published on the npm dist-tag `next`; `latest` stays at 0.23.0. wicked-crew 0.28.0-rc.4 bundles it exactly.
 
+- On a team daemon that requires sign-in, the document, page and deck editors open again: the studio asks the daemon for a one-minute link for that editor and loads the editor from it (Refs wicked-crew#2213, studio#1587).
 
 ## [0.24.0-rc.1] — 2026-12-14
 
