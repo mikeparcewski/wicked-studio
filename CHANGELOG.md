@@ -12,6 +12,11 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.24.0-rc.2] — 2026-12-14
+
+Second release candidate for 0.24.0, published on the npm dist-tag `next`; `latest` stays at 0.23.0. wicked-crew 0.28.0-rc.4 bundles it exactly.
+
+
 ## [0.24.0-rc.1] — 2026-12-14
 
 Release candidate for 0.24.0, published on the npm dist-tag `next`; `latest` stays at 0.23.0. It carries the changes merged since 0.23.0, below. Install it with `npm install wicked-studio@next` or the exact version; wicked-crew 0.28.0-rc.3 bundles it.
