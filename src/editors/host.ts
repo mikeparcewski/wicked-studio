@@ -1,3 +1,5 @@
+import { hasAuthToken } from '../api/authToken.js';
+import { entryUrlFor } from './entryGrant.js';
 import { judgeKey, judgeTyped } from './keys.js';
 import type { WriteVerb } from '../board/artifactMorph.js';
 import { changedBy, chipsFor, elementLabel, type Chip, type VersionKind } from './model.js';
@@ -458,8 +460,13 @@ export class EditorHost {
     // entry, and the card tore down at 3 s). A document that never loads is torn down at loadMs. Armed before the
     // frame is inserted: an insertion may fire its first load synchronously (codex h2 r22 P3).
     this.readyTimer = setTimeout(() => { if (!this.handshaken) this.teardown('This editor didn’t load'); }, LIMITS.loadMs);
-    this.frame.src = this.o.src;
-    this.o.container.appendChild(this.frame);
+    const attach = (src: string): void => {
+      if (this.torn) return;
+      this.frame.src = src;
+      this.o.container.appendChild(this.frame);
+    };
+    // crew#2213: a signed-in (team) page loads the entry through a short-lived grant URL; auth off attaches at once.
+    if (hasAuthToken()) void entryUrlFor(this.o.src).then(attach); else attach(this.o.src);
     this.unsubscribeMcp = this.o.mcp?.subscribe?.({
       state: (payload) => this.mcpState(payload),
       log: (entries) => this.mcpLog(entries),
