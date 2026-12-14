@@ -182,9 +182,9 @@ export function normaliseEdges(edges: RingEdge[], focusId: NodeId, centreMembers
     const src = map(e.src);
     const tgt = map(e.tgt);
     if (src === tgt) continue; // self-loop (includes focus↔focus collapses)
-    const key = `${src}\u0000${tgt}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const pair = edgeKey(src, tgt);
+    if (seen.has(pair)) continue;
+    seen.add(pair);
     out.push({ src, tgt });
   }
   return out;
@@ -201,7 +201,7 @@ export interface ParentResult {
   hintMode: boolean;
 }
 
-const key = (src: NodeId, tgt: NodeId): string => `${src}\u0000${tgt}`;
+const edgeKey = (src: NodeId, tgt: NodeId): string => JSON.stringify([src, tgt]);
 
 /**
  * Compute each placed node's parent and the primary (parent) edges.
@@ -223,19 +223,22 @@ export function computeParents(
   focusId: NodeId,
   parentHint?: Record<NodeId, NodeId>,
   nodeIds?: NodeId[],
+  centreMembers?: ReadonlySet<NodeId>,
 ): ParentResult {
   const hintMode = parentHint !== undefined;
   const parent = new Map<NodeId, NodeId>();
   const primaryKeys = new Set<string>();
   const edges = [...normEdges];
-  const edgeSet = new Set(edges.map((e) => key(e.src, e.tgt)));
+  const edgeSet = new Set(edges.map((e) => edgeKey(e.src, e.tgt)));
 
   if (hintMode) {
-    for (const [node, p] of Object.entries(parentHint!)) {
-      if (node === focusId) continue; // the focus never has a parent
-      if (levelOf(node) === null || levelOf(p) === null) continue;
+    for (const [node, hintedParent] of Object.entries(parentHint!)) {
+      const p = centreMembers?.has(hintedParent) ? focusId : hintedParent;
+      const nodeLevel = levelOf(node);
+      if (node === focusId || centreMembers?.has(node) || node === p) continue;
+      if (nodeLevel === null || nodeLevel < 1 || levelOf(p) === null) continue;
       parent.set(node, p);
-      primaryKeys.add(key(p, node)); // parent→node
+      primaryKeys.add(edgeKey(p, node)); // parent→node
     }
     return { parent, edges, primaryKeys, hintMode };
   }
@@ -249,7 +252,7 @@ export function computeParents(
     if (lvl <= 0) continue; // focus / centre members have no parent
     if (lvl === 1) {
       parent.set(node, focusId);
-      const k = key(node, focusId);
+      const k = edgeKey(node, focusId);
       primaryKeys.add(k);
       if (!edgeSet.has(k)) {
         edges.push({ src: node, tgt: focusId }); // synthetic hop-1 edge
@@ -264,7 +267,7 @@ export function computeParents(
     }
     if (best !== null) {
       parent.set(node, best);
-      primaryKeys.add(key(node, best));
+      primaryKeys.add(edgeKey(node, best));
     }
   }
   return { parent, edges, primaryKeys, hintMode };
@@ -320,7 +323,7 @@ export function classifyEdges(
     }
     const colorLevel = Math.max(ls, lt);
     let cls: EdgeClass;
-    if (primaryKeys.has(key(e.src, e.tgt))) cls = 'primary';
+    if (primaryKeys.has(edgeKey(e.src, e.tgt))) cls = 'primary';
     else if (ls === lt) cls = 'same';
     else if (Math.abs(ls - lt) >= 2) cls = 'skip';
     else cls = 'alt';
@@ -374,7 +377,7 @@ export function project(
 }
 
 function addEdge(merged: Map<string, ModelEdge>, e: ModelEdge): void {
-  const k = `${e.src}\u0000${e.tgt}\u0000${e.cls}\u0000${e.aggregate ? 1 : 0}`;
+  const k = JSON.stringify([e.src, e.tgt, e.cls, e.aggregate]);
   const prev = merged.get(k);
   if (prev) {
     prev.count += e.count;
@@ -498,7 +501,7 @@ export function visibleModel(input: RingInput, view: AdapterView): VisibleModel 
 
   const norm = normaliseEdges(input.edges, input.focusId, view.centreMembers);
   const nodeIds = input.nodes.map((n) => n.id);
-  const { parent, edges: withSynthetic, primaryKeys } = computeParents(norm, levelOf, input.focusId, input.parentHint, nodeIds);
+  const { parent, edges: withSynthetic, primaryKeys } = computeParents(norm, levelOf, input.focusId, input.parentHint, nodeIds, view.centreMembers);
   const { classified, dropped } = classifyEdges(withSynthetic, levelOf, primaryKeys);
   const { edges: projected, hiddenLinks } = project(classified, view.ownerOf);
 
