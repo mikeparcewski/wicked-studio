@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import { ApiError, apiStatus, isRouteAbsent } from '../api/errors.js';
-import { LOCAL_SEAT_LABEL, type LocalModelBackend, type LocalModelProbe, type LocalModelSeat, type LocalModelsBody, type LocalModelsView } from '../api/localModels.js';
+import { LOCAL_SEAT_LABEL, LOCAL_SEAT_WIRE, LOCAL_WIRE_LABEL, type LocalModelBackend, type LocalModelWire, type LocalModelProbe, type LocalModelSeat, type LocalModelsBody, type LocalModelsView } from '../api/localModels.js';
 import { SectionTitle } from './ui/PageFrame.js';
 import { Skeleton, StateBanner } from './ui/StateBanner.js';
 import { TechDetails } from './ui/TechDetails.js';
@@ -17,7 +17,8 @@ import { TechDetails } from './ui/TechDetails.js';
  */
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
-const SEATS: LocalModelSeat[] = ['opencode', 'pi'];
+const SEATS: LocalModelSeat[] = ['opencode', 'pi', 'codex', 'claude'];
+const WIRES: LocalModelWire[] = ['chat', 'responses', 'messages'];
 
 interface Form {
   /** The saved name being edited; `null` = a new server. */
@@ -26,9 +27,18 @@ interface Form {
   baseUrl: string;
   modelsText: string;
   seats: LocalModelSeat[];
+  /** What the server speaks: filled from a Test connection, kept from the saved server. */
+  wires: LocalModelWire[];
+  /** The address `wires` were read for: they apply to no other address (any change away from it clears them). */
+  wiresUrl: string;
   defaults: Partial<Record<LocalModelSeat, string>>;
   /** The address the server was saved with (editing only): a key is kept only while it stays. */
   origUrl?: string;
+}
+
+/** `wires` go in a payload only for a server that enables a helper beyond chat (Codex, Claude): an older daemon refuses the field, and OpenCode and Pi need nothing but chat. */
+function wiresFor(seats: LocalModelSeat[], wires: LocalModelWire[]): { wires?: LocalModelWire[] } {
+  return seats.some((s) => LOCAL_SEAT_WIRE[s] !== 'chat') ? { wires } : {};
 }
 
 const lines = (t: string): string[] => t.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
@@ -71,7 +81,7 @@ export function LocalModelsSettings(): React.ReactElement {
   /** The whole declaration as the daemon takes it (replace, never merge), `backends` with `next` applied. */
   function bodyWith(backends: LocalModelBackend[], defaults: LocalModelsView['defaults']): LocalModelsBody {
     return {
-      backends: backends.map((b) => ({ name: b.name, baseUrl: b.baseUrl, models: b.models, seats: b.seats, ...(b.key !== undefined ? { key: { ref: b.key.ref } } : {}) })),
+      backends: backends.map((b) => ({ name: b.name, baseUrl: b.baseUrl, models: b.models, seats: b.seats, ...wiresFor(b.seats, b.wires), ...(b.key !== undefined ? { key: { ref: b.key.ref } } : {}) })),
       defaults,
     };
   }
@@ -86,7 +96,7 @@ export function LocalModelsSettings(): React.ReactElement {
   function startAdd(): void {
     setProblem(null);
     setFormProbe(null);
-    setForm({ orig: null, name: '', baseUrl: 'http://127.0.0.1:11434/v1', modelsText: '', seats: ['opencode', 'pi'], defaults: {} });
+    setForm({ orig: null, name: '', baseUrl: 'http://127.0.0.1:11434/v1', modelsText: '', seats: ['opencode', 'pi'], wires: ['chat'], wiresUrl: 'http://127.0.0.1:11434/v1', defaults: {} });
   }
   function startEdit(b: LocalModelBackend): void {
     setProblem(null);
@@ -96,7 +106,7 @@ export function LocalModelsSettings(): React.ReactElement {
       const d = view?.defaults[s];
       if (d !== undefined && d.startsWith(`${b.name}/`)) defaults[s] = d.slice(b.name.length + 1);
     }
-    setForm({ orig: b.name, name: b.name, baseUrl: b.baseUrl, modelsText: b.models.join('\n'), seats: [...b.seats], defaults, origUrl: b.baseUrl });
+    setForm({ orig: b.name, name: b.name, baseUrl: b.baseUrl, modelsText: b.models.join('\n'), seats: [...b.seats], wires: [...b.wires], wiresUrl: b.baseUrl, defaults, origUrl: b.baseUrl });
   }
 
   const formModels = form === null ? [] : lines(form.modelsText);
@@ -116,6 +126,14 @@ export function LocalModelsSettings(): React.ReactElement {
     formModels.length === 0 ||
     form.seats.length === 0;
 
+  /** The probed server's models and the wires it answered: a helper stays enabled only while the server speaks its wire. */
+  function adoptServer(r: LocalModelProbe): void {
+    if (form === null) return;
+    const wires = WIRES.filter((w) => r.wires.includes(w));
+    const next: LocalModelWire[] = wires.length > 0 ? wires : ['chat'];
+    setForm({ ...form, modelsText: r.models.join('\n'), wires: next, wiresUrl: form.baseUrl.trim(), seats: form.seats.filter((s) => next.includes(LOCAL_SEAT_WIRE[s])) });
+  }
+
   async function saveForm(): Promise<void> {
     if (form === null || view === null || formInvalid) return;
     const saved: LocalModelBackend = {
@@ -123,7 +141,7 @@ export function LocalModelsSettings(): React.ReactElement {
       baseUrl: form.baseUrl.trim(),
       models: formModels,
       seats: form.seats,
-      wires: ['chat'],
+      wires: form.baseUrl.trim() === form.wiresUrl ? form.wires : ['chat'],
       ...(keptKey !== null ? { key: { ref: keptKey } } : {}),
     };
     const others = view.backends.filter((b) => b.name !== form.orig);
@@ -177,7 +195,9 @@ export function LocalModelsSettings(): React.ReactElement {
     const url = form.baseUrl.trim();
     setFormProbe({ url, result: 'running' });
     try {
-      const result = await api.testLocalModel({ baseUrl: url });
+      // A saved server at its saved address is tested by name: the daemon sends its saved key, so a server that needs
+      // one answers. Anything else is tested by address alone.
+      const result = await api.testLocalModel(form.orig !== null && form.origUrl === url ? { name: form.orig } : { baseUrl: url });
       setFormProbe((cur) => (cur !== null && cur.url === url ? { url, result } : cur));
     } catch (e: unknown) {
       setFormProbe((cur) => (cur !== null && cur.url === url ? null : cur));
@@ -260,15 +280,24 @@ export function LocalModelsSettings(): React.ReactElement {
           <div className="wk-pg-set-row">
             <label className="wk-pg-set-label" htmlFor="lm-url">Address</label>
             <input id="lm-url" className="wk-field" data-testid="lm-url" value={form.baseUrl} placeholder="http://127.0.0.1:11434/v1"
-              onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
+              onChange={(e) => {
+                // The wires belong to the address they were read for: ANY change away from it clears them (a pasted-back
+                // original address does not bring them back), until the new address is tested.
+                const t = e.target.value.trim();
+                const reset = t !== form.wiresUrl;
+                setForm({ ...form, baseUrl: e.target.value, ...(reset ? { wiresUrl: t, wires: ['chat'] as LocalModelWire[], seats: form.seats.filter((s) => LOCAL_SEAT_WIRE[s] === 'chat') } : {}) });
+              }} />
             <p className="wk-field-note">The address as it works on this computer. A server in the cluster is http://name.namespace.svc:port/v1.</p>
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className="wk-btn" data-testid="lm-form-test" disabled={probeHere === 'running' || form.baseUrl.trim() === ''} onClick={() => void probeForm()}>{probeHere === 'running' ? 'Testing…' : 'Test connection'}</button>
               {probeHere !== null && probeHere !== 'running' && probeHere.models.length > 0 && (
-                <button type="button" className="wk-btn" data-testid="lm-fetch-models" onClick={() => setForm({ ...form, modelsText: probeHere.models.join('\n') })}>Use the server&apos;s models</button>
+                <button type="button" className="wk-btn" data-testid="lm-fetch-models" onClick={() => adoptServer(probeHere)}>Use the server&apos;s models</button>
               )}
             </div>
             {probeHere !== null && probeHere !== 'running' && <ProbeResult probe={probeHere} testId="lm-form-result" />}
+            {probeHere !== null && probeHere !== 'running' && !probeHere.ok && (probeHere.status === 401 || probeHere.status === 403) && (
+              <p className="wk-field-note" data-testid="lm-key-hint">A server that needs a key cannot be tested before it is saved: save it, add its key on its row, then Edit it and use Test connection (that test sends the saved key and sets which helpers it can serve).</p>
+            )}
             {keyDropped && <p className="wk-field-note wk-field-note--bad" data-testid="lm-key-dropped">Changing the address removes this server&apos;s saved key, so it is never sent to a different server. Add the key again after saving.</p>}
           </div>
           <div className="wk-pg-set-row">
@@ -282,10 +311,13 @@ export function LocalModelsSettings(): React.ReactElement {
             {SEATS.map((s) => (
               <div key={s}>
                 <label>
-                  <input type="checkbox" data-testid={`lm-seat-${s}`} checked={form.seats.includes(s)}
+                  <input type="checkbox" data-testid={`lm-seat-${s}`} checked={form.seats.includes(s)} disabled={!form.wires.includes(LOCAL_SEAT_WIRE[s])}
                     onChange={(e) => setForm({ ...form, seats: e.target.checked ? [...form.seats, s] : form.seats.filter((x) => x !== s) })} />{' '}
                   {LOCAL_SEAT_LABEL[s]}
                 </label>
+                {!form.wires.includes(LOCAL_SEAT_WIRE[s]) && (
+                  <span className="wk-field-note" data-testid={`lm-seat-need-${s}`}> needs a server that answers the {LOCAL_WIRE_LABEL[LOCAL_SEAT_WIRE[s]]} API: use Test connection</span>
+                )}
                 {form.seats.includes(s) && formModels.length > 0 && (
                   <label className="wk-field-note"> default model{' '}
                     <select className="wk-field" data-testid={`lm-default-${s}`} aria-label={`Default model for ${LOCAL_SEAT_LABEL[s]}`} value={form.defaults[s] ?? ''}

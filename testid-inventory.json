@@ -11613,6 +11613,12 @@
       ]
     },
     {
+      "testId": "lm-key-hint",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
       "testId": "lm-load-error",
       "files": [
         "src/components/LocalModelsSettings.tsx"
@@ -30057,6 +30063,12 @@
     },
     {
       "pattern": "lm-seat-*",
+      "files": [
+        "src/components/LocalModelsSettings.tsx"
+      ]
+    },
+    {
+      "pattern": "lm-seat-need-*",
       "files": [
         "src/components/LocalModelsSettings.tsx"
       ]
