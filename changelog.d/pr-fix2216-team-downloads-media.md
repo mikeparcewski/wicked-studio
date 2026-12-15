@@ -1,0 +1,2 @@
+category: fixed
+On a team daemon that requires sign-in, the editor's Export Download link (PDF, Web page, PowerPoint, recording files), the run's "Download code (.zip)", the demo and walkthrough video, posters, contact sheets and evidence files, and the document version frames now work: the studio fetches each with your sign-in and saves or shows the result, or (for the frame) loads it from a one-minute link for that one version. Nothing changes on a local daemon with no sign-in: the links stay plain and add no requests. (Refs wicked-crew#2216)

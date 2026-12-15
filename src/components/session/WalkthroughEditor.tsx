@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { authedDownloadClick, authedOpenClick, useAuthedUrl } from '../../api/authedMedia.js';
 import { demoFileUrl, putDemoScript } from '../../api/demo.js';
 import { walkthroughApi, walkthroughFileUrl, type DemoExportFormat } from '../../api/walkthrough.js';
 import type { ArtifactSize } from '../../board/artifactMorph.js';
@@ -141,8 +142,13 @@ function Body({ rec, size, morph, units, reload, composerKey }: {
   const [exportOpen, setExportOpen] = useState(false);
   const [made, setMade] = useState<Partial<Record<DemoExportFormat, string>>>({});
   const src = rec.video === null ? null : fileUrl(rec, rec.video);
+  const takeRev = takeFingerprint(rec); // a re-recording replaces files at the same paths
+  // crew#2216: on a team daemon a media element carries no header, so it plays from an authenticated fetch's blob.
+  const playSrc = useAuthedUrl(src, takeRev);
+  const posterSrc = useAuthedUrl(rec.poster !== null ? fileUrl(rec, rec.poster) : null, takeRev);
+  const failedSrc = useAuthedUrl(failed?.failedFrame != null ? fileUrl(rec, failed.failedFrame) : null, takeRev);
   const startAt = playheadStart(rec);
-  const take = takeFingerprint(rec);
+  const take = takeRev;
   // Mounted, as of the commit: the cleanup runs inside the unmount's commit (a layout effect), so a
   // read that resolves right after it never finds the flag still up.
   const live = useRef(true);
@@ -289,15 +295,15 @@ function Body({ rec, size, morph, units, reload, composerKey }: {
             {exportOpen && (
               <span id="wk-walk-export-list" data-testid="walkthrough-export-menu" className="wk-walk-export-menu">
                 {options.map((o) => {
-                  if (o.format === 'mp4') return <a key="mp4" href={src ?? '#'} download data-testid="walkthrough-export-mp4" className="wk-walk-export-item">Video<small>the take, as recorded</small></a>;
-                  if (o.how === 'download' && o.path !== undefined) return <a key="poster" href={fileUrl(rec, o.path)} download data-testid="walkthrough-export-poster-file" className="wk-walk-export-item">Poster<small>one still frame</small></a>;
+                  if (o.format === 'mp4') return <a key="mp4" href={src ?? '#'} download onClick={src === null ? undefined : authedDownloadClick(src, 'take.mp4')} data-testid="walkthrough-export-mp4" className="wk-walk-export-item">Video<small>the take, as recorded</small></a>;
+                  if (o.how === 'download' && o.path !== undefined) return <a key="poster" href={fileUrl(rec, o.path)} download onClick={authedDownloadClick(fileUrl(rec, o.path), o.path.split('/').at(-1) ?? 'poster.png')} data-testid="walkthrough-export-poster-file" className="wk-walk-export-item">Poster<small>one still frame</small></a>;
                   if (o.format === 'gif') {
                     return made.gif !== undefined
-                      ? <a key="gif" href={fileUrl(rec, made.gif)} download data-testid="walkthrough-download-gif" className="wk-walk-export-item">Download the GIF</a>
+                      ? <a key="gif" href={fileUrl(rec, made.gif)} download onClick={authedDownloadClick(fileUrl(rec, made.gif), made.gif.split('/').at(-1) ?? 'take.gif')} data-testid="walkthrough-download-gif" className="wk-walk-export-item">Download the GIF</a>
                       : <button key="gif" type="button" data-testid="walkthrough-export-gif" disabled={busy} onClick={() => void exportAs('gif')} className="wk-walk-export-item">GIF<small>a short loop</small></button>;
                   }
                   return made.poster !== undefined
-                    ? <a key="poster" href={fileUrl(rec, made.poster)} download data-testid="walkthrough-download-poster" className="wk-walk-export-item">Download the poster</a>
+                    ? <a key="poster" href={fileUrl(rec, made.poster)} download onClick={authedDownloadClick(fileUrl(rec, made.poster), made.poster.split('/').at(-1) ?? 'poster.png')} data-testid="walkthrough-download-poster" className="wk-walk-export-item">Download the poster</a>
                     : <button key="poster" type="button" data-testid="walkthrough-export-poster" disabled={busy} onClick={() => void exportAs('poster')} className="wk-walk-export-item">Poster<small>one still frame</small></button>;
                 })}
               </span>
@@ -313,8 +319,8 @@ function Body({ rec, size, morph, units, reload, composerKey }: {
               ref={video}
               data-testid="walkthrough-video"
               data-playhead={String(startAt)}
-              src={src ?? undefined}
-              poster={rec.poster !== null ? fileUrl(rec, rec.poster) : undefined}
+              src={playSrc}
+              poster={posterSrc}
               controls
               preload="metadata"
               playsInline
@@ -323,7 +329,7 @@ function Body({ rec, size, morph, units, reload, composerKey }: {
               onFocus={focusPlayerOnEntry}
             />
           ) : failed?.failedFrame != null ? (
-            <img data-testid="walkthrough-failed-frame" src={fileUrl(rec, failed.failedFrame)} alt={`The failing frame of chapter ${failed.index}`} className={open ? 'wk-walk-video' : 'wk-walk-frame'} />
+            <img data-testid="walkthrough-failed-frame" src={failedSrc} alt={`The failing frame of chapter ${failed.index}`} className={open ? 'wk-walk-video' : 'wk-walk-frame'} />
           ) : open ? (
             <p data-testid="walkthrough-no-video" className="wk-walk-quiet">No take to play yet.</p>
           ) : null}
@@ -361,7 +367,7 @@ function Body({ rec, size, morph, units, reload, composerKey }: {
                   {k.detail !== null && k.detail !== '' && <span data-testid="walkthrough-check-detail" className="wk-walk-bad wk-walk-detail">{k.detail}</span>}
                   {raw === `${k.chapter.key}/${k.id}` && (
                     <ul data-testid="walkthrough-evidence" className="wk-walk-evidence">
-                      {k.evidence.map((p) => <li key={p}><a href={fileUrl(rec, p)} target="_blank" rel="noreferrer" data-testid="walkthrough-evidence-file">{p}</a></li>)}
+                      {k.evidence.map((p) => <li key={p}><a href={fileUrl(rec, p)} target="_blank" rel="noreferrer" onClick={authedOpenClick(fileUrl(rec, p), p.split('/').at(-1) ?? 'evidence')} data-testid="walkthrough-evidence-file">{p}</a></li>)}
                       {k.vaultEntry !== null && <li className="wk-walk-quiet">vault {k.vaultEntry}</li>}
                     </ul>
                   )}

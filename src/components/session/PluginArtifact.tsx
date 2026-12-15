@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiBase } from '../../api/client.js';
 import type { EditorView } from '../../api/editors.js';
-import { getVersions, interactiveDocUrl } from '../../api/interactive.js';
+import { getVersions } from '../../api/interactive.js';
+import { useFrameSrc } from './useFrameSrc.js';
 import { editedLine, notUndoneLine, shrink, undoneLine, writtenWords, type ArtifactSize, type EditorKind, type WriteVerb } from '../../board/artifactMorph.js';
 import { focusBeside } from '../../editors/focus.js';
 import { EditorHost, type HostLogEntry } from '../../editors/host.js';
@@ -246,9 +247,10 @@ export function NoEditorPage({ projectId, docId, size, reason, onHead, what = 'p
     void getVersions(projectId, docId).then((m) => { if (!cancelled) { setHead(m.head); onHead?.(m.head); } }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [projectId, docId, onHead]);
+  const frameSrc = useFrameSrc(projectId, docId, head);
   return (
     <div className="wk-artifact-body" data-testid="artifact-no-editor" data-size={size} data-head={head ?? ''}>
-      {head !== null && <iframe title={`${docId} version ${head}`} className="wk-artifact-frame" sandbox="allow-scripts" src={interactiveDocUrl(projectId, docId, head)} />}
+      {frameSrc !== null && <iframe title={`${docId} version ${head}`} className="wk-artifact-frame" sandbox="allow-scripts" src={frameSrc} />}
       <p className="wk-artifact-hint" data-testid="artifact-no-editor-note">No editor is installed for {what}{reason === null ? '' : ` — ${reason}`}</p>
     </div>
   );

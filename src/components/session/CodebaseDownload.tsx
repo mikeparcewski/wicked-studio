@@ -1,4 +1,5 @@
 import type React from 'react';
+import { authedDownloadClick } from '../../api/authedMedia.js';
 import { apiBase } from '../../api/client.js';
 import type { SessionView } from '../../api/types.js';
 
@@ -35,7 +36,7 @@ export function CodebaseDownload({ view, testId = 'run-codebase-zip' }: { view: 
   const name = `${view.session.id.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80)}-codebase.zip`;
   return (
     <p data-testid={testId} className="wk-session-codebase">
-      <a href={codebaseHref(a.url)} download={name} data-testid={`${testId}-link`} title={`The run's final tree (${a.source === 'branch' ? 'from its branch' : 'from its worktree'}), tracked files only — sha256 ${a.sha256}`}>
+      <a href={codebaseHref(a.url)} download={name} onClick={authedDownloadClick(codebaseHref(a.url), name)} data-testid={`${testId}-link`} title={`The run's final tree (${a.source === 'branch' ? 'from its branch' : 'from its worktree'}), tracked files only — sha256 ${a.sha256}`}>
         Download code (.zip)
       </a>
       <span className="wk-session-grey">
