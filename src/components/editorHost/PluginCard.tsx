@@ -25,6 +25,7 @@ import { artifactRefOf } from '../../api/chatArtifacts-wire.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { noteShown, noteWritten, placementEntry, registerInView } from '../../store/artifactInView.js';
 import { onCutLanded, retryCutLanded } from '../../store/chatCutLanded.js';
+import { authedDownloadClick } from '../../api/authedMedia.js';
 import { FullShell, focusFullOptions } from './FullShell.js';
 import { useRunHost } from './RunHostContext.js';
 
@@ -785,7 +786,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
           {line.kind === 'not-undone' && notUndoneLine(line.head, undoSubject(binding))}
           {(line.kind === 'working' || line.kind === 'failed' || line.kind === 'status') && line.text}
           {line.kind === 'drafted' && <>Suggested by {line.editor}: {line.text}</>}
-          {line.kind === 'export' && <>{line.out.text}{line.out.ok && <> <a data-testid="artifact-export-download" href={line.out.href} download={line.out.file} className="wk-since-toggle">Download</a></>}</>}
+          {line.kind === 'export' && <>{line.out.text}{line.out.ok && <> <a data-testid="artifact-export-download" href={line.out.href} download={line.out.file} onClick={authedDownloadClick(line.out.href, line.out.file)} className="wk-since-toggle">Download</a></>}</>}
         </p>
       )}
       {!full && filesOnDisk.length > 0 && (
@@ -794,7 +795,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
           {filesOnDisk.map((x, i) => (
             <span key={x.name}>
               {i > 0 && ' · '}
-              <a data-testid="artifact-export-file" data-format={x.format} href={x.href} download={x.name} className="wk-since-toggle">{x.label}</a>
+              <a data-testid="artifact-export-file" data-format={x.format} href={x.href} download={x.name} onClick={authedDownloadClick(x.href, x.name)} className="wk-since-toggle">{x.label}</a>
             </span>
           ))}
         </p>

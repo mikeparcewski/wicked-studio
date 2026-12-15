@@ -11,6 +11,7 @@
 // Path shapes mirror the bridge's own routing (ADR-0015): the doc registry and
 // the bus-emit bridge are top-level, while per-document state/commands live
 // under a `/d/<docId>` prefix.
+import { hasAuthToken } from './authToken.js';
 import { apiBase, apiFetch } from './client.js';
 import { ApiError, isRouteAbsent } from './errors.js';
 import { docsIndexOf, type InteractiveDocsIndexRow } from './wave6-wire.js';
@@ -863,4 +864,27 @@ export function openDeckProposal(projectId: string, docId: string, body: { base:
 /** `POST /d/:doc/api/deck/proposal/close`: kept (the audience becomes the proposal's) or dropped. */
 export function closeDeckProposal(projectId: string, docId: string, body: { outcome: 'kept'; version: number } | { outcome: 'dropped' }): Promise<{ outcome: string }> {
   return iFetch(`${docBase(projectId, docId)}/api/deck/proposal/close`, jsonPost(body));
+}
+
+/**
+ * crew#2216: the URL for a document version's iframe. Auth off (no held bearer): the plain URL, at once. Signed in: a
+ * browser frame cannot send a bearer, so ask crew (through the authenticated fetch) for the same path with a one-minute
+ * grant for exactly that version. Any failure (an older daemon with no route, a refusal, a network error) returns the
+ * plain URL, which then behaves as it did.
+ */
+export async function frameUrlFor(projectId: string, docId: string, version: number): Promise<string> {
+  const plain = interactiveDocUrl(projectId, docId, version);
+  if (!hasAuthToken()) return plain;
+  try {
+    const res = await fetch(`${interactiveBase(projectId).replace(/\/interactive$/, '/interactive-frames')}/${encodeURIComponent(docId)}/${version}/grant`, { method: 'POST' });
+    if (!res.ok) return plain;
+    const body = (await res.json()) as { url?: unknown };
+    if (typeof body.url !== 'string') return plain;
+    const want = new URL(plain, document.baseURI);
+    const got = new URL(body.url, want.origin);
+    // Only the same path on the same daemon: the reply never points the frame anywhere else.
+    return got.origin === want.origin && got.pathname === want.pathname ? got.href : plain;
+  } catch {
+    return plain;
+  }
 }
