@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { getVersions, HeadMovedError, interactiveDocUrl, postFork, type VersionEntry } from '../../api/interactive.js';
+import { getVersions, HeadMovedError, postFork, type VersionEntry } from '../../api/interactive.js';
+import { useFrameSrc } from './useFrameSrc.js';
 import { AgeStamp } from '../AgeStamp.js';
 
 /**
@@ -107,6 +108,7 @@ export function ArtifactVersions({ projectId, docId, head, list, lens, onLook, o
 
 /** The lens: the picked version, read-only in the same sandboxed frame — nothing picks, nothing edits. */
 export function VersionLens({ projectId, docId, version, onBack }: { projectId: string; docId: string; version: number; onBack: () => void }): React.ReactElement {
+  const frameSrc = useFrameSrc(projectId, docId, version);
   return (
     <div className="wk-artifact-body" data-testid="artifact-version-frame" data-version={version}>
       {/* studio#616: the lens line carries a CONTROL — its own class, stacked above the frame and taking
@@ -114,7 +116,7 @@ export function VersionLens({ projectId, docId, version, onBack }: { projectId: 
       <p data-testid="artifact-lens-line" className="wk-artifact-hint wk-artifact-hint--control">
         Looking at version {version} — <button type="button" data-testid="artifact-lens-back" onClick={onBack} className="wk-since-toggle">Back to the working version</button>
       </p>
-      <iframe title={`${docId} version ${version}`} className="wk-artifact-frame" sandbox="allow-scripts" src={interactiveDocUrl(projectId, docId, version)} />
+      {frameSrc !== null && <iframe title={`${docId} version ${version}`} className="wk-artifact-frame" sandbox="allow-scripts" src={frameSrc} />}
     </div>
   );
 }

@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { authedOpenClick } from '../../api/authedMedia.js';
+import { AuthedImg } from '../ui/AuthedImg.js';
 import { demoFileUrl, getDemo, makeDemoDocument, putDemoScript, rerecordNote, sendBackDemo } from '../../api/demo.js';
 import { walkthroughApi, type WalkthroughView } from '../../api/walkthrough.js';
 import { commitGateDecision, gateKeyOf, refreshGate } from '../../board/gateActions.js';
@@ -384,8 +386,8 @@ function DemoReviewActions({ runId, units, cutOpens, onChanged }: { runId: strin
       {(rec.sheets ?? []).length > 0 && (
         <div data-testid="demo-review-sheets" className="wk-demo-sheets">
           {(rec.sheets ?? []).map((sh) => (
-            <a key={sh.name} href={demoFileUrl(runId, sh.path)} target="_blank" rel="noreferrer" data-testid="demo-review-sheet" data-sheet={sh.name} className="wk-demo-sheet" title={`${SHEET_LABEL[sh.name] ?? sh.name} (opens full size)`}>
-              <img src={demoFileUrl(runId, sh.path)} alt={SHEET_LABEL[sh.name] ?? sh.name} loading="lazy" />
+            <a key={sh.name} href={demoFileUrl(runId, sh.path)} target="_blank" rel="noreferrer" onClick={authedOpenClick(demoFileUrl(runId, sh.path), sh.path.split('/').at(-1) ?? sh.name)} data-testid="demo-review-sheet" data-sheet={sh.name} className="wk-demo-sheet" title={`${SHEET_LABEL[sh.name] ?? sh.name} (opens full size)`}>
+              <AuthedImg src={demoFileUrl(runId, sh.path)} alt={SHEET_LABEL[sh.name] ?? sh.name} loading="lazy" />
               <span className="wk-session-grey">{SHEET_LABEL[sh.name] ?? sh.name}</span>
             </a>
           ))}
