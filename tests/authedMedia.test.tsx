@@ -4,7 +4,7 @@
 // off: the plain URL, no extra request, the click is left to the browser.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { clearAuthToken, setAuthToken } from '../src/api/authToken.js';
+import { clearAuthToken, installAuthFetch, resetAuthForTests, setAuthToken } from '../src/api/authToken.js';
 import { authedDownloadClick, authedOpenClick, useAuthedUrl } from '../src/api/authedMedia.js';
 import { frameUrlFor, interactiveDocUrl } from '../src/api/interactive.js';
 import { AuthedImg } from '../src/components/ui/AuthedImg.js';
@@ -19,7 +19,22 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => 'blob:http://localhost/made') as typeof URL.createObjectURL;
   URL.revokeObjectURL = vi.fn() as typeof URL.revokeObjectURL;
 });
-afterEach(() => { cleanup(); clearAuthToken(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
+afterEach(() => { cleanup(); clearAuthToken(); resetAuthForTests(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
+
+/** A daemon that wants a bearer: 401 without `Authorization: Bearer <SECRET>`, the file with it. The page's REAL fetch wrapper
+ *  sits in front, so a test passes only when the studio really sends the header. */
+function daemon(type = 'application/pdf'): { seen: Array<{ url: string; auth: string | null }> } {
+  const seen: Array<{ url: string; auth: string | null }> = [];
+  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const h = new Headers(init?.headers);
+    seen.push({ url: String(input), auth: h.get('Authorization') });
+    return h.get('Authorization') === `Bearer ${SECRET}`
+      ? new Response(new Blob(['%PDF-1.7'], { type }), { status: 200 })
+      : new Response('no', { status: 401, headers: { 'WWW-Authenticate': 'Bearer realm="wicked-crew"' } });
+  }) as typeof fetch;
+  installAuthFetch(window);
+  return { seen };
+}
 
 const file = (status = 200, type = 'application/pdf') => new Response(status === 200 ? new Blob(['%PDF-1.7'], { type }) : 'no', { status });
 const jsonReply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -39,8 +54,8 @@ describe('downloads (the export link, the code zip)', () => {
   });
 
   it('signed in: the click fetches the file with the bearer and saves a blob under its name; the bearer is in no URL', async () => {
+    const d = daemon();
     setAuthToken(SECRET);
-    const f = vi.spyOn(window, 'fetch').mockResolvedValue(file());
     const clicked: Array<{ href: string; download: string }> = [];
     const orig = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) { clicked.push({ href: this.href, download: this.download }); };
@@ -50,7 +65,7 @@ describe('downloads (the export link, the code zip)', () => {
       expect(notPrevented).toBe(false); // the browser navigation (which would 401) is cancelled
       await waitFor(() => expect(clicked).toHaveLength(1));
     } finally { HTMLAnchorElement.prototype.click = orig; }
-    expect(String(f.mock.calls[0]![0])).toBe(FILE);
+    expect(d.seen).toEqual([{ url: FILE, auth: `Bearer ${SECRET}` }]); // the real wrapper sent the header; the URL has none
     expect(FILE).not.toContain(SECRET);
     expect(clicked[0]).toEqual({ href: 'blob:http://localhost/made', download: 'memo_v2.pdf' });
   });
@@ -106,19 +121,19 @@ describe('images and video (useAuthedUrl, AuthedImg)', () => {
   });
 
   it('signed in: no src until the authenticated fetch lands, then the blob; the blob is revoked when it goes', async () => {
+    const d = daemon('video/mp4');
     setAuthToken(SECRET);
-    const f = vi.spyOn(window, 'fetch').mockResolvedValue(file(200, 'video/mp4'));
     const { unmount } = render(<Probe url={FILE} />);
     expect(screen.getByTestId('v').getAttribute('src')).toBeNull(); // never the plain URL, which would 401
     await waitFor(() => expect(screen.getByTestId('v').getAttribute('src')).toBe('blob:http://localhost/made'));
-    expect(f).toHaveBeenCalledTimes(1);
+    expect(d.seen).toEqual([{ url: FILE, auth: `Bearer ${SECRET}` }]);
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/made');
   });
 
   it('signed in and refused: no broken src is attached; the picture is simply absent', async () => {
-    setAuthToken(SECRET);
-    vi.spyOn(window, 'fetch').mockResolvedValue(file(401));
+    daemon();
+    setAuthToken('a-wrong-token'); // the daemon refuses it (401)
     render(<AuthedImg src={FILE} alt="sheet" data-testid="im" />);
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId('im')).toBeNull();
@@ -127,6 +142,27 @@ describe('images and video (useAuthedUrl, AuthedImg)', () => {
 
 // The reply is the shape crew's own route writes (crew proxy-routes.ts: `{ url: <path>?grant=<exp>.<mac>, expires_in: 60 }`).
 const GRANT_URL = '/api/v1/projects/default/interactive/d/memo/doc/2?grant=1800000000000.abcDEF-_123';
+
+describe('a changed file at the same URL, and a URL that comes back', () => {
+  function Probe({ url, rev }: { url: string; rev: string }): React.ReactElement { const s = useAuthedUrl(url, rev); return <video data-testid="v" src={s} />; }
+  it('a new revision of the same path fetches again and never keeps the old take; a revoked blob is never offered again', async () => {
+    daemon('video/mp4');
+    setAuthToken(SECRET);
+    let n = 0;
+    URL.createObjectURL = vi.fn(() => `blob:http://localhost/take-${++n}`) as typeof URL.createObjectURL;
+    const { rerender } = render(<Probe url={FILE} rev="take1" />);
+    await waitFor(() => expect(screen.getByTestId('v').getAttribute('src')).toBe('blob:http://localhost/take-1'));
+    rerender(<Probe url={FILE} rev="take2" />);
+    expect(screen.getByTestId('v').getAttribute('src')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('v').getAttribute('src')).toBe('blob:http://localhost/take-2'));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/take-1');
+    const other = `${FILE}x`;
+    rerender(<Probe url={other} rev="take2" />);
+    rerender(<Probe url={FILE} rev="take2" />); // back to the first URL before the other fetch landed
+    await waitFor(() => expect(screen.getByTestId('v').getAttribute('src')).toMatch(/take-[34]$/));
+    expect(screen.getByTestId('v').getAttribute('src')).not.toBe('blob:http://localhost/take-2'); // the revoked one
+  });
+});
 
 describe('the document frame (frameUrlFor, VersionLens)', () => {
   const plain = interactiveDocUrl('default', 'memo', 2);

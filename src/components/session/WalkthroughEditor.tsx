@@ -142,12 +142,13 @@ function Body({ rec, size, morph, units, reload, composerKey }: {
   const [exportOpen, setExportOpen] = useState(false);
   const [made, setMade] = useState<Partial<Record<DemoExportFormat, string>>>({});
   const src = rec.video === null ? null : fileUrl(rec, rec.video);
+  const takeRev = takeFingerprint(rec); // a re-recording replaces files at the same paths
   // crew#2216: on a team daemon a media element carries no header, so it plays from an authenticated fetch's blob.
-  const playSrc = useAuthedUrl(src);
-  const posterSrc = useAuthedUrl(rec.poster !== null ? fileUrl(rec, rec.poster) : null);
-  const failedSrc = useAuthedUrl(failed?.failedFrame != null ? fileUrl(rec, failed.failedFrame) : null);
+  const playSrc = useAuthedUrl(src, takeRev);
+  const posterSrc = useAuthedUrl(rec.poster !== null ? fileUrl(rec, rec.poster) : null, takeRev);
+  const failedSrc = useAuthedUrl(failed?.failedFrame != null ? fileUrl(rec, failed.failedFrame) : null, takeRev);
   const startAt = playheadStart(rec);
-  const take = takeFingerprint(rec);
+  const take = takeRev;
   // Mounted, as of the commit: the cleanup runs inside the unmount's commit (a layout effect), so a
   // read that resolves right after it never finds the flag still up.
   const live = useRef(true);

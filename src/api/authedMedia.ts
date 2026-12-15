@@ -74,11 +74,12 @@ export function authedOpenClick(url: string, name: string): (e: React.MouseEvent
 /**
  * The `src` for an `<img>`, `<video>` or poster that points at a daemon route. Without a held bearer it is `url` itself,
  * at once, with no request here. With one it is a `blob:` URL of the file once fetched (`undefined` until then, or when
- * the daemon refuses), revoked when the URL changes or the element goes.
+ * the daemon refuses), revoked when the URL (or `rev`, a revision of the file at the same URL) changes or the element goes.
  */
-export function useAuthedUrl(url: string | null | undefined): string | undefined {
+export function useAuthedUrl(url: string | null | undefined, rev: string | number = ''): string | undefined {
   const signedIn = hasAuthToken();
-  const [made, setMade] = useState<{ from: string; blob: string } | null>(null);
+  const key = `${url ?? ''}\0${rev}`;
+  const [made, setMade] = useState<{ key: string; blob: string } | null>(null);
   useEffect(() => {
     if (!signedIn || url === null || url === undefined) return undefined;
     let live = true;
@@ -86,10 +87,17 @@ export function useAuthedUrl(url: string | null | undefined): string | undefined
     void fetchBlobUrl(url).then((r) => {
       if (!live) { URL.revokeObjectURL(r.url); return; }
       blob = r.url;
-      setMade({ from: url, blob: r.url });
+      setMade({ key, blob: r.url });
     }).catch(() => undefined);
-    return () => { live = false; if (blob !== null) URL.revokeObjectURL(blob); };
-  }, [signedIn, url]);
+    return () => {
+      live = false;
+      if (blob !== null) {
+        const dead = blob;
+        URL.revokeObjectURL(dead);
+        setMade((m) => (m !== null && m.blob === dead ? null : m)); // a revoked blob is never offered again
+      }
+    };
+  }, [signedIn, url, key]);
   if (!signedIn) return url ?? undefined;
-  return made !== null && made.from === url ? made.blob : undefined;
+  return made !== null && made.key === key ? made.blob : undefined;
 }
