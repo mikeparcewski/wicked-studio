@@ -19,37 +19,46 @@ export async function fetchBlobUrl(url: string): Promise<{ url: string; type: st
   return { url: URL.createObjectURL(blob), type: blob.type };
 }
 
-/** Save `url` as `name` through an authenticated fetch. */
-export async function downloadAuthed(url: string, name: string): Promise<void> {
-  const { url: blobUrl } = await fetchBlobUrl(url);
+/** How long a blob URL for a saved or opened file lives. Revoking at once can cancel the very download it started. */
+export const BLOB_LIFETIME_MS = 60_000;
+
+function viaAnchor(blobUrl: string, attrs: { download?: string; newTab?: boolean }): void {
   const a = document.createElement('a');
   a.href = blobUrl;
-  a.download = name;
+  if (attrs.download !== undefined) a.download = attrs.download;
+  if (attrs.newTab === true) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
   document.body.appendChild(a);
   a.click();
   a.remove();
-  // Revoke on the next tick: revoking synchronously can cancel the download.
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), BLOB_LIFETIME_MS);
 }
 
-/** Show `url` in a new tab through an authenticated fetch (the tab opens at once, so a pop-up blocker allows it). */
-export async function openAuthed(url: string, name: string): Promise<void> {
-  const tab = window.open('', '_blank');
-  try {
-    const { url: blobUrl } = await fetchBlobUrl(url);
-    if (tab === null) {
-      // Pop-ups blocked: keep the file by saving it.
-      const a = document.createElement('a');
-      a.href = blobUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
-      return;
-    }
-    tab.location.href = blobUrl;
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
-  } catch (e) {
-    tab?.close();
-    throw e;
-  }
+/** Save `url` as `name` through an authenticated fetch. */
+export async function downloadAuthed(url: string, name: string): Promise<void> {
+  const { url: blobUrl } = await fetchBlobUrl(url);
+  viaAnchor(blobUrl, { download: name });
+}
+
+/**
+ * Show `url` in a new tab through an authenticated fetch, from a `noopener` link. Only for files the daemon serves as
+ * non-active types (`/demo/file` and `/walkthrough/file` serve mp4, png, jpg, gif, md, json: never HTML or SVG), so a
+ * blob opened here runs no script of ours.
+ */
+export async function openAuthed(url: string): Promise<void> {
+  const { url: blobUrl } = await fetchBlobUrl(url);
+  viaAnchor(blobUrl, { newTab: true });
+}
+
+/** Say, once and visibly, that a file did not arrive (a failed fetch used to show nothing). */
+export function notifyFileFailed(name: string, err: unknown): void {
+  const el = document.createElement('div');
+  el.setAttribute('role', 'alert');
+  el.setAttribute('data-testid', 'authed-file-failed');
+  el.className = 'wk-toast';
+  el.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:2147483000;padding:8px 12px;border-radius:6px;background:var(--surface-raised);color:var(--ink-high);border:1px solid var(--accent);font-size:13px';
+  el.textContent = `${name} could not be downloaded${err instanceof Error && err.message !== '' ? ` (${err.message})` : ''}.`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 8_000);
 }
 
 /** The `onClick` for an `<a href={url} download>`: with a held bearer the click saves through an authenticated fetch;
@@ -58,7 +67,7 @@ export function authedDownloadClick(url: string, name: string): (e: React.MouseE
   return (e) => {
     if (!hasAuthToken()) return;
     e.preventDefault();
-    void downloadAuthed(url, name).catch(() => undefined);
+    void downloadAuthed(url, name).catch((err: unknown) => notifyFileFailed(name, err));
   };
 }
 
@@ -67,7 +76,7 @@ export function authedOpenClick(url: string, name: string): (e: React.MouseEvent
   return (e) => {
     if (!hasAuthToken()) return;
     e.preventDefault();
-    void openAuthed(url, name).catch(() => undefined);
+    void openAuthed(url).catch((err: unknown) => notifyFileFailed(name, err));
   };
 }
 

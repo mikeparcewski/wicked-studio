@@ -68,6 +68,24 @@ describe('downloads (the export link, the code zip)', () => {
     expect(d.seen).toEqual([{ url: FILE, auth: `Bearer ${SECRET}` }]); // the real wrapper sent the header; the URL has none
     expect(FILE).not.toContain(SECRET);
     expect(clicked[0]).toEqual({ href: 'blob:http://localhost/made', download: 'memo_v2.pdf' });
+    // the URL outlives the click: revoking at once can cancel the download this exists to fix
+    await new Promise((r) => setTimeout(r, 30));
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('the blob URL is revoked only after a delay (fake timers)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      daemon();
+      setAuthToken(SECRET);
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+      const { downloadAuthed, BLOB_LIFETIME_MS } = await import('../src/api/authedMedia.js');
+      await downloadAuthed(FILE, 'a.pdf');
+      await vi.advanceTimersByTimeAsync(BLOB_LIFETIME_MS - 1000);
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/made');
+    } finally { vi.useRealTimers(); }
   });
 
   it('signed in and the daemon refuses (401/404): nothing is saved', async () => {
@@ -76,7 +94,7 @@ describe('downloads (the export link, the code zip)', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     render(<Link url={FILE} name="x.pdf" />);
     fireEvent.click(screen.getByTestId('dl'));
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(screen.getByTestId('authed-file-failed').textContent).toContain('x.pdf could not be downloaded'));
     expect(click).not.toHaveBeenCalled();
   });
 
@@ -92,19 +110,22 @@ describe('downloads (the export link, the code zip)', () => {
     expect(String(f.mock.calls[0]![0])).toBe(`${window.location.origin}/api/v1/runs/r-zip/artifacts/codebase.zip`);
   });
 
-  it('open-in-a-tab: the tab opens at once (not blocked), then shows the blob; auth off leaves the click alone', async () => {
-    const tab = { location: { href: '' }, close: vi.fn() };
-    const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
-    const f = vi.spyOn(window, 'fetch').mockResolvedValue(file(200, 'image/png'));
+  it('open-in-a-tab: a noopener link to the blob after the authenticated fetch; auth off leaves the click alone', async () => {
+    const clicked: Array<{ href: string; target: string; rel: string }> = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { clicked.push({ href: this.href, target: this.target, rel: this.rel }); });
+    const open = vi.spyOn(window, 'open');
+    const d = daemon('image/png');
     const Open = (): React.ReactElement => <a data-testid="op" href={FILE} target="_blank" onClick={authedOpenClick(FILE, 'sheet.png')}>x</a>;
     render(<Open />);
     expect(fireEvent.click(screen.getByTestId('op'))).toBe(true);
-    expect(open).not.toHaveBeenCalled();
+    expect(d.seen).toHaveLength(0);
     setAuthToken(SECRET);
     expect(fireEvent.click(screen.getByTestId('op'))).toBe(false);
-    expect(open).toHaveBeenCalledTimes(1); // synchronously, inside the click
-    await waitFor(() => expect(tab.location.href).toBe('blob:http://localhost/made'));
-    expect(f).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(clicked).toHaveLength(1));
+    const mine = clicked[0]!;
+    expect(mine).toEqual({ href: 'blob:http://localhost/made', target: '_blank', rel: 'noopener noreferrer' });
+    expect(open).not.toHaveBeenCalled();
+    expect(d.seen).toEqual([{ url: FILE, auth: `Bearer ${SECRET}` }]);
   });
 });
 
