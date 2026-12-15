@@ -12,6 +12,11 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.24.0-rc.3] — 2026-12-15
+
+Third release candidate for 0.24.0, published on the npm dist-tag `next`; `latest` stays at 0.23.0. wicked-crew 0.28.0-rc.5 bundles it exactly.
+
+
 ## [0.24.0-rc.2] — 2026-12-14
 
 Second release candidate for 0.24.0, published on the npm dist-tag `next`; `latest` stays at 0.23.0. wicked-crew 0.28.0-rc.4 bundles it exactly.
