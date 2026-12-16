@@ -12,10 +12,27 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.24.0] — 2026-12-15
+
+Studio for wicked-crew 0.28.0 (which bundles it exactly). Team-mode sign-in with a bearer token, the Local models tab, the host sign-in paste box, editors and downloads that work on a daemon that requires sign-in. First published as release candidates 0.24.0-rc.1 to rc.3 (npm `next`).
+
+**Known limits and certification status.** This release is **not certified as unattended**. The one gate run that ran unattended (0 human answers) was the E6 change run; its independent reviewer was a local pi model on one run. The J6 (editor and MCP build) journeys are PARTIAL: the builds still need the stand-in judge choice, a workflow gate approval and the install consent, and the MCP run needed several labelled test-human answers. Judge seats were limited during the final round (Copilot quota exhausted and benched, agy and pi signed out), so the judge and the reviewer were often the same model family (a stand-in codex). Both Copilot creator results are preserved: the RC.2 run on 12-12 rejected the Copilot creator unit (edits denied), which was the defect fixed by core#2216; the published RC.2 re-run on 12-13 had the Copilot creator edit and commit. Exact-candidate Copilot retests on RC.4 and RC.5 could not run (quota exhausted); that is an evidence-strength limit, not a release gate.
+The named known limits are listed in the wicked-crew 0.28.0 release notes.
+
 - Team mode: when the daemon asks for a bearer token (auth=required), Studio shows a "Sign in to this daemon" screen with a password field instead of failing every call. The token is held in this tab's memory only (no storage, cookie, URL or log), sent as an `Authorization` header to the daemon's `/api/v1`, and offered to WebSocket upgrades as a subprotocol so no URL carries it. A refused token signs the person out again; the lost-connection banner stays quiet while the screen is up. Settings has "Sign out of this daemon" while a token is held. The check is bounded, a late 401 from before a sign-in cannot reopen it, and stores that cached a pre-sign-in 401 read again after it. Not yet covered: pictures, videos, editor frames and downloads that the browser loads by address, which carry no header. Signing out, or a token refused while the app is running, reloads the page and empties this tab's session storage (the Ask box's saved thread), so the earlier person's loaded data and saved thread do not carry to the next one. Browser-level caches (HTTP cache, back-forward cache) and local storage are not cleared. Live events and terminals need a wicked-crew with the WebSocket subprotocol (REST and the sign-in work with any crew), and a split-host Studio needs one that exposes `WWW-Authenticate` to cross-origin pages (crew#2157); with Studio served by crew itself, the default, neither matters. Needs wicked-crew with the WebSocket subprotocol (REST works with any crew). Refs the RC1 known-limits list, item 6.
 - The chat box under "Ask about …" sends on Enter (Shift+Enter is a new line; Cmd/Ctrl+Enter still sends; never mid-composition) (Refs #1568). A repository added without a git remote on a team daemon now says why it cannot be mapped and what to do (add an origin remote, remove it here, add it again) instead of the indexer's usage text (Refs #1569).
 
 - A host sign-in's window (codex, pi, opencode) has a field under its terminal: "Browser page didn't load? Paste its address here" (Refs wicked-core#2202). When studio runs on another computer than the daemon, the browser's `localhost` page after the sign-in fails to load; pasting its address sends it to the sign-in on the daemon host (crew's `POST /seats/:cli/login-callback`). The field clears as soon as the address is sent, because it holds a one-time code. A login container's window (claude, copilot, agy) has no such field. An older crew without the route gets a line saying to update it.
+
+### Changed
+
+- Changelog entries are now one file per PR in `changelog.d/` instead of edits to `CHANGELOG.md`, so pull requests no longer conflict on the changelog. A `changelog fragment` CI job checks it; `npm run changelog:assemble -- <version>` folds the fragments into the release section.
+
+### Fixed
+
+- On a team daemon that requires sign-in, the document, page and deck editors open again: the studio asks the daemon for a one-minute link for that editor and loads the editor from it. (Refs wicked-crew#2213)
+
+- On a team daemon that requires sign-in, the editor's Export Download link (PDF, Web page, PowerPoint, recording files), the run's "Download code (.zip)", the demo and walkthrough video, posters, contact sheets and evidence files, and the document version frames now work: the studio fetches each with your sign-in and saves or shows the result, or (for the frame) loads it from a one-minute link for that one version. Nothing changes on a local daemon with no sign-in: the links stay plain and add no requests. (Refs wicked-crew#2216)
 
 ## [0.23.0] — 2026-12-06
 
