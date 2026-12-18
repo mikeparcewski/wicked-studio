@@ -1005,9 +1005,9 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
               </label>
               {draft.demoScratch && (
                 <label className="wk-launch-wizard-field">
-                  <span className="wk-field-label">Repositories the copy may add (one per line)</span>
+                  <span className="wk-field-label">Repositories to copy into it (full folder paths of git projects on this computer, one per line)</span>
                   <textarea data-testid="launch-wizard-demo-scratch-repos" className="wk-field" rows={2}
-                    value={draft.demoScratchRepos} placeholder="https://github.com/you/fixture.git"
+                    value={draft.demoScratchRepos} placeholder="/home/you/work/fixture-repo"
                     onChange={(e) => update({ demoScratchRepos: e.target.value })} />
                 </label>
               )}
@@ -1109,7 +1109,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
             <dl className="wk-launch-wizard-review" data-testid="launch-wizard-review">
               <div><dt>Job</dt><dd>Demo video</dd></div>
               <div><dt>App</dt><dd className="wk-launch-wizard-review-intent">{draft.demoScratch ? `Throwaway copy of Studio, from ${draft.demoUrl.trim()}` : draft.demoUrl.trim()}</dd></div>
-              {draft.demoScratch && <div><dt>Changes</dt><dd>Made in the copy only; you agree by launching. It may add: {demoScratchRepos(draft.demoScratchRepos).join(', ') || 'no repositories'}</dd></div>}
+              {draft.demoScratch && <div><dt>Changes</dt><dd>Made in the copy only; you agree by launching. It holds copies of: {demoScratchRepos(draft.demoScratchRepos).join(', ') || 'no repositories'}</dd></div>}
               <div><dt>For</dt><dd className="wk-launch-wizard-review-intent">{draft.demoAudience.trim()}</dd></div>
               <div><dt>Shows</dt><dd className="wk-launch-wizard-review-intent">{draft.intent.trim()}</dd></div>
               <div><dt>Project</dt><dd>{projectName ?? 'Not in a project'}</dd></div>

@@ -112,7 +112,7 @@ describe('the Demo video job (studio#664)', () => {
     expect(screen.queryByTestId('launch-wizard-demo-scratch-repos')).toBeNull();
     fireEvent.click(screen.getByTestId('launch-wizard-demo-scratch'));
     expect((screen.getByTestId('launch-wizard-demo-url') as HTMLInputElement).value).toBe('/repos');
-    fireEvent.change(screen.getByTestId('launch-wizard-demo-scratch-repos'), { target: { value: 'https://example.test/fixture.git\n\n' } });
+    fireEvent.change(screen.getByTestId('launch-wizard-demo-scratch-repos'), { target: { value: '/work/a/fixture\n\n' } });
     fireEvent.click(screen.getAllByTestId('launch-wizard-demo-audience-pick').find((b) => b.dataset.audience === 'Engineers')!);
     fireEvent.change(screen.getByTestId('launch-wizard-demo-show'), { target: { value: 'Add a repository and ask a question' } });
     await settle();
@@ -121,10 +121,10 @@ describe('the Demo video job (studio#664)', () => {
     next();
     expect(step()).toBe('review');
     expect(screen.getByTestId('launch-wizard-review')).toHaveTextContent('Throwaway copy of Studio, from /repos');
-    expect(screen.getByTestId('launch-wizard-review')).toHaveTextContent('https://example.test/fixture.git');
+    expect(screen.getByTestId('launch-wizard-review')).toHaveTextContent('/work/a/fixture');
     fireEvent.click(screen.getByTestId('launch-wizard-launch'));
     await waitFor(() => expect(posts).toHaveLength(1));
-    expect(posts[0]!.body).toMatchObject({ url: '/repos', scratch: { consent: true, repos: ['https://example.test/fixture.git'] } });
+    expect(posts[0]!.body).toMatchObject({ url: '/repos', scratch: { consent: true, repos: ['/work/a/fixture'] } });
     // Unticking returns to a real address: the box leaves no trace in an ordinary launch.
   });
 
