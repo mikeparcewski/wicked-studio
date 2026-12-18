@@ -12,6 +12,12 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.24.1] — 2026-12-18
+
+### Added
+
+- The Demo video form has a "Record in a throwaway copy of Studio" box: the video can then click and type through the real flow (add a repository, ask in chat) in a second, empty Studio started for it, with your consent shown on the review and the repositories it may add named. Needs wicked-crew with the scratch launch. (Refs mikeparcewski/wicked-crew#2243)
+
 ## [0.24.0] — 2026-12-15
 
 Studio for wicked-crew 0.28.0 (which bundles it exactly). Team-mode sign-in with a bearer token, the Local models tab, the host sign-in paste box, editors and downloads that work on a daemon that requires sign-in. First published as release candidates 0.24.0-rc.1 to rc.3 (npm `next`).
