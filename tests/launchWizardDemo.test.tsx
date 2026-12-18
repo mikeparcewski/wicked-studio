@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RosterSeat, WorkflowDef } from '../src/api/types.js';
 import { LaunchWizard } from '../src/components/launch/LaunchWizard.js';
-import { demoBlocker, demoUrlProblem } from '../src/board/demoLaunch.js';
+import { demoBlocker, demoScratchPathProblem, demoScratchRepos, demoUrlProblem } from '../src/board/demoLaunch.js';
 import { DEMO_VIDEO_ID, openLaunchWizard, resetLaunchWizard, useLaunchWizard } from '../src/store/launchWizard.js';
 import { resetWorkflowCatalog } from '../src/store/workflowCatalog.js';
 import { resetComposerSeats, useLaunchSeats } from '../src/store/composerSeats.js';
@@ -103,6 +103,37 @@ describe('the Demo video job (studio#664)', () => {
     expect(posts.some((p) => p.path === '/runs')).toBe(false);
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/s/run%3Ar-demo'));
     expect(useLaunchWizard.getState()).toMatchObject({ open: false, draft: null });
+  });
+
+  it('the throwaway-copy box: the start is a page of the copy, the consent and repositories are sent, never an address', async () => {
+    render(<LaunchWizard navigate={vi.fn()} />);
+    act(() => openLaunchWizard({}));
+    fireEvent.click(await screen.findByTestId(`launch-wizard-workflow-${DEMO_VIDEO_ID}`));
+    expect(screen.queryByTestId('launch-wizard-demo-scratch-repos')).toBeNull();
+    fireEvent.click(screen.getByTestId('launch-wizard-demo-scratch'));
+    expect((screen.getByTestId('launch-wizard-demo-url') as HTMLInputElement).value).toBe('/repos');
+    fireEvent.change(screen.getByTestId('launch-wizard-demo-scratch-repos'), { target: { value: 'https://example.test/fixture.git\n\n' } });
+    fireEvent.click(screen.getAllByTestId('launch-wizard-demo-audience-pick').find((b) => b.dataset.audience === 'Engineers')!);
+    fireEvent.change(screen.getByTestId('launch-wizard-demo-show'), { target: { value: 'Add a repository and ask a question' } });
+    await settle();
+    next();
+    act(() => { useLaunchSeats.getState().toggle('claude'); });
+    next();
+    expect(step()).toBe('review');
+    expect(screen.getByTestId('launch-wizard-review')).toHaveTextContent('Throwaway copy of Studio, from /repos');
+    expect(screen.getByTestId('launch-wizard-review')).toHaveTextContent('https://example.test/fixture.git');
+    fireEvent.click(screen.getByTestId('launch-wizard-launch'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]!.body).toMatchObject({ url: '/repos', scratch: { consent: true, repos: ['https://example.test/fixture.git'] } });
+    // Unticking returns to a real address: the box leaves no trace in an ordinary launch.
+  });
+
+  it('an ordinary launch sends no scratch field, and the scratch rules are crew\'s (a path, at most five repositories)', () => {
+    expect(demoBlocker({ demoUrl: APP, demoAudience: 'x', intent: 'y' })).toBeNull();
+    expect(demoBlocker({ demoUrl: APP, demoAudience: 'x', intent: 'y', demoScratch: true, demoScratchRepos: '' })).not.toBeNull();
+    expect(demoBlocker({ demoUrl: '/repos', demoAudience: 'x', intent: 'y', demoScratch: true, demoScratchRepos: '' })).toBeNull();
+    for (const bad of ['', 'repos', '//evil/x', 'http://127.0.0.1:7701/repos']) expect(demoScratchPathProblem(bad), bad).not.toBeNull();
+    expect(demoScratchRepos('a\nb, c\n\n d,e,f,g').length).toBe(5);
   });
 
   it('not in a project: the launch goes to the unfiled mount (crew launches it unfiled)', async () => {
