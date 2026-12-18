@@ -42,6 +42,11 @@ export interface LaunchDraft {
    *  What it should show is the draft's `intent`. */
   demoUrl: string;
   demoAudience: string;
+  /** "Record in a throwaway copy of Studio": the person's consent that the recording may change things in a copy crew
+   *  starts for it (never in their real projects); `demoUrl` is then the start PATH there, `demoScratchRepos` the
+   *  repositories (git URLs or folders, one per line) the copy may add. */
+  demoScratch: boolean;
+  demoScratchRepos: string;
   /** studio#767: the words typed for each OTHER kind of job, by its id. `intent` is the current
    *  kind's; changing kinds parks it here and brings back the new kind's own (empty the first time). */
   intentsByKind: Readonly<Record<string, string>>;
@@ -105,6 +110,8 @@ export function freshDraft(init: OpenLaunchWizard): LaunchDraft {
     requirements: init.requirements ?? [],
     demoUrl: '',
     demoAudience: '',
+    demoScratch: false,
+    demoScratchRepos: '',
     intentsByKind: {},
     catalogEntryId: init.catalogEntryId ?? null,
   };

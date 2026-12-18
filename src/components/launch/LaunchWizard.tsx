@@ -40,7 +40,7 @@ import { openChatFlow } from '../../store/chatFlow.js';
 import { startCatalogEntry } from '../../store/startCatalogEntry.js';
 import { useComposerPrefsStore } from '../../store/composerPrefs.js';
 import { launchDemo } from '../../api/demo.js';
-import { DEMO_AUDIENCES, DEMO_AUDIENCE_MAX, DEMO_SHOW_MAX, DEMO_URL_MAX, demoBlocker } from '../../board/demoLaunch.js';
+import { DEMO_AUDIENCES, DEMO_AUDIENCE_MAX, DEMO_SHOW_MAX, DEMO_URL_MAX, demoBlocker, demoScratchRepos } from '../../board/demoLaunch.js';
 import { UNFILED_MOUNT } from '../../api/interactive.js';
 import { composeProduct } from '../../api/product.js';
 import type { ProductComposeBody } from 'wicked-crew-api-types';
@@ -525,6 +525,8 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
           url: draft.demoUrl.trim(),
           audience: draft.demoAudience.trim(),
           show: draft.intent.trim(),
+          // Crew reads `scratch` (api-types after 0.243.0); sent structurally until studio's pin has it.
+          ...(draft.demoScratch ? { scratch: { consent: true, ...(demoScratchRepos(draft.demoScratchRepos).length > 0 ? { repos: demoScratchRepos(draft.demoScratchRepos) } : {}) } } : {}),
           ...(seats.length > 0 ? { clisJson: JSON.stringify(seats) } : {}),
           ...(offerReduced && draft.reduced ? { reducedAssurance: true } : {}),
         });
@@ -978,20 +980,37 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
           {step === 'demo' && (
             <div className="wk-launch-wizard-reqs" data-testid="launch-wizard-demo">
               <label className="wk-launch-wizard-field">
-                <span className="wk-field-label">The running app</span>
+                <span className="wk-field-label">{draft.demoScratch ? 'Where to start in the throwaway Studio' : 'The running app'}</span>
                 <input
-                  type="url"
-                  inputMode="url"
+                  type={draft.demoScratch ? 'text' : 'url'}
+                  inputMode={draft.demoScratch ? 'text' : 'url'}
                   data-testid="launch-wizard-demo-url"
                   data-autofocus="true"
                   className="wk-field"
                   value={draft.demoUrl}
                   maxLength={DEMO_URL_MAX}
-                  placeholder="http://localhost:5173/"
+                  placeholder={draft.demoScratch ? '/repos' : 'http://localhost:5173/'}
                   onChange={(e) => update({ demoUrl: e.target.value })}
                 />
-                <span className="wk-field-note">The recorder opens this address and only reads it; it never changes the app.</span>
+                <span className="wk-field-note">{draft.demoScratch ? 'The recorder works in a second, empty copy of Studio started just for this video.' : 'The recorder opens this address and only reads it; it never changes the app.'}</span>
               </label>
+              <label className="wk-launch-wizard-field wk-launch-wizard-check">
+                <input
+                  type="checkbox"
+                  data-testid="launch-wizard-demo-scratch"
+                  checked={draft.demoScratch}
+                  onChange={(e) => update({ demoScratch: e.target.checked, demoUrl: e.target.checked ? '/repos' : '' })}
+                />
+                <span>Record in a throwaway copy of Studio. It will click, type and create things there, so the video shows the real flow. Nothing in your projects changes, and the copy is deleted when the run ends.</span>
+              </label>
+              {draft.demoScratch && (
+                <label className="wk-launch-wizard-field">
+                  <span className="wk-field-label">Repositories to copy into it (full folder paths of git projects on this computer, one per line)</span>
+                  <textarea data-testid="launch-wizard-demo-scratch-repos" className="wk-field" rows={2}
+                    value={draft.demoScratchRepos} placeholder="/home/you/work/fixture-repo"
+                    onChange={(e) => update({ demoScratchRepos: e.target.value })} />
+                </label>
+              )}
               <div className="wk-launch-wizard-field">
                 <label className="wk-field-label" htmlFor={`${titleId}-audience`}>Who it is for</label>
                 <div className="wk-launch-wizard-seats" role="group" aria-label="Common audiences">
@@ -1089,7 +1108,8 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
           {step === 'review' && demoing && (
             <dl className="wk-launch-wizard-review" data-testid="launch-wizard-review">
               <div><dt>Job</dt><dd>Demo video</dd></div>
-              <div><dt>App</dt><dd className="wk-launch-wizard-review-intent">{draft.demoUrl.trim()}</dd></div>
+              <div><dt>App</dt><dd className="wk-launch-wizard-review-intent">{draft.demoScratch ? `Throwaway copy of Studio, from ${draft.demoUrl.trim()}` : draft.demoUrl.trim()}</dd></div>
+              {draft.demoScratch && <div><dt>Changes</dt><dd>Made in the copy only; you agree by launching. It holds copies of: {demoScratchRepos(draft.demoScratchRepos).join(', ') || 'no repositories'}</dd></div>}
               <div><dt>For</dt><dd className="wk-launch-wizard-review-intent">{draft.demoAudience.trim()}</dd></div>
               <div><dt>Shows</dt><dd className="wk-launch-wizard-review-intent">{draft.intent.trim()}</dd></div>
               <div><dt>Project</dt><dd>{projectName ?? 'Not in a project'}</dd></div>

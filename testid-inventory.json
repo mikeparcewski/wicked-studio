@@ -10845,6 +10845,18 @@
       ]
     },
     {
+      "testId": "launch-wizard-demo-scratch",
+      "files": [
+        "src/components/launch/LaunchWizard.tsx"
+      ]
+    },
+    {
+      "testId": "launch-wizard-demo-scratch-repos",
+      "files": [
+        "src/components/launch/LaunchWizard.tsx"
+      ]
+    },
+    {
       "testId": "launch-wizard-demo-show",
       "files": [
         "src/components/launch/LaunchWizard.tsx"
