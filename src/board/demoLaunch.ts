@@ -25,9 +25,20 @@ export function demoUrlProblem(raw: string): string | null {
   return null;
 }
 
+/** Why a throwaway Studio's start page cannot be sent, or null: crew takes a plain path on the copy it starts, never an address. */
+export function demoScratchPathProblem(raw: string): string | null {
+  const path = raw.trim();
+  if (!/^\/[A-Za-z0-9._~%/?&=+-]*$/.test(path) || path.startsWith('//')) return 'Give the page to start on, like /repos.';
+  return path.length > DEMO_URL_MAX ? `Shorten the page to ${DEMO_URL_MAX} characters.` : null;
+}
+/** The repositories a throwaway Studio may add: one per line or comma, at most five (crew's bound). */
+export function demoScratchRepos(raw: string): string[] {
+  return raw.split(/[\n,]/).map((x) => x.trim()).filter((x) => x !== '').slice(0, 5);
+}
+
 /** What still stops a demo launch, or null (the form's rules, re-checked at review). */
-export function demoBlocker(d: Pick<LaunchDraft, 'demoUrl' | 'demoAudience' | 'intent'>): string | null {
-  return demoUrlProblem(d.demoUrl)
+export function demoBlocker(d: Pick<LaunchDraft, 'demoUrl' | 'demoAudience' | 'intent'> & Partial<Pick<LaunchDraft, 'demoScratch' | 'demoScratchRepos'>>): string | null {
+  return (d.demoScratch === true ? demoScratchPathProblem(d.demoUrl) : demoUrlProblem(d.demoUrl))
     ?? (d.demoAudience.trim() === '' ? 'Say who the video is for.'
       : d.demoAudience.trim().length > DEMO_AUDIENCE_MAX ? `Shorten who it is for to ${DEMO_AUDIENCE_MAX} characters.`
         : d.intent.trim() === '' ? 'Say what the video should show.'
