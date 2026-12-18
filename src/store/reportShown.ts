@@ -3,6 +3,7 @@ import { api, apiFetch } from '../api/client.js';
 import { ApiError } from '../api/errors.js';
 import type { AppsListResponse } from '../api/types.js';
 import { isAppSlug } from '../editors/apps/appsDirectory.js';
+import { framedNow } from './scratchDaemon.js';
 
 /**
  * WHAT SHOWS ON REPORT (DES-REPORT-DASHBOARDS-001 §2, "Show on Report" and "One pin writer"; operator 2026-11-04: "a
@@ -60,7 +61,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, 
 
 /** Whether this studio is inside another page (S8: a framed studio changes nothing). One seam, so tests can frame it. */
 export const framing = {
-  framed: (): boolean => { try { return window.top !== window.self; } catch { return true; } },
+  framed: (): boolean => framedNow(),
 };
 
 /** An app's name and project as crew's list says (for the full-cap names and "gone"). */

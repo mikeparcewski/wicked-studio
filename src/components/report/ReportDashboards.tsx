@@ -8,6 +8,7 @@ import { TileScheduler, TILE_TICK_MS } from '../../editors/apps/liveTiles.js';
 import { fetchGrants } from '../../editors/model.js';
 import { APPS_EDITOR } from '../../editors/protocol.js';
 import { ADMIN_WHY, FRAMED_WHY, framing, REPORT_MAX, UNREAD_WHY, useReportShown } from '../../store/reportShown.js';
+import { useFramed } from '../../store/scratchDaemon.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { AppCard, appPath, type EditorEntry } from '../apps/AppCard.js';
 import { PAGE_CHAT_SKIP } from '../chat/PageChat.js';
@@ -117,7 +118,8 @@ export function ReportDashboards({ projectId, navigate, gates, onBuild }: {
   const loadError = useReportShown((s) => s.loadError);
   const shown = useReportShown((s) => s.shown);
   const refused = useReportShown((s) => s.refused);
-  const framed = useMemo(() => framing.framed(), []);
+  useFramed(); // re-render when a scratch daemon frees the page
+  const framed = framing.framed();
   const crew = gates.state === 'ok' && gates.store;
   useEffect(() => { if (crew) void useReportShown.getState().loadShown(); }, [crew]);
 

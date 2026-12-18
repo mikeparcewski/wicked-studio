@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBase } from '../../api/client.js';
 import type { AppDetail, AppsCapabilities, SessionView } from '../../api/types.js';
 import { EditorHost, SPEC_EDIT_AFTER_FOCUS_MS } from '../../editors/host.js';
@@ -22,6 +22,7 @@ import { recordingPort } from '../../editors/apps/previewSnapshots.js';
 import { ShowOnReport } from '../apps/ShowOnReport.js';
 import { forwardedEscape, forwardedKey } from './composerBridge.js';
 import { focusBeside } from '../../editors/focus.js';
+import { useFramed } from '../../store/scratchDaemon.js';
 
 /**
  * THE APP HOST (DES-APPS-001 §6.1, §7.1, §7.3; slice K4): one app in the `wicked-apps` runtime's sandboxed frame, and
@@ -202,7 +203,7 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
   modeRef.current = shown;
   // The host page decides framing, once, and never relaxes it (§7.1): studio refuses to be framed (S8), so a framed
   // studio is a page someone else put it in.
-  const framed = useMemo(() => { try { return window.top !== window.self; } catch { return true; } }, []);
+  const framed = useFramed();
   const [status, setStatus] = useState<string | null>(null);
   const [torn, setTorn] = useState<string | null>(null);
   const [chips, setChips] = useState<Chip[]>([]);
