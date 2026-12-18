@@ -15,6 +15,7 @@ import { AppCard, appPath, type PreviewEditor } from './AppCard.js';
 import { NewAppChat } from './NewAppChat.js';
 import { ShareSheet } from './ShareSheet.js';
 import { ShowOnReport } from './ShowOnReport.js';
+import { useFramed } from '../../store/scratchDaemon.js';
 
 export { appPath } from './AppCard.js';
 
@@ -89,7 +90,7 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
   const [archivesSeen, setArchivesSeen] = useState(false);
   const lineRef = useRef<HTMLParagraphElement | null>(null);
   // A framed studio changes nothing (§7.1, S8): no app is made from inside another page.
-  const framed = useMemo(() => { try { return window.top !== window.self; } catch { return true; } }, []);
+  const framed = useFramed();
   // ONE scheduler for the page: every card's live reads share its limit (at most 3 at once) and its stagger.
   const scheduler = useMemo(() => new TileScheduler(), []);
   useEffect(() => {

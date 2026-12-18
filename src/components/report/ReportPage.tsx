@@ -20,6 +20,7 @@ import { Segmented, Skeleton } from '../ui/index.js';
 import { ago } from '../AgeStamp.js';
 import { PageAskButton, pageTextLines, useAskableItems, usePageChatHostPage } from '../chat/PageChat.js';
 import { framing } from '../../store/reportShown.js';
+import { useFramed } from '../../store/scratchDaemon.js';
 import { BuildDashboardSheet } from './BuildDashboardSheet.js';
 import { canBuild, ReportDashboards, useAppsGates } from './ReportDashboards.js';
 
@@ -125,7 +126,8 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
   // Your dashboards, and Build a dashboard (shown only when crew runs app turns and queries, the App editor is
   // installed, and studio is not framed).
   const gates = useAppsGates();
-  const framed = useMemo(() => framing.framed(), []);
+  useFramed(); // re-render when a scratch daemon frees the page
+  const framed = framing.framed();
   const buildOn = canBuild(gates, framed);
   const [building, setBuilding] = useState(false);
   const ask = (label: string): { 'data-askable': string; tabIndex: number } => ({ 'data-askable': `${label} · ${pw}`, tabIndex: 0 });
