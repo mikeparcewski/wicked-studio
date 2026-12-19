@@ -1,5 +1,5 @@
 // wicked-crew#2293 (J-CONTROL.03 / J-TROUBLE.02, "a stalled run shows stalled"): the model gateway goes away while a
-// helper is mid-step. The engine fails the step in ~140 s, far inside crew's 5/15-min silence clock, so the page said
+// helper is mid-step. The engine fails the step after 1 to 4 minutes (60 s to 237 s seen live), inside crew's 5/15-min silence clock, so the page said
 // "Working" for the whole window while Nerve Center said "Model gateway: down". Crew now reads such a run `stalled` at
 // once with `blockedBy: 'gateway'`; the page says "Stalled · model gateway down" in the header, the rows and the card.
 

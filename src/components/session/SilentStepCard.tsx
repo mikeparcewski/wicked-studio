@@ -48,7 +48,7 @@ export function SilentStepCard({ view, silent, name }: { view: SessionView; sile
       </p>
       <p data-testid="silent-step-why" className="wk-silent-p">
         {held
-          ? `${who ?? 'The helper'} cannot reach its model, so this is not a slow turn. Nerve Center shows the gateway. If the gateway comes back in time the job goes on by itself; if not it fails and says so.`
+          ? `${who ?? 'The helper'} cannot reach its model, so this is not a slow turn. Nerve Center shows the gateway. If it stays down the job fails and says so.`
           : why !== null
           ? `It keeps retrying, so this is not a slow turn.${silent.gatewayDown === true ? ' The model gateway is down: Nerve Center shows it.' : ''} If it stays silent, the job’s watchdog moves the step to another helper on its own.`
           : 'A slow turn can be this quiet. If it stays silent, the job’s watchdog moves the step to another helper on its own.'}
