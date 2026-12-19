@@ -123,22 +123,42 @@ export interface Speaker {
 }
 
 export class BrowserSpeaker implements Speaker {
+  private readonly pending = new Set<() => void>();
   get available(): boolean { return typeof window !== 'undefined' && 'speechSynthesis' in window; }
 
   say(text: string): Promise<void> {
     if (!this.available || text.trim() === '') return Promise.resolve();
+    const synthesizer = window.speechSynthesis;
     return new Promise<void>((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
       u.rate = 1.05;
-      u.onend = () => resolve();
-      u.onerror = () => resolve();
-      window.speechSynthesis.speak(u);
-      // Some browsers drop `end`; never wait forever.
-      setTimeout(resolve, Math.min(30_000, 1500 + text.length * 80));
+      let timer: ReturnType<typeof setTimeout>;
+      const finish = (): void => {
+        if (!this.pending.delete(finish)) return;
+        clearTimeout(timer);
+        u.onend = null;
+        u.onerror = null;
+        resolve();
+      };
+      const checkIdle = (): void => {
+        if (synthesizer.speaking || synthesizer.pending) timer = setTimeout(checkIdle, 250);
+        else finish();
+      };
+      this.pending.add(finish);
+      u.onend = finish;
+      u.onerror = finish;
+      // Some browsers drop the end event. Confirm the queue is idle before releasing the mic.
+      timer = setTimeout(checkIdle, Math.min(30_000, 1500 + text.length * 80));
+      try { synthesizer.speak(u); }
+      catch { finish(); }
     });
   }
 
-  cancel(): void { if (this.available) window.speechSynthesis.cancel(); }
+  cancel(): void {
+    if (!this.available) return;
+    window.speechSynthesis.cancel();
+    for (const finish of this.pending) finish();
+  }
 }
 
 export const silentSpeaker: Speaker = { available: false, say: () => Promise.resolve(), cancel: () => undefined };

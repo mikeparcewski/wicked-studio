@@ -244,6 +244,11 @@ let turnSeq = 0;
 let gateUnsub: (() => void) | null = null;
 let summaryUnsub: (() => void) | null = null;
 let generation = 0;
+let playbackGeneration = 0;
+let queuedSpeech = 0;
+let listenAfter = 0;
+// Sound already emitted can still reach the microphone after the speaker says it is done.
+const PLAYBACK_TAIL_MS = 250;
 
 const S = useVoiceStore;
 /** The newest system read: voice's own poll, else the Nerve Center's. */
@@ -258,7 +263,7 @@ function savedReadAloud(): boolean {
 export function setReadAloud(on: boolean): void {
   set({ readAloud: on });
   try { localStorage.setItem(READ_ALOUD_KEY, on ? 'on' : 'off'); } catch { /* private mode */ }
-  if (!on) deps.speaker.cancel();
+  if (!on) cancelPlayback();
 }
 
 // ── Asks (drawn by the guided-ask renderer) ───────────────────────────────────────────────────
@@ -298,11 +303,33 @@ function openAsk(ask: Ask, context: VoiceAskContext, text = ''): number {
   return id;
 }
 
+/** Cancel queued playback without allowing its late callbacks to reopen the microphone. */
+function cancelPlayback(): void {
+  playbackGeneration += 1;
+  if (queuedSpeech > 0) listenAfter = deps.now() + PLAYBACK_TAIL_MS;
+  queuedSpeech = 0;
+  deps.speaker.cancel();
+  if (S.getState().speaking === 'it') set({ speaking: 'idle' });
+}
+
 /** Say it (captions are the transcript line; read aloud unless turned off). */
 async function say(text: string): Promise<void> {
-  if (!S.getState().readAloud || text.trim() === '') return;
+  if (!S.getState().readAloud || !deps.speaker.available || text.trim() === '') return;
+  const playback = playbackGeneration;
+  queuedSpeech += 1;
+  dropPauseTurn();
   set({ speaking: 'it' });
-  try { await deps.speaker.say(text); } finally { if (S.getState().speaking === 'it') set({ speaking: 'idle' }); }
+  try {
+    await deps.speaker.say(text);
+  } finally {
+    if (playback === playbackGeneration) {
+      queuedSpeech -= 1;
+      if (queuedSpeech === 0) {
+        listenAfter = deps.now() + PLAYBACK_TAIL_MS;
+        if (S.getState().speaking === 'it') set({ speaking: 'idle' });
+      }
+    }
+  }
 }
 
 async function itSays(text: string): Promise<void> {
@@ -322,7 +349,9 @@ function listensByPause(): boolean {
 function onFrame(level: number, bars: number[]): void {
   const s = S.getState();
   // Never hear ourselves: the detector rests while the reply is read aloud.
-  const listening = s.speaking !== 'it' && s.status?.ready === true && (listensByPause() || s.holding);
+  const listening = s.status?.ready === true && (s.holding || (
+    s.speaking !== 'it' && queuedSpeech === 0 && deps.now() >= listenAfter && listensByPause()
+  ));
   // A turn the detector began ends here, unsent, once nothing listens by pauses (Space bar chosen mid-sentence, or a
   // reply read aloud): its samples are dropped, not left to grow into the next turn.
   if (!listening) { set({ bars }); dropPauseTurn(); return; }
@@ -1068,7 +1097,7 @@ function describeNow(): string | null {
 
 function enterFull(): void {
   if (S.getState().phase !== 'ask') return;
-  deps.speaker.cancel();
+  cancelPlayback();
   set({ phase: 'full', heard: null, lines: [], openAsk: null });
   watchGates();
   // A job pinned last time is shown again while it is still running.
@@ -1127,7 +1156,7 @@ export function holdToTalk(down: boolean): void {
   if (s.phase !== 'full' || s.mode !== 'space' || mic === null) return;
   if (down) {
     if (s.holding) return;
-    deps.speaker.cancel();
+    cancelPlayback();
     set({ holding: true, speaking: 'you' });
     // A held turn holds only what is said from the press: anything kept before it is dropped first.
     dropPauseTurn();
@@ -1159,7 +1188,8 @@ export function closeVoice(): void {
   gateUnsub = null;
   summaryUnsub?.();
   summaryUnsub = null;
-  deps.speaker.cancel();
+  cancelPlayback();
+  listenAfter = 0;
   deps.endChat();
   set({ ...INITIAL_VOICE, readAloud: S.getState().readAloud });
 }
