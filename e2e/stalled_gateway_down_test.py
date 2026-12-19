@@ -74,8 +74,10 @@ with sync_playwright() as p:
             page.add_init_script(
                 "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
                 f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
-            if theme == "light":
-                page.add_init_script("document.documentElement.setAttribute('data-theme', 'light')")
+            def theme_now() -> None:
+                # The app owns the attribute on load: set it after the page settled (desk_agents_test does the same).
+                page.evaluate("(t) => t === 'light' ? document.documentElement.setAttribute('data-theme', 'light') : document.documentElement.removeAttribute('data-theme')", theme)
+                page.wait_for_timeout(250)
             tag = f"{w}-{theme}"
 
             set_fixture(origin, wave1=True, wave1_stall=False, gate_now=[], gate_simple=[], status_over={}, system_over=body(True))
@@ -86,6 +88,7 @@ with sync_playwright() as p:
             except Exception:  # noqa: BLE001 — the check below reports what it read
                 pass
             page.wait_for_timeout(400)
+            theme_now()
             badge = page.get_by_test_id("session-status").first.inner_text().strip()
             card = page.get_by_test_id("silent-step-headline")
             headline = card.first.inner_text().strip() if card.count() else None
@@ -102,6 +105,9 @@ with sync_playwright() as p:
             rows = page.evaluate("""() => [...document.querySelectorAll('[data-testid="desk-progress-row"]')]
               .map((s) => s.textContent.trim().replace(/\\s+/g, ' ').slice(0, 160))""")
             r1 = next((r for r in rows if "upload size limits" in r), None)
+            theme_now()
+            page.locator('[data-testid="desk-progress-row"]', has_text="upload size limits").first.scroll_into_view_if_needed()
+            page.wait_for_timeout(250)
             page.screenshot(path=str(SHOTS / f"stalled-gateway-home-{tag}.png"))
             check(f"home-{tag}", r1 is not None and "Stalled" in r1 and "Working" not in r1, r1=r1, rows=rows)
 
