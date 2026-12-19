@@ -1319,14 +1319,14 @@
    "key": "delivery",
    "label": "Delivery (GitHub sign-in)",
    "state": "ok",
-   "reason": "Pull requests open with gh's signed-in account (mikeparcewski); commits carry your git author.",
+   "reason": "Pull requests open with gh's signed-in account (example-user); commits carry your git author.",
    "remedy": null,
    "checkedAt": "2026-12-19T13:58:30.089Z",
    "durationMs": 7,
    "details": {
     "ready": true,
     "deliverDefault": "pr",
-    "pushAs": "mikeparcewski",
+    "pushAs": "example-user",
     "github": {
      "status": "configured",
      "source": "gh_login"
