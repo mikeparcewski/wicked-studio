@@ -1,7 +1,8 @@
 // Voice mode's pure parts (DES-VOICE): what words mean, the WAV studio sends, the pause detector, and the
 // dashboard's widget plugins (slot parser, field paths, layout moves, the metric-widget builder).
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { BrowserSpeaker } from '../src/voice/io.js';
 import { isLeave, matchJob, parseConfirm, parseEntry, parseGateAnswer, parseMode, parseSteer } from '../src/voice/intent.js';
 import { chunksToWav, encodeWav, resample, rms } from '../src/voice/wav.js';
 import { Vad } from '../src/voice/vad.js';
@@ -9,6 +10,57 @@ import {
   BUILTIN_WIDGETS, DEFAULT_LAYOUT, loadWord, addWidgets, dashboardWidgets, makeMetricWidget, metricFields, moveWidget, readMetric,
   removeWidget, sides, userWidgetId, voicePanelOf,
 } from '../src/voice/widgets.js';
+
+describe('voice read-aloud', () => {
+  it('waits for an idle queue when the browser drops the speech end event', async () => {
+    vi.useFakeTimers();
+    const synthesizer = { speaking: true, pending: false, speak: vi.fn(), cancel: vi.fn() };
+    vi.stubGlobal('speechSynthesis', synthesizer);
+    vi.stubGlobal('SpeechSynthesisUtterance', class { onend = null; onerror = null; });
+    try {
+      const speaker = new BrowserSpeaker();
+      const finished = vi.fn();
+      void speaker.say('a prompt').then(finished);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(finished).not.toHaveBeenCalled();
+      synthesizer.speaking = false;
+      await vi.advanceTimersByTimeAsync(250);
+      expect(finished).toHaveBeenCalledOnce();
+
+      synthesizer.speaking = true;
+      const cancelled = vi.fn();
+      void speaker.say('a second prompt').then(cancelled);
+      speaker.cancel();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(cancelled).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels stuck browser playback before letting streaming listen again', async () => {
+    vi.useFakeTimers();
+    const synth = { speaking: true, pending: true, speak: vi.fn(), cancel: vi.fn() };
+    vi.stubGlobal('speechSynthesis', synth);
+    vi.stubGlobal('SpeechSynthesisUtterance', class { onstart = null; onend = null; onerror = null; });
+    try {
+      const speaker = new BrowserSpeaker();
+      const finished = vi.fn();
+      void speaker.say('a prompt').then(finished);
+      await vi.advanceTimersByTimeAsync(44_000);
+      expect(finished).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(synth.cancel).toHaveBeenCalledOnce();
+      expect(finished).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('voice: what the words mean', () => {
   it('the modal hears yes, no, and a question about voice (answered, privacy first)', () => {
