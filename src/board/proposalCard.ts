@@ -121,7 +121,7 @@ export function planSentence(steps: readonly string[]): string {
 
 /** The run's ONE status sentence: what is happening now, in words, with the step count. While an
  *  answer is queued (the 10 s undo window) or being sent, it says so — never that work started. */
-export function statusSentence(view: SessionView, chain: ChainModel, gate: OpenGate | undefined, action?: GateActionState, silentMinutes: number | null = null, options: { count?: boolean; retry?: StepRetry | null } = {}): string {
+export function statusSentence(view: SessionView, chain: ChainModel, gate: OpenGate | undefined, action?: GateActionState, silentMinutes: number | null = null, options: { count?: boolean; retry?: StepRetry | null; gatewayBlocked?: boolean } = {}): string {
   const s = view.session.status;
   const count = options.count !== false && chain.total > 0 && !chain.proposed ? ` · ${chain.done} of ${chain.total} done` : '';
   if (action !== undefined && (s === 'awaiting_human' || gate !== undefined)) {
@@ -165,6 +165,8 @@ export function statusSentence(view: SessionView, chain: ChainModel, gate: OpenG
     return `${retryLine(options.retry, tried !== undefined ? stepWords(tried.label) : null, silentMinutes)}${count}`;
   }
   // (J4 0.16.6) A step silent past crew's quiet mark is not "running" in words: it says how long it has said nothing.
+  // wicked-crew#2293: crew holds the step on a down model gateway: say that, not a silence of 0 min.
+  if (silentMinutes !== null && options.gatewayBlocked === true) return `${running !== undefined ? stepWords(running.label) : 'The step'} is stalled: the model gateway is down${count}`;
   if (silentMinutes !== null) return `${running !== undefined ? stepWords(running.label) : 'The step'} has had no output for ${silentMinutes} min${count}`;
   return `${running !== undefined ? `${stepWords(running.label)} is running` : 'Being worked on'}${count}`;
 }
