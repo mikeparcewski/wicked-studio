@@ -71,6 +71,8 @@ export interface WireSystemSnapshot {
     createdAt: string | null;
     /** (wicked-crew#2007, api-types next) The seat prints only its reconnect line; absent otherwise and from older crews. */
     reconnecting?: true;
+    /** (wicked-crew#2293, api-types next) The run's seat step is held by a model gateway that reads down; crew says `stalled` at once. Absent otherwise and from older crews. */
+    blockedBy?: 'gateway';
   }[];
   infra: {
     key: string; label: string; state: WireSystemState; reason: string; remedy: string | null; checkedAt: string;
@@ -200,6 +202,8 @@ export interface SystemRun {
   atGate: boolean;
   /** wicked-crew#2007: crew says the seat prints only its reconnect line (it cannot reach its model). */
   reconnecting?: boolean;
+  /** wicked-crew#2293: the model gateway is down and holds this run's seat step. */
+  gatewayBlocked?: boolean;
 }
 
 export interface SystemInfra {
@@ -479,6 +483,7 @@ export function normalizeSnapshot(input: unknown): SystemSnapshot {
         gateOrd: gate === null ? null : num(gate['ord']),
         atGate: gate !== null || liveness === 'waiting_on_you',
         reconnecting: r['reconnecting'] === true,
+        gatewayBlocked: r['blockedBy'] === 'gateway',
       };
     }).filter((r) => r.runId !== ''),
     infra: list(b['infra']).map((x) => {

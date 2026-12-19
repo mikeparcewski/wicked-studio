@@ -884,6 +884,10 @@ state = {"orphan": True, "q3_gate_age_ms": 30 * SEC,
          #   flip a run mid-page (pair with an extra_frames lifecycle frame so the app
          #   reconciles) or seed one failed run into the healthy corpus.
          "wave1_stall": False, "status_over": {},
+         # system_over — a `GET /api/v1/system` body (None: the fixture does not serve /system, as before). With it set the
+         #   health capabilities say `system` and `attentionRanked`, so the app reads crew's liveness verdicts (wicked-crew#2293:
+         #   a run held by a down gateway). Default None: no standing rig's wires change.
+         "system_over": None,
          # session_over — {run id: {field: value}} merged into that run's session on both
          #   run wires, after status_over (S3: a `base_commit` for the technical-details
          #   journey). Default {}: no corpus changes.
@@ -6463,6 +6467,9 @@ class W2Handler(SimpleHTTPRequestHandler):
                     caps["launchPrimary"] = True  # the Lead agent (crew#1077, api-types 0.128.0)
                 if state["plan_gate_note"]:
                     caps["planGateNote"] = True  # studio#992 (crew#1139, api-types 0.188.0)
+                if state["system_over"] is not None:
+                    caps["system"] = True
+                    caps["attentionRanked"] = True
                 if state["power_mode"]:
                     caps["powerMode"] = True  # program DES-POWER-MODE (api-types 0.149.0)
                     # GET /system answers as crew will once wicked-crew#1206 lands: a paused power run waits on you.
@@ -6472,6 +6479,12 @@ class W2Handler(SimpleHTTPRequestHandler):
                 caps["apps"] = apps_fixture.capabilities()  # DES-APPS-001 (api-types 0.172.0)
             self._json(200, {"status": "ok", "version": "w2-fixture", "ping": "pong", "capabilities": caps})
             return True
+        if path == "/api/v1/system":
+            with state_lock:
+                body = state["system_over"]
+            if body is not None:
+                self._json(200, body)
+                return True
         # Idea 15: the delivery freeze switch (crew#694).
         if path == "/api/v1/deliveries/freeze":
             with state_lock:
