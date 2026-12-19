@@ -334,7 +334,7 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate }: { view: Se
   // as the status sentence does (statusSentence's open-gate branch), never "Working" beside "Waiting on you".
   const gatedWord = gate !== undefined && shown.session.status === 'executing' ? 'Waiting on you' : null;
   const nowWord = declinedWord ?? installWord ?? gatedWord ?? (held ? chatStatusWord([shown]).word : retryWord ?? (silent !== null ? silentWords(silent) : floor !== null ? floorWords(floor) : scripted !== null ? scriptedWords(scripted) : chatStatusWord([view]).word));
-  const statusLine = statusSentence(shown, chain, gate, action, silent?.minutes ?? null, { retry });
+  const statusLine = statusSentence(shown, chain, gate, action, silent?.minutes ?? null, { retry, gatewayBlocked: silent?.gatewayBlocked === true });
   const shownStatus = declinedWord !== null ? statusLine.replace(/^Cancelled\b/, declinedWord)
     : installWord !== null ? statusLine.replace(/^Finished\b/, installWord) : statusLine;
   const core: Record<PanelSectionId, React.ReactElement> = {

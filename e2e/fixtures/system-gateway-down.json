@@ -1,0 +1,1496 @@
+{
+ "checkedAt": "2026-12-19T13:58:30.116Z",
+ "budgetMs": 8000,
+ "tookMs": 38,
+ "level": "red",
+ "attention": [
+  {
+   "id": "infra:gateway",
+   "severity": "red",
+   "source": "infra",
+   "kind": "prevents",
+   "title": "Model gateway: down",
+   "reason": "stopped: scaled to no replicas (a quarantine), so seats have no route to their models; it holds 1 job",
+   "remedy": "The engine starts it again before the next seat runs; a run that cannot says why on its gate.",
+   "target": {
+    "kind": "infra",
+    "key": "gateway"
+   },
+   "action": {
+    "kind": "recheck",
+    "label": "Re-check"
+   },
+   "blocks": 1,
+   "blockedRunIds": [
+    "run-live"
+   ],
+   "waitedSince": null,
+   "unitsLeft": 1
+  },
+  {
+   "id": "run:run-gate",
+   "source": "run",
+   "kind": "prevents",
+   "title": "Plan it",
+   "reason": "Waiting for you to approve its plan",
+   "remedy": "Answer the gate.",
+   "target": {
+    "kind": "run",
+    "runId": "run-gate",
+    "gateOrd": 1,
+    "interactionId": "ir_gate1"
+   },
+   "action": {
+    "kind": "open_gate",
+    "label": "Open the gate"
+   },
+   "severity": "yellow",
+   "blocks": 1,
+   "blockedRunIds": [
+    "run-gate"
+   ],
+   "waitedSince": "2026-12-19T13:53:29.292Z",
+   "unitsLeft": 1,
+   "snooze": {
+    "key": "attention:run:run-gate@ir_gate1@2026-12-19T13:53:29.292Z",
+    "rank": 101
+   }
+  },
+  {
+   "id": "infra:broker",
+   "severity": "yellow",
+   "source": "infra",
+   "kind": "slows",
+   "title": "Credential broker: not answering",
+   "reason": "no CLI's broker status could be read (claude: Command failed: ~/tmp seat-login status claude; codex: Command failed: ~/tmp seat-login status codex; pi: Command failed: ~/tmp seat-login status pi; copilot: Command failed: ~/tmp seat-login status copilot; opencode: Command failed: ~/tmp seat-login status opencode); it slows the next step of 1 job",
+   "remedy": "Re-check; if it persists, the engine binary (WICKED_CORE_EXE) may be missing.",
+   "target": {
+    "kind": "infra",
+    "key": "broker"
+   },
+   "action": {
+    "kind": "recheck",
+    "label": "Re-check"
+   },
+   "blocks": 1,
+   "blockedRunIds": [
+    "run-live"
+   ],
+   "waitedSince": null,
+   "unitsLeft": 1
+  }
+ ],
+ "snoozed": [],
+ "unresolved": [],
+ "unresolvedSpend": {
+  "costUsd": null,
+  "tokens": null,
+  "costKnown": 0
+ },
+ "toReview": null,
+ "clis": [
+  {
+   "cli": "claude",
+   "label": "Claude Code",
+   "state": "unknown",
+   "stateReason": "login unverified \u2014 the seat's own auth check could not tell (Command failed: ~/tmp seat-login status claude)",
+   "canSignIn": true,
+   "councilEligible": true,
+   "workEligible": true,
+   "version": null,
+   "versionPin": null,
+   "governanceClass": "acp_input_governance",
+   "governanceMode": {
+    "unscoped": {
+     "mode": "admitted",
+     "class": "acp_input_governance",
+     "source": "acp_input_governance",
+     "reason": "its gate hook judges every tool call (a blocking HTTP hook through the model gateway), inside a hardened seat container that mounts only the run's worktree",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [],
+      "network": "open"
+     }
+    },
+    "scoped": {
+     "mode": "admitted",
+     "class": "acp_input_governance",
+     "source": "acp_input_governance",
+     "reason": "its gate hook judges every tool call (a blocking HTTP hook through the model gateway), inside a hardened seat container that mounts only the run's worktree",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [
+       "<repositories in scope>"
+      ],
+      "network": "open"
+     }
+    },
+    "scoped_bound": {
+     "mode": "admitted",
+     "class": "acp_input_governance",
+     "source": "acp_input_governance",
+     "reason": "its gate hook judges every tool call (a blocking HTTP hook through the model gateway), inside a hardened seat container that mounts only the run's worktree",
+     "fence": {
+      "write_roots": [
+       "<run worktree>"
+      ],
+      "read_roots": [
+       "<run worktree>"
+      ],
+      "network": "open"
+     }
+    }
+   },
+   "transport": "wrapped",
+   "sandbox": "container",
+   "lastError": null,
+   "stats": {
+    "days": 7,
+    "since": 1797083910029,
+    "asOf": 1797688710029,
+    "units": 0,
+    "gated": 0,
+    "firstPass": 0,
+    "passPct": null,
+    "medianUnitMs": null,
+    "rateLimited": 0,
+    "benches": 0,
+    "fallbacks": 0,
+    "perDay": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "runsRead": 2,
+    "truncated": false,
+    "gapped": 0
+   },
+   "details": {
+    "acp": {
+     "sessionsStarted": 1,
+     "fallbacks": 1,
+     "fallbackKinds": {
+      "session_died": 1
+     },
+     "lastStartedTs": 100,
+     "lastFallbackTs": 150
+    },
+    "seatGovernance": {
+     "cli": "claude",
+     "enabled_for_council": true,
+     "transport": "wrapped",
+     "os_sandbox": false,
+     "class": "acp_input_governance",
+     "input_governance": "enforced",
+     "governance_mode": {
+      "unscoped": {
+       "mode": "admitted",
+       "class": "acp_input_governance",
+       "source": "acp_input_governance",
+       "reason": "its gate hook judges every tool call (a blocking HTTP hook through the model gateway), inside a hardened seat container that mounts only the run's worktree",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [],
+        "network": "open"
+       }
+      },
+      "scoped": {
+       "mode": "admitted",
+       "class": "acp_input_governance",
+       "source": "acp_input_governance",
+       "reason": "its gate hook judges every tool call (a blocking HTTP hook through the model gateway), inside a hardened seat container that mounts only the run's worktree",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [
+         "<repositories in scope>"
+        ],
+        "network": "open"
+       }
+      },
+      "scoped_bound": {
+       "mode": "admitted",
+       "class": "acp_input_governance",
+       "source": "acp_input_governance",
+       "reason": "its gate hook judges every tool call (a blocking HTTP hook through the model gateway), inside a hardened seat container that mounts only the run's worktree",
+       "fence": {
+        "write_roots": [
+         "<run worktree>"
+        ],
+        "read_roots": [
+         "<run worktree>"
+        ],
+        "network": "open"
+       }
+      }
+     }
+    },
+    "health": {
+     "status": "active",
+     "since": "2026-12-19T13:58:29.312Z"
+    }
+   }
+  },
+  {
+   "cli": "agy",
+   "label": "Antigravity",
+   "state": "unknown",
+   "stateReason": "login unverified \u2014 nothing asked agy whether its login works (no auth-status check), so its sign-in is read from its credential file; its first refused turn signs it out",
+   "canSignIn": true,
+   "councilEligible": false,
+   "workEligible": true,
+   "version": null,
+   "versionPin": null,
+   "governanceClass": "os_sandbox",
+   "governanceMode": {
+    "unscoped": {
+     "mode": "os_sandbox",
+     "class": "os_sandbox",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [],
+      "network": "open"
+     }
+    },
+    "scoped": {
+     "mode": "os_sandbox",
+     "class": "os_sandbox",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [
+       "<repositories in scope>"
+      ],
+      "network": "open"
+     }
+    },
+    "scoped_bound": {
+     "mode": "os_sandbox",
+     "class": "os_sandbox",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [
+       "<run worktree>"
+      ],
+      "read_roots": [
+       "<run worktree>"
+      ],
+      "network": "open"
+     }
+    }
+   },
+   "transport": "wrapped",
+   "sandbox": "container",
+   "lastError": null,
+   "stats": {
+    "days": 7,
+    "since": 1797083910029,
+    "asOf": 1797688710029,
+    "units": 0,
+    "gated": 0,
+    "firstPass": 0,
+    "passPct": null,
+    "medianUnitMs": null,
+    "rateLimited": 0,
+    "benches": 0,
+    "fallbacks": 0,
+    "perDay": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "runsRead": 2,
+    "truncated": false,
+    "gapped": 0
+   },
+   "details": {
+    "acp": null,
+    "seatGovernance": {
+     "cli": "agy",
+     "enabled_for_council": false,
+     "transport": "wrapped",
+     "os_sandbox": false,
+     "class": "os_sandbox",
+     "input_governance": "unenforced",
+     "governance_mode": {
+      "unscoped": {
+       "mode": "os_sandbox",
+       "class": "os_sandbox",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [],
+        "network": "open"
+       }
+      },
+      "scoped": {
+       "mode": "os_sandbox",
+       "class": "os_sandbox",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [
+         "<repositories in scope>"
+        ],
+        "network": "open"
+       }
+      },
+      "scoped_bound": {
+       "mode": "os_sandbox",
+       "class": "os_sandbox",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [
+         "<run worktree>"
+        ],
+        "read_roots": [
+         "<run worktree>"
+        ],
+        "network": "open"
+       }
+      }
+     }
+    },
+    "health": {
+     "status": "active",
+     "since": "2026-12-19T13:58:29.312Z"
+    }
+   }
+  },
+  {
+   "cli": "codex",
+   "label": "Codex",
+   "state": "unknown",
+   "stateReason": "login unverified \u2014 the seat's own auth check could not tell (Command failed: ~/tmp seat-login status codex)",
+   "canSignIn": true,
+   "councilEligible": true,
+   "workEligible": true,
+   "version": null,
+   "versionPin": null,
+   "governanceClass": "os_sandbox",
+   "governanceMode": {
+    "unscoped": {
+     "mode": "os_sandbox",
+     "class": "os_sandbox",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [],
+      "network": "open"
+     }
+    },
+    "scoped": {
+     "mode": "os_sandbox",
+     "class": "os_sandbox",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [
+       "<repositories in scope>"
+      ],
+      "network": "open"
+     }
+    },
+    "scoped_bound": {
+     "mode": "os_sandbox",
+     "class": "os_sandbox",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [
+       "<run worktree>"
+      ],
+      "read_roots": [
+       "<run worktree>"
+      ],
+      "network": "open"
+     }
+    }
+   },
+   "transport": "wrapped",
+   "sandbox": "container",
+   "lastError": null,
+   "stats": {
+    "days": 7,
+    "since": 1797083910029,
+    "asOf": 1797688710029,
+    "units": 0,
+    "gated": 0,
+    "firstPass": 0,
+    "passPct": null,
+    "medianUnitMs": null,
+    "rateLimited": 0,
+    "benches": 0,
+    "fallbacks": 0,
+    "perDay": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "runsRead": 2,
+    "truncated": false,
+    "gapped": 0
+   },
+   "details": {
+    "acp": null,
+    "seatGovernance": {
+     "cli": "codex",
+     "enabled_for_council": true,
+     "transport": "wrapped",
+     "os_sandbox": false,
+     "class": "os_sandbox",
+     "input_governance": "unenforced",
+     "governance_mode": {
+      "unscoped": {
+       "mode": "os_sandbox",
+       "class": "os_sandbox",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [],
+        "network": "open"
+       }
+      },
+      "scoped": {
+       "mode": "os_sandbox",
+       "class": "os_sandbox",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [
+         "<repositories in scope>"
+        ],
+        "network": "open"
+       }
+      },
+      "scoped_bound": {
+       "mode": "os_sandbox",
+       "class": "os_sandbox",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [
+         "<run worktree>"
+        ],
+        "read_roots": [
+         "<run worktree>"
+        ],
+        "network": "open"
+       }
+      }
+     }
+    },
+    "health": {
+     "status": "active",
+     "since": "2026-12-19T13:58:29.312Z"
+    }
+   }
+  },
+  {
+   "cli": "pi",
+   "label": "Pi CLI",
+   "state": "unknown",
+   "stateReason": "login unverified \u2014 the seat's own auth check could not tell (Command failed: ~/tmp seat-login status pi)",
+   "canSignIn": true,
+   "councilEligible": true,
+   "workEligible": true,
+   "version": null,
+   "versionPin": null,
+   "governanceClass": "acp_input_governance",
+   "governanceMode": {
+    "unscoped": {
+     "mode": "os_sandbox",
+     "class": "acp_input_governance",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [],
+      "network": "open"
+     }
+    },
+    "scoped": {
+     "mode": "os_sandbox",
+     "class": "acp_input_governance",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [
+       "<repositories in scope>"
+      ],
+      "network": "open"
+     }
+    },
+    "scoped_bound": {
+     "mode": "os_sandbox",
+     "class": "acp_input_governance",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [
+       "<run worktree>"
+      ],
+      "read_roots": [
+       "<run worktree>"
+      ],
+      "network": "open"
+     }
+    }
+   },
+   "transport": "wrapped",
+   "sandbox": "container",
+   "lastError": null,
+   "stats": {
+    "days": 7,
+    "since": 1797083910029,
+    "asOf": 1797688710029,
+    "units": 0,
+    "gated": 0,
+    "firstPass": 0,
+    "passPct": null,
+    "medianUnitMs": null,
+    "rateLimited": 0,
+    "benches": 0,
+    "fallbacks": 0,
+    "perDay": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "runsRead": 2,
+    "truncated": false,
+    "gapped": 0
+   },
+   "details": {
+    "acp": null,
+    "seatGovernance": {
+     "cli": "pi",
+     "enabled_for_council": true,
+     "transport": "wrapped",
+     "os_sandbox": false,
+     "class": "acp_input_governance",
+     "input_governance": "unenforced",
+     "governance_mode": {
+      "unscoped": {
+       "mode": "os_sandbox",
+       "class": "acp_input_governance",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [],
+        "network": "open"
+       }
+      },
+      "scoped": {
+       "mode": "os_sandbox",
+       "class": "acp_input_governance",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [
+         "<repositories in scope>"
+        ],
+        "network": "open"
+       }
+      },
+      "scoped_bound": {
+       "mode": "os_sandbox",
+       "class": "acp_input_governance",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [
+         "<run worktree>"
+        ],
+        "read_roots": [
+         "<run worktree>"
+        ],
+        "network": "open"
+       }
+      }
+     }
+    },
+    "health": {
+     "status": "active",
+     "since": "2026-12-19T13:58:29.312Z"
+    }
+   }
+  },
+  {
+   "cli": "copilot",
+   "label": "GitHub Copilot CLI",
+   "state": "unknown",
+   "stateReason": "login unverified \u2014 the seat's own auth check could not tell (Command failed: ~/tmp seat-login status copilot)",
+   "canSignIn": true,
+   "councilEligible": true,
+   "workEligible": true,
+   "version": null,
+   "versionPin": null,
+   "governanceClass": "os_sandbox",
+   "governanceMode": {
+    "unscoped": {
+     "mode": "os_sandbox",
+     "class": "os_sandbox",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [],
+      "network": "open"
+     }
+    },
+    "scoped": {
+     "mode": "os_sandbox",
+     "class": "os_sandbox",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [
+       "<repositories in scope>"
+      ],
+      "network": "open"
+     }
+    },
+    "scoped_bound": {
+     "mode": "os_sandbox",
+     "class": "os_sandbox",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [
+       "<run worktree>"
+      ],
+      "read_roots": [
+       "<run worktree>"
+      ],
+      "network": "open"
+     }
+    }
+   },
+   "transport": "wrapped",
+   "sandbox": "container",
+   "lastError": null,
+   "stats": {
+    "days": 7,
+    "since": 1797083910029,
+    "asOf": 1797688710029,
+    "units": 0,
+    "gated": 0,
+    "firstPass": 0,
+    "passPct": null,
+    "medianUnitMs": null,
+    "rateLimited": 0,
+    "benches": 0,
+    "fallbacks": 0,
+    "perDay": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "runsRead": 2,
+    "truncated": false,
+    "gapped": 0
+   },
+   "details": {
+    "acp": null,
+    "seatGovernance": {
+     "cli": "copilot",
+     "enabled_for_council": true,
+     "transport": "wrapped",
+     "os_sandbox": false,
+     "class": "os_sandbox",
+     "input_governance": "unenforced",
+     "governance_mode": {
+      "unscoped": {
+       "mode": "os_sandbox",
+       "class": "os_sandbox",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [],
+        "network": "open"
+       }
+      },
+      "scoped": {
+       "mode": "os_sandbox",
+       "class": "os_sandbox",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [
+         "<repositories in scope>"
+        ],
+        "network": "open"
+       }
+      },
+      "scoped_bound": {
+       "mode": "os_sandbox",
+       "class": "os_sandbox",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [
+         "<run worktree>"
+        ],
+        "read_roots": [
+         "<run worktree>"
+        ],
+        "network": "open"
+       }
+      }
+     }
+    },
+    "health": {
+     "status": "active",
+     "since": "2026-12-19T13:58:29.312Z"
+    }
+   }
+  },
+  {
+   "cli": "opencode",
+   "label": "opencode",
+   "state": "unknown",
+   "stateReason": "login unverified \u2014 the seat's own auth check could not tell (Command failed: ~/tmp seat-login status opencode)",
+   "canSignIn": true,
+   "councilEligible": true,
+   "workEligible": true,
+   "version": null,
+   "versionPin": null,
+   "governanceClass": "acp_input_governance",
+   "governanceMode": {
+    "unscoped": {
+     "mode": "os_sandbox",
+     "class": "acp_input_governance",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [],
+      "network": "open"
+     }
+    },
+    "scoped": {
+     "mode": "os_sandbox",
+     "class": "acp_input_governance",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [],
+      "read_roots": [
+       "<repositories in scope>"
+      ],
+      "network": "open"
+     }
+    },
+    "scoped_bound": {
+     "mode": "os_sandbox",
+     "class": "acp_input_governance",
+     "source": "repo_boundary",
+     "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+     "fence": {
+      "write_roots": [
+       "<run worktree>"
+      ],
+      "read_roots": [
+       "<run worktree>"
+      ],
+      "network": "open"
+     }
+    }
+   },
+   "transport": "wrapped",
+   "sandbox": "container",
+   "lastError": null,
+   "stats": {
+    "days": 7,
+    "since": 1797083910029,
+    "asOf": 1797688710029,
+    "units": 0,
+    "gated": 0,
+    "firstPass": 0,
+    "passPct": null,
+    "medianUnitMs": null,
+    "rateLimited": 0,
+    "benches": 0,
+    "fallbacks": 0,
+    "perDay": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "runsRead": 2,
+    "truncated": false,
+    "gapped": 0
+   },
+   "details": {
+    "acp": null,
+    "seatGovernance": {
+     "cli": "opencode",
+     "enabled_for_council": true,
+     "transport": "wrapped",
+     "os_sandbox": false,
+     "class": "acp_input_governance",
+     "input_governance": "unenforced",
+     "governance_mode": {
+      "unscoped": {
+       "mode": "os_sandbox",
+       "class": "acp_input_governance",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [],
+        "network": "open"
+       }
+      },
+      "scoped": {
+       "mode": "os_sandbox",
+       "class": "acp_input_governance",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [],
+        "read_roots": [
+         "<repositories in scope>"
+        ],
+        "network": "open"
+       }
+      },
+      "scoped_bound": {
+       "mode": "os_sandbox",
+       "class": "acp_input_governance",
+       "source": "repo_boundary",
+       "reason": "the container floor holds it: a hardened seat container that mounts only the run's worktree, with the model gateway as its only egress \u2014 not a per-call gate",
+       "fence": {
+        "write_roots": [
+         "<run worktree>"
+        ],
+        "read_roots": [
+         "<run worktree>"
+        ],
+        "network": "open"
+       }
+      }
+     }
+    },
+    "health": {
+     "status": "active",
+     "since": "2026-12-19T13:58:29.312Z"
+    }
+   }
+  }
+ ],
+ "runs": [
+  {
+   "runId": "run-gate",
+   "title": "Plan it",
+   "status": "awaiting_human",
+   "liveness": "waiting_on_you",
+   "reason": "waiting on you: plan approval (unit 1)",
+   "phase": "plan",
+   "unitOrd": 1,
+   "seat": "claude",
+   "lastEventAt": null,
+   "evidence": null,
+   "quietForMs": null,
+   "quietAfterMs": 300000,
+   "stallAfterMs": 900000,
+   "gate": {
+    "interactionId": "ir_gate1",
+    "ord": 1,
+    "kind": "plan_approval",
+    "prompt": "Approve the plan?",
+    "receivedAt": "2026-12-19T13:53:29.292Z"
+   },
+   "createdAt": "2026-12-19T13:48:29.000Z"
+  },
+  {
+   "runId": "run-live",
+   "title": "Fix the thing",
+   "status": "executing",
+   "liveness": "stalled",
+   "reason": "stalled: the model gateway is down, so its helper cannot reach its model (stopped: scaled to no replicas (a quarantine), so seats have no route to their models)",
+   "phase": "fix",
+   "unitOrd": 0,
+   "seat": "claude",
+   "lastEventAt": "2026-12-19T13:58:29.296Z",
+   "evidence": "event_log",
+   "quietForMs": 800,
+   "quietAfterMs": 300000,
+   "stallAfterMs": 900000,
+   "createdAt": "2026-12-19T12:58:29.000Z",
+   "blockedBy": "gateway"
+  }
+ ],
+ "infra": [
+  {
+   "key": "daemon",
+   "label": "Daemon",
+   "state": "ok",
+   "reason": "serving crew 0.28.4; engine ping ok",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.098Z",
+   "durationMs": 11,
+   "details": {
+    "version": "0.28.4",
+    "ping": "ok",
+    "warnings": [],
+    "components": {
+     "crew": "0.28.4",
+     "studioBundle": null,
+     "coreTs": "0.19.1",
+     "engineBinaries": {
+      "wicked-core": null,
+      "wicked-estate": null
+     }
+    },
+    "daemon": {
+     "uptimeMs": 1835,
+     "startedAt": 1797688708257,
+     "port": 7701
+    },
+    "recentErrors": []
+   }
+  },
+  {
+   "key": "gateway",
+   "label": "Model gateway",
+   "state": "down",
+   "reason": "stopped: scaled to no replicas (a quarantine), so seats have no route to their models",
+   "remedy": "The engine starts it again before the next seat runs; a run that cannot says why on its gate.",
+   "checkedAt": "2026-12-19T13:58:30.089Z",
+   "durationMs": 10,
+   "details": {
+    "configured": true,
+    "reachable": true,
+    "kind": null,
+    "context": "rancher-desktop",
+    "controllerReady": true,
+    "controllerVersion": "v0.1.0",
+    "gateway": "stopped",
+    "runNamespaces": 0,
+    "pendingPods": 0,
+    "daemonNamespace": null
+   }
+  },
+  {
+   "key": "broker",
+   "label": "Credential broker",
+   "state": "unknown",
+   "reason": "no CLI's broker status could be read (claude: Command failed: ~/tmp seat-login status claude; codex: Command failed: ~/tmp seat-login status codex; pi: Command failed: ~/tmp seat-login status pi; copilot: Command failed: ~/tmp seat-login status copilot; opencode: Command failed: ~/tmp seat-login status opencode)",
+   "remedy": "Re-check; if it persists, the engine binary (WICKED_CORE_EXE) may be missing.",
+   "checkedAt": "2026-12-19T13:58:30.093Z",
+   "durationMs": 14,
+   "timeoutMs": 4000,
+   "details": {
+    "byCli": {
+     "claude": {
+      "signed_in": null,
+      "state": "unknown",
+      "reason": "Command failed: ~/tmp seat-login status claude",
+      "probedAt": "2026-12-19T13:58:30.090Z"
+     },
+     "codex": {
+      "signed_in": null,
+      "state": "unknown",
+      "reason": "Command failed: ~/tmp seat-login status codex",
+      "probedAt": "2026-12-19T13:58:30.090Z"
+     },
+     "pi": {
+      "signed_in": null,
+      "state": "unknown",
+      "reason": "Command failed: ~/tmp seat-login status pi",
+      "probedAt": "2026-12-19T13:58:30.092Z"
+     },
+     "copilot": {
+      "signed_in": null,
+      "state": "unknown",
+      "reason": "Command failed: ~/tmp seat-login status copilot",
+      "probedAt": "2026-12-19T13:58:30.092Z"
+     },
+     "opencode": {
+      "signed_in": null,
+      "state": "unknown",
+      "reason": "Command failed: ~/tmp seat-login status opencode",
+      "probedAt": "2026-12-19T13:58:30.093Z"
+     }
+    }
+   }
+  },
+  {
+   "key": "interactive",
+   "label": "Interactive bridge",
+   "state": "off",
+   "reason": "not running: crew starts the bridge when a document opens",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.089Z",
+   "durationMs": 9,
+   "details": {
+    "roots": 1
+   }
+  },
+  {
+   "key": "estate",
+   "label": "Estate (memory)",
+   "state": "degraded",
+   "reason": "the memory store has not been created yet: nothing has been remembered on this daemon",
+   "remedy": "Nothing to fix; it is created on the first memory write.",
+   "checkedAt": "2026-12-19T13:58:30.089Z",
+   "durationMs": 9,
+   "details": {
+    "memoryStore": {
+     "path": "~/tmp",
+     "source": "explicit",
+     "notice": null
+    },
+    "call": "memory.coverage (--readonly)"
+   }
+  },
+  {
+   "key": "bus",
+   "label": "Event bus",
+   "state": "off",
+   "reason": "no bus was handed to the engine on this daemon",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.080Z",
+   "durationMs": 0,
+   "details": {
+    "dbPath": null,
+    "watch": "down",
+    "tailLagMs": 0
+   }
+  },
+  {
+   "key": "vault",
+   "label": "Vault",
+   "state": "unknown",
+   "reason": "this route set has no engine adapter to report the vault",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.080Z",
+   "durationMs": 0,
+   "details": {
+    "vault": null
+   }
+  },
+  {
+   "key": "skills",
+   "label": "Skills snapshot",
+   "state": "degraded",
+   "reason": "no wicked-garden plugin source: looked for WICKED_CREW_SKILLS_SOURCE; Claude marketplace cache (~/.claude/plugins/cache/wicked-garden/wicked-garden/<version>, or $CLAUDE_CONFIG_DIR); Claude installer copy (~/.claude/plugins/wicked-garden, or $CLAUDE_CONFIG_DIR); npm-global wicked-garden (launcher on PATH to ~/.../lib/node_modules/wicked-garden or ~/.../node_modules/wicked-garden, then beside the crew package); Codex plugin cache (~/.codex/plugins/cache/<marketplace>/wicked-garden/<version>, or $CODEX_HOME); none holds a .claude-plugin/plugin.json with a usable version \u2014 install wicked-garden >= 12.68.0 first: npx wicked-installer install wicked-garden (or npm i -g wicked-garden)",
+   "remedy": "Install wicked-garden (npx wicked-installer).",
+   "checkedAt": "2026-12-19T13:58:30.098Z",
+   "durationMs": 0,
+   "details": {
+    "skills": {
+     "state": "fallback",
+     "root": "~/tmp",
+     "current": null,
+     "engineInput": null,
+     "stateHome": "~/tmp",
+     "findings": [
+      {
+       "kind": "skills.fallback",
+       "severity": "warning",
+       "message": "no wicked-garden plugin source: looked for WICKED_CREW_SKILLS_SOURCE; Claude marketplace cache (~/.claude/plugins/cache/wicked-garden/wicked-garden/<version>, or $CLAUDE_CONFIG_DIR); Claude installer copy (~/.claude/plugins/wicked-garden, or $CLAUDE_CONFIG_DIR); npm-global wicked-garden (launcher on PATH to ~/.../lib/node_modules/wicked-garden or ~/.../node_modules/wicked-garden, then beside the crew package); Codex plugin cache (~/.codex/plugins/cache/<marketplace>/wicked-garden/<version>, or $CODEX_HOME); none holds a .claude-plugin/plugin.json with a usable version \u2014 install wicked-garden >= 12.68.0 first: npx wicked-installer install wicked-garden (or npm i -g wicked-garden)"
+      }
+     ],
+     "baseSkill": null,
+     "phaseSkillGaps": []
+    }
+   }
+  },
+  {
+   "key": "state_home",
+   "label": "State home",
+   "state": "ok",
+   "reason": "every entry is classified",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.098Z",
+   "durationMs": 0,
+   "details": {
+    "stateHome": {
+     "stateHome": "~/tmp",
+     "derivedFrom": "db",
+     "source": "engine",
+     "unregistered": [],
+     "refusesLaunches": false,
+     "findings": [],
+     "remedy": "move each entry out of the state home (or point the WICKED_* variable that created it at a directory OUTSIDE the state home) and restart the daemon; a store crew or the engine is meant to keep there must first be added to the state-home registry that wicked-core and wicked-crew ship, in a release of both",
+     "error": null,
+     "checkedAt": 1797688710092
+    }
+   }
+  },
+  {
+   "key": "stores",
+   "label": "Stores",
+   "state": "ok",
+   "reason": "2 store file(s), 0 MiB",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.098Z",
+   "durationMs": 20,
+   "details": {
+    "stores": [
+     {
+      "name": "core.db",
+      "path": "~/tmp",
+      "bytes": 22
+     },
+     {
+      "name": "core.db.events",
+      "path": "~/tmp",
+      "bytes": 287
+     }
+    ]
+   }
+  },
+  {
+   "key": "seat_floor",
+   "label": "Seat floor",
+   "state": "ok",
+   "reason": "container floor: governed seats run in hardened containers",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.098Z",
+   "durationMs": 20,
+   "details": {
+    "floor": "container",
+    "rosterFile": {
+     "path": "~/.config/wicked-council/clis.toml",
+     "present": false
+    },
+    "hostBoundary": "sandbox-exec",
+    "roleFindings": []
+   }
+  },
+  {
+   "key": "cluster",
+   "label": "Kubernetes cluster",
+   "state": "ok",
+   "reason": "ready (context rancher-desktop): 0 run namespaces",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.089Z",
+   "durationMs": 10,
+   "details": {
+    "configured": true,
+    "reachable": true,
+    "kind": null,
+    "context": "rancher-desktop",
+    "controllerReady": true,
+    "controllerVersion": "v0.1.0",
+    "gateway": "stopped",
+    "runNamespaces": 0,
+    "pendingPods": 0,
+    "daemonNamespace": null
+   }
+  },
+  {
+   "key": "seat_images",
+   "label": "Seat images",
+   "state": "ok",
+   "reason": "8 seat image(s) present and held; runtime VM disk 40% used (60 GiB free of 100 GiB)",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.095Z",
+   "durationMs": 13,
+   "timeoutMs": 4000,
+   "details": {
+    "images": {
+     "base": {
+      "image": "wicked-seat-base:rust",
+      "present": true,
+      "held": true
+     },
+     "baseRecipe": false,
+     "holdSupported": true,
+     "floor": {
+      "image": "wicked-floor:1",
+      "present": true,
+      "held": true
+     },
+     "seats": [
+      {
+       "cli": "claude",
+       "image": "wicked-seat-claude:1",
+       "present": true,
+       "held": true,
+       "operatorImage": false
+      },
+      {
+       "cli": "codex",
+       "image": "wicked-seat-codex:1",
+       "present": true,
+       "held": true,
+       "operatorImage": false
+      },
+      {
+       "cli": "pi",
+       "image": "wicked-seat-pi:1",
+       "present": true,
+       "held": true,
+       "operatorImage": false
+      },
+      {
+       "cli": "copilot",
+       "image": "wicked-seat-copilot:1",
+       "present": true,
+       "held": true,
+       "operatorImage": false
+      },
+      {
+       "cli": "agy",
+       "image": "wicked-seat-agy:1",
+       "present": true,
+       "held": true,
+       "operatorImage": false
+      },
+      {
+       "cli": "opencode",
+       "image": "wicked-seat-opencode:1",
+       "present": true,
+       "held": true,
+       "operatorImage": false
+      }
+     ]
+    },
+    "disk": {
+     "totalBytes": 107374182400,
+     "availBytes": 64424509440,
+     "usedPct": 40
+    },
+    "missing": [],
+    "idleMissing": [],
+    "unheld": [],
+    "imageGcHighPct": 85,
+    "rebuild": null
+   }
+  },
+  {
+   "key": "repos",
+   "label": "Repositories",
+   "state": "ok",
+   "reason": "no repository is registered",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.098Z",
+   "durationMs": 9,
+   "details": {
+    "registered": 0
+   }
+  },
+  {
+   "key": "delivery",
+   "label": "Delivery (GitHub sign-in)",
+   "state": "ok",
+   "reason": "Pull requests open with gh's signed-in account (mikeparcewski); commits carry your git author.",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.089Z",
+   "durationMs": 7,
+   "details": {
+    "ready": true,
+    "deliverDefault": "pr",
+    "pushAs": "mikeparcewski",
+    "github": {
+     "status": "configured",
+     "source": "gh_login"
+    },
+    "gitAuthor": {
+     "named": true,
+     "emailed": true
+    }
+   }
+  },
+  {
+   "key": "disk",
+   "label": "Free disk",
+   "state": "ok",
+   "reason": "465.7 GiB free of 931.3 GiB",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.088Z",
+   "durationMs": 8,
+   "details": {
+    "path": "~/tmp",
+    "freeBytes": 500000000000,
+    "totalBytes": 1000000000000,
+    "availableBytes": null
+   }
+  },
+  {
+   "key": "load",
+   "label": "Host load",
+   "state": "ok",
+   "reason": "load 0.1 on 18 cores",
+   "remedy": null,
+   "checkedAt": "2026-12-19T13:58:30.099Z",
+   "durationMs": 1,
+   "details": {
+    "load1": 0.1,
+    "cores": 18,
+    "perCore": 0.01
+   }
+  }
+ ],
+ "governance": [
+  {
+   "key": "judges",
+   "label": "Judges available",
+   "state": "ok",
+   "value": 5,
+   "reason": "a distinct judge can be seated (for example codex judging claude); claude, codex, pi, copilot, opencode can judge",
+   "remedy": null
+  },
+  {
+   "key": "floor_outcomes",
+   "label": "Floor outcomes (7 days)",
+   "state": "ok",
+   "value": 0,
+   "breakdown": {},
+   "reason": "no repo-checks floor ran in the window",
+   "remedy": null,
+   "since": 1797083910029
+  },
+  {
+   "key": "qe_acceptance",
+   "label": "QE acceptance (7 days)",
+   "state": "ok",
+   "value": null,
+   "breakdown": {
+    "passed": 0,
+    "failed": 0
+   },
+   "reason": "no QE acceptance unit was gated in the window",
+   "remedy": null,
+   "since": 1797083910029
+  },
+  {
+   "key": "gates_answered",
+   "label": "Gates answered (7 days)",
+   "state": "ok",
+   "value": 0,
+   "breakdown": {
+    "byYou": 0,
+    "byJudges": 0
+   },
+   "reason": "0 answered by you, 0 ruled by a judge",
+   "remedy": null,
+   "since": 1797083910029
+  },
+  {
+   "key": "dead_letters",
+   "label": "Dead letters",
+   "state": "ok",
+   "value": 0,
+   "reason": "none: every governance event landed",
+   "remedy": null,
+   "details": {
+    "deadletters": {
+     "path": null,
+     "count": 0,
+     "byType": {},
+     "byReason": {},
+     "timestamped": 0,
+     "untimestamped": 0,
+     "oldestTs": null,
+     "newestTs": null,
+     "truncated": false,
+     "legacyOutbox": null
+    }
+   }
+  },
+  {
+   "key": "steering_rules",
+   "label": "Steering rules loaded",
+   "state": "ok",
+   "value": 1,
+   "reason": "1 active rule(s)",
+   "remedy": null
+  },
+  {
+   "key": "findings",
+   "label": "Open findings",
+   "state": "down",
+   "value": 2,
+   "breakdown": {
+    "error": 1,
+    "warning": 1,
+    "info": 0
+   },
+   "reason": "this daemon resolved no governance store \u2014 every governance event (conformance claims, phase transitions, rule lifecycle) dead-letters instead of landing, and keeps doing so until the store exists; fix (one line): restart with `wicked-crew serve --governance-db <durable path>` \u2014 or export WICKED_CREW_GOVERNANCE_DB=<path> \u2014 so the engine receives WICKED_ESTATE_DB; `wicked-crew serve --db <core db>` resolves <core db>.governance/governance.db on its own. A replay is offered once the store exists",
+   "remedy": "Open the finding for its remedy.",
+   "details": {
+    "governance": [
+     {
+      "kind": "governance.store",
+      "severity": "error",
+      "message": "this daemon resolved no governance store \u2014 every governance event (conformance claims, phase transitions, rule lifecycle) dead-letters instead of landing, and keeps doing so until the store exists; fix (one line): restart with `wicked-crew serve --governance-db <durable path>` \u2014 or export WICKED_CREW_GOVERNANCE_DB=<path> \u2014 so the engine receives WICKED_ESTATE_DB; `wicked-crew serve --db <core db>` resolves <core db>.governance/governance.db on its own. A replay is offered once the store exists"
+     }
+    ],
+    "skills": [
+     {
+      "kind": "skills.fallback",
+      "severity": "warning",
+      "message": "no wicked-garden plugin source: looked for WICKED_CREW_SKILLS_SOURCE; Claude marketplace cache (~/.claude/plugins/cache/wicked-garden/wicked-garden/<version>, or $CLAUDE_CONFIG_DIR); Claude installer copy (~/.claude/plugins/wicked-garden, or $CLAUDE_CONFIG_DIR); npm-global wicked-garden (launcher on PATH to ~/.../lib/node_modules/wicked-garden or ~/.../node_modules/wicked-garden, then beside the crew package); Codex plugin cache (~/.codex/plugins/cache/<marketplace>/wicked-garden/<version>, or $CODEX_HOME); none holds a .claude-plugin/plugin.json with a usable version \u2014 install wicked-garden >= 12.68.0 first: npx wicked-installer install wicked-garden (or npm i -g wicked-garden)"
+     }
+    ],
+    "decisions": {
+     "mode": "ledger",
+     "recorder": {},
+     "unclassified_turns": 0,
+     "recorded_turns": 0
+    }
+   }
+  },
+  {
+   "key": "store",
+   "label": "Governance store",
+   "state": "down",
+   "value": null,
+   "reason": "no governance store: evidence has nowhere to land",
+   "remedy": "Start the daemon with a governance store (`--governance-db`).",
+   "details": {
+    "store": null,
+    "records": {
+     "total": null,
+     "sinceBoot": null
+    }
+   }
+  }
+ ]
+}

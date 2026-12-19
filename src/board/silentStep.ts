@@ -31,6 +31,9 @@ export interface SilentStep {
   reconnecting?: true;
   /** ...and `/system`'s model gateway row reads down. */
   gatewayDown?: true;
+  /** wicked-crew#2293: crew says the model gateway is down and holds this step (`blockedBy: 'gateway'`): stalled, with the
+   *  cause named, from the first read: `minutes` is the time since the last event, not a silence crew waited out. */
+  gatewayBlocked?: true;
 }
 
 /** The newest activity time in a run's log (unix ms), or null when no frame carries a time. */
@@ -62,11 +65,11 @@ export function silentStep(view: SessionView, events: readonly CoreEvent[] | nul
   if (toolStepOnCursor(view, events)) return null;
   // Crew's fresh verdict (`crewSilence`, studio#1368) decides when there is one; else this page's own clock.
   let minutes: number;
-  let why: Pick<SilentStep, 'reconnecting' | 'gatewayDown'> = {};
+  let why: Pick<SilentStep, 'reconnecting' | 'gatewayDown' | 'gatewayBlocked'> = {};
   if (opts.crew !== undefined) {
     if (opts.crew === null) return null;
     minutes = opts.crew.minutes;
-    why = { ...(opts.crew.reconnecting === true ? { reconnecting: true } : {}), ...(opts.crew.gatewayDown === true ? { gatewayDown: true } : {}) };
+    why = { ...(opts.crew.reconnecting === true ? { reconnecting: true } : {}), ...(opts.crew.gatewayDown === true ? { gatewayDown: true } : {}), ...(opts.crew.gatewayBlocked === true ? { gatewayBlocked: true } : {}) };
   } else {
     const logged = lastActivityAt(events ?? []);
     const at = Math.max(logged ?? 0, opts.liveAt ?? 0);
@@ -89,15 +92,24 @@ export function reconnectWords(s: SilentStep): string | null {
   return s.reconnecting === true ? 'reconnecting to its model' : null;
 }
 
+/** wicked-crew#2293: the cause of a step crew holds on a down model gateway ("the model gateway is down"), else null. */
+export function gatewayBlockedWords(s: SilentStep): string | null {
+  return s.gatewayBlocked === true ? 'the model gateway is down' : null;
+}
+
 /** The header's and the thread's words: "No output for 21 min", and " · reconnecting" when crew says the seat cannot
  *  reach its model. `bare`: the silence alone, for a line that places the why itself. */
 export function silentWords(s: SilentStep, o: { bare?: boolean } = {}): string {
+  // wicked-crew#2293: a step held by a down model gateway is stalled, whatever its silence so far.
+  if (s.gatewayBlocked === true) return o.bare === true ? 'Stalled' : 'Stalled · model gateway down';
   const base = s.minutes < 1 ? 'No output yet' : `No output for ${s.minutes} min`;
   return o.bare !== true && s.reconnecting === true ? `${base} · reconnecting` : base;
 }
 
 /** studio#932: Everything has crew's liveness verdict without a run's event log. */
 export function snapshotSilence(run: SystemRun | undefined): SilentStep | null {
+  // wicked-crew#2293: crew holds the step on a down model gateway: stalled now, at any silence.
+  if (run !== undefined && run.liveness === 'stalled' && run.gatewayBlocked === true) return { minutes: Math.floor((run.quietForMs ?? 0) / 60_000), ord: null, cli: null, gatewayDown: true, gatewayBlocked: true };
   if (run === undefined || (run.liveness !== 'quiet' && run.liveness !== 'stalled') || run.quietForMs == null || run.quietForMs < SILENT_AFTER_MS) return null;
   return { minutes: Math.floor(run.quietForMs / 60_000), ord: null, cli: null, ...(run.reconnecting ? { reconnecting: true as const } : {}) };
 }
@@ -136,6 +148,12 @@ export const CREW_FRESH_MS = 75_000;
 export function crewSilence(run: SystemRun | undefined, o: { snapshotAt: number | null; now: number; liveAt: number | null; createdAt: number | null; gatewayDown?: boolean }): SilentStep | null | undefined {
   if (run === undefined || o.snapshotAt === null || o.now - o.snapshotAt > CREW_FRESH_MS) return undefined;
   if (run.liveness !== 'quiet' && run.liveness !== 'stalled') return null;
+  // wicked-crew#2293: crew holds the step on a down model gateway. The verdict is about the gateway, not about silence, so
+  // no live frame on this page overrides it (a step cannot speak through a dead gateway; crew drops it when it is back).
+  if (run.liveness === 'stalled' && run.gatewayBlocked === true) {
+    const at = run.quietForMs !== null ? o.snapshotAt - run.quietForMs : o.createdAt;
+    return { minutes: at === null ? 0 : Math.max(0, Math.floor((o.now - at) / 60_000)), ord: null, cli: null, gatewayDown: true, gatewayBlocked: true };
+  }
   const evidenceAt = run.quietForMs !== null ? o.snapshotAt - run.quietForMs : null;
   if (o.liveAt !== null && (run.lastEventAt === null || o.liveAt > run.lastEventAt)) return null;
   const since = evidenceAt ?? o.createdAt;
