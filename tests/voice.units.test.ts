@@ -39,6 +39,27 @@ describe('voice read-aloud', () => {
       vi.useRealTimers();
     }
   });
+
+  it('cancels stuck browser playback before letting streaming listen again', async () => {
+    vi.useFakeTimers();
+    const synth = { speaking: true, pending: true, speak: vi.fn(), cancel: vi.fn() };
+    vi.stubGlobal('speechSynthesis', synth);
+    vi.stubGlobal('SpeechSynthesisUtterance', class { onstart = null; onend = null; onerror = null; });
+    try {
+      const speaker = new BrowserSpeaker();
+      const finished = vi.fn();
+      void speaker.say('a prompt').then(finished);
+      await vi.advanceTimersByTimeAsync(44_000);
+      expect(finished).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(synth.cancel).toHaveBeenCalledOnce();
+      expect(finished).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('voice: what the words mean', () => {

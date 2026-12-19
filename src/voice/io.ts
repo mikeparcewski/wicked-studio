@@ -124,6 +124,7 @@ export interface Speaker {
 
 export class BrowserSpeaker implements Speaker {
   private readonly pending = new Set<() => void>();
+  private recoveryDeadline = 0;
   get available(): boolean { return typeof window !== 'undefined' && 'speechSynthesis' in window; }
 
   say(text: string): Promise<void> {
@@ -133,18 +134,28 @@ export class BrowserSpeaker implements Speaker {
       const u = new SpeechSynthesisUtterance(text);
       u.rate = 1.05;
       let timer: ReturnType<typeof setTimeout>;
+      // A longer utterance gets more time. A newly started utterance extends the queue's deadline.
+      const recoveryMs = Math.max(30_000, 1500 + text.length * 120) + 15_000;
+      const extendDeadline = (): void => {
+        this.recoveryDeadline = Math.max(this.recoveryDeadline, Date.now() + recoveryMs);
+      };
       const finish = (): void => {
         if (!this.pending.delete(finish)) return;
         clearTimeout(timer);
+        if (this.pending.size === 0) this.recoveryDeadline = 0;
+        u.onstart = null;
         u.onend = null;
         u.onerror = null;
         resolve();
       };
       const checkIdle = (): void => {
-        if (synthesizer.speaking || synthesizer.pending) timer = setTimeout(checkIdle, 250);
-        else finish();
+        if (!synthesizer.speaking && !synthesizer.pending) finish();
+        else if (Date.now() >= this.recoveryDeadline) this.cancel();
+        else timer = setTimeout(checkIdle, 250);
       };
       this.pending.add(finish);
+      extendDeadline();
+      u.onstart = extendDeadline;
       u.onend = finish;
       u.onerror = finish;
       // Some browsers drop the end event. Confirm the queue is idle before releasing the mic.
@@ -156,8 +167,8 @@ export class BrowserSpeaker implements Speaker {
 
   cancel(): void {
     if (!this.available) return;
-    window.speechSynthesis.cancel();
-    for (const finish of this.pending) finish();
+    try { window.speechSynthesis.cancel(); }
+    finally { for (const finish of this.pending) finish(); }
   }
 }
 
