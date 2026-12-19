@@ -95,13 +95,13 @@ jobs:
         run: node -e "const {statSync} = require('node:fs'); statSync('dist/index.html'); console.log('dist/index.html present');"
 
   # The journeys (e2e/run_journeys.py — one list since S18d retired the classic skins and their matrix
-  # job), split into two interleaved shards so neither leg nears the timeout. `--check-desk` fails the
+  # job), split into two interleaved shards (a healthy leg takes about 27 min, so the cap is 40 min). `--check-desk` fails the
   # leg if a listed journey is missing or listed twice. The leg skips its install, build and run while
   # the list is empty.
   journeys-desk:
     name: journeys (desk ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
