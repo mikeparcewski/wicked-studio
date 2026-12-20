@@ -12,6 +12,16 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.24.3] — 2026-12-19
+
+### Changed
+
+- The desk journeys CI legs now have a 40 minute cap instead of 30: a healthy leg takes about 27 minutes, and a slow runner pushed it past 30 and cancelled the job (no test failed). No product behavior changes.
+
+### Fixed
+
+- A job whose helper is mid-step when the model gateway goes down now reads "Stalled · model gateway down" on the job page, Home and the Jobs list at once, with a plain card that says why, instead of "Working" until the job fails. Needs wicked-crew with `blockedBy` on `/system` runs; older crews read as before. (Refs wicked-crew#2293)
+
 ## [0.24.2] — 2026-12-18
 
 ### Added
