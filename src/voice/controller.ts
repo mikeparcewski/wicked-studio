@@ -26,12 +26,13 @@ import { powerApi, powerOf } from '../api/power.js';
 import type { UnitInspection } from '../api/inspect.js';
 import { jobTitle } from '../board/deskWords.js';
 import { stopRun } from '../store/sheets.js';
-import { actionWords, CLASSIFY_PROMPT, nextRigor, otherJob, parseJobWords, readClass, resolveJob, type JobAction, type JobRef, type Rigor } from './jobs.js';
+import { actionWords, CLASSIFY_PROMPT, isDeictic, nextRigor, otherJob, parseJobWords, readClass, resolveJob, type JobAction, type JobRef, type Rigor } from './jobs.js';
 import type { RosterSeat } from '../api/types.js';
 import { downloadVoiceModel, getVoiceStatus, isVoiceUnsupported, voiceErrorCode, type VoiceStatus } from '../api/voice.js';
 import { defaultSelection } from '../board/chatOpen.js';
-import { commitGateDecision, gateLabel, type GateAnswer } from '../board/gateActions.js';
+import { commitGateDecision, gateLabel, sameGateShown, type GateAnswer } from '../board/gateActions.js';
 import { plainGateQuestion } from '../board/deskWords.js';
+import { runsFromPage, unreadWaitingIds } from '../board/hydrationScope.js';
 import { useAskThreadStore } from '../store/askThread.js';
 import { useGateStore, type OpenGate } from '../store/gates.js';
 import { getCachedRoster, setCachedRoster } from '../store/rosterCache.js';
@@ -208,7 +209,7 @@ const defaults = (): VoiceDeps => ({
   inspect: inspectNow,
   classify: async (words, title) => askSystemChat(CLASSIFY_PROMPT(words, title)),
   recent: async () => {
-    const { runs } = await api.listRuns();
+    const runs = await runsFromPage(); // the page's own list: Voice no longer reads the whole list again per turn
     return runs
       .filter((r) => ['completed', 'failed', 'cancelled'].includes(String(r.session.status)))
       .slice(0, 20)
@@ -228,6 +229,8 @@ let deps: VoiceDeps = defaults();
 
 /** Tests: swap any edge (a fake mic, a stub STT, a silent speaker, a recording chat). */
 export function setVoiceDeps(d: Partial<VoiceDeps>): void { deps = { ...deps, ...d }; }
+/** Test seam: the real defaults, for a test that pins what they read. */
+export function voiceDefaultsForTest(): VoiceDeps { return defaults(); }
 export function resetVoiceDeps(): void { deps = defaults(); }
 
 // ── Session state outside React ───────────────────────────────────────────────────────────────
@@ -258,7 +261,7 @@ function savedReadAloud(): boolean {
 export function setReadAloud(on: boolean): void {
   set({ readAloud: on });
   try { localStorage.setItem(READ_ALOUD_KEY, on ? 'on' : 'off'); } catch { /* private mode */ }
-  if (!on) deps.speaker.cancel();
+  if (!on) { clearGateSpeech(); deps.speaker.cancel(); }
 }
 
 // ── Asks (drawn by the guided-ask renderer) ───────────────────────────────────────────────────
@@ -298,11 +301,13 @@ function openAsk(ask: Ask, context: VoiceAskContext, text = ''): number {
   return id;
 }
 
+let speechSequence = 0;
 /** Say it (captions are the transcript line; read aloud unless turned off). */
 async function say(text: string): Promise<void> {
   if (!S.getState().readAloud || text.trim() === '') return;
+  const current = ++speechSequence;
   set({ speaking: 'it' });
-  try { await deps.speaker.say(text); } finally { if (S.getState().speaking === 'it') set({ speaking: 'idle' }); }
+  try { await deps.speaker.say(text); } finally { if (current === speechSequence && S.getState().speaking === 'it') set({ speaking: 'idle' }); }
 }
 
 async function itSays(text: string): Promise<void> {
@@ -328,8 +333,15 @@ function onFrame(level: number, bars: number[]): void {
   if (!listening) { set({ bars }); dropPauseTurn(); return; }
   set({ bars, speaking: level > 0.02 ? 'you' : s.speaking === 'you' ? 'idle' : s.speaking });
   if (!listensByPause()) { dropPauseTurn(); return; }
+  // Bind at the first loud frame, before the detector confirms the start of speech.
+  if (turn === null && level >= 0.02 && s.speaking !== 'you') {
+    recordingRevision = pendingGateSpeech.size > 0 ? -1 : gateRevision;
+  }
   const ev = vad.feed(level, deps.now());
-  if (ev === 'start') { turn = 'pause'; turnSeq += 1; recordingAsk = S.getState().openAsk; mic?.record(); startPartials(); }
+  if (ev === 'start') {
+    turn = 'pause'; turnSeq += 1; recordingAsk = S.getState().openAsk;
+    mic?.record(true); startPartials();
+  }
   // The turn is over: a partial still on its way for it shows nothing (the final words replace it).
   if (ev === 'end' && turn === 'pause') { turn = null; turnSeq += 1; stopPartials(); void finishTurn('pause'); }
 }
@@ -337,6 +349,7 @@ function onFrame(level: number, bars: number[]): void {
 /** End a turn the detector began without sending it: the partials stop, the kept samples and the partial line go. */
 function dropPauseTurn(): void {
   vad.reset();
+  mic?.clearLeadIn?.();
   if (turn !== 'pause') return;
   turn = null;
   turnSeq += 1;
@@ -370,18 +383,20 @@ async function partial(): Promise<void> {
   try {
     const text = (await deps.stt.transcribe(wav)).trim();
     if (gen !== generation || seq !== turnSeq || text === '') return;
-    const s = S.getState();
-    const last = s.lines.at(-1);
-    if (last?.who === 'you' && last.partial === true) patchLine(last.id, { text });
+    const preview = S.getState().lines.find(isSpeechPreview);
+    if (preview) patchLine(preview.id, { text });
     else pushLine({ who: 'you', text, partial: true, spoken: true });
   } catch { /* a skipped partial says nothing; the final transcription reports */ } finally { partialBusy = false; }
 }
 
 /** Finished recordings not yet turned into text, oldest first: kept until transcribed or reported lost. The queue is
  *  the current voice session's: opening or closing voice empties it. */
-const finals: Array<{ wav: Blob; ask: number | null; kind: 'pause' | 'hold'; dropped?: true }> = [];
+const finals: Array<{ wav: Blob; ask: number | null; revision: number; kind: 'pause' | 'hold'; dropped?: true }> = [];
 /** The question on screen when the current recording STARTED: words are for the card they were begun under. */
 let recordingAsk: number | null = null;
+// A decision can change the target without opening a confirmation card.
+let gateRevision = 0;
+let recordingRevision = 0;
 const BUSY_NOTE = 'The speech engine is busy. Holding on to what you said…';
 /** The session whose queue is being drained, or null. */
 let drainingGen: number | null = null;
@@ -396,7 +411,7 @@ async function finishTurn(kind: 'pause' | 'hold'): Promise<void> {
   // The question words were said under: the one on screen when the recording started, and still on screen when it
   // ended. A card that came or went mid-sentence leaves the words for no card (-1 never matches one).
   const endAsk = S.getState().openAsk;
-  finals.push({ wav, ask: recordingAsk === endAsk ? endAsk : -1, kind });
+  finals.push({ wav, revision: recordingRevision, ask: recordingAsk === endAsk ? endAsk : -1, kind });
   set({ transcribing: true });
   await drainFinals();
 }
@@ -462,15 +477,21 @@ async function drainFinals(): Promise<void> {
           : 'That was said while another question was on screen, so it answered nothing. Say it again.');
         continue;
       }
-      void hear(text ?? '').catch(() => undefined);
+      void hear(text ?? '', 'spoken', item.revision !== gateRevision).catch(() => undefined);
     }
   } finally {
     if (drainingGen === gen) drainingGen = null;
   }
 }
 
+// Partials pause while a final is queued, so at most one spoken preview is in
+// flight. A gate alert, typed message or assistant reply can follow that line.
+function isSpeechPreview(line: VoiceLine): boolean {
+  return line.who === 'you' && line.partial === true;
+}
+
 function dropPartial(): void {
-  S.setState((s) => ({ lines: s.lines.filter((l) => !(l.who === 'you' && l.partial === true)) }));
+  S.setState((s) => ({ lines: s.lines.filter(l => !isSpeechPreview(l)) }));
 }
 
 async function sayError(text: string): Promise<void> {
@@ -482,18 +503,25 @@ async function sayError(text: string): Promise<void> {
 // ── Hearing: what the words do ────────────────────────────────────────────────────────────────
 
 /** Words heard (spoken, or typed in the "type instead" box): the one entry for both. */
-export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Promise<void> {
+export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken', gateChanged = false): Promise<void> {
   const text = raw.trim();
   const s = S.getState();
   if (s.phase === 'off') return;
   if (s.phase === 'ask') { await hearInModal(text); return; }
-  // The full screen: settle the partial line into the final words.
-  const last = s.lines.at(-1);
-  if (text === '') { dropPartial(); return; }
-  if (last?.who === 'you' && last.partial === true) patchLine(last.id, { text, partial: false });
+  const preview = how === 'spoken' ? s.lines.find(isSpeechPreview) : undefined;
+  if (text === '') { if (preview) dropPartial(); return; }
+  if (preview) patchLine(preview.id, { text, partial: false });
   else pushLine({ who: 'you', text, spoken: how === 'spoken' });
 
   if (isLeave(text)) { closeVoice(); return; }
+
+  if (gateChanged) {
+    // Never interpret earlier words as an action on the newly displayed job.
+    if (s.openAsk !== null || parseJobWords(text) !== null || parseGateAnswer(text) !== null || parseConfirm(text) !== null) {
+      await itSays('A new decision arrived while you were speaking. Nothing was sent. Please name the job and repeat your request.');
+    } else await askChat(text);
+    return;
+  }
 
   const open = s.openAsk !== null ? s.lines.find((l) => l.id === s.openAsk) : undefined;
   if (open?.ask !== undefined && open.record === undefined) {
@@ -532,11 +560,17 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
   if (await hearJobWords(text)) return;
 
   // A decision read out, or the only one waiting: a spoken answer proposes it, never sends it.
-  const gates = Object.values(useGateStore.getState().gates);
-  const target = s.awaitingGate !== null ? gates.find((g) => g.runId === s.awaitingGate) : gates.length === 1 ? gates[0] : undefined;
+  const focus = keepPageFocus ? focused() : null;
+  const gates = Object.values(useGateStore.getState().gates).filter((gate) => focus === null || gate.runId === focus);
+  // G19: gates beyond the first few are read when shown, so the store alone can hold one gate while more wait: "the only
+  // one" needs the list's waiting runs without a read gate to be none.
+  const unread = unreadWaitingIds(useGateStore.getState().gates, focus).length;
+  const waitingTotal = gates.length + unread;
+  const target = s.awaitingGate !== null ? gates.find((g) => g.runId === s.awaitingGate) : gates.length === 1 && unread === 0 ? gates[0] : undefined;
   const words = parseGateAnswer(text);
   if (words !== null && target !== undefined) { await proposeGate(target, text, words); return; }
-  if (words !== null && gates.length > 1) { await itSays(`${gates.length} decisions are waiting. Open one and say your answer there, or tell me which job.`); return; }
+  if (words !== null && focus !== null && waitingTotal === 0) { await itSays('This job has no decision waiting.'); return; }
+  if (words !== null && waitingTotal > 1) { await itSays(`${waitingTotal} decisions are waiting. Open one and say your answer there, or tell me which job.`); return; }
 
   // Words that matched nothing, said while a job is in view: one cheap classification, then the same confirm.
   const shown = S.getState().preview;
@@ -558,7 +592,8 @@ const capFirst = (t: string): string => { const x = t.trim().replace(/[.!]+$/, '
 
 // ── Jobs: "show me this job", "tell it …" ───────────────────────────────────────────────────────
 
-let recentCache: { at: number; jobs: JobRef[] } | null = null;
+// A direct read can supply a title without populating the recent-jobs list. Only a list read sets its time.
+let recentCache: { at: number | null; jobs: JobRef[] } | null = null;
 
 /** Running jobs (the system read) and the recent ones last read; a job in both is running. */
 function jobRefs(): JobRef[] {
@@ -568,7 +603,7 @@ function jobRefs(): JobRef[] {
 }
 
 async function jobsForNaming(): Promise<JobRef[]> {
-  if (recentCache === null || deps.now() - recentCache.at > 60_000) {
+  if (recentCache === null || recentCache.at === null || deps.now() - recentCache.at > 60_000) {
     try { recentCache = { at: deps.now(), jobs: await deps.recent() }; } catch { recentCache ??= { at: deps.now(), jobs: [] }; }
   }
   return jobRefs();
@@ -610,9 +645,14 @@ function savedPin(): string | null {
 function describeJob(runId: string): string {
   const r = snapshotNow()?.runs.find((x) => x.runId === runId);
   const gate = useGateStore.getState().gates[runId];
-  if (r === undefined) return 'It isn’t running now; this is its last state.';
+  const activeHint = 'You can say “tell it …”, “stop it”, “check on it”, or “close it”.';
+  if (r === undefined) {
+    const job = jobRefs().find((j) => j.runId === runId);
+    if (job?.running) return activeHint;
+    return `${job?.running === false ? 'It isn’t running now. ' : ''}Say “close it” to hide the preview.`;
+  }
   const state = r.liveness === 'waiting_on_you' ? 'waiting on you' : r.liveness === 'stalled' ? 'stalled' : r.liveness === 'held' ? 'held' : r.liveness === 'quiet' ? 'quiet' : 'working';
-  return `${r.phase !== null ? `${r.phase.charAt(0).toUpperCase()}${r.phase.slice(1)} phase, ` : ''}${state}${gate !== undefined ? ', with a decision waiting' : ''}.`;
+  return `${r.phase !== null ? `${r.phase.charAt(0).toUpperCase()}${r.phase.slice(1)} phase, ` : ''}${state}${gate !== undefined ? ', with a decision waiting' : ''}. ${activeHint}`;
 }
 
 /** Open (or swap) the live preview. */
@@ -622,7 +662,7 @@ export function showJob(runId: string, opts: { quiet?: boolean; pinned?: boolean
   set({ preview: { runId, pinned } });
   if (pinned) savePin(runId);
   else if (savedPin() === runId || cur?.pinned === true) savePin(null);
-  if (opts.quiet !== true) void itSays(`Here’s “${titleOf(runId)}”. ${describeJob(runId)} You can say “tell it …”, “stop it”, “check on it”, or “close it”.`);
+  if (opts.quiet !== true) void itSays(`Here’s “${titleOf(runId)}”. ${describeJob(runId)}`);
 }
 
 export function closeJob(): void {
@@ -654,7 +694,9 @@ async function hearJobWords(text: string): Promise<boolean> {
     await itSays(w.on ? 'Pinned. It stays here, even when another job needs you.' : 'Unpinned.');
     return true;
   }
-  const jobs = await jobsForNaming();
+  // “Show me this job” already has a target. Named, ambiguous and actionable requests still use the normal resolver.
+  const direct = w.kind === 'show' && isDeictic(w.job) && focused() !== null;
+  const jobs = direct ? jobRefs() : await jobsForNaming();
   if (w.kind === 'other') {
     const next = otherJob(S.getState().preview?.runId ?? null, S.getState().lastChoice, jobs);
     if (next === null) { await itSays(jobs.some((j) => j.running) ? 'There’s no other running job.' : 'No job is running.'); return true; }
@@ -663,7 +705,24 @@ async function hearJobWords(text: string): Promise<boolean> {
   }
   // A gate answer that names no job, with no job in view, is the waiting decision's (the gate logic after this).
   if (w.kind === 'act' && w.action.kind === 'gate' && w.job === '' && S.getState().preview === null) return false;
-  const r = resolveJob(w.job, jobs, focused());
+  const focus = focused();
+  if ((direct || keepPageFocus) && focus !== null && isDeictic(w.job) && !jobs.some((job) => job.runId === focus)) {
+    const gen = generation;
+    try {
+      const { run } = await api.getRun(focus);
+      if (generation !== gen || focused() !== focus) return true;
+      if (run.session.id !== focus) { await itSays('I couldn’t load this job.'); return true; }
+      const job = { runId: focus, title: jobTitle(run.session), running: !['completed', 'failed', 'cancelled'].includes(run.session.status) };
+      jobs.push(job);
+      recentCache ??= { at: null, jobs: [] };
+      recentCache.jobs.push(job);
+    } catch {
+      if (generation !== gen || focused() !== focus) return true;
+      await itSays('I couldn’t load this job.');
+      return true;
+    }
+  }
+  const r = resolveJob(w.job, jobs, focus);
   if (r.kind === 'none') { await itSays(r.why); return true; }
   if (r.kind === 'choose') {
     const then = w.kind === 'show' ? { kind: 'show' as const } : { kind: 'act' as const, action: w.action };
@@ -812,6 +871,9 @@ async function hearInModal(text: string): Promise<void> {
   await say('Say yes or no, or ask me about voice mode.');
 }
 
+// Keep the exact decision beside the live card, outside transcript and audio records.
+const heardGates = new WeakMap<VoiceAskContext, OpenGate>();
+
 /** A spoken answer to a decision → an on-screen Confirm (always). */
 async function proposeGate(gate: OpenGate, heard: string, words: NonNullable<ReturnType<typeof parseGateAnswer>>): Promise<void> {
   if (gate.choices !== undefined) {
@@ -846,7 +908,9 @@ async function proposeGate(gate: OpenGate, heard: string, words: NonNullable<Ret
       { id: 'no', label: 'Not that', token: 'cancel', tone: 'neutral' },
     ],
   };
-  openAsk(ask, { kind: 'gate', runId: gate.runId, ord: gate.ord, receivedAt: gate.receivedAt, heard, decision, record });
+  const context: VoiceAskContext = { kind: 'gate', runId: gate.runId, ord: gate.ord, receivedAt: gate.receivedAt, heard, decision, record };
+  heardGates.set(context, gate);
+  openAsk(ask, context);
   await say(`${q} Say confirm, or not that.`);
 }
 
@@ -911,7 +975,8 @@ export function answerAsk(lineIdOf: number, answer: AskAnswer): void {
     // The card is for ONE gate instance: once the run's gate is another (answered elsewhere, the run moved on, the
     // same ord asked again), confirming it sends nothing rather than answering whatever is open now.
     const now = useGateStore.getState().gates[context.runId];
-    if (now === undefined || now.ord !== context.ord || now.receivedAt !== context.receivedAt) {
+    const shown = heardGates.get(context);
+    if (shown === undefined || now?.choices !== undefined || !sameGateShown(shown, now)) {
       patchLine(lineIdOf, { record: 'Not sent · that gate has moved on' });
       set({ awaitingGate: null });
       void say('That gate has moved on; nothing was sent.');
@@ -965,40 +1030,81 @@ export function answerAsk(lineIdOf: number, answer: AskAnswer): void {
 
 // ── Gates arriving while voice mode is open ────────────────────────────────────────────────────
 
+const pendingGateSpeech = new Set<ReturnType<typeof setTimeout>>();
+function clearGateSpeech(): void {
+  for (const timer of pendingGateSpeech) clearTimeout(timer);
+  pendingGateSpeech.clear();
+}
+
+/** Show the notice immediately. Give streaming speech a chance to start before taking the mic away. */
+function announceGate(gate: OpenGate, text: string): void {
+  pushLine({ who: 'it', text });
+  const state = S.getState();
+  if (!state.readAloud) return;
+  if (state.mode !== 'stream' && turn === null) { void say(text); return; }
+  const schedule = (): void => {
+    const timer = setTimeout(() => {
+      pendingGateSpeech.delete(timer);
+      const s = S.getState();
+      if (s.phase !== 'full' || !s.readAloud || !sameGateShown(gate, useGateStore.getState().gates[gate.runId])) return;
+      if (keepPageFocus && s.pageFocus !== null && gate.runId !== focused()) return;
+      if (turn !== null || s.speaking !== 'idle' || s.transcribing) { schedule(); return; }
+      void say(text);
+    }, 250);
+    pendingGateSpeech.add(timer);
+  };
+  schedule();
+}
+
 function watchGates(): void {
   gateUnsub?.();
+  const openedAt = Date.now();
   gateUnsub = useGateStore.subscribe((st, prev) => {
     if (S.getState().phase !== 'full' || st.gates === prev.gates) return;
     // The decision read out was answered elsewhere (or left): a spoken answer no longer goes to it.
     const awaiting = S.getState().awaitingGate;
-    if (awaiting !== null && st.gates[awaiting] === undefined) set({ awaitingGate: null });
+    if (awaiting !== null) {
+      const prior = prev.gates[awaiting];
+      if (prior !== undefined && !sameGateShown(prior, st.gates[awaiting])) gateRevision += 1;
+      if (st.gates[awaiting] === undefined) set({ awaitingGate: null });
+    }
     for (const g of Object.values(st.gates)) {
       const before = prev.gates[g.runId];
       if (before !== undefined && before.ord === g.ord && before.receivedAt === g.receivedAt) continue;
+      // A late read can discover decisions that were already waiting when voice opened.
+      if (g.fromRead && g.receivedAt < openedAt) continue;
+      const { pageFocus, preview } = S.getState();
+      // A mic opened on a specific job keeps its decisions in that context until the person switches jobs.
+      if (keepPageFocus && pageFocus !== null && g.runId !== (preview?.runId ?? pageFocus)) continue;
       const title = snapshotNow()?.runs.find((r) => r.runId === g.runId)?.title ?? 'A job';
       const question = plainGateQuestion(g.prompt, g.gateKind);
+      gateRevision += 1;
       set({ awaitingGate: g.runId });
       // The job that needs you comes into view, unless the person pinned another one there.
       const shown = S.getState().preview;
       if (shown === null || (!shown.pinned && shown.runId !== g.runId)) showJob(g.runId, { quiet: true });
-      void itSays(`${title} is waiting on you: ${question} You can say approve, or send it back with a note.`);
+      announceGate(g, `${title} is waiting on you: ${question} You can say approve, or send it back with a note.`);
     }
   });
 }
 
 // ── Open, enter, choose, leave ─────────────────────────────────────────────────────────────────
 
-/** The run page a composer is on ("this job" before anything is previewed): set while it is mounted. */
-let pageRun: string | null = null;
-export function setVoicePageFocus(runId: string | null): void { pageRun = runId; }
+/** The mounted page's context for the global Voice shortcut. */
+let pageContext: { runId: string | null; keepFocus?: boolean; loading?: boolean } = { runId: null };
+let keepPageFocus = false;
+export function setVoicePageFocus(runId: string | null, opts: { keepFocus?: boolean; loading?: boolean } = {}): void {
+  pageContext = { runId, ...opts };
+}
 
 /** Open the modal (the composer's mic, or ⌥V). `focus`: the job the mic was pressed on. */
-export async function openVoice(opts: { focus?: string | null } = {}): Promise<void> {
-  if (S.getState().phase !== 'off') return;
+export async function openVoice(opts: { focus?: string | null; keepFocus?: boolean } = {}): Promise<void> {
+  if (S.getState().phase !== 'off' || (opts.focus === undefined && pageContext.loading === true)) return;
   generation += 1;
   finals.length = 0;
   recentCache = null;
-  set({ ...INITIAL_VOICE, phase: 'ask', readAloud: savedReadAloud(), heard: null, pageFocus: opts.focus ?? pageRun });
+  keepPageFocus = (opts.keepFocus ?? pageContext.keepFocus) === true;
+  set({ ...INITIAL_VOICE, phase: 'ask', readAloud: savedReadAloud(), heard: null, pageFocus: opts.focus ?? pageContext.runId });
   // The dashboard's first read starts now, so full screen opens on the live system (and says what it sees).
   void loadDashboard().then(() => readDashboardData());
   await refreshStatus();
@@ -1037,7 +1143,11 @@ async function startMic(): Promise<void> {
   const m = deps.mic();
   mic = m;
   try {
-    await m.start((f) => onFrame(f.level, f.bars));
+    await m.start((f) => onFrame(f.level, f.bars), () => {
+      const state = S.getState();
+      return mic === m && state.phase === 'full' && state.mode === 'stream'
+        && state.status?.ready === true && state.speaking !== 'it';
+    });
     if (mic !== m) { m.stop(); return; }
     set({ micOn: true, micError: null });
   } catch (e) {
@@ -1133,6 +1243,7 @@ export function holdToTalk(down: boolean): void {
     dropPauseTurn();
     mic.take();
     turn = 'hold';
+    recordingRevision = gateRevision;
     turnSeq += 1;
     recordingAsk = S.getState().openAsk;
     mic.record();
@@ -1146,6 +1257,7 @@ export function holdToTalk(down: boolean): void {
 
 /** Leave voice mode (No, Esc, "leave voice", the button). The mic is released and nothing is kept. */
 export function closeVoice(): void {
+  clearGateSpeech();
   generation += 1;
   finals.length = 0;
   recordingAsk = null;

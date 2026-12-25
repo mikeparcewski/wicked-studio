@@ -23,9 +23,11 @@ export interface MicFrame {
 
 export interface MicSource {
   /** Ask for the mic. Rejects with the browser's words when the person or the browser says no. */
-  start(onFrame: (f: MicFrame) => void): Promise<void>;
+  start(onFrame: (f: MicFrame) => void, allowLeadIn?: () => boolean): Promise<void>;
   /** Begin keeping samples (a turn starts). */
-  record(): void;
+  record(withLeadIn?: boolean): void;
+  /** Forget any audio awaiting speech detection on a change of listening mode. */
+  clearLeadIn?(): void;
   /** The turn so far, as a 16 kHz WAV (a streaming partial); null when nothing is kept. */
   peek(): Blob | null;
   /** End the turn: its WAV, and the samples are dropped. null when nothing was kept. */
@@ -45,10 +47,11 @@ export class BrowserMic implements MicSource {
   private analyser: AnalyserNode | null = null;
   private chunks: Float32Array[] | null = null;
   private rate = 48_000;
+  private leadIn: Float32Array[] = [];
 
   get live(): boolean { return this.stream !== null; }
 
-  async start(onFrame: (f: MicFrame) => void): Promise<void> {
+  async start(onFrame: (f: MicFrame) => void, allowLeadIn?: () => boolean): Promise<void> {
     if (this.stream !== null) return;
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
@@ -66,7 +69,18 @@ export class BrowserMic implements MicSource {
     const freq = new Uint8Array(analyser.frequencyBinCount);
     proc.onaudioprocess = (e) => {
       const data = new Float32Array(e.inputBuffer.getChannelData(0));
-      if (this.chunks !== null) this.chunks.push(data);
+      if (this.chunks !== null) {
+        this.chunks.push(data);
+      } else if (allowLeadIn?.() && data.length > 0) {
+        // Detection waits for sustained speech. Quiet syllables often precede
+        // the first loud frame. Keep at most 640 ms in memory while streaming.
+        // Include this frame before invoking onFrame, which can start a turn.
+        this.leadIn.push(data);
+        const limit = Math.floor((this.rate * 0.64) / data.length);
+        if (this.leadIn.length > limit) this.leadIn.splice(0, this.leadIn.length - limit);
+      } else {
+        this.clearLeadIn();
+      }
       analyser.getByteFrequencyData(freq);
       const step = Math.max(1, Math.floor(freq.length / BARS));
       const bars: number[] = [];
@@ -79,19 +93,26 @@ export class BrowserMic implements MicSource {
     proc.connect(ctx.destination);
   }
 
-  record(): void { this.chunks = []; }
+  record(withLeadIn = false): void {
+    this.chunks = withLeadIn ? this.leadIn : [];
+    this.leadIn = [];
+  }
+
+  clearLeadIn(): void { this.leadIn.length = 0; }
 
   peek(): Blob | null {
     return this.chunks !== null && this.chunks.length > 0 ? chunksToWav(this.chunks, this.rate) : null;
   }
 
   take(): Blob | null {
+    this.clearLeadIn();
     const c = this.chunks;
     this.chunks = null;
     return c !== null && c.length > 0 ? chunksToWav(c, this.rate) : null;
   }
 
   stop(): void {
+    this.clearLeadIn();
     this.chunks = null;
     if (this.proc !== null) this.proc.onaudioprocess = null;
     this.proc?.disconnect();

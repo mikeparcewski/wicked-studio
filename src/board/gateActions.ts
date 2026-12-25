@@ -9,7 +9,7 @@ import { jobTitle, plainGateQuestion } from './deskWords.js';
 import type { LaunchPlan } from '../api/teamPlan.js';
 import { sessionPath } from './sessionModel.js';
 import { PLAN_UNSEEN_TEXT, seenPlanRev } from './planRevBinding.js';
-import { beginGateRead, doneRecheck, gateFromInfo, gateGen, hasNoGate, needsRecheck, useGateStore, type GateReadTicket } from '../store/gates.js';
+import { beginGateRead, doneRecheck, gateFromInfo, gateGen, hasNoGate, needsRecheck, useGateStore, type GateReadTicket, type OpenGate } from '../store/gates.js';
 import { recordShown } from '../store/gateDiffSeen.js';
 import { useMembershipStore } from '../store/membership.js';
 import {
@@ -123,9 +123,24 @@ function differentOpenGate(runId: string, instance: GateInstance | undefined): b
   return open !== undefined && instance !== undefined && !sameInstance(open, instance);
 }
 
-function refuseMovedGate(runId: string, instance: GateInstance | undefined): boolean {
+// A late GET can spell out the two default answers omitted on the live frame.
+function sameChoices(a: OpenGate['choices'] = ['approve', 'reject'], b: OpenGate['choices'] = ['approve', 'reject']): boolean {
+  return a === b || (a !== null && b !== null && a.length === b.length && a.every((v, i) => v === b[i]));
+}
+
+/** A rendered decision (including a spoken Confirm) belongs to the opening it showed.
+ *  The browser can receive two frames for the same step in one clock tick. */
+export function sameGateShown(shown: OpenGate, open: OpenGate | undefined): boolean {
+  return open !== undefined && open.runId === shown.runId && open.lifecycle === 'open' && shown.lifecycle === 'open'
+    && open.ord === shown.ord && open.receivedAt === shown.receivedAt && open.gateSeq === shown.gateSeq
+    && open.gateKind === shown.gateKind && open.planRev === shown.planRev && open.prompt === shown.prompt
+    && sameChoices(open.choices, shown.choices);
+}
+
+function refuseMovedGate(runId: string, instance: GateInstance | undefined, shown?: OpenGate): boolean {
   if (instance === undefined) return false;
-  if (useGateStore.getState().gates[runId] !== undefined && !differentOpenGate(runId, instance)) return false;
+  const open = useGateStore.getState().gates[runId];
+  if (open?.runId === runId && !differentOpenGate(runId, instance) && (shown === undefined || sameGateShown(shown, open))) return false;
   reportDecision('not-sent', `Not sent: the gate on ${gateLabel(runId)} has moved on since you answered it.`, { keys: [gateKeyOf(runId)] });
   return true;
 }
