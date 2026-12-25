@@ -1,2 +1,2 @@
 category: fixed
-The setup steps on Helpers no longer close the New project dialog, or clear a half-typed name, when the page refreshes itself every 30 seconds.
+On Helpers, the New project dialog opened from the setup steps stays open, with the name typed so far, when the page refreshes itself every 30 seconds. A git name or email typed into the steps is kept as well.

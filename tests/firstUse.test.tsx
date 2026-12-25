@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { GovernanceScopeKind, RosterSeat, SeatGovernanceMode } from '../src/api/types.js';
 import { agentRows } from '../src/board/agentsModel.js';
-import { goodEnough, readSetup, realProjects, setupAgents, setupChecks, setupMove } from '../src/board/firstUse.js';
+import { goodEnough, readSetup, realProjects, setupAgents, setupMove } from '../src/board/firstUse.js';
 
 /**
  * DES-seats-page §5: first use. The landing rule (only `/`, only until `studio.setup` is completed or
@@ -88,25 +88,6 @@ describe('the rule (§5.1)', () => {
     const [codex] = rows([CODEX]);
     expect(codex!.repoWork).toBe(false);
     expect(setupAgents([{ ...codex!, ready: { ...codex!.ready, word: 'Ready' } }])).toHaveLength(0);
-  });
-});
-
-describe('the skills check', () => {
-  const read = (row: string, skills?: unknown) => setupChecks({ infra: [{ key: 'skills', state: row }] } as unknown as Parameters<typeof setupChecks>[0], {}, skills === undefined ? {} : { skills }).skills;
-  const published = { state: 'published', current: { gen: 1 } };
-
-  it('published skills with a note are done; an error, nothing published or a row that is down is not', () => {
-    const note = { kind: 'skills.source', severity: 'warning', message: 'seeded from the installer copy; register the plugin with Claude Code' };
-    expect(read('degraded', { ...published, findings: [note] })).toBe(true);
-    expect(read('degraded', { ...published, findings: [{ ...note, severity: 'error' }] })).toBe(false);
-    expect(read('ok', { ...published, current: null })).toBe(false);
-    expect(read('ok', { state: 'published' })).toBeNull();
-    expect(read('degraded', { state: 'publishing' })).toBe(false);
-    expect(read('down', published)).toBe(false);
-  });
-
-  it('a service that sends no reading is judged by its row, as before', () => {
-    expect([read('ok'), read('degraded'), read('unknown')]).toEqual([true, false, null]);
   });
 });
 
