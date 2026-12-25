@@ -12,7 +12,7 @@ import type { MicFrame, MicSource } from '../src/voice/io.js';
 import { closeVoice, hear, holdToTalk, openVoice, resetVoice, resetVoiceDeps, setReadAloud, setVoiceDeps } from '../src/voice/controller.js';
 import { resetDashStore, useDashStore } from '../src/voice/dashboardStore.js';
 import { useVoiceStore } from '../src/store/voice.js';
-import { useGateStore } from '../src/store/gates.js';
+import { beginGateRead, gateFromInfo, useGateStore } from '../src/store/gates.js';
 import { ApiError } from '../src/api/errors.js';
 
 /** A fake microphone: the test speaks into it frame by frame; a turn's audio is a stand-in blob. */
@@ -253,6 +253,73 @@ describe('voice mode', () => {
       for (let t = 0; t < ms; t += 50) { clock += 50; mic.onFrame?.({ level, bars: [level] }); }
     };
     afterEach(() => { vi.useRealTimers(); });
+
+    describe.each(['planRev', 'gateSeq'] as const)('when a read adds %s to a live decision', (field) => {
+      const arrive = () => useGateStore.getState().ingest({
+        type: 'awaitingHuman', session: gate.runId, ord: 2, gateKind: 'plan_approval', prompt: 'Approve the plan?',
+      } as never);
+      function read(value: number): void {
+        const shown = useGateStore.getState().gates[gate.runId]!;
+        const ticket = beginGateRead(gate.runId);
+        const info = gateFromInfo({
+          ...shown, receivedAt: '2026-11-06T08:51:11Z', [field]: value,
+        } as never);
+        expect(useGateStore.getState().applyGateRead(ticket, info)).toBe(true);
+        if (value === 3) {
+          expect(shown[field]).toBeUndefined();
+          expect(useGateStore.getState().gates[gate.runId]).toMatchObject({ receivedAt: shown.receivedAt, [field]: 3 });
+        }
+      }
+
+      it('reads it exactly once after the 250 ms wait', async () => {
+        await enterFull();
+        await speak('streaming');
+        vi.useFakeTimers();
+        await act(async () => {
+          arrive();
+          await vi.advanceTimersByTimeAsync(125);
+          read(3);
+          expect(notices()).toHaveLength(0);
+          await vi.advanceTimersByTimeAsync(500);
+        });
+        expect(notices()).toHaveLength(1);
+        expect(decided).toEqual([]);
+      });
+
+      it('keeps the answer in progress, still requiring confirmation', async () => {
+        await enterFull();
+        await speak('space bar');
+        await act(async () => { arrive(); });
+        heard.push('approve it');
+        await act(async () => { holdToTalk(true); });
+        expect(mic.recording).toBe(true);
+        await act(async () => { read(3); holdToTalk(false); });
+        await waitFor(() => expect(screen.getByTestId('voice-ask-gate')).toBeTruthy());
+        expect(decided).toEqual([]);
+        await holdAndSay('confirm');
+        expect(decided).toEqual([[gate.runId, expect.objectContaining({ approve: true, input: 'voice' })]]);
+      });
+
+      it.each([false, true])('keeps an open Confirm only until a real change (changed=%s)', async (changed) => {
+        await enterFull();
+        await speak('space bar');
+        await act(async () => { arrive(); });
+        await holdAndSay('approve it');
+        expect(screen.getByTestId('voice-ask-gate')).toBeTruthy();
+        await act(async () => {
+          read(3);
+          if (changed) read(4);
+        });
+        expect(decided).toEqual([]);
+        await holdAndSay('confirm');
+        if (changed) {
+          expect(decided).toEqual([]);
+          expect(screen.getAllByTestId('voice-ask-record').at(-1)?.textContent).toBe('Not sent · that gate has moved on');
+        } else {
+          expect(decided).toEqual([[gate.runId, expect.objectContaining({ approve: true, input: 'voice' })]]);
+        }
+      });
+    });
 
     it.each(['onset', 'during'] as const)('keeps the question and shows the decision at %s, then reads it once', async (phase) => {
       await enterFull();

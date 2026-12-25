@@ -128,12 +128,24 @@ function sameChoices(a: OpenGate['choices'] = ['approve', 'reject'], b: OpenGate
   return a === b || (a !== null && b !== null && a.length === b.length && a.every((v, i) => v === b[i]));
 }
 
+// A live frame can precede the GET that first names its opening or plan revision.
+// Retain that first evidence for the lifetime of the snapshots. Otherwise a card
+// shown before revision 3 could also match revision 4 at the same ordinal and time.
+type GateEvidence = { gateSeq: number | undefined; planRev: number | undefined };
+const evidence = new WeakMap<OpenGate, GateEvidence>();
+function sameEvidence(a: OpenGate, b: OpenGate): boolean {
+  const left = evidence.get(a) ?? a;
+  const right = evidence.get(b) ?? b;
+  return (left.gateSeq === undefined || right.gateSeq === undefined || left.gateSeq === right.gateSeq)
+    && (left.planRev === undefined || right.planRev === undefined || left.planRev === right.planRev);
+}
+
 /** A rendered decision (including a spoken Confirm) belongs to the opening it showed.
  *  The browser can receive two frames for the same step in one clock tick. */
 export function sameGateShown(shown: OpenGate, open: OpenGate | undefined): boolean {
   return open !== undefined && open.runId === shown.runId && open.lifecycle === 'open' && shown.lifecycle === 'open'
-    && open.ord === shown.ord && open.receivedAt === shown.receivedAt && open.gateSeq === shown.gateSeq
-    && open.gateKind === shown.gateKind && open.planRev === shown.planRev && open.prompt === shown.prompt
+    && open.ord === shown.ord && open.receivedAt === shown.receivedAt && sameEvidence(shown, open)
+    && open.gateKind === shown.gateKind && open.prompt === shown.prompt
     && sameChoices(open.choices, shown.choices);
 }
 
@@ -153,6 +165,15 @@ function refuseMovedGate(runId: string, instance: GateInstance | undefined, show
 // arrival.
 useGateStore.subscribe((state, prev) => {
   if (state.gates === prev.gates) return;
+  for (const [runId, gate] of Object.entries(state.gates)) {
+    const before = prev.gates[runId];
+    if (before === undefined || before === gate || !sameGateShown(before, gate)) continue;
+    const known = evidence.get(before) ?? { gateSeq: before.gateSeq, planRev: before.planRev };
+    known.gateSeq ??= gate.gateSeq;
+    known.planRev ??= gate.planRev;
+    evidence.set(before, known);
+    evidence.set(gate, known);
+  }
   // Wave 2a round 3: a QUEUED decision is about one gate. If that gate leaves (answered elsewhere,
   // the run moved on) or is replaced by a new one (a new ord, or the same ord asked again), the
   // decision is dropped unsent — before the stale-state reset below re-arms the run's controls for

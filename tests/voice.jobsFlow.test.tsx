@@ -217,6 +217,63 @@ describe('show me this job', () => {
     expect(sent).toEqual([]);
   });
 
+  it('keeps a finished preview outside recent jobs with the default composer focus', async () => {
+    await enterFull('r-completed');
+    await act(async () => { useDashStore.setState({ system: normalizeSnapshot({ ...SYSTEM, runs: SYSTEM.runs.slice(0, 1) }) }); });
+    await say('show me this job');
+    expect((await screen.findByTestId('voice-job')).getAttribute('data-run')).toBe('r-completed');
+    await say('stop it');
+    expect(screen.queryByTestId('voice-ask-stopReason')).toBeNull();
+    expect(screen.getByTestId('voice-job').getAttribute('data-run')).toBe('r-completed');
+    expect(said.at(-1)).toMatch(/Workshop notes.*nothing to stop/);
+    expect(sent).toEqual([]);
+  });
+
+  it.each(['r-gone', 'r-mismatch'])('never offers the only running job when the action target is unavailable for %s', async (id) => {
+    await enterFull(id);
+    await act(async () => { useDashStore.setState({ system: normalizeSnapshot({ ...SYSTEM, runs: SYSTEM.runs.slice(0, 1) }) }); });
+    await say('stop it');
+    expect(screen.queryByTestId('voice-ask-stopReason')).toBeNull();
+    expect(screen.queryByTestId('voice-job')).toBeNull();
+    expect(said.at(-1)).toMatch(/name the job/i);
+    expect(sent).toEqual([]);
+  });
+
+  it.each(['r-hook', 'r-dark'])('discards earlier words when a decision for %s arrives during recent-job lookup', async (runId) => {
+    let finish!: () => void;
+    const recent = vi.fn(() => new Promise<never[]>((resolve) => { finish = () => resolve([]); }));
+    setVoiceDeps({ recent });
+    await enterFull('r-dark');
+    await say('show me this job');
+    expect((await screen.findByTestId('voice-job')).getAttribute('data-run')).toBe('r-dark');
+    expect(recent).not.toHaveBeenCalled();
+    let turn!: Promise<void>;
+    await act(async () => { turn = hear('approve it'); });
+    expect(recent).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      useGateStore.setState({ gates: { [runId]: { runId, ord: 3, prompt: 'Approve the review', lifecycle: 'open', receivedAt: 1 } } });
+    });
+    expect(screen.getByTestId('voice-job').getAttribute('data-run')).toBe(runId);
+    await act(async () => { finish(); await turn; });
+    expect(screen.queryByTestId('voice-ask-gate')).toBeNull();
+    expect(useVoiceStore.getState().openAsk).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('drops a recent-job lookup after Voice closes', async () => {
+    let finish!: () => void;
+    const recent = vi.fn(() => new Promise<never[]>((resolve) => { finish = () => resolve([]); }));
+    setVoiceDeps({ recent });
+    await enterFull('r-dark');
+    let turn!: Promise<void>;
+    await act(async () => { turn = hear('stop it'); });
+    expect(recent).toHaveBeenCalledTimes(1);
+    await act(async () => { closeVoice(); finish(); await turn; });
+    expect(useVoiceStore.getState().preview).toBeNull();
+    expect(useVoiceStore.getState().openAsk).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
   it('keeps the choice when there is no focused job and several jobs are running', async () => {
     await enterFull();
     await say('show me this job');

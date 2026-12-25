@@ -604,7 +604,13 @@ function jobRefs(): JobRef[] {
 
 async function jobsForNaming(): Promise<JobRef[]> {
   if (recentCache === null || recentCache.at === null || deps.now() - recentCache.at > 60_000) {
-    try { recentCache = { at: deps.now(), jobs: await deps.recent() }; } catch { recentCache ??= { at: deps.now(), jobs: [] }; }
+    const gen = generation;
+    try {
+      const next = { at: deps.now(), jobs: await deps.recent() };
+      if (generation === gen) recentCache = next;
+    } catch {
+      if (generation === gen) recentCache ??= { at: deps.now(), jobs: [] };
+    }
   }
   return jobRefs();
 }
@@ -695,8 +701,15 @@ async function hearJobWords(text: string): Promise<boolean> {
     return true;
   }
   // “Show me this job” already has a target. Named, ambiguous and actionable requests still use the normal resolver.
-  const direct = w.kind === 'show' && isDeictic(w.job) && focused() !== null;
+  // A decision arriving during a lookup can replace the preview, even on the same job.
+  const gen = generation;
+  const revision = gateRevision;
+  const focus = focused();
+  const preview = S.getState().preview;
+  const current = () => gen === generation && revision === gateRevision && focus === focused() && preview === S.getState().preview;
+  const direct = w.kind === 'show' && isDeictic(w.job) && focus !== null;
   const jobs = direct ? jobRefs() : await jobsForNaming();
+  if (!current()) return true;
   if (w.kind === 'other') {
     const next = otherJob(S.getState().preview?.runId ?? null, S.getState().lastChoice, jobs);
     if (next === null) { await itSays(jobs.some((j) => j.running) ? 'There’s no other running job.' : 'No job is running.'); return true; }
@@ -705,20 +718,20 @@ async function hearJobWords(text: string): Promise<boolean> {
   }
   // A gate answer that names no job, with no job in view, is the waiting decision's (the gate logic after this).
   if (w.kind === 'act' && w.action.kind === 'gate' && w.job === '' && S.getState().preview === null) return false;
-  const focus = focused();
-  if ((direct || keepPageFocus) && focus !== null && isDeictic(w.job) && !jobs.some((job) => job.runId === focus)) {
-    const gen = generation;
+  // A focused job can fall outside the recent list. “It” must never fall back to a different running job.
+  if (focus !== null && isDeictic(w.job) && !jobs.some((job) => job.runId === focus)) {
+    const missing = direct ? 'I couldn’t load this job.' : 'I couldn’t load this job. Nothing was sent. Please name the job and try again.';
     try {
       const { run } = await api.getRun(focus);
-      if (generation !== gen || focused() !== focus) return true;
-      if (run.session.id !== focus) { await itSays('I couldn’t load this job.'); return true; }
+      if (!current()) return true;
+      if (run.session.id !== focus) { await itSays(missing); return true; }
       const job = { runId: focus, title: jobTitle(run.session), running: !['completed', 'failed', 'cancelled'].includes(run.session.status) };
       jobs.push(job);
       recentCache ??= { at: null, jobs: [] };
       recentCache.jobs.push(job);
     } catch {
-      if (generation !== gen || focused() !== focus) return true;
-      await itSays('I couldn’t load this job.');
+      if (!current()) return true;
+      await itSays(missing);
       return true;
     }
   }
