@@ -1,3 +1,4 @@
+import { JobVisibilityNotice } from './JobVisibilityNotice.js';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client.js';
 import {
@@ -573,6 +574,7 @@ export function TestingLaunchPanel({ intent, navigate, onClose, onLaunched, init
               {error}
             </p>
           )}
+          <JobVisibilityNotice />
           <div className="flex flex-wrap items-center gap-2">
             <button
               data-testid="testing-launch-submit"

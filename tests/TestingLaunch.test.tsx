@@ -1,3 +1,4 @@
+import { asTeam, expectJobNoticeBefore, expectNoJobNotice } from './secondaryLaunchNotice.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -162,6 +163,7 @@ async function openPanel(user: ReturnType<typeof userEvent.setup>, verb: string)
 
 describe('the launch wire — the pinned body on POST /testing/recon, exactly', () => {
   it('T5 — recon + ONE explicit repo sends the PINNED repoRefs (the strict recon zod knows no bare repoRef)', async () => {
+    asTeam();
     const user = userEvent.setup();
     wireUp({ runId: 'run-recon-1', runIds: ['run-recon-1'], campaign: 'recon-abc' });
     landing();
@@ -171,9 +173,11 @@ describe('the launch wire — the pinned body on POST /testing/recon, exactly', 
     await user.type(within(panel).getByTestId('testing-launch-instructions'), 'Cover the checkout flow end to end');
     await user.type(within(panel).getByTestId('testing-launch-repo-search'), 'repo-one');
     await user.click(await within(panel).findByTestId('testing-launch-repo-option'));
+    expectJobNoticeBefore(within(panel).getByTestId('testing-launch-submit'));
     await user.click(within(panel).getByTestId('testing-launch-submit'));
 
     await screen.findByTestId('testing-launch-waiting');
+    expectNoJobNotice();
     expect(launchBody()).toEqual({
       problem: `${RECON_PROBLEM_PREFIX}\n\nCover the checkout flow end to end`,
       repoRefs: ['r-1'],
