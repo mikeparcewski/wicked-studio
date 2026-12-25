@@ -521,6 +521,7 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
                 {jobProjects.length > 0 && <> · used by {jobProjects.join(', ')}’s jobs</>}
                 {' · '}<span aria-hidden className="wk-rp-meta-dot" data-tone={watchDotTone(watchLine(watch, repo.id, now)) ?? map.tone} />{map.size === null ? map.words : `${map.words} · ${map.size}`}
               </p>
+              <JobVisibilityNotice />
             </div>
             <div className="wk-desk2-actions">
               <button type="button" className="wk-btn wk-btn--primary" data-testid="repo-open-graph" onClick={() => onOpenGraph()}>Open graph</button>
@@ -711,7 +712,6 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
                     )}
                     <div className="wk-rp-upkeep">
                       <b>Capture learnings</b>
-                      <JobVisibilityNotice />
                       <button type="button" data-testid="repo-capture-learnings" disabled={capturing || standIn.busy} className="wk-btn wk-btn--secondary"
                         title={`Start a tracked run that saves what this repository’s history teaches${ambientProject !== null ? ', filed under this project' : ''}`}
                         onClick={() => void captureLearnings()}>
