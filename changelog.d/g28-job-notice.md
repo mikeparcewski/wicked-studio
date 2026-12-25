@@ -1,2 +1,2 @@
 category: added
-Before launching an evaluation in a team, Studio tells you who can read the job; a local-only start gets no team warning.
+When you're signed in, the testing panel explains before launch that people with job access can read your request and results.
