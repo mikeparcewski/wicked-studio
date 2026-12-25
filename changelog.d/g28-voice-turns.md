@@ -1,0 +1,2 @@
+category: fixed
+Voice keeps track of the job and decision it has read out. If that decision changes while you are speaking or while Studio looks up the job, also after a reconnect, Voice drops the answer and says that nothing was sent. A request that names its job, such as “stop the billing job”, goes on unless Voice was already waiting for your answer to a question. You still confirm before anything is sent.

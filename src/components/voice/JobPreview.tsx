@@ -56,6 +56,8 @@ export function JobPreview({ runId, pinned }: { runId: string; pinned: boolean }
   const facts = previewFacts(view, sys !== null ? { phase: sys.phase, unitOrd } : null, events);
   const output = useRuntimeStore((s) => (facts.ord !== null ? s.outputs[outputKey(runId, facts.ord)] : undefined));
   const said = useMemo(() => narration(output), [output]);
+  const terminal = facts.status !== null && ['completed', 'cancelled', 'failed'].includes(facts.status);
+  const live = !terminal && (sys !== null || facts.status !== null);
   const title = sys?.title ?? (view !== null ? jobTitle(view.session) : 'This job');
   const state = sys !== null ? LIVENESS[sys.liveness] ?? { word: sys.liveness, tone: 'run' as const }
     : facts.status !== null ? { word: facts.status === 'completed' ? 'Finished' : facts.status === 'cancelled' ? 'Stopped' : facts.status === 'failed' ? 'Failed' : facts.status, tone: facts.status === 'failed' ? 'fail' as const : 'idle' as const }
@@ -64,7 +66,7 @@ export function JobPreview({ runId, pinned }: { runId: string; pinned: boolean }
   return (
     <section className="wk-voice-tile wk-voice-job" data-testid="voice-job" data-run={runId} data-pinned={pinned ? 'true' : 'false'} aria-label={`Job: ${title}`} aria-live="off">
       <h3>
-        <span>Job · live</span>
+        <span>{live ? 'Job · live' : 'Job'}</span>
         <button type="button" className="wk-voice-tile-x wk-voice-job-btn" data-testid="voice-job-pin" aria-pressed={pinned}
           aria-label={pinned ? `Unpin ${title}` : `Pin ${title}`} title={pinned ? 'Pinned: it stays when another job needs you' : 'Pin it here'} onClick={() => pinJob(!pinned)}>
           {pinned ? <PinOff size={13} aria-hidden /> : <Pin size={13} aria-hidden />}
@@ -93,7 +95,9 @@ export function JobPreview({ runId, pinned }: { runId: string; pinned: boolean }
           ? <LiveActivity runId={runId} ord={facts.ord} kind="step" label={`“${title}”`} />
           : <p className="wk-voice-small">{readError !== null ? `Couldn’t read the job: ${readError}` : 'Not working on a step right now.'}</p>}
       </div>
-      <p className="wk-voice-small wk-voice-job-tip">Say “tell it …”, “stop it”, “raise rigor”, “check on it”, or “close it”.</p>
+      <p className="wk-voice-small wk-voice-job-tip">
+        {live ? 'Say “tell it …”, “stop it”, “raise rigor”, “check on it”, or “close it”.' : 'Say “close it” to hide the preview.'}
+      </p>
     </section>
   );
 }
