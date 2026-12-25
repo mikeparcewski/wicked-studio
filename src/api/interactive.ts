@@ -44,6 +44,7 @@ export interface DocSummary {
    *  recorded — the author's declaration of what it is (the bridge omits the field otherwise).
    *  Typed open: a newer bridge may name another. */
   style?: string;
+  artifact_kind?: string;
   head: number;
   versions: number;
   updated_at: string | null;

@@ -12,17 +12,22 @@ import { AgeStamp } from '../AgeStamp.js';
  */
 
 /** The manifest's versions (newest first) for the artifact, re-read when the head moves. */
-export function useVersionList(projectId: string, docId: string, head: number | null, enabled: boolean): VersionEntry[] | null {
-  const [list, setList] = useState<VersionEntry[] | null>(null);
+function useVersionRead(projectId: string, docId: string, head: number | null, enabled: boolean) {
+  const key = JSON.stringify([projectId, docId, head]);
+  const [read, setRead] = useState<{ key: string; list: VersionEntry[] | null } | null>(null);
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (!enabled) { setRead(null); return; }
     let cancelled = false;
     getVersions(projectId, docId)
-      .then((m) => { if (!cancelled) setList([...m.versions].sort((a, b) => b.version - a.version)); })
-      .catch(() => { if (!cancelled) setList(null); });
+      .then((m) => { if (!cancelled) setRead({ key, list: [...m.versions].sort((a, b) => b.version - a.version) }); })
+      .catch(() => { if (!cancelled) setRead({ key, list: null }); });
     return () => { cancelled = true; };
-  }, [projectId, docId, head, enabled]);
-  return list;
+  }, [projectId, docId, key, enabled]);
+  return enabled && read?.key === key ? read : null;
+}
+
+export function useVersionList(projectId: string, docId: string, head: number | null, enabled: boolean): VersionEntry[] | null {
+  return useVersionRead(projectId, docId, head, enabled)?.list ?? null;
 }
 
 /** The version the address asks to look at, when it is a real one that is not the head; else null. */
@@ -107,8 +112,25 @@ export function ArtifactVersions({ projectId, docId, head, list, lens, onLook, o
 }
 
 /** The lens: the picked version, read-only in the same sandboxed frame — nothing picks, nothing edits. */
-export function VersionLens({ projectId, docId, version, onBack }: { projectId: string; docId: string; version: number; onBack: () => void }): React.ReactElement {
-  const frameSrc = useFrameSrc(projectId, docId, version);
+export function VersionLens({ projectId, docId, version, onBack, verify = false }: {
+  projectId: string; docId: string; version: number; onBack: () => void;
+  /** A URL can name a missing version. A pick from a loaded manifest is already verified. */
+  verify?: boolean;
+}): React.ReactElement {
+  const read = useVersionRead(projectId, docId, null, verify);
+  const available = !verify || read?.list?.some(entry => entry.version === version) === true;
+  const frameSrc = useFrameSrc(projectId, docId, available ? version : null);
+  if (!available) {
+    const message = read === null ? 'Checking version ' + version + '…'
+      : read.list === null ? 'Couldn’t check the saved versions for this file.'
+      : 'Version ' + version + ' is unavailable for this file.';
+    return (
+      <div className="wk-artifact-body wk-version-message" data-testid="artifact-version-message">
+        <p role="status">{message}</p>
+        <button type="button" className="wk-link" data-testid="artifact-lens-back" onClick={onBack}>Back to the working version</button>
+      </div>
+    );
+  }
   return (
     <div className="wk-artifact-body" data-testid="artifact-version-frame" data-version={version}>
       {/* studio#616: the lens line carries a CONTROL — its own class, stacked above the frame and taking

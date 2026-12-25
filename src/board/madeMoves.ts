@@ -28,6 +28,6 @@ export function madeOpenAddress(kind: 'document' | 'video', pid: string, item: s
   const run = docRunOf(runs, pid, item) ?? archivedDocRun(runs, pid, item);
   return run === null
     // studio#768: All — a page or a deck opened under the Documents filter read "No documents yet".
-    ? everythingPath({ tab: 'made', kind: 'all', project: pid, open: item })
+    ? everythingPath({ tab: 'made', kind: 'all', project: pid, open: item, version })
     : artifactPath(sessionIdOf(run, runChatId), artifactKey(pid, item, run.session.id), 'full', version);
 }

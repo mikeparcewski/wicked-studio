@@ -13,7 +13,8 @@ export type GrownSize = Exclude<ArtifactSize, 'inline'>;
 /** The address of an artifact at a grown size (inline is the session's own address); S16a-4b: a
  *  version picked to look at rides beside the size (`&v=N`). */
 export function artifactPath(sessionId: string, key: string, size: GrownSize, version: number | null = null): string {
-  return `${sessionPath(sessionId)}/a/${encodeURIComponent(key)}?size=${size}${version !== null ? `&v=${version}` : ''}`;
+  const pinned = version !== null && Number.isSafeInteger(version) && version > 0;
+  return `${sessionPath(sessionId)}/a/${encodeURIComponent(key)}?size=${pinned ? 'full' : size}${pinned ? `&v=${version}` : ''}`;
 }
 
 /** `v=N` — a positive integer, else null (the head). */
@@ -29,9 +30,13 @@ export function addressFor(sessionId: string, key: string, size: ArtifactSize): 
   return size === 'inline' ? sessionPath(sessionId) : artifactPath(sessionId, key, size);
 }
 
-/** `size=pane|full`; anything else (or none) reads as `pane`. */
+/**
+ * Historical versions are read-only in the full-screen reader. A bookmark
+ * with a valid version must not silently open the editable working copy
+ * when its size was omitted or copied from the pane.
+ */
 export function sizeOf(search: string): GrownSize {
-  return new URLSearchParams(search).get('size') === 'full' ? 'full' : 'pane';
+  return versionOf(search) !== null || new URLSearchParams(search).get('size') === 'full' ? 'full' : 'pane';
 }
 
 function decode(s: string): string | null {

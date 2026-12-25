@@ -2490,6 +2490,12 @@
       ]
     },
     {
+      "testId": "artifact-version-message",
+      "files": [
+        "src/components/session/ArtifactVersions.tsx"
+      ]
+    },
+    {
       "testId": "artifact-version-restore",
       "files": [
         "src/components/session/ArtifactVersions.tsx"
@@ -11754,6 +11760,18 @@
       "testId": "made-draft-status",
       "files": [
         "src/components/everything/DraftStatus.tsx"
+      ]
+    },
+    {
+      "testId": "made-link-missing",
+      "files": [
+        "src/components/everything/EverythingPage.tsx"
+      ]
+    },
+    {
+      "testId": "made-linked-version",
+      "files": [
+        "src/components/everything/EverythingPage.tsx"
       ]
     },
     {

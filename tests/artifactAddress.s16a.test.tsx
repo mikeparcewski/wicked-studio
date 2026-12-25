@@ -20,6 +20,17 @@ describe('the artifact address (pure)', () => {
     expect(parseRoute(path!)).toMatchObject({ panel: 'session', artifactId: 'run:r1', artifactKey: KEY });
   });
 
+  it('honors a saved version even when the size is missing or asks for the working pane', () => {
+    const pinned = artifactPath('session', KEY, 'pane', 1);
+    expect(pinned.endsWith('?size=full&v=1')).toBe(true);
+    const path = pinned.split('?')[0]!;
+    for (const search of ['?v=1', '?size=pane&v=1', '?size=full&v=1', '?v=1&size=broken']) {
+      expect(readArtifactAddress(path, search)).toEqual({ sessionId: 'session', key: KEY, size: 'full', version: 1 });
+    }
+    expect(readArtifactAddress(path, '?size=pane&v=0')).toMatchObject({ size: 'pane', version: null });
+    expect(artifactPath('session', KEY, 'pane', -1)).toBe(path + '?size=pane');
+  });
+
   it('a bad or missing size reads as pane; a deeper path is no address and a dead route', () => {
     expect(sizeOf('?size=huge')).toBe('pane');
     expect(sizeOf('')).toBe('pane');

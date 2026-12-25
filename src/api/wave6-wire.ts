@@ -55,6 +55,7 @@ export interface InteractiveDocsIndexRow {
   /** crew#896 (crew#900, api-types 0.100.1): the manifest style and the grounding record, as the
    *  per-project list carries them. Absent on an older daemon, or when the row has none. */
   style?: string;
+  artifact_kind?: string;
   grounding?: DocGrounding;
   /** (api-types 0.36.0 `InteractiveDocIndexRow.runs`) The governed runs crew's seams launched for this document, from
    *  its handoff ledgers: the doc ↔ run binding a run's thread reads to find what it made (an Unfiled run included).
@@ -91,6 +92,7 @@ export function docsIndexOf(body: unknown): InteractiveDocsIndexRow[] | null {
     const name = str(b['name']);
     if (pid === null || name === null) continue;
     const style = str(b['style']);
+    const artifactKind = str(b['artifact_kind']);
     const grounding = groundingOf(b['grounding']);
     const runs = Array.isArray(b['runs']) ? b['runs'].filter((x): x is string => typeof x === 'string' && x !== '') : null;
     out.push({
@@ -104,6 +106,7 @@ export function docsIndexOf(body: unknown): InteractiveDocsIndexRow[] | null {
       versions: typeof b['versions'] === 'number' ? b['versions'] : 0,
       updated_at: str(b['updated_at']) ?? str(b['updatedAt']),
       ...(style !== null ? { style } : {}),
+      ...(artifactKind !== null ? { artifact_kind: artifactKind } : {}),
       ...(grounding !== undefined ? { grounding } : {}),
       ...(runs !== null && runs.length > 0 ? { runs } : {}),
     });

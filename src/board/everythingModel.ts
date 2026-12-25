@@ -8,6 +8,7 @@ import { humanTitle } from '../components/runIdentity.js';
 const ROW_TITLE_MAX = 140;
 import type { RailGroup } from './deskModel.js';
 import { endedAtMs } from './needsYou.js';
+import { versionOf } from './artifactAddress.js';
 import { sessionIdOf, type SessionState } from './sessionModel.js';
 
 /**
@@ -166,7 +167,7 @@ export interface MadeRow {
   /** A registry document (opened on its document route). */
   /** `style` is the recorded style (`web` / `doc` / `ppt` / …) — what picks the editor (`editorKindOf`). */
   /** `head` (studio#765): the newest version on the list; 0 = none yet (its draft has not landed). */
-  doc?: { name: string; kind: DocSummary['kind']; style?: string; grounding?: DocSummary['grounding']; head?: number };
+  doc?: { name: string; kind: DocSummary['kind']; style?: string; artifact_kind?: string; grounding?: DocSummary['grounding']; head?: number };
   /** A demo run's video (opened on the run). */
   runId?: string;
   /** The demo run's status, for a video row (`completed`, `executing`, …). */
@@ -242,7 +243,7 @@ export function madeRows(
     for (const d of docs) {
       const known = owners.get(d.name);
       if (isRunWorkingDoc(d.name) || ownerUnknown.has(d.name) || known?.has(pid) === true) continue;
-      out.push({ key: `doc:${pid}:${d.name}`, kind: madeKindOf(d), title: d.name, projectId: pid, updatedAt: isoMs(d.updated_at), doc: { name: d.name, kind: d.kind, ...(d.style !== undefined ? { style: d.style } : {}), ...(d.grounding !== undefined ? { grounding: d.grounding } : {}), ...(typeof d.head === 'number' && (d as { head_unknown?: boolean }).head_unknown !== true ? { head: d.head } : {}) } });
+      out.push({ key: `doc:${pid}:${d.name}`, kind: madeKindOf(d), title: d.name, projectId: pid, updatedAt: isoMs(d.updated_at), doc: { name: d.name, kind: d.kind, ...(d.style !== undefined ? { style: d.style } : {}), ...(d.artifact_kind !== undefined ? { artifact_kind: d.artifact_kind } : {}), ...(d.grounding !== undefined ? { grounding: d.grounding } : {}), ...(typeof d.head === 'number' && (d as { head_unknown?: boolean }).head_unknown !== true ? { head: d.head } : {}) } });
     }
   }
   for (const v of runs) {
@@ -327,6 +328,7 @@ export interface EverythingQuery {
   view: EverythingView;
   /** S16a-4c: on the Made tab, a document no run is bound to, opened at full size (`?open=<doc>`). */
   open?: string | null;
+  version?: number | null;
   /** S16a-4d: on the Made tab, the "New document" door open (`?new=document`); other values drop. */
   new?: 'document' | null;
   /** launch-modal: the format New document starts on (`?format=`, only with `new=document`): New job's
@@ -355,6 +357,7 @@ export function readEverythingQuery(search: string): EverythingQuery {
     project: project !== null && project !== '' ? project : null,
     kind: isMadeKind(kind) ? kind : 'all',
     view: isEverythingView(view) ? view : 'grouped',
+    ...(q.get('open') && q.has('v') ? { version: versionOf(search) } : {}),
     open: q.get('open') !== null && q.get('open') !== '' ? q.get('open') : null,
     new: q.get('new') === 'document' ? 'document' : null,
     format: q.get('new') === 'document' && isDocFormat(q.get('format')) ? q.get('format') as DocStyle : null,
@@ -372,7 +375,10 @@ export function everythingPath(q: Partial<EverythingQuery> = {}): string {
   if (q.project !== undefined && q.project !== null && q.project !== '') p.set('project', q.project);
   if (q.kind !== undefined && q.kind !== 'all') p.set('kind', q.kind);
   if (q.view !== undefined && q.view !== 'grouped') p.set('view', q.view);
-  if (q.open !== undefined && q.open !== null && q.open !== '') p.set('open', q.open);
+  if (q.open) {
+    p.set('open', q.open);
+    if (q.version && Number.isSafeInteger(q.version) && q.version > 0) p.set('v', String(q.version));
+  }
   if (q.new === 'document') p.set('new', 'document');
   if (q.new === 'document' && q.format !== undefined && q.format !== null) p.set('format', q.format);
   const s = p.toString();

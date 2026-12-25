@@ -71,6 +71,15 @@ describe('documentsFor / openDocumentHref', () => {
     expect(rows.find((r) => r.doc?.name === 'loose-notes')?.doc).not.toHaveProperty('style');
   });
 
+  it('routes a saved document to its recorded custom editor instead of its export-style editor', async () => {
+    const custom = { project_id: 'notes', name: 'checklist', kind: 'doc', style: 'doc', artifact_kind: 'workshop-checklist', head: 1, versions: 1 };
+    stub(() => json({ docs: [custom], unreachable: [] }));
+    await useDocsCache.getState().loadIndex();
+    const rows = madeRows(useDocsCache.getState().byProject, [], {}, 'all');
+    expect(documentsFor(rows, ['workshop-checklist']).map((r) => r.doc?.name)).toEqual(['checklist']);
+    expect(documentsFor(rows, ['document'])).toEqual([]);
+  });
+
   it('a document opens full size on its project’s Made list, whatever its kind lens', () => {
     const href = openDocumentHref({ projectId: 'notes', doc: { name: 'launch-page' } });
     const q = readEverythingQuery(href.split('?')[1] ?? '');

@@ -21,7 +21,7 @@ export const OPEN_DOCUMENT_ROWS = 5;
 
 /** The documents an editor that claims `kinds` opens: their style picks the editor (`editorKindOf`). */
 export function documentsFor(rows: readonly MadeRow[], kinds: readonly string[]): MadeRow[] {
-  return rows.filter((r) => r.doc !== undefined && r.doc.kind !== 'demo' && kinds.includes(editorKindOf(r.doc.style)));
+  return rows.filter((r) => r.doc !== undefined && r.doc.kind !== 'demo' && kinds.includes(editorKindOf(r.doc.style, r.doc.artifact_kind)));
 }
 
 /** studio#768: the Made list an editor's new document is filed under (its first kind); All when unknown. */

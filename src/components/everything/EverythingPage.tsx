@@ -35,6 +35,7 @@ import { runTechParts, Tech } from '../Tech.js';
 import { ProjectsTab } from './ProjectsTab.js';
 import { GroundingChip } from '../GroundingChip.js';
 import { madeOpenAddress } from '../../board/madeMoves.js';
+import { VersionLens } from '../session/ArtifactVersions.js';
 import { MadeOpen } from './MadeOpen.js';
 import { DraftStatus } from './DraftStatus.js';
 import { draftCard, draftRunOf } from '../../board/draftStatus.js';
@@ -740,10 +741,12 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
   const withDoor = (open: boolean): string => everythingPath({ tab: 'made', kind: q.kind, project: q.project, ...(open ? { new: 'document' as const } : {}) });
   // The opened document is looked up whatever the kind lens: a page (`style: web`) opened from a
   // `kind=documents` address (madeOpenAddress, the Plugins page) is still the one asked for.
-  const opened = useMemo(() => {
-    if (q.open === null || q.open === undefined) return null;
-    return madeRows(byProject, [], {}, 'all', q.project).find((r) => r.doc !== undefined && r.doc.name === q.open) ?? null;
+  const matches = useMemo(() => {
+    if (!q.open) return [];
+    return madeRows(byProject, [], {}, 'all', q.project).filter(r => r.doc?.name === q.open);
   }, [byProject, q.open, q.project]);
+  // An unscoped bookmark can name different files in two projects.
+  const opened = matches.length === 1 ? matches[0]! : null;
   // studio#765 (codex r1): a page with a confirmed head of 0 and a known draft run opens on its draft
   // card; "Open it anyway" (or a finished draft whose version the list never shows) opens the editor.
   const [anyway, setAnyway] = useState<string | null>(null);
@@ -764,8 +767,20 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
 
   return (
     <div data-testid="everything-made" data-count={rows.length} data-kind={q.kind} data-census={census} data-index={index}>
-      {opened !== null && opened.doc !== undefined && (
-        <MadeOpen key={opened.key} projectId={opened.projectId ?? 'default'} docId={opened.doc.name} title={showText(opened.title)} style={opened.doc.style ?? null} onClose={() => navigate(everythingPath({ tab: 'made', kind: q.kind, project: q.project }), { replace: true })}
+      {q.open && !reading && opened === null && (
+        <p role="status" className="wk-everything-note" data-testid="made-link-missing">
+          {matches.length > 1 ? 'Several projects have a file with that name. Choose the file below.'
+            : 'This file isn’t available in the selected project. Check the link or choose another file below.'}
+        </p>
+      )}
+      {opened !== null && opened.doc !== undefined && q.version != null && (
+        <section className="wk-made-open" aria-label={showText(opened.title)} data-testid="made-linked-version">
+          <VersionLens verify projectId={opened.projectId ?? 'default'} docId={opened.doc.name} version={q.version}
+            onBack={() => navigate(everythingPath({ tab: 'made', project: opened.projectId ?? 'default', open: opened.doc!.name }), { replace: true })} />
+        </section>
+      )}
+      {opened !== null && opened.doc !== undefined && q.version == null && (
+        <MadeOpen key={opened.key} projectId={opened.projectId ?? 'default'} docId={opened.doc.name} title={showText(opened.title)} style={opened.doc.style ?? null} artifactKind={opened.doc.artifact_kind} onClose={() => navigate(everythingPath({ tab: 'made', kind: q.kind, project: q.project }), { replace: true })}
           draft={draft === null ? undefined
             : <DraftStatus projectId={opened.projectId ?? 'default'} docId={opened.doc.name} title={showText(opened.title)} state={draft} run={draftRun} runChatId={runChatId} navigate={(p) => navigate(p)} onOpenAnyway={openAnyway} />} />
       )}

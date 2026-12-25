@@ -11,12 +11,13 @@ import { ArtifactMorph } from '../session/ArtifactMorph.js';
  * (no session to send to). Esc from full screen comes back to the card (DES §7.3), whose Options hold its
  * Versions; Esc on the card, or Close, closes it back to the list.
  */
-export function MadeOpen({ projectId, docId, title, style, onClose, draft }: {
+export function MadeOpen({ projectId, docId, title, style, artifactKind, onClose, draft }: {
   projectId: string;
   docId: string;
   title: string;
   /** The document's recorded style (`doc` / `ppt` / …), for the editor kind. */
   style: string | null;
+  artifactKind?: string | undefined;
   onClose: () => void;
   /** studio#765: a page with no version yet shows what its draft is doing INSTEAD of the editor (an
    *  empty editor opened full screen over it, saying only "The page could not be read"). The editor
@@ -57,7 +58,7 @@ export function MadeOpen({ projectId, docId, title, style, onClose, draft }: {
       {waiting ? draft : (
         <div className="wk-made-open-row">
           <div className="wk-made-open-card">
-            <ArtifactMorph artifactKey={key} title={title} projectId={projectId} docId={docId} composerKey={`made:${projectId}/${docId}`} kind={editorKindOf(style)} />
+            <ArtifactMorph artifactKey={key} title={title} projectId={projectId} docId={docId} composerKey={`made:${projectId}/${docId}`} kind={editorKindOf(style, artifactKind)} />
           </div>
           {grouped && <HostPanel />}
         </div>

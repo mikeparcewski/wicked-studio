@@ -98,6 +98,7 @@ export const useDocsCache = create<DocsCacheStore>((set, get) => ({
         (grouped[r.project_id] ??= []).push({
           name: r.name, kind: r.kind as DocSummary['kind'], head: r.head, versions: r.versions, updated_at: r.updated_at,
           ...(r.style !== undefined ? { style: r.style } : {}),
+          ...(r.artifact_kind !== undefined ? { artifact_kind: r.artifact_kind } : {}),
           ...(r.grounding !== undefined ? { grounding: r.grounding } : {}),
           // studio#765 (codex r1): an index row that named no head keeps saying so (never "no version").
           ...((r as { head_unknown?: boolean }).head_unknown === true ? { head_unknown: true } : {}),

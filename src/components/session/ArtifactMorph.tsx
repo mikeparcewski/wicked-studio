@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { grow, shrink, type ArtifactSize, type EditorKind } from '../../board/artifactMorph.js';
+import { grow, shrink, type ArtifactSize } from '../../board/artifactMorph.js';
 import { artifactSizeOf, artifactSizeWrites, registerArtifact, setArtifactSize, topmostArtifact, useArtifactSizes } from '../../store/artifactSizes.js';
 import { useArtifactAddress } from './ArtifactAddress.js';
 import { ArtifactVersions, lensVersion, useVersionList, VersionLens } from './ArtifactVersions.js';
@@ -41,7 +41,7 @@ type ArtifactMorphProps = {
   projectId: string;
   docId: string;
   composerKey: string;
-  kind?: EditorKind;
+  kind?: string;
   repoId?: string | null;
   slot?: ArtifactSlot;
   /** Who produced the version shown (H3 passes the seat), for the card's turn line. */
@@ -103,7 +103,7 @@ function MorphingArtifact({ artifactKey, title, projectId, docId, composerKey, k
   docId: string;
   composerKey: string;
   /** Which editor the document opens in (S9) — from the style it was created with. */
-  kind?: EditorKind;
+  kind?: string;
   /** WT-U1: what the slot hosts instead of the page editor (see {@link ArtifactSlot}). */
   slot?: ArtifactSlot;
 }): React.ReactElement {
@@ -154,7 +154,10 @@ function MorphingArtifact({ artifactKey, title, projectId, docId, composerKey, k
   // artifact's own state, so picking a version still shows it (codex r1, editors-document).
   const [localLens, setLocalLens] = useState<number | null>(null);
   const pinned = address === null ? localLens : address.routeKey === artifactKey ? address.routeVersion : null;
-  const lens = versionsOn ? lensVersion(pinned, head, versions) : null;
+  // An address may point to an unavailable revision. Never show the editable
+  // working file in place of that revision while the manifest is being read.
+  const linked = address?.routeKey === artifactKey && pinned !== null;
+  const lens = versionsOn ? (linked ? pinned : lensVersion(pinned, head, versions)) : null;
   const look = (v: number | null): void => { if (address === null) setLocalLens(v); else address.pickVersion(artifactKey, v, 'push'); };
 
   // Esc shrinks one step (rule 1) — the topmost open artifact only, and not while something inside
@@ -241,7 +244,7 @@ function MorphingArtifact({ artifactKey, title, projectId, docId, composerKey, k
         )}
       </header>
       {lens !== null
-        ? <VersionLens projectId={projectId} docId={docId} version={lens} onBack={() => look(null)} />
+        ? <VersionLens verify={linked} projectId={projectId} docId={docId} version={lens} onBack={() => look(null)} />
         : slot !== undefined
         ? slot.body(size, morph)
         : v1Editor === undefined
