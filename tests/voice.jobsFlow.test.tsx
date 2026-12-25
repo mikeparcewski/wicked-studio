@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceRoot } from '../src/components/voice/VoiceRoot.js';
 import { normalizeSnapshot } from '../src/api/system.js';
 import type { MicFrame, MicSource } from '../src/voice/io.js';
-import { closeVoice, hear, openVoice, resetVoice, resetVoiceDeps, setVoiceDeps } from '../src/voice/controller.js';
+import { closeVoice, hear, holdToTalk, openVoice, resetVoice, resetVoiceDeps, setReadAloud, setVoiceDeps } from '../src/voice/controller.js';
 import { resetDashStore, useDashStore } from '../src/voice/dashboardStore.js';
 import { useVoiceStore } from '../src/store/voice.js';
 import { beginGateRead, gateFromInfo, useGateStore } from '../src/store/gates.js';
@@ -239,7 +239,10 @@ describe('show me this job', () => {
     expect(sent).toEqual([]);
   });
 
-  it.each(['r-hook', 'r-dark'])('discards earlier words when a decision for %s arrives during recent-job lookup', async (runId) => {
+  it.each([
+    ['r-hook', 'approve it'], ['r-dark', 'approve it'], ['r-hook', 'stop it'],
+    ['r-hook', 'approve the dark mode job'], ['r-hook', 'the other one'],
+  ] as const)('reports a decision for %s interrupting “%s” during recent-job lookup', async (runId, words) => {
     let finish!: () => void;
     const recent = vi.fn(() => new Promise<never[]>((resolve) => { finish = () => resolve([]); }));
     setVoiceDeps({ recent });
@@ -248,13 +251,14 @@ describe('show me this job', () => {
     expect((await screen.findByTestId('voice-job')).getAttribute('data-run')).toBe('r-dark');
     expect(recent).not.toHaveBeenCalled();
     let turn!: Promise<void>;
-    await act(async () => { turn = hear('approve it'); });
+    await act(async () => { turn = hear(words); });
     expect(recent).toHaveBeenCalledTimes(1);
     await act(async () => {
       useGateStore.setState({ gates: { [runId]: { runId, ord: 3, prompt: 'Approve the review', lifecycle: 'open', receivedAt: 1 } } });
     });
     expect(screen.getByTestId('voice-job').getAttribute('data-run')).toBe(runId);
     await act(async () => { finish(); await turn; });
+    expect(said.at(-1)).toContain('Nothing was sent');
     expect(screen.queryByTestId('voice-ask-gate')).toBeNull();
     expect(useVoiceStore.getState().openAsk).toBeNull();
     expect(sent).toEqual([]);
@@ -289,7 +293,8 @@ describe('show me this job', () => {
     expect(useGateStore.getState().gates[runId]).toMatchObject({
       fromRead: true, gateSeq: change === 'replaced' || change === 'reopened' ? 6 : 5, planRev: change === 'replaced' ? 3 : 2,
     });
-    expect(useVoiceStore.getState().awaitingGate).toBeNull();
+    const replaced = change === 'replaced' || change === 'reopened';
+    expect(useVoiceStore.getState().awaitingGate).toBe(replaced ? runId : null);
     await act(async () => { finish(); await turn; });
     expect(sent).toEqual([]);
     if (change === 'enriched') {
@@ -297,20 +302,93 @@ describe('show me this job', () => {
       await say('confirm');
       await waitFor(() => expect(sent).toEqual([['gate', runId, { approve: true, input: 'voice' }]]));
     } else {
+      expect(said.at(-1)).toContain('Nothing was sent');
       expect(screen.queryByTestId('voice-ask-gate')).toBeNull();
       expect(useVoiceStore.getState().openAsk).toBeNull();
     }
   });
 
-  it('drops a recent-job lookup after Voice closes', async () => {
+  it.each(['plain', 'pinned', 'muted', 'same timestamp', 'two to one'] as const)(
+    'guards an answer from a session mic when a different job changes during transcription (%s)', async variant => {
+      const before = Date.now() - 60_000;
+      const read = (runId: string, replacement = false) => {
+        const later = replacement && variant !== 'same timestamp';
+        const gate = gateFromInfo({
+          runId, ord: later ? 3 : 2, gateSeq: replacement ? 6 : 5, gateKind: 'plan_approval',
+          prompt: 'Approve the plan?', lifecycle: 'open', receivedAt: new Date(before + (later ? 1000 : 0)).toISOString(),
+        } as never);
+        expect(useGateStore.getState().applyGateRead(beginGateRead(runId), gate)).toBe(true);
+      };
+      read('r-hook');
+      if (variant === 'two to one') read('r-third');
+      await enterFull('r-dark');
+      if (variant === 'pinned') {
+        await say('show me this job');
+        await say('pin it');
+        expect(useVoiceStore.getState().preview?.pinned).toBe(true);
+      }
+      if (variant === 'muted') await act(async () => { setReadAloud(false); });
+      let release!: (words: string) => void;
+      setVoiceDeps({ stt: { transcribe: () => new Promise<string>(resolve => { release = resolve; }) } });
+      await act(async () => { holdToTalk(true); holdToTalk(false); });
+      await act(async () => {
+        if (variant === 'two to one') {
+          expect(useGateStore.getState().applyGateRead(beginGateRead('r-third'), null)).toBe(true);
+        } else read('r-hook', true);
+        release('approve');
+      });
+      await waitFor(() => expect(useVoiceStore.getState().lines.some(l => l.text.includes('Nothing was sent'))).toBe(true));
+      const state = useVoiceStore.getState();
+      const announced = variant !== 'two to one';
+      expect(state.awaitingGate).toBe(announced ? 'r-hook' : null);
+      expect(state.preview?.runId).toBe(variant === 'pinned' ? 'r-dark' : announced ? 'r-hook' : undefined);
+      expect(state.lines.filter(l => l.text.includes('is waiting on you'))).toHaveLength(announced ? 1 : 0);
+      expect(said.filter(t => t.includes('is waiting on you'))).toHaveLength(announced && variant !== 'muted' ? 1 : 0);
+      expect(state.openAsk).toBeNull();
+      expect(sent).toEqual([]);
+      if (variant === 'plain') {
+        await act(async () => { await hear('approve', 'typed'); });
+        expect(screen.getByTestId('voice-ask-gate')).toBeTruthy();
+        expect(sent).toEqual([]);
+      }
+    },
+  );
+
+  it.each(['r-hook', 'r-dark'])('keeps a named stop when the decision on %s changes during lookup', async runId => {
+    let finish!: () => void;
+    const recent = vi.fn(() => new Promise<never[]>(resolve => { finish = () => resolve([]); }));
+    setVoiceDeps({ recent });
+    useGateStore.setState({ gates: { [runId]: { runId, ord: 2, prompt: 'Approve the plan', lifecycle: 'open', receivedAt: 1 } } });
+    await enterFull();
+    let turn!: Promise<void>;
+    await act(async () => { turn = hear('stop the dark mode job'); });
+    expect(recent).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      useGateStore.setState({ gates: { [runId]: { runId, ord: 3, prompt: 'Approve the review', lifecycle: 'open', receivedAt: 2 } } });
+      finish();
+      await turn;
+    });
+    expect(screen.getByTestId('voice-ask-stopReason')).toBeTruthy();
+    expect(useVoiceStore.getState().preview?.runId).toBe('r-dark');
+    expect(sent).toEqual([]);
+    await say('because it is obsolete');
+    const ask = await screen.findByTestId('voice-ask-stop');
+    expect(sent).toEqual([]);
+    fireEvent.click(within(ask).getByText('Stop it'));
+    await waitFor(() => expect(sent).toEqual([['stop', 'r-dark', 'It is obsolete']]));
+  });
+
+  it.each(['stop it', 'stop the dark mode job'])('drops “%s” during lookup after Voice closes', async words => {
     let finish!: () => void;
     const recent = vi.fn(() => new Promise<never[]>((resolve) => { finish = () => resolve([]); }));
     setVoiceDeps({ recent });
     await enterFull('r-dark');
     let turn!: Promise<void>;
-    await act(async () => { turn = hear('stop it'); });
+    await act(async () => { turn = hear(words); });
     expect(recent).toHaveBeenCalledTimes(1);
+    const before = said.length;
     await act(async () => { closeVoice(); finish(); await turn; });
+    expect(said).toHaveLength(before);
     expect(useVoiceStore.getState().preview).toBeNull();
     expect(useVoiceStore.getState().openAsk).toBeNull();
     expect(sent).toEqual([]);
@@ -459,7 +537,7 @@ describe('tell it …', () => {
     await waitFor(() => expect(sent).toEqual([['gate', 'r-hook', { approve: true, input: 'voice' }]]));
   });
 
-  it('keeps voice opened from an Elastic job on that job when another decision arrives', async () => {
+  it('keeps voice opened from a workflow job on that job when another decision arrives', async () => {
     await enterFull('r-dark', true);
     await act(async () => { useGateStore.setState({ gates: { 'r-hook': { runId: 'r-hook', ord: 3, prompt: 'Approve the review', lifecycle: 'open', receivedAt: 1 } } }); });
     expect(screen.queryByTestId('voice-job')).toBeNull();

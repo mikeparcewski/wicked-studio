@@ -209,7 +209,8 @@ const defaults = (): VoiceDeps => ({
   inspect: inspectNow,
   classify: async (words, title) => askSystemChat(CLASSIFY_PROMPT(words, title)),
   recent: async () => {
-    const runs = await runsFromPage(); // the page's own list: Voice no longer reads the whole list again per turn
+    // Use the page’s list when available. Otherwise concurrent requests share a list read.
+    const runs = await runsFromPage();
     return runs
       .filter((r) => ['completed', 'failed', 'cancelled'].includes(String(r.session.status)))
       .slice(0, 20)
@@ -560,7 +561,7 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken', gate
   if (await hearJobWords(text)) return;
 
   // A decision read out, or the only one waiting: a spoken answer proposes it, never sends it.
-  const focus = keepPageFocus ? focused() : null;
+  const focus = decisionFocus();
   const gates = Object.values(useGateStore.getState().gates).filter((gate) => focus === null || gate.runId === focus);
   // G19: gates beyond the first few are read when shown, so the store alone can hold one gate while more wait: "the only
   // one" needs the list's waiting runs without a read gate to be none.
@@ -620,6 +621,8 @@ function titleOf(runId: string): string {
 }
 
 const focused = (): string | null => S.getState().preview?.runId ?? S.getState().pageFocus;
+// A session mic can follow another job. Watch the same decisions a bare answer can reach.
+const decisionFocus = (): string | null => keepPageFocus ? focused() : null;
 
 const ORDINALS: Record<string, number> = { first: 0, one: 0, '1': 0, second: 1, two: 1, '2': 1, third: 2, three: 2, '3': 2, fourth: 3, four: 3, '4': 3, last: -1 };
 
@@ -701,15 +704,21 @@ async function hearJobWords(text: string): Promise<boolean> {
     return true;
   }
   // “Show me this job” already has a target. Named, ambiguous and actionable requests still use the normal resolver.
-  // A decision arriving during a lookup can replace the preview, even on the same job.
+  // A named job stays the target across preview changes. A gate answer also depends on which opening was heard.
   const gen = generation;
   const revision = gateRevision;
   const focus = focused();
   const preview = S.getState().preview;
-  const current = () => gen === generation && revision === gateRevision && focus === focused() && preview === S.getState().preview;
+  const needsContext = w.kind === 'other' || isDeictic(w.job) || (w.kind === 'act' && w.action.kind === 'gate');
+  const current = () => gen === generation && (!needsContext ||
+    (revision === gateRevision && focus === focused() && preview === S.getState().preview));
+  const interrupted = async (): Promise<boolean> => {
+    if (gen === generation) await itSays('The job or decision changed during lookup. Nothing was sent. Please name the job and try again.');
+    return true;
+  };
   const direct = w.kind === 'show' && isDeictic(w.job) && focus !== null;
   const jobs = direct ? jobRefs() : await jobsForNaming();
-  if (!current()) return true;
+  if (!current()) return interrupted();
   if (w.kind === 'other') {
     const next = otherJob(S.getState().preview?.runId ?? null, S.getState().lastChoice, jobs);
     if (next === null) { await itSays(jobs.some((j) => j.running) ? 'There’s no other running job.' : 'No job is running.'); return true; }
@@ -723,14 +732,14 @@ async function hearJobWords(text: string): Promise<boolean> {
     const missing = direct ? 'I couldn’t load this job.' : 'I couldn’t load this job. Nothing was sent. Please name the job and try again.';
     try {
       const { run } = await api.getRun(focus);
-      if (!current()) return true;
+      if (!current()) return interrupted();
       if (run.session.id !== focus) { await itSays(missing); return true; }
       const job = { runId: focus, title: jobTitle(run.session), running: !['completed', 'failed', 'cancelled'].includes(run.session.status) };
       jobs.push(job);
       recentCache ??= { at: null, jobs: [] };
       recentCache.jobs.push(job);
     } catch {
-      if (!current()) return true;
+      if (!current()) return interrupted();
       await itSays(missing);
       return true;
     }
@@ -1060,7 +1069,8 @@ function announceGate(gate: OpenGate, text: string): void {
       pendingGateSpeech.delete(timer);
       const s = S.getState();
       if (s.phase !== 'full' || !s.readAloud || !sameGateShown(gate, useGateStore.getState().gates[gate.runId])) return;
-      if (keepPageFocus && s.pageFocus !== null && gate.runId !== focused()) return;
+      const focus = decisionFocus();
+      if (focus !== null && gate.runId !== focus) return;
       if (turn !== null || s.speaking !== 'idle' || s.transcribing) { schedule(); return; }
       void say(text);
     }, 250);
@@ -1078,7 +1088,7 @@ function watchGates(): void {
     const awaiting = S.getState().awaitingGate;
     // A decision already in view on entry was never announced. A reconnect
     // can replace it with an older server read without changing the preview.
-    const focus = focused();
+    const focus = decisionFocus();
     const gates = Object.values(st.gates);
     // With no job or announced decision, an answer can fall back to the only
     // open gate. A silent reconnect read can change that target, even by
@@ -1099,12 +1109,16 @@ function watchGates(): void {
     }
     for (const g of gates) {
       const before = prev.gates[g.runId];
-      if (before !== undefined && before.ord === g.ord && before.receivedAt === g.receivedAt) continue;
-      // A late read can discover decisions that were already waiting when voice opened.
-      if (g.fromRead && g.receivedAt < openedAt) continue;
-      const { pageFocus, preview } = S.getState();
-      // A mic opened on a specific job keeps its decisions in that context until the person switches jobs.
-      if (keepPageFocus && pageFocus !== null && g.runId !== (preview?.runId ?? pageFocus)) continue;
+      // Suppress old discoveries only. A reconnect can replace a known decision even at the same timestamp.
+      if (before === undefined) {
+        if (g.fromRead && g.receivedAt < openedAt) continue;
+      } else {
+        const unchanged = g.actionsRead || g.fromRead
+          ? sameGateShown(before, g)
+          : before.ord === g.ord && before.receivedAt === g.receivedAt;
+        if (unchanged) continue;
+      }
+      if (focus !== null && g.runId !== focus) continue;
       const title = snapshotNow()?.runs.find((r) => r.runId === g.runId)?.title ?? 'A job';
       const question = plainGateQuestion(g.prompt, g.gateKind);
       gateRevision += 1;
