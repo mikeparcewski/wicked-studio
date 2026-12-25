@@ -354,9 +354,9 @@ describe('answering the same decision in Voice', () => {
   const decision = (runId: string) => ({ runId, ord: 2, prompt: 'Approve the review?', lifecycle: 'open', receivedAt: 100 });
 
   // A new opening may have the very same step, question and timestamp. Only its sequence changes.
-  async function readDecision(runId: string, gateSeq: number): Promise<void> {
+  async function readDecision(runId: string, gateSeq: number, receivedAt = 100): Promise<void> {
     await act(async () => {
-      const applied = useGateStore.getState().applyGateRead(beginGateRead(runId), { ...decision(runId), gateSeq, actionsRead: true });
+      const applied = useGateStore.getState().applyGateRead(beginGateRead(runId), { ...decision(runId), receivedAt, gateSeq, actionsRead: true });
       expect(applied).toBe(true);
     });
   }
@@ -442,6 +442,29 @@ describe('answering the same decision in Voice', () => {
     expect(sent).toEqual([]);
     await act(async () => { await hear('confirm', 'typed'); });
     expect(sent).toEqual([['gate', 'r-dark', { approve: true, input: 'voice' }]]);
+  });
+
+  it('keeps the answer when a restarted crew reports another time for the same numbered decision', async () => {
+    await enterFull();
+    await readDecision('r-hook', 7);
+    await say('approve the webhook job');
+    await screen.findByTestId('voice-ask-pickJob');
+    await readDecision('r-hook', 7, 110);
+    await say('the first one');
+    await screen.findByTestId('voice-ask-gate');
+    expect(sent).toEqual([]);
+    await say('confirm');
+    expect(sent).toEqual([['gate', 'r-hook', { approve: true, input: 'voice' }]]);
+  });
+
+  it('refuses another number at another time', async () => {
+    await enterFull();
+    await readDecision('r-hook', 7);
+    await say('approve the webhook job');
+    await screen.findByTestId('voice-ask-pickJob');
+    await readDecision('r-hook', 8, 110);
+    await say('the first one');
+    await expectRefusal();
   });
 
   it('keeps the named decision when another job changes during lookup', async () => {

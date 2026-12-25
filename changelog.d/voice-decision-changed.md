@@ -1,2 +1,2 @@
 category: fixed
-Voice now refuses an answer if the decision you were answering has changed.
+Voice checks for changes to a pending decision before it offers or sends an answer. If it detects a change, it leaves the answer unsent.

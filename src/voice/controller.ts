@@ -395,10 +395,12 @@ function gateTurn() {
 type GateTurn = ReturnType<typeof gateTurn>;
 const pickOpenings = new WeakMap<Ask, GateTurn['gates']>();
 const confirmationOpening = new WeakMap<Ask, OpenGate>();
-// A read may fill in a missing sequence or revision for the same live opening.
+// A read may fill in a missing sequence or revision for the same live opening. When both carry a sequence it names the
+// opening, and the time may differ: a restarted crew reports another one for the same decision.
 function sameOpening(seen: OpenGate | undefined, gate: OpenGate | undefined): boolean {
   return seen !== undefined && gate !== undefined && seen.runId === gate.runId
-    && seen.ord === gate.ord && seen.receivedAt === gate.receivedAt && seen.prompt === gate.prompt
+    && seen.ord === gate.ord && seen.prompt === gate.prompt
+    && (seen.receivedAt === gate.receivedAt || (seen.gateSeq !== undefined && seen.gateSeq > 0 && seen.gateSeq === gate.gateSeq))
     && seen.gateKind === gate.gateKind && seen.choices === undefined && gate.choices === undefined
     && (seen.gateSeq === undefined || seen.gateSeq === gate.gateSeq)
     && (seen.planRev === undefined || seen.planRev === gate.planRev);
