@@ -1,3 +1,4 @@
+import { asTeam, expectJobNoticeBefore } from './secondaryLaunchNotice.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -69,6 +70,7 @@ describe('RepositoriesPanel register flow — project binding (slice B; crew-018
   });
 
   it('a chosen project rides POST /repos; crew attached it, so studio attaches nothing more', async () => {
+    asTeam();
     vi.mocked(client.api.registerRepo).mockResolvedValue({ repo: REPO, onboardRunId: 'r-onboard', projectAttached: true });
     const user = userEvent.setup();
     const navigate = vi.fn();
@@ -76,6 +78,7 @@ describe('RepositoriesPanel register flow — project binding (slice B; crew-018
     const select = screen.getByTestId('repo-project-select');
     await waitFor(() => expect((select as HTMLSelectElement).options.length).toBe(4));
     await user.selectOptions(select, 'q3-review-deck');
+    expectJobNoticeBefore(screen.getByTestId('repo-register-submit'));
     await fillAndRegister(user);
     expect(client.api.registerRepo).toHaveBeenCalledWith('my-repo', '/tmp/my-repo', 'q3-review-deck');
     expect(client.api.attachProjectMember).not.toHaveBeenCalled();
@@ -276,7 +279,9 @@ describe('Capture learnings — ambient project filing (L4-⑩)', () => {
   });
 
   it('opened from a project, the launch carries that projectId, so the run files under /p/<proj>', async () => {
+    asTeam();
     render(<RepoDetailPage repoId="repo-1" onSelectRun={vi.fn()} navigate={vi.fn()} onOpenGraph={vi.fn()} search="?tab=settings&project=q3-review-deck" />);
+    expectJobNoticeBefore(await screen.findByTestId('repo-capture-learnings'));
     const body = await clickCapture();
     expect(body).toEqual({
       problem: 'Capture learnings from my-repo',

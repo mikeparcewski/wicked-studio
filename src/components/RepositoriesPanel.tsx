@@ -1,3 +1,4 @@
+import { JobVisibilityNotice } from './JobVisibilityNotice.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SlidersHorizontal, Trash2 } from 'lucide-react';
 import { api } from '../api/client.js';
@@ -125,6 +126,10 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
   const [rerunning, setRerunning] = useState<Record<string, boolean>>({});
   const [rerunError, setRerunError] = useState<Record<string, string>>({});
   const [showRegister, setShowRegister] = useState(autoShowRegister ?? false);
+  // The sidebar can open onboarding while this same panel is already mounted.
+  useEffect(() => {
+    if (autoShowRegister !== undefined) setShowRegister(autoShowRegister);
+  }, [autoShowRegister]);
   const [sourceMode, setSourceMode] = useState<SourceMode>('local');
   const [newName, setNewName] = useState('');
   const [newPath, setNewPath] = useState('');
@@ -697,6 +702,7 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
                 <StateBanner data-testid="repo-register-error" kind={readErrorKind(registerError)} what="the repository" said={plainRefusal(registerError, PLAIN_REGISTER_CODES)} error={errorText(registerError)} />
               )}
 
+              <JobVisibilityNotice />
               <div className="wk-pg-repo-submit">
                 <button
                   type="button"
