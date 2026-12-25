@@ -9,7 +9,8 @@ import { ProposalCard } from '../src/components/session/ProposalCard.js';
 import { useComposerChips } from '../src/store/composerChips.js';
 import { resetLaunchWizard, useLaunchWizard } from '../src/store/launchWizard.js';
 import { seedComposer, useComposerSeed } from '../src/store/composerSeed.js';
-import { useGateStore } from '../src/store/gates.js';
+import { beginGateRead, gateFromInfo, useGateStore } from '../src/store/gates.js';
+import { gateInstance } from '../src/board/gateContract.js';
 import { resetPlanCatalog } from '../src/store/planCatalog.js';
 import { usePlanGateStore } from '../src/store/planGates.js';
 import { resetPlanEdits } from '../src/store/planEdits.js';
@@ -43,7 +44,7 @@ let posts: Array<{ path: string; body: Record<string, unknown> }> = [];
 /** The /repos answer (the launch-strip tests clear it to see the no-repository validation). */
 let repos: RepoEntry[] = [REPO];
 
-function stubWire(): void {
+function stubWire(team = TEAM_AT_PLAN_GATE): void {
   posts = [];
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
     const path = new URL(url, 'http://x').pathname.replace(/^\/api\/v1/, '');
@@ -53,7 +54,7 @@ function stubWire(): void {
         : path.endsWith('/plan') ? { proposal_id: 'p1', duplicate: false, band: null, high_risk: null, floor_added: [] } : { ok: true };
       return Promise.resolve(new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }));
     }
-    const body = path.endsWith('/team') ? TEAM_AT_PLAN_GATE
+    const body = path.endsWith('/team') ? team
       : path === '/catalog' ? { entries: ['understand', 'build', 'test', 'review', 'deliver'].map((id) => ({ id })) }
         : path === '/roster' ? { roster: [SEAT] }
           : path === '/repos' ? { repos }
@@ -97,6 +98,56 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetDecisionsForTest(); });
 
 describe('/ with a plan gate open: a draft on the gate card, never a POST from the composer', () => {
+  it.each(['revision', 'both', 'new sequence', 'new revision', 'new team gate'] as const)('keeps /review only on the verified opening after late detail (%s)', async change => {
+    const team = structuredClone(TEAM_AT_PLAN_GATE);
+    stubWire(team);
+    const run = makeView({ id: 'r1', status: 'awaiting_human', problem: 'Fix the double charge', run_identity: PLANNED } as never);
+    const prompt = 'Approve plan rev 1 before unit 2 runs: understand → build → deliver';
+    useGateStore.getState().ingest({
+      type: 'awaitingHuman', session: 'r1', ord: 2, prompt, gateKind: 'plan_approval',
+      ...(change === 'both' ? {} : { gateSeq: 6 }),
+    } as never);
+    const live = useGateStore.getState().gates.r1!;
+    expect(live.planRev).toBeUndefined();
+    render(<><Harness runs={[run]} onSend={() => {}} /><ProposalCard view={run} chain={EMPTY} /></>);
+    await waitFor(() => expect(usePlanGateStore.getState().byRun.r1?.gateId).toBe('g1'));
+    type('/review');
+    await screen.findByTestId('composer-menu');
+    key('Enter');
+    expect(screen.getByTestId('composer-note').textContent).toMatch(/approve it there/);
+    expect(screen.getByTestId('session-proposal-draft').textContent).toContain('Review');
+    expect(posts).toEqual([]);
+
+    const read = async (gateSeq: number, planRev: number) => {
+      const gate = gateFromInfo({
+        ...live, gateSeq, planRev, prompt: prompt.replace('rev 1', 'rev ' + planRev),
+        receivedAt: new Date(live.receivedAt).toISOString(),
+      } as never);
+      act(() => { expect(useGateStore.getState().applyGateRead(beginGateRead('r1'), gate)).toBe(true); });
+      await waitFor(() => expect(usePlanGateStore.getState().readFor.r1).toBe(gateInstance(gate)));
+      expect(usePlanGateStore.getState().byRun.r1?.planRev).toBe(planRev);
+    };
+    const detail = team.units[0]!.rows[0]!.payload;
+    if (change === 'new team gate') detail.gate_id = 'g2';
+    await read(6, 1);
+    if (change !== 'new team gate') {
+      expect(screen.getByTestId('session-proposal-go').textContent).toBe('Approve with these changes');
+    }
+    if (change === 'new sequence') await read(7, 1);
+    if (change === 'new revision') { detail.plan_rev = 2; await read(6, 2); }
+    if (change.startsWith('new')) {
+      expect(screen.queryByTestId('session-proposal-draft')).toBeNull();
+      expect(posts).toEqual([]);
+      return;
+    }
+    fireEvent.click(screen.getByTestId('session-proposal-go'));
+    await act(async () => { await flushDecisionsForTest(); });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ path: '/runs/r1/gate', body: { approve: true, ord: 2, gateSeq: 6,
+      plan: { steps: [{ catalog: 'understand' }, { catalog: 'build' }, { catalog: 'review' }] },
+    } });
+  });
+
   it('shows "Approve with these changes" and sends the edited plan only on that approve', async () => {
     const run = makeView({ id: 'r1', status: 'awaiting_human', problem: 'Fix the double charge', run_identity: PLANNED } as never);
     useGateStore.setState({ gates: { r1: { runId: 'r1', ord: 2, prompt: 'Approve plan rev 1 before unit 2 runs: understand → build → deliver', lifecycle: 'open', receivedAt: 5, gateKind: 'plan_approval' } } });

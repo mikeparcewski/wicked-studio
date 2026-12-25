@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import { gateInstance } from '../board/gateContract.js';
+import { useGateStore, type OpenGate } from './gates.js';
+import { planGateFresh, planPromptChanged, usePlanGateStore } from './planGates.js';
 import { addedStep, draftChanges, gateDraftPlan, midRunPlan, wordOf, type DraftStep, type GateDraft } from '../board/planDraft.js';
 import { onDecisionTestReset, queueDecision, reportDecision } from '../board/undoQueue.js';
 import { proposePlanEdit, usePlanEdits } from './planEdits.js';
@@ -26,9 +29,45 @@ export const usePlanDrafts = create<PlanDraftsStore>(() => ({ gate: {}, added: {
 
 onDecisionTestReset(() => usePlanDrafts.setState({ gate: {}, added: {}, queued: {} }));
 
+// A live opening can have a verified team plan before the gate GET supplies
+// its sequence or revision. The seed array is unique to this draft and survives
+// additions, moves and pool changes. Keep its evidence out of the wire payload.
+const held = new WeakMap<GateDraft['seed'], { gate: OpenGate; gateId: string; planRev: number }>();
+
 function draftOn(cur: GateDraft | undefined, runId: string, gateKey: string, seed: readonly string[]): GateDraft {
-  return cur !== undefined && cur.gateKey === gateKey ? cur : { runId, gateKey, seed: [...seed], added: [], order: null };
+  if (cur !== undefined && cur.gateKey === gateKey) return cur;
+  const draft = { runId, gateKey, seed: [...seed], added: [], order: null };
+  const gate = useGateStore.getState().gates[runId];
+  const { byRun, readFor } = usePlanGateStore.getState();
+  const view = byRun[runId];
+  if (gate && gate.runId === runId && gate.lifecycle === 'open' && gate.gateKind === 'plan_approval'
+    && gateInstance(gate) === gateKey && readFor[runId] === gateKey && view?.gateId && !planPromptChanged(view, gate)) {
+    held.set(draft.seed, { gate, gateId: view.gateId, planRev: view.planRev });
+  }
+  return draft;
 }
+
+// Only a fresh team read for the enriched key can confirm the same held plan.
+// Unknown details can become known once. Known details can never change or vanish.
+usePlanGateStore.subscribe(({ byRun, readFor }) => {
+  for (const [runId, draft] of Object.entries(usePlanDrafts.getState().gate)) {
+    const prior = held.get(draft.seed);
+    const gate = useGateStore.getState().gates[runId];
+    const view = byRun[runId];
+    const key = gateInstance(gate);
+    if (!prior || !gate || !view || key === null || key === draft.gateKey || !planGateFresh(readFor[runId], gate)) continue;
+    const before = prior.gate;
+    if (gate.runId !== runId || gate.lifecycle !== 'open' || gate.gateKind !== before.gateKind ||
+        gate.ord !== before.ord || gate.receivedAt !== before.receivedAt || gate.prompt !== before.prompt ||
+        (before.gateSeq !== undefined && before.gateSeq !== gate.gateSeq) ||
+        (before.planRev !== undefined && before.planRev !== gate.planRev) ||
+        (gate.planRev !== undefined && gate.planRev !== prior.planRev) ||
+        view.gateId !== prior.gateId || view.planRev !== prior.planRev || view.ord !== gate.ord ||
+        view.editSeed.length !== draft.seed.length || view.editSeed.some((step, i) => step !== draft.seed[i])) continue;
+    held.set(draft.seed, { ...prior, gate });
+    usePlanDrafts.setState(s => ({ gate: { ...s.gate, [runId]: { ...draft, gateKey: key } } }));
+  }
+});
 
 /** Add a step to a plan gate's draft (a fresh draft when the gate is not the one it was made on). It
  *  joins at the end of the order the operator has (S10). */
