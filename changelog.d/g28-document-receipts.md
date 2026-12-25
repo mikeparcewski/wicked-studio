@@ -1,2 +1,2 @@
 category: fixed
-Document head and feedback receipt handling in the interactive document editor is corrected, so a document edit reports the version it actually landed on and the feedback receipt is matched to the right document. (Runtime partner: wicked-interactive feedback receipts.)
+When the document engine advertises feedback receipts, Studio matches an edit to its own saved version before offering Undo. If the receipt cannot be confirmed, Studio asks you to check the versions. Older engines keep their existing editing behavior.

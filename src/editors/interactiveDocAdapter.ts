@@ -359,11 +359,14 @@ export class InteractiveDocAdapter implements HostAdapter {
     // read is fail-CLOSED — without it, a child another tab made meanwhile could be claimed (codex r2)
     // — and a head already past the base means the edit is stale before it is sent.
     let before: Set<number>;
+    let expectsReceipt: boolean;
     try {
       const m = await getVersions(this.projectId, this.docId);
       const moved = this.checkBase(m, base);
       if (moved) return { error: 'head_moved', message: `The page changed (version ${moved.head}) before your edit was sent; nothing was changed.`, head: moved.head, moved };
       before = new Set(m.versions.map((v) => v.version));
+      // An older bridge can refuse expect_head without identifying the losing edit.
+      expectsReceipt = m.feedback_receipt === true;
     } catch {
       return { error: 'unavailable', message: 'The page could not be read before sending, so nothing was changed.' };
     }
@@ -390,11 +393,17 @@ export class InteractiveDocAdapter implements HostAdapter {
     });
     let landed: Awaited<ReturnType<InteractiveDocAdapter['waitForLanded']>>;
     let notApplied: NotApplied | null = null;
+    const unconfirmed = { error: 'unavailable', message: 'Studio could not confirm that your edit saved. Check the versions before trying again.' } as const;
     try {
       const ack = await postEvent(this.projectId, {
         event_type: FEEDBACK_EVENT,
-        payload: { document_id: this.docId, version: base, expect_head: base, author: 'studio', items },
+        payload: { document_id: this.docId, version: base, ...(expectsReceipt ? { expect_head: base } : {}), author: 'studio', items },
       });
+      // Once promised, never infer ownership from a peer's version if the bridge changes mid-write.
+      if (ack?.ok !== true || (expectsReceipt && ack.feedback_receipt !== true)
+        || (ack.feedback_receipt === true && (typeof ack.correlation_id !== 'string' || !ack.correlation_id.trim()))) {
+        return unconfirmed;
+      }
       const receipt = ack.feedback_receipt === true ? () => outcomes.get(ack.correlation_id) : undefined;
       landed = await this.waitForLanded(base, before, () => refusal, receipt);
       // The edit's version is in the manifest: its frame says whether every item of it landed (a partly refused batch
@@ -412,7 +421,7 @@ export class InteractiveDocAdapter implements HostAdapter {
     // A refresh during the settle wait may already have moved the head past what the poll saw (a helper's version):
     // versions only count up, so the head never goes back to the poll's snapshot (xreview r2).
     if (landed !== null && 'head' in landed && this.head > landed.head) landed = { ...landed, head: this.head };
-    if (landed === null) return { error: 'unavailable', message: 'Studio could not confirm that your edit saved. Check the versions before trying again.' };
+    if (landed === null) return unconfirmed;
     if ('conflict' in landed) {
       const head = Math.max(this.head, landed.conflict);
       const moved = this.movedTo(head);

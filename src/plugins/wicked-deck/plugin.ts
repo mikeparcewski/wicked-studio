@@ -627,6 +627,8 @@ export function start(): void {
         if (typeof moved === 'number' && moved !== head) await render(moved);
       } else if (r.error.code === 'timeout') {
         // The host said it when its timer fired (before any late landing's own line): no echo here.
+      } else if (r.error.code === 'unavailable') {
+        status(r.error.message || 'Studio could not confirm that your edit saved.');
       } else {
         status(r.error.message ? (r.error.code === 'refused' || r.error.message.startsWith('Not changed') ? r.error.message : `Not changed: ${r.error.message}`) : 'Nothing changed');
       }

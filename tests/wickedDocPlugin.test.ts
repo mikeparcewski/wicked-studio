@@ -20,8 +20,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function boot({ surface = 'options', tab = 'coverage', mode = 'simple', checks = CHECKS, total = checks.length, checksError = null, html = HTML }:
-  { surface?: string; tab?: string; mode?: string; checks?: typeof CHECKS; total?: number; checksError?: string | null; html?: string } = {}) {
+async function boot({ surface = 'options', tab = 'coverage', mode = 'simple', checks = CHECKS, total = checks.length, checksError = null, writeError = null, html = HTML }:
+  { surface?: string; tab?: string; mode?: string; checks?: typeof CHECKS; total?: number; checksError?: string | null; writeError?: string | null; html?: string } = {}) {
   vi.resetModules();
   const add = window.addEventListener.bind(window);
   vi.spyOn(window, 'addEventListener').mockImplementation(((type: string, handler: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
@@ -40,11 +40,11 @@ async function boot({ surface = 'options', tab = 'coverage', mode = 'simple', ch
     postMessage(m: Message) {
       seen.push(m);
       if (m.type !== 'artifact.read' && m.type !== 'checks.read' && m.type !== 'version.write') return;
-      const fail = m.type === 'checks.read' ? currentChecksError : m.type === 'version.write' && m.payload?.['base'] !== currentHead ? 'head_moved' : null;
+      const fail = m.type === 'checks.read' ? currentChecksError : m.type === 'version.write' && writeError !== null ? 'unavailable' : m.type === 'version.write' && m.payload?.['base'] !== currentHead ? 'head_moved' : null;
       const payload = m.type === 'checks.read' ? { checks, total } : m.type === 'version.write' ? (fail ? { head: currentHead } : { version: ++currentHead }) : { version: m.payload?.['version'] ?? currentHead, content: { type: 'html', html: currentHTML } };
       queueMicrotask(() => port.onmessage?.(new MessageEvent('message', { data: {
         p: 'wicked.editor', v: 1, re: m.id, ok: !fail, payload,
-        ...(fail ? { error: { code: fail, message: 'could not read checks' } } : {}),
+        ...(fail ? { error: { code: fail, message: fail === 'unavailable' ? writeError : 'could not read checks' } } : {}),
       } })));
     },
   };
@@ -103,6 +103,22 @@ describe('wicked-doc protocol 2', () => {
     expect(document.querySelector('#editor')?.getAttribute('data-head')).toBe('3');
     expect(document.querySelector('#stage iframe')).not.toBe(frame);
     expect(seen.filter((m) => m.type === 'version.write')).toHaveLength(0);
+  });
+
+  it.each([
+    'Studio could not confirm that your edit saved. Check the versions before trying again.',
+    'The page could not be read before sending, so nothing was changed.',
+  ])('reports unavailable in the host’s words after one document write: %s', async (writeError) => {
+    const { seen, send } = await boot({ surface: 'full', writeError });
+    measure(document.querySelector<HTMLIFrameElement>('#stage iframe')!);
+    send('host.selection', { anchors: [{ kind: 'element', id: 'paragraph-1' }] });
+    keyOn(document.querySelector<HTMLElement>('#handle')!, 'Enter');
+    const input = document.querySelector<HTMLTextAreaElement>('#input')!;
+    input.value = 'My draft';
+    keyOn(input, 'Enter');
+    await vi.waitFor(() => expect(seen.filter((m) => m.type === 'ui.status').at(-1)?.payload).toEqual({ line: writeError }));
+    expect(seen.filter((m) => m.type === 'version.write')).toHaveLength(1);
+    expect(document.querySelector('#editor')?.getAttribute('data-head')).toBe('1');
   });
 
   it('commits against the draft base after a deferred read, reports head_moved and re-reads without retrying the write', async () => {

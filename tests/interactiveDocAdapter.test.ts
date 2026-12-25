@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const api = vi.hoisted(() => ({
   theme: vi.fn(),
-  manifests: [] as Array<{ head: number; versions: Array<{ version: number; parent: number | null; feedback_file: string | null; html_file: string; created_at: string }> }>,
+  manifests: [] as Array<{ head: number; feedback_receipt?: unknown; versions: Array<{ version: number; parent: number | null; feedback_file: string | null; html_file: string; created_at: string }> }>,
   events: [] as unknown[],
-  acknowledge: () => ({ ok: true }) as { ok: boolean; feedback_receipt?: true; correlation_id?: string },
+  acknowledge: () => ({ ok: true }) as { ok: boolean; feedback_receipt?: unknown; correlation_id?: string },
   forks: [] as unknown[],
   forkAnswer: null as null | { version: number } | { headMoved: number },
 }));
@@ -74,7 +74,7 @@ describe('InteractiveDocAdapter', () => {
     await a.refresh();
     const r = await a.write(1, [{ selector: 'headline', type: 'content-edit', value: 'New', before: 'Old' }]);
     expect(r).toEqual({ version: 2 });
-    expect(api.events).toEqual([{ event_type: 'wicked.interactive.feedback.submitted', payload: { document_id: 'plan', version: 1, expect_head: 1, author: 'studio', items: [{ selector: 'headline', type: 'content-edit', value: 'New', before: 'Old' }] } }]);
+    expect(api.events).toEqual([{ event_type: 'wicked.interactive.feedback.submitted', payload: { document_id: 'plan', version: 1, author: 'studio', items: [{ selector: 'headline', type: 'content-edit', value: 'New', before: 'Old' }] } }]);
     expect(a.head).toBe(2);
     expect(heads).toEqual([1, 2]);
     expect(a.artifact()).toEqual({ kind: 'page', title: 'The plan', version: 2, head: 2, read: true, readonly: false, lockedParts: [] });
@@ -356,6 +356,56 @@ describe('InteractiveDocAdapter: the engine refused the edit (e2e-1105 P10)', ()
     { selector: 'footer', type: 'content-edit' as const, value: 'Bye', before: 'Hi' },
   ];
 
+  it.each([undefined, null, false, 1, 'true', {}])('uses the legacy send when the fresh manifest has feedback_receipt %j', async (flag) => {
+    api.manifests = [
+      { head: 1, versions: [entry(1, null)], feedback_receipt: true },
+      { head: 1, versions: [entry(1, null)], feedback_receipt: flag },
+      { head: 2, versions: [entry(1, null), entry(2, 1, true)] },
+    ];
+    const a = new InteractiveDocAdapter('notes', 'plan', 'The plan', 'page', undefined, { settleMs: 0 });
+    await a.refresh();
+    expect(await a.write(1, items)).toEqual({ version: 2 });
+    expect(api.events).toStrictEqual([{ event_type: 'wicked.interactive.feedback.submitted', payload: { document_id: 'plan', version: 1, author: 'studio', items } }]);
+    expect(await a.undo(2)).toMatchObject({ undone: true });
+    expect(api.forks).toEqual([{ from: 1, expectHead: 2 }]);
+  });
+
+  it.each([
+    { ok: true },
+    { ok: true, feedback_receipt: false, correlation_id: 'mine' },
+    { ok: true, feedback_receipt: 'true', correlation_id: 'mine' },
+    { ok: true, feedback_receipt: true },
+    { ok: true, feedback_receipt: true, correlation_id: ' ' },
+    { ok: false, feedback_receipt: true, correlation_id: 'mine' },
+  ])('never claims a peer child when an advertised receipt is lost or malformed (%j)', async (ack) => {
+    api.acknowledge = () => ack;
+    api.manifests = [
+      { head: 1, versions: [entry(1, null)] },
+      { head: 1, versions: [entry(1, null)], feedback_receipt: true },
+      { head: 2, versions: [entry(1, null), entry(2, 1, true)] },
+    ];
+    const a = new InteractiveDocAdapter('notes', 'plan', 'The plan', 'page', undefined, { pollForMs: 500, settleMs: 0 });
+    await a.refresh();
+    expect(await a.write(1, items)).toMatchObject({ error: 'unavailable', message: expect.stringContaining('could not confirm') });
+    expect(api.events).toMatchObject([{ payload: { expect_head: 1 } }]);
+    expect(a.writes.size).toBe(0);
+    expect(a.made.size).toBe(0);
+    expect(api.forks).toHaveLength(0);
+  });
+
+  it('does not infer ownership if the relay misses the promised event', async () => {
+    api.acknowledge = () => ({ ok: true, feedback_receipt: true, correlation_id: 'mine' });
+    api.manifests = [
+      { head: 1, versions: [entry(1, null)], feedback_receipt: true },
+      { head: 2, versions: [entry(1, null), entry(2, 1, true)] },
+    ];
+    const a = new InteractiveDocAdapter('notes', 'plan', 'The plan', 'page', undefined, { pollForMs: 500 });
+    expect(await a.write(1, items)).toMatchObject({ error: 'stale', head: 2 });
+    expect(api.events).toMatchObject([{ payload: { expect_head: 1 } }]);
+    expect(a.writes.size).toBe(0);
+    expect(a.made.size).toBe(0);
+  });
+
   it('ignores a peer result from the same base and reports its own conflict even if both frames arrive before acknowledgement', async () => {
     const { publishCoreEvent } = await import('../src/hooks/eventTap.js');
     api.acknowledge = () => {
@@ -379,9 +429,10 @@ describe('InteractiveDocAdapter: the engine refused the edit (e2e-1105 P10)', ()
       publishCoreEvent(processed(partial, 'mine') as never);
       return { ok: true, feedback_receipt: true, correlation_id: 'mine' };
     };
-    api.manifests = [{ head: 1, versions: [entry(1, null)] }, { head: 3, versions: [entry(1, null), entry(2, 1, true), entry(3, 1, true)] }];
+    api.manifests = [{ head: 1, versions: [entry(1, null)], feedback_receipt: true }, { head: 3, versions: [entry(1, null), entry(2, 1, true), entry(3, 1, true)] }];
     const a = new InteractiveDocAdapter('notes', 'plan', 'The plan', 'page');
     expect(await a.write(1, items)).toMatchObject({ version: 2, notApplied: { items: expect.any(Array) }, moved: { head: 3 } });
+    expect(api.events).toMatchObject([{ payload: { expect_head: 1 } }]);
     expect([...a.writes.keys()]).toEqual([2]);
   });
 
