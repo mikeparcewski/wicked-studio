@@ -1,2 +1,2 @@
 category: fixed
-Speaker notes keep their paragraphs and manual line breaks when a deck is read, instead of running them together.
+When Studio reads HTML speaker notes, adjacent paragraphs and internal <br> breaks now start new lines.
