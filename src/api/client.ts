@@ -10,6 +10,7 @@ import type {
   ChatOpenResponse,
   ChatSeatOutcome,
   ChatSeatRefusal,
+  CodeGraphNode,
   CoreEvent,
   CreateProjectBody,
   DeliverRunResult,
@@ -32,6 +33,7 @@ import type {
   ProjectDetail,
   ProjectMember,
   RepoEntry,
+  RepoGraphResponse,
   RosterResponse,
   SessionView,
   ElicitationInfo,
@@ -784,16 +786,37 @@ export const api = {
 
   /** Symbol-level code graph for a repo via wicked-estate graph-view; `graph` is null when not yet built.
    *  `focus` switches to ego-graph mode (slice seeded from one symbol; the navigation primitive). */
-  getRepoGraph: (repoId: string, opts?: { focus?: string; limit?: number }) => {
+  getRepoGraph: async (repoId: string, opts?: { focus?: string; limit?: number }): Promise<RepoGraphResponse> => {
     const qs = new URLSearchParams();
     if (opts?.focus) qs.set('focus', opts.focus);
     if (opts?.limit) qs.set('limit', String(opts.limit));
     const suffix = qs.size > 0 ? `?${qs.toString()}` : '';
-    return apiFetch<{ graph: import('./types.js').CodeGraphData | null }>(`/repos/${encodeURIComponent(repoId)}/graph${suffix}`);
+    type LegacyGraph = Omit<NonNullable<RepoGraphResponse['graph']>, 'nodes'> & {
+      nodes: Array<Omit<CodeGraphNode, 'kind'> & { kind: unknown }>;
+    };
+    const response = await apiFetch<Omit<RepoGraphResponse, 'graph'> & { graph: LegacyGraph | null }>(
+      `/repos/${encodeURIComponent(repoId)}/graph${suffix}`,
+    );
+    const { graph } = response;
+    if (graph === null) return { ...response, graph };
+    // Older daemons return Estate's tagged custom kinds verbatim.
+    const nodes = graph.nodes.map(({ kind, ...node }) => ({
+      ...node,
+      kind: typeof kind === 'string' ? kind
+        : kind !== null && typeof kind === 'object' && 'other' in kind && typeof kind.other === 'string'
+          ? kind.other : 'other',
+    }));
+    return { ...response, graph: { ...graph, nodes } };
   },
-  /** Blast radius for a symbol name — dependents + the unresolved-call count. */
-  getBlastRadius: (repoId: string, name: string) =>
-    apiFetch<import('./types.js').BlastRadius>(`/repos/${encodeURIComponent(repoId)}/graph/blast-radius?name=${encodeURIComponent(name)}`),
+  /** Preserve name lookups for older callers. A selected symbol requires a matching ID. */
+  getBlastRadius: async (repoId: string, name: string, id?: string) => {
+    const query = 'name=' + encodeURIComponent(name) + (id === undefined ? '' : '&id=' + encodeURIComponent(id));
+    const result = await apiFetch<import('./types.js').BlastRadius>(
+      `/repos/${encodeURIComponent(repoId)}/graph/blast-radius?${query}`,
+    );
+    if (id !== undefined && result.target !== id) throw new Error('Impact did not match the selected symbol.');
+    return result;
+  },
 
   /** Git commit history for a repo (last 20 commits via git log). */
   /** `limit`: crew's `?limit=` (1..500; the daemon's default is 20). A daemon from before it ignores it. */
