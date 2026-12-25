@@ -9,6 +9,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { teamPlanApi } from '../src/api/teamPlan.js';
 import * as client from '../src/api/client.js';
 import type { CoreEvent, WorkUnit } from '../src/api/types.js';
 import type { ChainModel } from '../src/board/chainModel.js';
@@ -430,10 +431,19 @@ describe('GateRow submits, for each action it draws, the decision the gate lists
         vi.spyOn(client.api, 'confirmGate').mockResolvedValue({ ok: true } as never);
         vi.mocked(client.api.confirmGate).mockClear();
         useGateActionStore.setState({ byGate: {} });
+        if (shape.gateKind === 'plan_approval') {
+          vi.spyOn(teamPlanApi, 'team').mockResolvedValue({ units: [], rows: [
+            { event_id: 1, event_type: 'wicked.team.plan.proposed', payload: { steps: [{ id: 'build', catalog: 'build' }] } },
+            { event_id: 2, event_type: 'wicked.team.gate.opened', payload: { kind: 'plan_approval', gate_id: 'g1', ord: 1, plan_rev: 1 } },
+          ] } as never);
+        }
         const gate = gateOf({ ord: shape.gateKind === 'deliver' ? 3 : 1, gateKind: shape.gateKind, prompt: 'The gate.', fromRead: true, actionsRead: true, actions: shape.actions, ...(shape.gateKind === 'plan_approval' ? { planRev: 1 } : {}) });
         useGateStore.setState({ gates: { [RUN]: gate } });
         render(<ProposalCard view={makeView({ id: RUN, status: 'awaiting_human' } as never, UNITS)} chain={CARD_CHAIN} acceptance={null} />);
         const id = token === 'approve' ? 'go' : token === 'reject' ? 'end' : token === 'request_changes' ? 'send-back' : token === 'skip_qe' ? 'skip-qe' : `act:${token}`;
+        if (shape.gateKind === 'plan_approval' && tokens.includes('approve')) {
+          await waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-option="go"]')?.disabled).toBe(false));
+        }
         const way = document.querySelector<HTMLElement>(`[data-option="${id}"]`);
         expect(way, `${name}: ${token} is drawn`).not.toBeNull();
         fireEvent.click(way!);
