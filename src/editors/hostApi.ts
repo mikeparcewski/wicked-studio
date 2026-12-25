@@ -46,8 +46,9 @@ export interface ArtifactBinding {
 }
 
 /** crew#1745: the run making an artifact. `failed` carries crew's reason (the run's `landing_failed.reason`);
- *  `stopped` is a run that ended (cancelled or failed) with no reason recorded. */
-export type ArtifactAttempt = { state: 'working' } | { state: 'stopped' } | { state: 'failed'; why: string };
+ *  `stopped` is a run that ended (cancelled or failed) with no reason recorded.
+ *  `completed` describes the run only. The adapter checks for a saved version. */
+export type ArtifactAttempt = { state: 'working' } | { state: 'completed' } | { state: 'stopped' } | { state: 'failed'; why: string };
 
 // ── adapters (one per data plane) ───────────────────────────────────────────────────────────────────
 

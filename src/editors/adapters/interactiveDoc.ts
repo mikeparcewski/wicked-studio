@@ -77,8 +77,8 @@ export class InteractiveDocSurfaceAdapter extends InteractiveDocAdapter implemen
    *  said only once the manifest has been read (a revision's run can fail over a document that has versions). */
   pills(attempt?: ArtifactAttempt): readonly StatusPill[] {
     if (this.head >= 1) return [{ id: 'version', text: `Version ${this.head}`, tone: 'neutral' }];
-    const ended = attempt?.state === 'failed' || attempt?.state === 'stopped';
-    if (ended && !this.artifact().read) return [{ id: 'version', text: 'Reading…', tone: 'neutral' }];
+    if (attempt?.state !== 'working' && !this.artifact().read) return [{ id: 'version', text: 'Reading…', tone: 'neutral' }];
+    if (attempt?.state === 'completed') return [{ id: 'version', text: 'Waiting for draft…', tone: 'neutral' }];
     if (attempt?.state === 'failed') return [{ id: 'version', text: 'Not made', tone: 'bad', why: `The last attempt ended without a draft: ${attempt.why}.` }];
     if (attempt?.state === 'stopped') return [{ id: 'version', text: 'Stopped', tone: 'bad', why: 'The job stopped before it made a first version.' }];
     return [{ id: 'version', text: 'Building…', tone: 'warn' }];

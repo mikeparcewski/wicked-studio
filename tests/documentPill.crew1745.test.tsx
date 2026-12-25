@@ -51,13 +51,25 @@ describe('attemptOfRun', () => {
     expect(attemptOfRun(session({ status: 'failed' }))).toEqual({ state: 'stopped' });
     expect(attemptOfRun(session({ status: 'failed', landing_failed: { reason: ' ', at: 1 } }))).toEqual({ state: 'stopped' });
   });
-  it('a running or just-completed run is still working', () => {
+  it('distinguishes a running job from a completed job while the first version is loading', () => {
     expect(attemptOfRun(session({ status: 'executing' }))).toEqual({ state: 'working' });
-    expect(attemptOfRun(session({ status: 'completed' }))).toEqual({ state: 'working' });
+    expect(attemptOfRun(session({ status: 'completed' }))).toEqual({ state: 'completed' });
   });
 });
 
 describe('interactive-doc pills', () => {
+  it('reports a saved run as reading until it has evidence of a version', async () => {
+    const completed = attemptOfRun(session({ status: 'completed' }));
+    const doc = new InteractiveDocSurfaceAdapter(binding(completed));
+    expect(doc.pills(completed)[0]).toMatchObject({ text: 'Reading…', tone: 'neutral' });
+    expect(doc.pills()[0]!.text).toBe('Reading…');
+    expect(doc.pills({ state: 'working' })[0]!.text).toBe('Building…');
+    await doc.refresh();
+    expect(doc.pills(completed)[0]!.text).toBe('Waiting for draft…');
+    vi.mocked(interactive.getVersions).mockResolvedValueOnce({ head: 2, versions: [] });
+    await doc.refresh();
+    expect(doc.pills(completed)[0]!.text).toBe('Version 2');
+  });
   // An adapter whose manifest has been read: head 0, no version.
   const a = async () => { const d = new InteractiveDocSurfaceAdapter(binding()); await d.refresh(); return d; };
   it('before a first version: building, stopped, or not made with why', async () => {
