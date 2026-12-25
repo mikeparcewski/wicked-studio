@@ -95,24 +95,4 @@ describe('the project sentence counts the jobs its In progress list shows', () =
     expect(screen.queryAllByTestId('project-progress-row')).toHaveLength(0);
     expect(screen.getByTestId('project-sentence')).toHaveTextContent('One thing needs you. Nothing is running.');
   });
-
-  it('studio#1471: after a failed health read the kept list no longer holds the job', () => {
-    crewHolds('prevents');
-    useSystemStore.setState({ healthError: 'Failed to fetch' });
-    render(<ProjectHome project={PROJECT} projectId="p1" runs={[working()]} allRuns={[working()]} needRows={[]} repos={[]} now={Date.now()} known loading={false} navigate={() => {}} isDefault={false} />);
-    expect(screen.getAllByTestId('project-progress-row')).toHaveLength(1);
-    expect(screen.getByTestId('project-sentence').textContent).toBe('Can\'t reach crew, so studio couldn’t check what needs you. One job is running.');
-    expect(screen.getByTestId('project-needs-calm').textContent).toBe('Can\'t reach crew, so studio couldn’t check what needs you.');
-  });
-
-  it.each([
-    [{ snapshotError: 'HTTP 500' }, 'Can\'t reach crew, so studio couldn’t check what needs you'],
-    [{ healthError: 'no answer after 10 s', slow: 'no answer after 10 s' }, 'Crew is slow to answer, so studio couldn’t check what needs you'],
-    [{}, null],
-  ])('an empty project says it could not check while the last read failed, and the all-clear only when it landed (%o)', (failed, words) => {
-    useSystemStore.setState({ snapshot: normalizeSnapshot({ runs: [], infra: [], clis: [], governance: [], unresolved: [], attention: [] }), ...failed } as never);
-    render(<ProjectHome project={PROJECT} projectId="p1" runs={[]} allRuns={[]} needRows={[]} repos={[]} now={Date.now()} known loading={false} navigate={() => {}} isDefault={false} />);
-    expect(screen.getByTestId('project-sentence').textContent).toBe(`${words ?? 'Nothing needs you'}. Nothing is running.`);
-    expect(screen.getByTestId('project-needs-calm').textContent).toBe(`${words ?? 'Nothing here is waiting on you'}.`);
-  });
 });

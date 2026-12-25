@@ -9,7 +9,6 @@ import { repoNameOf } from '../../board/deskWords.js';
 import { PROJECTS_PATH } from '../../board/navModel.js';
 import type { NeedAction, NeedRow } from '../../board/needsYou.js';
 import type { RepoUse } from '../../board/projectModel.js';
-import { uncheckedNeeds } from '../../board/nerveCenter.js';
 import { homeProgress, projectHomeSentence, weekWords } from '../../board/projectHome.js';
 import { projectAttention, projectSnoozed, projectUnresolved } from '../../board/projectsModel.js';
 import { needTone } from '../../board/needTone.js';
@@ -19,7 +18,7 @@ import { actionPath, rowVerb, waitWords } from '../../board/rankedNeeds.js';
 import { rowHeadline, rowLead } from '../../board/rowHeadline.js';
 import { useDeliverRefusals, useRowHeadlines } from '../../hooks/useRowHeadlines.js';
 import { UnfiledLine } from './UnfiledLine.js';
-import { currentSnapshot, useSystemStore } from '../../store/systemSnapshot.js';
+import { useSystemStore } from '../../store/systemSnapshot.js';
 import { useRowSilence } from '../../hooks/useCrewSilence.js';
 import { relTime } from '../../board/relTime.js';
 import { sessionPath } from '../../board/sessionModel.js';
@@ -114,10 +113,9 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
   // not there: they are crew's `unresolved[]`, folded into one "to tidy up" line with their spend.
   // An older crew: the board's fold, without failures older than a week. Until crew first answers, the
   // section is held (no number from the fold flashing before crew's).
-  // After a failed read the retained list is not crew's word now (useRankedNeeds' rule): the fold stands in, so nothing
-  // waits unseen.
-  const snapshot = useSystemStore(currentSnapshot);
-  const unchecked = useSystemStore(uncheckedNeeds);
+  // A failed /system read's retained list is not crew's word now (useRankedNeeds' rule): the fold stands in, so nothing
+  // waits unseen. A failed /health read alone is not seen here yet (studio#1471).
+  const snapshot = useSystemStore((s) => (s.mode === 'system' && s.snapshotError === null ? s.snapshot : null));
   const crewPending = useSystemStore((s) => s.mode === 'unknown' && s.healthError === null);
   const items = useMemo(() => projectAttention(snapshot, ids), [snapshot, ids]);
   // Each gate row says what the dock says (its plain cause); the job's title moves to the line.
@@ -147,7 +145,7 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
   const running = progress.total;
   const shownRepos = repos.filter((u) => u.attached || u.jobs > 0);
   const ready = known && !crewPending;
-  const sentence = projectHomeSentence({ known: ready, waiting, running, repos: shownRepos.length, unchecked });
+  const sentence = projectHomeSentence({ known: ready, waiting, running, repos: shownRepos.length });
   const view = (row: NeedRow): SessionView | null => { const id = needRunId(row); return id === null ? null : runs.find((v) => v.session.id === id) ?? null; };
   const report = deskTabPath('report', undefined, base);
   const reposTab = deskTabPath('repositories', undefined, base);
@@ -191,7 +189,7 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
         {loading || !ready ? <CalmLoading rows={3} data-testid="project-home-loading" label="Reading this project’s jobs" /> : <>
           <CalmSection label="Needs you" data-testid="project-home-needs">
             {waiting === 0
-              ? <p className="wk-calm-foot" data-testid="project-needs-calm">{unchecked ?? 'Nothing here is waiting on you'}.</p>
+              ? <p className="wk-calm-foot" data-testid="project-needs-calm">Nothing here is waiting on you.</p>
               : items !== null
                 ? <CalmRows label="Needs you">
                   {items.slice(0, ROWS_MAX).map((a) => {
