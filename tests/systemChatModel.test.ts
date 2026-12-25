@@ -88,6 +88,19 @@ describe('the CLI picker', () => {
     expect(cliOptions(ROSTER, false).find((o) => o.key === 'agy')?.ok).toBe(true);
   });
 
+  it('keeps a usable local helper available when its provider needs no sign-in', () => {
+    const seat: RosterSeat = {
+      ...ROSTER[3]!,
+      auth: 'not_required',
+      signed_in: false,
+      chat_admission: { unscoped: { ok: true }, scoped: { ok: true } },
+    };
+    expect(cliOptions([seat], false)[0]).toMatchObject({ ok: true, signInPath: null });
+    expect(cliOptions([{ ...seat, auth: 'signed_out' }], false)[0]).toMatchObject({
+      ok: false, signInPath: '/agents?fix=opencode',
+    });
+  });
+
   it('defaults to exactly one: the last pick, else the saved default seat, else the first that can answer (never an opt-in)', () => {
     const opts = cliOptions(ROSTER, true);
     expect(defaultChatCli(opts, null, [])).toBe('pi');

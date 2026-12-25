@@ -57,7 +57,7 @@ function refusal(seat: RosterSeat, scoped: boolean): { reason: string; signIn: b
   // Structured readings decide (review r2: "status command says signed in, but …" is not signed out, and crew's
   // auth 'unknown' while Docker is down is not either); the refusal's words decide only when crew sent no reading.
   const structured = typeof seat.auth === 'string' || typeof seat.signed_in === 'boolean';
-  const signedOut = standing.kind === 'signed-out' || seat.auth === 'signed_out' || seat.signed_in === false
+  const signedOut = standing.kind === 'signed-out' || seat.auth === 'signed_out' || (seat.auth === undefined && seat.signed_in === false)
     || (!structured && !admission.ok && /signed out|not signed in|not logged in|sign in first|log in first/i.test(admission.reason ?? ''));
   if (signedOut) return { reason: admission.reason ?? 'signed out', signIn: true };
   if (!admission.ok) return { reason: admission.reason ?? 'the service will not seat it in this chat', signIn: false };
