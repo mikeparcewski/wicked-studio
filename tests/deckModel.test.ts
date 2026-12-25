@@ -27,6 +27,7 @@ describe('deckOf — the engine’s slides, in document order', () => {
     ['a newline before a br', 'A\n<br>B', 'A\nB'],
     ['a newline after a br inside a paragraph', '<p>A<br>\n  B</p>', 'A\nB'],
     ['two br on their own lines', 'A<br>\n<br>\nB', 'A\n\nB'],
+    ['two br with a space between', 'A<br> <br>B', 'A\n\nB'],
     ['an empty line kept in plain notes', 'A\n\nB', 'A\n\nB'],
   ])('adds no blank line of its own: %s', (_what, notes, read) => {
     expect(deckOf(slide('a', 'section-0', 'One', '', notes))[0]!.notes).toBe(read);

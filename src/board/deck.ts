@@ -63,6 +63,7 @@ function notesOf(el: Element): string {
   const visit = (node: Node): void => {
     if (node.nodeType === 3) {
       const raw = node.textContent ?? '';
+      if (broke && /^[ \t]*$/u.test(raw)) return;
       const words = broke ? raw.replace(/^[ \t]*\n[ \t]*/u, '') : raw;
       if (words !== '') { notes += words; broke = false; }
       return;
