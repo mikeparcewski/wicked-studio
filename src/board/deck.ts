@@ -53,14 +53,25 @@ function notesOf(el: Element): string {
   const own = Array.from(el.querySelectorAll(NOTES)).find((n) => n.parentElement?.closest(SLIDE_SELECTOR) === el);
   if (!own) return '';
   // textContent joins adjacent paragraphs. Keep note breaks even in a detached or hidden document.
+  // A source newline right beside a break belongs to that break and adds no blank line.
   let notes = '';
+  let broke = false;
+  const lineBreak = (): void => {
+    notes = (broke ? notes : notes.replace(/[ \t]*\n[ \t]*$/u, '')) + '\n';
+    broke = true;
+  };
   const visit = (node: Node): void => {
-    if (node.nodeType === 3) { notes += node.textContent ?? ''; return; }
-    if (node.nodeName === 'BR') { notes += '\n'; return; }
+    if (node.nodeType === 3) {
+      const raw = node.textContent ?? '';
+      const words = broke ? raw.replace(/^[ \t]*\n[ \t]*/u, '') : raw;
+      if (words !== '') { notes += words; broke = false; }
+      return;
+    }
+    if (node.nodeName === 'BR') { lineBreak(); return; }
     const block = /^(P|LI|DIV|SECTION|BLOCKQUOTE|H[1-6])$/u.test(node.nodeName);
-    if (block && notes && !notes.endsWith('\n')) notes += '\n';
+    if (block && notes !== '' && !broke) lineBreak();
     node.childNodes.forEach(visit);
-    if (block && !notes.endsWith('\n')) notes += '\n';
+    if (block && !broke) lineBreak();
   };
   own.childNodes.forEach(visit);
   return notes.trim();

@@ -20,6 +20,18 @@ describe('deckOf — the engine’s slides, in document order', () => {
     expect(d[1]!.notes).toBe('Plain notes.\nKeep this line.\n\nAfter a pause.');
   });
 
+  it.each([
+    ['paragraphs on their own lines', '<p>A</p>\n<p>B</p>', 'A\nB'],
+    ['indented paragraphs', '\n    <p>A</p>\n    <p>B</p>\n  ', 'A\nB'],
+    ['a newline after a br', 'A<br>\nB', 'A\nB'],
+    ['a newline before a br', 'A\n<br>B', 'A\nB'],
+    ['a newline after a br inside a paragraph', '<p>A<br>\n  B</p>', 'A\nB'],
+    ['two br on their own lines', 'A<br>\n<br>\nB', 'A\n\nB'],
+    ['an empty line kept in plain notes', 'A\n\nB', 'A\n\nB'],
+  ])('adds no blank line of its own: %s', (_what, notes, read) => {
+    expect(deckOf(slide('a', 'section-0', 'One', '', notes))[0]!.notes).toBe(read);
+  });
+
   it('a moved slide is numbered by its place, not by its kept positional anchor (the order bug)', () => {
     // section-0 was moved to the end: its anchor still says 0
     const html = `<main>${slide('sb', 'section-1', 'Revenue')}${slide('sc', 'section-2', 'Next')}${slide('sa', 'section-0', 'Q3 review')}</main>`;
