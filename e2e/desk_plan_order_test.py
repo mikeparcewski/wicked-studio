@@ -4,23 +4,22 @@ desk_plan_order_test.py — S10 (DES-STUDIO-REBUILD-001 §5.7, §11 S10; §6 Q-R
 plan editor in the run's artifact slot, at 1440x700 on the Desk.
 
 Against the in-process fixture (team_plan + plan_gate: r-plan-gate paused at its plan_approval gate
-before unit 2 of pa-scope → understand → design → build → review → deliver; r-team executing a preset):
+before unit 2, with three risk-required phases inserted; r-team executing a preset):
 
   1. THE PLAN IS AN ARTIFACT: r-plan-gate's block has `artifact[data-kind=plan]`; inline it lists the
-     six steps in order; Scope reads "first" and Deliver "last" (fixed, no arrows); the four authored
+     nine steps in order. Scope, Deliver and the three risk checks are fixed. The four authored
      steps have arrows. A click opens it beside the thread — the same element (data-size pane).
-  2. MOVE: Review ↑ → the list reads Research, Plan, Review, Build; the gate card says "The order
-     changes: Research → Plan → Review → Build." and its primary reads "Approve with these changes";
-     0 gate POSTs (nothing is sent by a move).
+  2. MOVE: Review ↑ before Build. Both the gate card and editor name the full reordered plan, the
+     primary reads "Approve with these changes", and nothing has been sent.
   3. REFUSED, SHOWN: Research ↑ (it is first among the steps you can order) → a note with the reason,
      the list unchanged.
-  4. ADD HERE: + Test → the card's line says "+ Test" and the order; Test is movable: Test ↑ puts it
-     before Build.
+  4. ADD HERE: + Test changes the card and order. Test cannot cross the fixed Security check.
+     Add another Review and move Test past it, retaining the three checks.
   5. DROP: "Drop the changes" on the card → the list is the held order again, no draft line.
   6. SEND: Review ↑ again, lower Build's pool 3 → 2 (studio#617: the only row with a pool, offering
      1..3 and never more), then "Approve with these changes" → after the 10 s window exactly ONE
-     POST /runs/r-plan-gate/gate with approve: true, plan.steps = understand, design, review, build,
-     and build carrying pool 2 (no other step a pool).
+     POST /runs/r-plan-gate/gate with approve: true, the full reordered plan including all three
+     required checks, and build carrying pool 2 (no other step a pool).
   7. MID-RUN: r-team's plan artifact says the order is set — every row fixed, no arrows; + Test
      queues "Adding Test to … in 10 s" with the inline Undo (S7's window); Undo → 0 plan POSTs.
   8. 0 page errors, no horizontal scroll.
@@ -98,7 +97,7 @@ with sync_playwright() as p:
         return rows.evaluate_all("els => els.map(e => e.dataset.fixed)")
 
     def row(label: str):
-        return rows.filter(has=page.locator(".wk-plan-label", has_text=label)).first
+        return rows.filter(has=page.get_by_text(label, exact=True)).first
 
     def open_session(rid: str) -> None:
         page.goto(f"{origin}/s/run:{rid}", wait_until="networkidle")
@@ -122,8 +121,10 @@ with sync_playwright() as p:
     page.locator('[data-testid="artifact"][data-kind="plan"][data-size="pane"]').wait_for(state="visible", timeout=8000)
     same_node = plan.evaluate("el => el.__planNode === true")
     page.screenshot(path=str(SHOTS / "desk-plan-order-pane.png"))
-    check("artifact", inline_labels == ["Scope", "Research", "Plan", "Build", "Review", "Deliver"]
-          and inline_fixed == ["scope", "no", "no", "no", "no", "deliver"] and arrows_inline == 4
+    check("artifact", inline_labels == ["Scope", "Research", "Test plan", "Design", "Architecture",
+                                         "Build", "Review", "Security check", "Deliver"]
+          and inline_fixed == ["scope", "no", "floor", "no", "floor", "no", "no", "floor", "deliver"]
+          and arrows_inline == 4
           and node_before and same_node,
           labels=inline_labels, fixed=inline_fixed, arrows=arrows_inline, same_node=same_node)
 
@@ -138,10 +139,11 @@ with sync_playwright() as p:
     page.wait_for_timeout(1200)
     quiet = len(gate_posts()) - before
     page.screenshot(path=str(SHOTS / "desk-plan-order-moved.png"))
-    check("move", moved == ["Scope", "Research", "Plan", "Review", "Build", "Deliver"]
-          and draft.startswith("The order changes: Research → Plan → Review → Build.")
-          and go == "Approve with these changes" and quiet == 0
-          and line.startswith("The order changes: Research → Plan → Review → Build."),
+    reordered = ["Research", "Test plan", "Design", "Architecture", "Review", "Build", "Security check"]
+    order_text = "The order changes: " + " → ".join(reordered)
+    check("move", moved == ["Scope", *reordered, "Deliver"] and fixed() == inline_fixed
+          and draft.startswith(order_text + ".") and line.startswith(order_text + ".")
+          and go == "Approve with these changes" and quiet == 0,
           labels=moved, draft=draft, go=go, posts_after_move=quiet, line=line)
 
     # ── 3. a refused move is shown, with the reason; the list stands ─────────────────
@@ -156,11 +158,16 @@ with sync_playwright() as p:
     added_tag = row("Test").get_by_test_id("plan-step-added").count()
     draft2 = page.get_by_test_id("session-proposal-draft").inner_text()
     row("Test").get_by_test_id("plan-step-up").click()
-    page.wait_for_timeout(200)
+    refusal = plan.get_by_test_id("plan-order-note").inner_text()
+    check("cannot-cross-floor", "Test cannot pass Security check" in refusal
+          and labels() == ["Scope", *reordered, "Test", "Deliver"] and len(gate_posts()) == before,
+          note=refusal, labels=labels())
+    plan.locator('[data-testid="plan-add-item"][data-catalog="review"]').click()
+    row("Test").get_by_test_id("plan-step-down").click()
     with_test = labels()
     page.screenshot(path=str(SHOTS / "desk-plan-order-added.png"))
-    check("add", added_tag == 1 and draft2.startswith("The steps change: + Test. The order changes: Research → Plan → Review → Build → Test.")
-          and with_test == ["Scope", "Research", "Plan", "Review", "Test", "Build", "Deliver"],
+    check("add", added_tag == 1 and draft2.startswith("The steps change: + Test. " + order_text + " → Test.")
+          and with_test == ["Scope", *reordered, "Review", "Test", "Deliver"] and len(gate_posts()) == before,
           tag=added_tag, draft=draft2, labels=with_test)
 
     # ── 5. drop the changes: the held order, no draft ────────────────────────────────
@@ -190,7 +197,9 @@ with sync_playwright() as p:
     pools = {s.get("catalog"): s["pool"] for s in sent if "pool" in s}
     page.screenshot(path=str(SHOTS / "desk-plan-order-sent.png"))
     check("send", len(posts) == 1 and posts[0]["body"].get("approve") is True
-          and steps == ["understand", "design", "review", "build"] and pools == {"build": 2},
+          and posts[0]["body"].get("ord") == 2 and "amend" not in posts[0]["body"]
+          and steps == ["understand", "test_plan", "design", "architecture", "review", "build", "security_review"]
+          and pools == {"build": 2},
           posts=len(posts), steps=steps, pools=pools)
 
     # ── 7. mid-run: the order is set; a step added here is S7's undo window ──────────
