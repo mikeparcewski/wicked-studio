@@ -14,7 +14,7 @@ export function privacySignal(): boolean {
   return navigator.doNotTrack === '1' || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
 }
 export function allowedHere(): boolean {
-  try { return !privacySignal() && localStorage.getItem(PREFERENCE) !== 'off'; }
+  try { return !privacySignal() && localStorage.getItem(PREFERENCE) === 'on'; }
   catch { return false; }
 }
 export function setAllowed(enabled: boolean): boolean {
@@ -194,7 +194,7 @@ export function usageCollector(catalog: UsageCatalog, waitForSupport = false) {
     enter({ view, redirect }: Visit) {
       stop?.();
       current = null;
-      if (!catalog.views.includes(view)) return;
+      if (!allowedHere() || !catalog.views.includes(view)) return;
       if (redirect) {
         send({ kind: 'redirect', view });
         source = 'redirect';

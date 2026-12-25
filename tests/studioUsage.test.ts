@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import inventory from '../testid-inventory.json';
 import { makeUsageCatalog, views } from '../src/usage/catalog.js';
-import { allowedHere, componentKeys, observeRequest, setAllowed, usageAction, usageCollector, flushUsage } from '../src/usage/collector.js';
+import { PREFERENCE, allowedHere, componentKeys, observeRequest, setAllowed, usageAction, usageCollector, flushUsage } from '../src/usage/collector.js';
 import { usageRate, usageTotals } from '../src/usage/summary.js';
 import type { StudioUsageBatch, StudioUsageResponse } from '../src/usage/types.js';
 
@@ -22,7 +22,7 @@ const report: StudioUsageResponse = {
 };
 
 afterEach(() => {
-  setAllowed(true);
+  localStorage.removeItem(PREFERENCE);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -61,9 +61,34 @@ describe('Studio usage catalog', () => {
     expect(usageAction('/insights/usage', 'POST')).toBeNull();
     expect(usageAction('/chats/PRIVATE/messages?data=SECRET', 'POST')).toBeNull();
   });
+  it.each([null, 'unknown', 'off'])('collects nothing before explicit consent (%s)', async (saved) => {
+    if (saved === null) localStorage.removeItem(PREFERENCE);
+    else localStorage.setItem(PREFERENCE, saved);
+    const post = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', post);
+    const c = usageCollector(catalog, true);
+    try {
+      c.enter({ view: 'new-chat' });
+      const previous = observeRequest('/chats/PRIVATE/messages', 'POST');
+      const allowed = allowedHere();
+      c.confirm();
+      await flushUsage();
+      expect(post).not.toHaveBeenCalled();
+      expect(allowed).toBe(false);
+      expect(previous).toBeNull();
+      expect(setAllowed(true)).toBe(true);
+      c.enter({ view: 'conversation' });
+      await flushUsage();
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(post.mock.calls)).toContain('conversation');
+      expect(JSON.stringify(post.mock.calls)).not.toContain('new-chat');
+    } finally { c.dispose(); }
+  });
+
   it('keeps immediate activity local until the daemon enables usage and drops it when disabled', async () => {
     const post = vi.fn(async () => new Response('{}'));
     vi.stubGlobal('fetch', post);
+    setAllowed(true);
     const off = usageCollector(catalog, true);
     off.enter({ view: 'new-chat' });
     await flushUsage();
@@ -86,6 +111,7 @@ describe('Studio usage catalog', () => {
   });
 
   it('keeps a rejected action attached to its originating view and sends no private route information', async () => {
+    setAllowed(true);
     const packets: StudioUsageBatch[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
       expect(url).toBe('/api/v1/insights/usage');
@@ -118,6 +144,7 @@ describe('Studio usage catalog', () => {
     expect(observeRequest('/runs', 'POST')).toBeNull();
   });
   it('respects global privacy control and do not track', () => {
+    setAllowed(true);
     vi.stubGlobal('navigator', { globalPrivacyControl: true });
     expect(allowedHere()).toBe(false);
     vi.stubGlobal('navigator', { doNotTrack: '1' });
