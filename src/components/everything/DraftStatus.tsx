@@ -58,7 +58,7 @@ export function DraftStatus({ projectId, docId, title, state, run, runChatId, na
     }, LANDING_RETRY_MS);
     return () => { live = false; clearInterval(t); };
   }, [state, projectId, onOpenAnyway]);
-  const href = run === null ? null : sessionPath(sessionIdOf(run, runChatId));
+  const href = run === null ? null : sessionPath(sessionIdOf(run, runChatId)) + (state === 'decision' ? '#gate' : '');
   const why = state === 'stopped' && run !== null && frames !== null && frames.id === runId ? failureWhy(run, frames.list) : null;
   return (
     <div data-testid="made-draft-status" data-state={state} data-doc={docId} role={state === 'stopped' ? 'alert' : 'status'} className={`wk-made-draft${state === 'stopped' ? ' wk-made-draft--bad' : ''}`}>
@@ -69,7 +69,7 @@ export function DraftStatus({ projectId, docId, title, state, run, runChatId, na
       </p>
       {href !== null && (
         <a href={href} data-testid="made-draft-run" className="wk-link" onClick={(e) => { e.preventDefault(); navigate(href); }}>
-          {state === 'writing' ? 'Watch it being written' : 'Open the run'}
+          {state === 'decision' ? 'Review decision' : state === 'writing' ? 'Watch it being written' : 'Open the run'}
         </a>
       )}
       {state === 'landing' && (
