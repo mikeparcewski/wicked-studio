@@ -9,10 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceRoot } from '../src/components/voice/VoiceRoot.js';
 import { normalizeSnapshot } from '../src/api/system.js';
 import type { MicFrame, MicSource } from '../src/voice/io.js';
-import { closeVoice, hear, holdToTalk, openVoice, resetVoice, resetVoiceDeps, setVoiceDeps } from '../src/voice/controller.js';
+import { closeVoice, hear, holdToTalk, openVoice, resetVoice, resetVoiceDeps, setReadAloud, setVoiceDeps } from '../src/voice/controller.js';
 import { resetDashStore, useDashStore } from '../src/voice/dashboardStore.js';
 import { useVoiceStore } from '../src/store/voice.js';
-import { useGateStore } from '../src/store/gates.js';
+import { beginGateRead, gateFromInfo, useGateStore } from '../src/store/gates.js';
 import { ApiError } from '../src/api/errors.js';
 
 /** A fake microphone: the test speaks into it frame by frame; a turn's audio is a stand-in blob. */
@@ -224,6 +224,253 @@ describe('voice mode', () => {
     await waitFor(() => expect(screen.getAllByTestId('voice-ask-record').at(-1)?.textContent).toMatch(/Sent to Dark mode for settings · by voice/));
   });
 
+  it('announces a decision first received while Voice is open even if the server timestamp is older', async () => {
+    await enterFull();
+    await speak('space bar');
+    await act(async () => {
+      useDashStore.setState({ system: normalizeSnapshot(SYSTEM) });
+      useGateStore.setState({
+        gates: {
+          'r-hook': {
+            runId: 'r-hook', ord: 5, prompt: 'Approve delivery?', lifecycle: 'open',
+            receivedAt: Date.now() - 60_000, fromRead: true, gateKind: 'deliver',
+          },
+        },
+      });
+    });
+    expect(useGateStore.getState().gates['r-hook']).toMatchObject({ lifecycle: 'open' });
+    expect(screen.getByTestId('voice-widget-builtin.gates')).toHaveAttribute('data-alert', 'true');
+    expect(said.filter(line => line.includes('is waiting on you:'))).toHaveLength(1);
+    expect(useVoiceStore.getState().awaitingGate).toBe('r-hook');
+    expect(useVoiceStore.getState().preview?.runId).toBe('r-hook');
+  });
+
+  describe('an incoming decision while speaking', () => {
+    const gate = { runId: 'r-hook', prompt: 'Approve the review?', ord: 2, lifecycle: 'open' as const, receivedAt: 1 };
+    const notify = () => useGateStore.setState({ gates: { 'r-hook': gate } });
+    const notices = () => said.filter(text => text.includes('is waiting on you'));
+    const audio = (level: number, ms: number) => {
+      for (let t = 0; t < ms; t += 50) { clock += 50; mic.onFrame?.({ level, bars: [level] }); }
+    };
+    afterEach(() => { vi.useRealTimers(); });
+
+    describe.each(['planRev', 'gateSeq'] as const)('when a read adds %s to a live decision', (field) => {
+      const arrive = () => useGateStore.getState().ingest({
+        type: 'awaitingHuman', session: gate.runId, ord: 2, gateKind: 'plan_approval', prompt: 'Approve the plan?',
+      } as never);
+      function read(value: number): void {
+        const shown = useGateStore.getState().gates[gate.runId]!;
+        const ticket = beginGateRead(gate.runId);
+        const info = gateFromInfo({
+          ...shown, receivedAt: '2026-11-06T08:51:11Z', [field]: value,
+        } as never);
+        expect(useGateStore.getState().applyGateRead(ticket, info)).toBe(true);
+        if (value === 3) {
+          expect(shown[field]).toBeUndefined();
+          expect(useGateStore.getState().gates[gate.runId]).toMatchObject({ receivedAt: shown.receivedAt, [field]: 3 });
+        }
+      }
+
+      it('reads it exactly once after the 250 ms wait', async () => {
+        await enterFull();
+        await speak('streaming');
+        vi.useFakeTimers();
+        await act(async () => {
+          arrive();
+          await vi.advanceTimersByTimeAsync(125);
+          read(3);
+          expect(notices()).toHaveLength(0);
+          await vi.advanceTimersByTimeAsync(500);
+        });
+        expect(notices()).toHaveLength(1);
+        expect(decided).toEqual([]);
+      });
+
+      it('keeps the answer in progress, still requiring confirmation', async () => {
+        await enterFull();
+        await speak('space bar');
+        await act(async () => { arrive(); });
+        heard.push('approve it');
+        await act(async () => { holdToTalk(true); });
+        expect(mic.recording).toBe(true);
+        await act(async () => { read(3); holdToTalk(false); });
+        await waitFor(() => expect(screen.getByTestId('voice-ask-gate')).toBeTruthy());
+        expect(decided).toEqual([]);
+        await holdAndSay('confirm');
+        expect(decided).toEqual([[gate.runId, expect.objectContaining({ approve: true, input: 'voice' })]]);
+      });
+
+      it.each([false, true])('keeps an open Confirm only until a real change (changed=%s)', async (changed) => {
+        await enterFull();
+        await speak('space bar');
+        await act(async () => { arrive(); });
+        await holdAndSay('approve it');
+        expect(screen.getByTestId('voice-ask-gate')).toBeTruthy();
+        await act(async () => {
+          read(3);
+          if (changed) read(4);
+        });
+        expect(decided).toEqual([]);
+        await holdAndSay('confirm');
+        if (changed) {
+          expect(decided).toEqual([]);
+          expect(screen.getAllByTestId('voice-ask-record').at(-1)?.textContent).toBe('Not sent · that gate has moved on');
+        } else {
+          expect(decided).toEqual([[gate.runId, expect.objectContaining({ approve: true, input: 'voice' })]]);
+        }
+      });
+    });
+
+    it.each(['onset', 'during'] as const)('keeps the question and shows the decision at %s, then reads it once', async (phase) => {
+      await enterFull();
+      await speak('streaming');
+      vi.useFakeTimers();
+      heard.push('What time is it?');
+      await act(async () => {
+        if (phase === 'during') audio(.3, 300);
+        notify();
+        audio(.3, 300);
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(useVoiceStore.getState().lines.some(l => l.text.includes('is waiting on you'))).toBe(true);
+      expect(useVoiceStore.getState().awaitingGate).toBe('r-hook');
+      expect(notices()).toHaveLength(0);
+      expect(mic.recording).toBe(true);
+      await act(async () => { audio(.001, 1100); await vi.advanceTimersByTimeAsync(800); });
+      expect(asked).toEqual(['What time is it?']);
+      expect(notices()).toHaveLength(1);
+      expect(decided).toEqual([]);
+    });
+
+    it.each(['approve it', 'tell it to start again', 'show me this job'])('does not retarget "%s" to a new decision', async (words) => {
+      await enterFull();
+      await speak('space bar');
+      vi.useFakeTimers();
+      heard.push(words);
+      await act(async () => {
+        holdToTalk(true);
+        notify();
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(notices()).toHaveLength(0);
+      await act(async () => { holdToTalk(false); await vi.advanceTimersByTimeAsync(800); });
+      expect(notices()).toHaveLength(1);
+      expect(said.some(text => text.includes('Nothing was sent'))).toBe(true);
+      expect(useVoiceStore.getState().openAsk).toBeNull();
+      expect([asked, steered, decided]).toEqual([[], [], []]);
+    });
+
+    it('keeps the mic closed to its own voice until the last readback ends', async () => {
+      await enterFull();
+      await speak('streaming');
+      vi.useFakeTimers();
+      const finish: Array<() => void> = [];
+      setVoiceDeps({ speaker: {
+        available: true, cancel: () => undefined, say: () => new Promise<void>(resolve => { finish.push(resolve); }),
+      } });
+      await act(async () => { notify(); await vi.advanceTimersByTimeAsync(300); });
+      expect(finish).toHaveLength(1);
+      await act(async () => { void hear('What time is it?', 'typed'); });
+      expect(finish).toHaveLength(2);
+      await act(async () => { finish[0]!(); await Promise.resolve(); audio(.3, 300); });
+      expect(mic.recording).toBe(false);
+      await act(async () => { finish[1]!(); await Promise.resolve(); audio(.3, 300); });
+      expect(mic.recording).toBe(true);
+      expect(decided).toEqual([]);
+    });
+
+    it('never lets a decision arriving during transcription acquire an earlier approval', async () => {
+      await enterFull();
+      await speak('space bar');
+      let release!: (s: string) => void;
+      setVoiceDeps({ stt: { transcribe: () => new Promise<string>(resolve => { release = resolve; }) } });
+      await act(async () => { holdToTalk(true); holdToTalk(false); });
+      await act(async () => { notify(); release('approve it'); });
+      expect(useVoiceStore.getState().openAsk).toBeNull();
+      expect(said.some(line => line.includes('Nothing was sent'))).toBe(true);
+      expect([asked, steered, decided]).toEqual([[], [], []]);
+    });
+
+    it.each(['first read', 'replaced', 'reopened', 'two to one', 'enriched'] as const)(
+      'ties an unfocused answer to the decisions present before transcription (%s)', async change => {
+        const before = Date.now() - 60_000;
+        const read = (runId: string, ord: number, gateSeq?: number) => {
+          const next = gateFromInfo({
+            runId, ord, lifecycle: 'open', gateKind: 'plan_approval', prompt: 'Approve the plan?',
+            receivedAt: new Date(before).toISOString(), gateSeq,
+          } as never);
+          expect(useGateStore.getState().applyGateRead(beginGateRead(runId), next)).toBe(true);
+        };
+        if (change !== 'first read') read('r-hook', 2, change === 'enriched' ? undefined : 5);
+        if (change === 'two to one') read('r-dark', 1, 4);
+        await enterFull();
+        await speak('space bar');
+        expect(useVoiceStore.getState()).toMatchObject({ preview: null, pageFocus: null, awaitingGate: null });
+
+        let release!: (words: string) => void;
+        setVoiceDeps({ stt: { transcribe: () => new Promise<string>(resolve => { release = resolve; }) } });
+        await act(async () => { holdToTalk(true); holdToTalk(false); });
+        await act(async () => {
+          if (change === 'two to one') {
+            expect(useGateStore.getState().applyGateRead(beginGateRead('r-dark'), null)).toBe(true);
+          } else {
+            read('r-hook', change === 'replaced' ? 3 : 2, change === 'enriched' ? 5 : 6);
+          }
+          release('approve it');
+        });
+
+        expect(Object.keys(useGateStore.getState().gates)).toEqual(['r-hook']);
+        expect(useGateStore.getState().gates['r-hook']).toMatchObject({ fromRead: true, receivedAt: before });
+        const announced = change === 'first read' || change === 'replaced' || change === 'reopened';
+        expect(useVoiceStore.getState().awaitingGate).toBe(announced ? 'r-hook' : null);
+        expect(notices()).toHaveLength(announced ? 1 : 0);
+        if (change === 'enriched') {
+          expect(await screen.findByTestId('voice-ask-gate')).toBeTruthy();
+          expect(decided).toEqual([]);
+          await act(async () => { await hear('confirm', 'typed'); });
+          expect(decided).toEqual([['r-hook', { approve: true, input: 'voice' }]]);
+        } else {
+          await waitFor(() => expect(said.some(line => line.includes('Nothing was sent'))).toBe(true));
+          expect(screen.queryByTestId('voice-ask-gate')).toBeNull();
+          expect(useVoiceStore.getState().openAsk).toBeNull();
+          expect([asked, steered, decided]).toEqual([[], [], []]);
+        }
+      },
+    );
+
+    it('keeps a simultaneous command from acting on a replacement when read aloud is off', async () => {
+      await enterFull();
+      await speak('streaming');
+      await act(async () => { setReadAloud(false); });
+      heard.push('approve it');
+      await act(async () => { audio(.3, 100); notify(); audio(.3, 400); audio(.001, 1100); });
+      expect(useVoiceStore.getState().openAsk).toBeNull();
+      expect(useVoiceStore.getState().lines.some(l => l.text.includes('Nothing was sent'))).toBe(true);
+      expect(notices()).toHaveLength(0);
+      expect([asked, steered, decided]).toEqual([[], [], []]);
+      await act(async () => { setReadAloud(true); });
+    });
+
+
+    it.each(['closed', 'replaced', 'muted', 'exit'])('does not speak a deferred decision after it is %s', async (what) => {
+      await enterFull();
+      await speak('streaming');
+      vi.useFakeTimers();
+      await act(async () => {
+        audio(.3, 300);
+        notify();
+        if (what === 'closed') useGateStore.setState({ gates: {} });
+        if (what === 'replaced') useGateStore.setState({ gates: { 'r-hook': { ...gate, prompt: 'A different question' } } });
+        if (what === 'muted') { setReadAloud(false); setReadAloud(true); }
+        if (what === 'exit') closeVoice(); else audio(.001, 1100);
+        await vi.advanceTimersByTimeAsync(800);
+      });
+      expect(notices()).toHaveLength(0);
+      expect(decided).toEqual([]);
+    });
+  });
+
+
   it('a gate arriving is read out; a spoken answer stops at Confirm, and only "confirm" sends it, with input voice', async () => {
     await enterFull();
     await speak('space bar');
@@ -256,6 +503,25 @@ describe('voice mode', () => {
     await waitFor(() => expect(screen.getAllByTestId('voice-ask-record').at(-1)?.textContent).toBe('Not sent · that gate has moved on'));
     expect(decided).toEqual([]);
     expect(said.some((t) => /That gate has moved on; nothing was sent/.test(t))).toBe(true);
+  });
+
+  it.each([
+    { gateSeq: 6 },
+    { gateKind: 'deliver', prompt: 'Approve delivery?' },
+    { prompt: 'Approve the new plan?' },
+    { planRev: 4 },
+    { choices: ['keep', 'change'] },
+  ])('a voice Confirm cannot answer a changed gate at the same ordinal and time (%j)', async (change) => {
+    await enterFull();
+    await speak('space bar');
+    const gate = { runId: 'r-hook', ord: 2, prompt: 'Approve the plan?', lifecycle: 'open', receivedAt: 7, gateSeq: 5, gateKind: 'plan_approval', planRev: 3 };
+    await act(async () => { useGateStore.setState({ gates: { 'r-hook': gate } }); });
+    await holdAndSay('approve it');
+    await waitFor(() => expect(screen.getByTestId('voice-ask-gate')).toBeTruthy());
+    await act(async () => { useGateStore.setState({ gates: { 'r-hook': { ...gate, ...change } } }); });
+    await holdAndSay('confirm');
+    expect(decided).toEqual([]);
+    expect(screen.getAllByTestId('voice-ask-record').at(-1)?.textContent).toBe('Not sent · that gate has moved on');
   });
 
   it('a confirmed answer names the gate instance it was heard for', async () => {
