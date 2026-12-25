@@ -1,2 +1,2 @@
 category: added
-The launch wizard and both new-document forms show team members who can read a job before they start it. This includes editing a document proposal in chat.
+When you're signed in, the same notice appears on the wizard's review step and before you create a document or submit an edited proposal.
