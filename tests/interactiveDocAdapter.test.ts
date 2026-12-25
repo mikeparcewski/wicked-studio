@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   theme: vi.fn(),
   manifests: [] as Array<{ head: number; versions: Array<{ version: number; parent: number | null; feedback_file: string | null; html_file: string; created_at: string }> }>,
   events: [] as unknown[],
+  acknowledge: () => ({ ok: true }) as { ok: boolean; feedback_receipt?: true; correlation_id?: string },
   forks: [] as unknown[],
   forkAnswer: null as null | { version: number } | { headMoved: number },
 }));
@@ -22,7 +23,7 @@ vi.mock('../src/api/interactive.js', () => {
     UNFILED_MOUNT,
     getVersions: vi.fn(async () => api.manifests.length > 1 ? api.manifests.shift()! : api.manifests[0]!),
     interactiveDocUrl: (p: string, d: string, v: number) => `/api/v1/projects/${p}/interactive/d/${d}/doc/${v}`,
-    postEvent: vi.fn(async (_p: string, evt: unknown) => { api.events.push(evt); return { ok: true }; }),
+    postEvent: vi.fn(async (_p: string, evt: unknown) => { api.events.push(evt); return api.acknowledge(); }),
     postFork: vi.fn(async (_p: string, _d: string, from: number, src: unknown, expectHead?: number) => {
       api.forks.push({ from, expectHead });
       const a = api.forkAnswer;
@@ -37,7 +38,7 @@ import { InteractiveDocAdapter } from '../src/editors/interactiveDocAdapter.js';
 
 const entry = (version: number, parent: number | null, deterministic = false) => ({ version, parent, feedback_file: deterministic ? `f${version}.json` : null, html_file: `v${version}.html`, created_at: '2026-10-03T00:00:00Z' });
 
-beforeEach(() => { api.manifests = []; api.events = []; api.forks = []; api.forkAnswer = null; });
+beforeEach(() => { api.manifests = []; api.events = []; api.forks = []; api.forkAnswer = null; api.acknowledge = () => ({ ok: true }); });
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('InteractiveDocAdapter', () => {
@@ -73,7 +74,7 @@ describe('InteractiveDocAdapter', () => {
     await a.refresh();
     const r = await a.write(1, [{ selector: 'headline', type: 'content-edit', value: 'New', before: 'Old' }]);
     expect(r).toEqual({ version: 2 });
-    expect(api.events).toEqual([{ event_type: 'wicked.interactive.feedback.submitted', payload: { document_id: 'plan', version: 1, author: 'studio', items: [{ selector: 'headline', type: 'content-edit', value: 'New', before: 'Old' }] } }]);
+    expect(api.events).toEqual([{ event_type: 'wicked.interactive.feedback.submitted', payload: { document_id: 'plan', version: 1, expect_head: 1, author: 'studio', items: [{ selector: 'headline', type: 'content-edit', value: 'New', before: 'Old' }] } }]);
     expect(a.head).toBe(2);
     expect(heads).toEqual([1, 2]);
     expect(a.artifact()).toEqual({ kind: 'page', title: 'The plan', version: 2, head: 2, read: true, readonly: false, lockedParts: [] });
@@ -192,8 +193,110 @@ describe('InteractiveDocAdapter', () => {
   });
 });
 
+describe('InteractiveDocAdapter: replies can arrive out of order', () => {
+  const manifest = (head: number) => ({ head, versions: [entry(1, null), entry(head, 1)] });
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => { resolve = done; });
+    return { promise, resolve };
+  };
+
+  it.each(['refresh', 'versions'] as const)('ignores a late %s without losing the current version or its parent', async (method) => {
+    const { getVersions } = await import('../src/api/interactive.js');
+    const heads: number[] = [];
+    const a = new InteractiveDocAdapter('notes', 'plan', 'Plan', 'page', (n) => heads.push(n));
+    const old = deferred<ReturnType<typeof manifest>>();
+    vi.mocked(getVersions).mockReturnValueOnce(old.promise).mockResolvedValueOnce(manifest(8));
+    const late = a[method]();
+    await a.refresh();
+    old.resolve(manifest(7));
+    const result = await late;
+    expect(heads).toEqual([8]);
+    if (method === 'refresh') expect(result).toBeNull();
+    else expect(result).toMatchObject({ head: 8, versions: [{ version: 1 }, { version: 8 }] });
+    api.forkAnswer = { version: 9 };
+    expect(await a.undo(8)).toMatchObject({ undone: true, moved: { head: 9, kind: 'fork' } });
+    expect(api.forks).toEqual([{ from: 1, expectHead: 8 }]);
+  });
+
+  it.each(['page', 'theme'] as const)('does not send a %s edit after its preflight is overtaken', async (kind) => {
+    const { getVersions } = await import('../src/api/interactive.js');
+    const a = new InteractiveDocAdapter('notes', 'plan', 'Plan', 'page', undefined, { pollForMs: 0 });
+    const old = deferred<ReturnType<typeof manifest>>();
+    vi.mocked(getVersions).mockResolvedValueOnce(manifest(7)).mockReturnValueOnce(old.promise).mockResolvedValueOnce(manifest(8));
+    await a.refresh();
+    api.theme.mockClear();
+    const write = kind === 'page' ? a.write(7, [{ type: 'content-edit', selector: 'a', before: 'Old', value: 'New' }]) : a.theme(7, {});
+    await a.refresh();
+    old.resolve(manifest(7));
+    expect(await write).toMatchObject({ error: 'head_moved', head: 8 });
+    expect(a.head).toBe(8);
+    expect(api.events).toEqual([]);
+    expect(api.theme).not.toHaveBeenCalled();
+  });
+
+  it('refreshes an overtaken default read, honoring an explicit historical read and a separate project', async () => {
+    const a = new InteractiveDocAdapter('notes', 'plan', 'Plan');
+    api.manifests = [manifest(7), manifest(8), manifest(2)];
+    await a.refresh();
+    const old = deferred<Response>();
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(url)).mockReturnValueOnce(old.promise));
+    try {
+      const late = a.read();
+      await a.refresh();
+      old.resolve(new Response('older'));
+      expect(await late).toMatchObject({ version: 8, content: { html: expect.stringMatching(/doc\/8$/) } });
+      expect(await a.read(7)).toMatchObject({ version: 7 });
+      expect(await new InteractiveDocAdapter('other', 'plan', 'Other').read()).toMatchObject({ version: 2 });
+      expect(await new InteractiveDocAdapter('notes', 'plan', 'Remounted').read()).toMatchObject({ version: 2 });
+      expect(a.head).toBe(8);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('stops retrying a default read after two changes and never returns the old HTML', async () => {
+    const a = new InteractiveDocAdapter('notes', 'plan', 'Plan');
+    api.manifests = [manifest(6), manifest(7), manifest(8)];
+    await a.refresh();
+    const fetchMock = vi.fn(async () => { await a.refresh(); return new Response('old'); });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      expect(await a.read()).toMatchObject({ error: 'head_moved', head: 8 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('keeps an acknowledged head until its list is available and never authorizes from the cached number alone', async () => {
+    const a = new InteractiveDocAdapter('notes', 'plan', 'Plan');
+    api.manifests = [manifest(6), manifest(7), manifest(7), manifest(8)];
+    await a.refresh();
+    api.forkAnswer = { version: 8 };
+    await a.fork(1);
+    expect(await a.versions()).toMatchObject({ error: 'unavailable' });
+    api.theme.mockClear();
+    expect(await a.theme(8, {})).toMatchObject({ error: 'head_moved', head: 8 });
+    expect(api.theme).not.toHaveBeenCalled();
+    expect(await a.versions()).toMatchObject({ head: 8, versions: [{ version: 1 }, { version: 8 }] });
+  });
+
+  it('retains the actual fork result when a later head is known before its reply', async () => {
+    const { postFork } = await import('../src/api/interactive.js');
+    const a = new InteractiveDocAdapter('notes', 'plan', 'Plan');
+    api.manifests = [manifest(6), manifest(8)];
+    await a.refresh();
+    const old = deferred<{ version: number; parent: number }>();
+    vi.mocked(postFork).mockReturnValueOnce(old.promise);
+    const fork = a.fork(1);
+    await a.refresh();
+    old.resolve({ version: 7, parent: 1 });
+    expect(await fork).toMatchObject({ version: 7, moved: { head: 8 } });
+    expect(a.head).toBe(8);
+    expect(a.made.has(7)).toBe(true);
+    expect(a.made.has(8)).toBe(false);
+  });
+});
+
 describe('InteractiveDocAdapter: the engine refused the edit (e2e-1105 P10)', () => {
-  const processed = (payload: Record<string, unknown>) => ({ type: 'interactiveEvent', event: { event_type: 'wicked.interactive.feedback.processed', payload } });
+  const processed = (payload: Record<string, unknown>, correlation_id?: string) => ({ type: 'interactiveEvent', event: { event_type: 'wicked.interactive.feedback.processed', payload, correlation_id } });
   const dropWids = { document_id: 'plan', version: 2, base_version: 1, applied: [], rejected: [{ selector: 'slide-1-list-item-1', reason: 'inv2-would-drop-wids:slide-1-paragraph-2,slide-1-paragraph-3' }], stale: [], landed: false, unchanged: true };
 
   it('says the edit was refused and why, at once, instead of a timeout', async () => {
@@ -252,6 +355,35 @@ describe('InteractiveDocAdapter: the engine refused the edit (e2e-1105 P10)', ()
     { selector: 'slide-1-list-item-1', type: 'content-edit' as const, value: 'Done', before: 'Todo' },
     { selector: 'footer', type: 'content-edit' as const, value: 'Bye', before: 'Hi' },
   ];
+
+  it('ignores a peer result from the same base and reports its own conflict even if both frames arrive before acknowledgement', async () => {
+    const { publishCoreEvent } = await import('../src/hooks/eventTap.js');
+    api.acknowledge = () => {
+      publishCoreEvent(processed(partial, 'peer') as never);
+      publishCoreEvent({ type: 'interactiveEvent', event: {
+        event_type: 'wicked.interactive.status.posted', correlation_id: 'mine',
+        payload: { project_id: 'notes', document_id: 'plan', code: 'head_moved', head: 2 },
+      } } as never);
+      return { ok: true, feedback_receipt: true, correlation_id: 'mine' };
+    };
+    api.manifests = [{ head: 1, versions: [entry(1, null)] }, { head: 2, versions: [entry(1, null), entry(2, 1, true)] }];
+    const a = new InteractiveDocAdapter('notes', 'plan', 'The plan', 'page');
+    expect(await a.write(1, items)).toMatchObject({ error: 'head_moved', head: 2 });
+    expect(a.writes.size).toBe(0);
+    expect(a.head).toBe(2);
+  });
+
+  it('takes the exact version and partial-edit details from its own receipt', async () => {
+    const { publishCoreEvent } = await import('../src/hooks/eventTap.js');
+    api.acknowledge = () => {
+      publishCoreEvent(processed(partial, 'mine') as never);
+      return { ok: true, feedback_receipt: true, correlation_id: 'mine' };
+    };
+    api.manifests = [{ head: 1, versions: [entry(1, null)] }, { head: 3, versions: [entry(1, null), entry(2, 1, true), entry(3, 1, true)] }];
+    const a = new InteractiveDocAdapter('notes', 'plan', 'The plan', 'page');
+    expect(await a.write(1, items)).toMatchObject({ version: 2, notApplied: { items: expect.any(Array) }, moved: { head: 3 } });
+    expect([...a.writes.keys()]).toEqual([2]);
+  });
 
   it('studio#1252: a partly refused batch answers its version AND what was not applied, with the reasons', async () => {
     const { publishCoreEvent } = await import('../src/hooks/eventTap.js');

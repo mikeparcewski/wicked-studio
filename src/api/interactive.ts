@@ -190,6 +190,7 @@ export interface EventAck {
   ok: true;
   event_id: string;
   correlation_id: string;
+  feedback_receipt?: true;
 }
 
 // ── Errors ──────────────────────────────────────────────────────────────────
