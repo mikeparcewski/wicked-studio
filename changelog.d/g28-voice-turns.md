@@ -1,2 +1,2 @@
 category: fixed
-Voice conversations keep active speech and interruptions across turns: onset, cancellation and interruption are checked together with the controller, and read selection and the same-gate comparison are brought forward so the voice module compiles on its own.
+Voice keeps what you are saying, and your interruptions, across the turns of a conversation. A spoken answer is used only for the decision it was spoken for: if that decision changes in the meantime, Studio does not apply the old words to the new one. You still confirm each answer yourself.
