@@ -1,2 +1,2 @@
 category: fixed
-Completed document work is shown correctly: the document status uses the latest run attempt and the host status union, so a document whose work finished no longer looks stalled.
+When a job finishes, the document card shows “Reading…” while it checks for a saved version and “Waiting for draft…” if the first draft has yet to arrive.
