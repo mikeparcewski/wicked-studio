@@ -206,6 +206,38 @@ describe('studio#1430 F1: a project inbox treats the run crew holds back as snoo
   });
 });
 
+describe('studio#1471: an inbox with no awake row while crew’s last read failed', () => {
+  const UNCHECKED = 'Can\'t reach crew, so studio couldn’t check what needs you.';
+  const calm = (): string | null => screen.queryByTestId('home-calm')?.textContent ?? null;
+
+  it.each([null, <p key="chore">A chore</p>])('with no rows it says studio could not check, not a skeleton for ever', (extra) => {
+    useSystemStore.setState({ healthError: 'Failed to fetch' });
+    render(<DeskInbox rows={[]} {...props} settled="loading" extra={extra} />);
+    expect(calm()).toBe(UNCHECKED);
+    expect(screen.queryByTestId('desk-loading')).toBeNull();
+  });
+
+  it.each(['loading', 'complete'] as const)('with only snoozed rows (%s) it says the same; once a read lands, the all-clear', async (settled) => {
+    const row = failed(2);
+    snoozes = [{ key: snoozeKey(row), until: iso(NOW + H), severity: null, at: iso(NOW), by: 'operator' }];
+    useSystemStore.setState({ snapshotError: 'HTTP 500' });
+    const { rerender } = render(<DeskInbox rows={[row]} {...props} settled={settled} />);
+    await waitFor(() => expect(calm()).toBe(UNCHECKED));
+    expect(screen.queryByText(/nothing is waiting for you/)).toBeNull();
+    act(() => { useSystemStore.setState({ snapshotError: null }); });
+    rerender(<DeskInbox rows={[row]} {...props} settled="complete" />);
+    expect(calm()).toMatch(/^Nothing needs you right now/);
+    expect(screen.getByTestId('desk-inbox-count')).toHaveTextContent('nothing is waiting for you · 1 snoozed');
+  });
+
+  it('a first load that has not failed keeps its skeleton', () => {
+    resetSystemStore();
+    render(<DeskInbox rows={[]} {...props} settled="loading" />);
+    expect(screen.getByTestId('desk-loading')).toBeTruthy();
+    expect(calm()).toBeNull();
+  });
+});
+
 /**
  * DES-S-NEEDS-HOLDS (coord ruling, option B): a crew hold hides an item only while the last /system read SUCCEEDED and
  * was asked after everything this page saw for that run (a gate arrival on the browser clock, or a Wake). Otherwise the

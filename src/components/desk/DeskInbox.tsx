@@ -5,6 +5,7 @@ import type { SessionView } from '../../api/types.js';
 import type { NeedRow } from '../../board/needsYou.js';
 import { needCount, needSection, type NeedSection } from '../../board/needsQueue.js';
 import { needRunId } from '../../board/deskModel.js';
+import { uncheckedNeeds } from '../../board/nerveCenter.js';
 import { deskVerb, jobTitle, plainRunTitle } from '../../board/deskWords.js';
 import { leadAgentOf, workflowOf } from '../../board/deskInsights.js';
 import { relTime } from '../../board/relTime.js';
@@ -117,8 +118,11 @@ export function DeskInbox({ rows: allRows, runs, navigate, now, settled, agentNa
   const queue = useNeedsQueue(inFolder, navigate, now);
   // An emptied folder of a non-empty inbox says so; the calm all-clear is only for the whole queue.
   const total = byFolder.get('all') ?? 0;
+  // studio#1471: nor is it said while crew's last read failed: studio could not check.
+  const unchecked = useSystemStore(uncheckedNeeds);
   const folderEmpty = folder !== 'all' && total > 0
     ? `Nothing in ${folderLabel(folder)} now · ${total}${settled === 'partial' ? '+' : ''} still waiting in All.`
+    : total === 0 && unchecked !== null ? `${unchecked}.`
     : total === 0 && setupCount > 0 ? 'Nothing else needs you right now' : undefined;
   const flat = useMemo(() => queue.rows.flatMap((r) => [r, ...(r.members ?? [])]), [queue.rows]);
   const current = flat.find((r) => r.key === selected) ?? null;
@@ -164,7 +168,7 @@ export function DeskInbox({ rows: allRows, runs, navigate, now, settled, agentNa
         <div className="wk-inbox-heading">
           <div className="wk-inbox-title-row">
             {asPage ? <h1 id="desk-inbox-title" className="wk-desk2-title">Needs you</h1> : <h2 id="desk-inbox-title" className="wk-desk2-title">Needs you</h2>}
-            {settled !== 'loading' && <span className="wk-viz-meta wk-inbox-count" data-testid="desk-inbox-count" data-phase={settled} data-count={needCount(rows)}>{byFolder.get('all') === 0 ? (settled === 'partial' ? 'not everything could be read' : setupCount > 0 ? `${setupCount} to set up` : 'nothing is waiting for you') : `${byFolder.get('all')}${settled === 'partial' ? '+' : ''} waiting${unread > 0 ? ` · ${unread} unread` : ''}`}{snoozed.length > 0 ? ` · ${snoozed.length} snoozed` : ''}</span>}
+            {settled !== 'loading' && <span className="wk-viz-meta wk-inbox-count" data-testid="desk-inbox-count" data-phase={settled} data-count={needCount(rows)}>{byFolder.get('all') === 0 ? (settled === 'partial' || unchecked !== null ? 'not everything could be read' : setupCount > 0 ? `${setupCount} to set up` : 'nothing is waiting for you') : `${byFolder.get('all')}${settled === 'partial' ? '+' : ''} waiting${unread > 0 ? ` · ${unread} unread` : ''}`}{snoozed.length > 0 ? ` · ${snoozed.length} snoozed` : ''}</span>}
           </div>
           <p data-testid="desk-inbox-subtitle" className="wk-inbox-subtitle">Decisions, questions and problems waiting on you</p>
         </div>
@@ -188,12 +192,12 @@ export function DeskInbox({ rows: allRows, runs, navigate, now, settled, agentNa
             </ul>
           )}
         </div>
-      ) : settled === 'loading' && allRows.length === 0 && extra === null ? <div role="tabpanel" id={panelId(folder)} aria-labelledby={tabId(folder)} className="wk-inbox-empty" data-testid="desk-loading" aria-busy="true"><Skeleton rows={4} variant="row" /></div> : (
+      ) : settled === 'loading' && allRows.length === 0 && extra === null && unchecked === null ? <div role="tabpanel" id={panelId(folder)} aria-labelledby={tabId(folder)} className="wk-inbox-empty" data-testid="desk-loading" aria-busy="true"><Skeleton rows={4} variant="row" /></div> : (
         <div role="tabpanel" id={panelId(folder)} aria-labelledby={tabId(folder)} className={`wk-inbox-split${queue.rows.length === 0 ? ' wk-inbox-split--calm' : ''}`}>
           <div className="wk-inbox-list" data-testid="desk-inbox-list">
             {extra}
-            {/* Not read yet (or the read failed): never a "nothing needs you" verdict, only the placeholder. */}
-            {settled === 'loading' && allRows.length === 0 ? <div data-testid="desk-loading" aria-busy="true"><Skeleton rows={3} variant="row" /></div> : <NeedsYouQueue queue={queue} runs={runs} navigate={navigate} now={now} inbox={look} partial={settled === 'partial'} {...(folderEmpty !== undefined ? { emptyCopy: folderEmpty } : {})} />}
+            {/* Not read yet: never a "nothing needs you" verdict, only the placeholder. */}
+            {settled === 'loading' && allRows.length === 0 && unchecked === null ? <div data-testid="desk-loading" aria-busy="true"><Skeleton rows={3} variant="row" /></div> : <NeedsYouQueue queue={queue} runs={runs} navigate={navigate} now={now} inbox={look} partial={settled === 'partial'} {...(folderEmpty !== undefined ? { emptyCopy: folderEmpty } : {})} />}
           </div>
           {queue.rows.length > 0 && (
             <div className="wk-inbox-pane" data-testid="desk-inbox-pane" aria-live="polite">
