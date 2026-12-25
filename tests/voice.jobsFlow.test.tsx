@@ -286,6 +286,21 @@ describe('tell it …', () => {
     expect(sent).toEqual([['gate', 'r-dark', { approve: false, action: 'request_changes', amend: 'Add tests', input: 'voice' }]]);
   });
 
+  it.each(['send it back with a note add tests', 'reject it', 'Send it, back'])('“%s” never reaches the chat when the decision is gone', async words => {
+    const ask = vi.fn(async () => 'An answer.');
+    setVoiceDeps({ ask });
+    await enterFull();
+    await act(async () => { useGateStore.setState({ gates: { 'r-dark': { runId: 'r-dark', ord: 2, prompt: 'Deliver?', lifecycle: 'open', receivedAt: 1 } } }); });
+    act(() => { useVoiceStore.setState({ preview: null }); });
+    await act(async () => { await hear('approve it', 'typed'); });
+    await screen.findByTestId('voice-ask-gate');
+    await act(async () => { useGateStore.setState({ gates: {} }); });
+    await act(async () => { await hear(words, 'typed'); });
+    expect(ask).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+    expect(said.at(-1)).toMatch(/Nothing (was|is) sent/);
+  });
+
   it('an explicit approval can still replace a rejection', async () => {
     await enterFull('r-dark');
     await act(async () => { useGateStore.setState({ gates: { 'r-dark': { runId: 'r-dark', ord: 2, prompt: 'Deliver?', lifecycle: 'open', receivedAt: 1 } } }); });
