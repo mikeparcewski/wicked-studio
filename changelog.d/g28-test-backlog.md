@@ -1,2 +1,2 @@
 category: none
-Test-only: the local fixture server used by the browser journeys queues short connection bursts, so a health request is no longer reset while the previous request is served; no product, response or deadline change.
+Test-only: the local browser fixture server requests a connection backlog of 128 to reduce health-check resets during bursts. Product code, responses and deadlines are unchanged.
