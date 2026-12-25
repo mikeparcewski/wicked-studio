@@ -235,6 +235,9 @@ describe('no invisible decisions', () => {
 
 describe('a batch decision and an object action (Stop) show inline too', () => {
   it('the approvals bar: countdown and Undo under it; Undo sends nothing', async () => {
+    for (const runId of ['r1', 'r2']) {
+      useGateStore.getState().setGate({ runId, ord: 2, gateSeq: 3, prompt: 'Continue?', lifecycle: 'open', receivedAt: Date.now() });
+    }
     render(
       <div data-undo-host="batch-bar" data-testid="bar">
         <ApprovalGroupActions runIds={['r1', 'r2']} label="Approve all 2" />
@@ -346,6 +349,9 @@ describe('results live until seen (codex r1)', () => {
     expect(useUndoQueue.getState().results).toEqual([]);
   });
   it('a batch carries its members’ gates: the result has a place when the group row has gone', async () => {
+    for (const runId of ['r1', 'r2']) {
+      useGateStore.getState().setGate({ runId, ord: 2, gateSeq: 3, prompt: 'Continue?', lifecycle: 'open', receivedAt: Date.now() });
+    }
     const list = <div data-testid="list"><InlineUndo host="needs-queue" fallback keys={[BATCH_KEY, gateKeyOf('r1'), gateKeyOf('r2')]} /></div>;
     const { rerender } = render(
       <>{list}<div data-undo-host="batch-bar" data-testid="bar"><ApprovalGroupActions runIds={['r1', 'r2']} label="Approve all 2" /><InlineUndo host="batch-bar" keys={[BATCH_KEY]} /></div></>,
