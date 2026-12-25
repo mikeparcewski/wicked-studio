@@ -3,11 +3,13 @@ import { authedOpenClick } from '../../api/authedMedia.js';
 import { AuthedImg } from '../ui/AuthedImg.js';
 import { demoFileUrl, getDemo, makeDemoDocument, putDemoScript, rerecordNote, sendBackDemo } from '../../api/demo.js';
 import { walkthroughApi, type WalkthroughView } from '../../api/walkthrough.js';
-import { commitGateDecision, gateKeyOf, refreshGate } from '../../board/gateActions.js';
+import { commitGateDecision, gateKeyOf, refreshGate, useGateActionStore } from '../../board/gateActions.js';
 import { InlineUndo } from '../InlineUndo.js';
 import { demoReviewLine, demoReviewPolicy, demoTakeFingerprint, escalationOpen, fixNote, fmtTime, gateVerbs, recordingOf, recordingOfDemo, SHEET_LABEL, takeFingerprint, type Recording, type RecordingKind, type UnitLike } from '../../board/walkthroughModel.js';
-import type { ArtifactBinding } from '../../editors/hostApi.js';
+import { useHostChrome, type ArtifactBinding } from '../../editors/hostApi.js';
+import { artifactKey } from '../../store/artifactSizes.js';
 import { useGateStore } from '../../store/gates.js';
+import { RecordingPlan } from './RecordingPlan.js';
 import { useRecording } from './useRecording.js';
 import './editorPorts.css';
 
@@ -180,7 +182,13 @@ function GateActions({ rec, units, reload, onEditOpen }: { rec: Recording; units
  * beside the recording (codex final review P2: a protocol-2 video editor had replaced the only place it was edited).
  * Outside the plan gate there is nothing to draw: the narration is the plugin's to show.
  */
-function DemoScriptActions({ runId, units, onChanged }: { runId: string; units: readonly UnitLike[]; onChanged?: () => void }): React.ReactElement | null {
+export function DemoScriptActions({ runId, units, onChanged, decision }: {
+  runId: string;
+  units: readonly UnitLike[];
+  onChanged?: () => void;
+  /** The existing inline decision, rendered against this exact plan and editor state. */
+  decision?: (block: string | null) => ReactNode;
+}): React.ReactElement | null {
   const { load, reload } = useRecording(runId, 'demo-video', null, JSON.stringify(units));
   const [draft, setDraft] = useState<{ take: string; text: string } | null>(null);
   const [open, setOpen] = useState(false);
@@ -188,19 +196,44 @@ function DemoScriptActions({ runId, units, onChanged }: { runId: string; units: 
   const [note, setNote] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const live = useRef(true);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  if (load.kind !== 'ready' || !load.rec.scriptEditable || load.rec.script === null) return null;
+  const inPassage = decision !== undefined;
+  const deciding = useGateActionStore((s) => inPassage && (s.byGate[runId]?.queued === true || s.byGate[runId]?.busy === true));
+  if (load.kind === 'loading') return decision ? (
+    <>
+      <p role="status" className="wk-pass-sub">Reading the recording plan…</p>
+      {decision('Wait for the recording plan.')}
+    </>
+  ) : null;
+  if (load.kind !== 'ready' || load.rec.runId !== runId || !load.rec.scriptEditable) {
+    return decision ? (
+      <>
+        <p role="alert" className="wk-pass-sub wk-pass-error">
+          Couldn’t read the recording plan for this decision.{' '}
+          <button type="button" className="wk-pass-inl" onClick={reload}>Retry recording plan</button>
+        </p>
+        {decision('Review the recording plan first.')}
+      </>
+    ) : null;
+  }
   const rec = load.rec;
+  if (!inPassage && rec.script === null) return <RecordingPlan rec={rec} />;
   const take = takeFingerprint(rec);
   const text = draft !== null && draft.take === take ? draft.text : (rec.script ?? '');
+  const dirty = text !== (rec.script ?? '');
+  const waiting = inPassage && dirty && note?.tone === 'ok';
+  const missing = !rec.storyline?.length || rec.storyline.some((chapter) => !chapter.steps.length);
+  const block = missing ? 'A recording plan is needed.' : busy || waiting ? 'Wait for the saved notes.'
+    : dirty ? 'Save or discard your edits first.' : null;
   const save = async (): Promise<void> => {
-    if (busy) return;
+    if (busy || deciding || waiting) return;
     setBusy(true);
     setNote(null);
     try {
       await putDemoScript(rec.runId, text);
       if (!live.current) return;
-      setDraft(null);
-      setNote({ tone: 'ok', text: 'Script saved — the recorder reads it when you approve the plan.' });
+      // The inline gate remains blocked until the saved text is visible on a fresh read.
+      if (!inPassage) setDraft(null);
+      setNote({ tone: 'ok', text: 'Script saved for the presenter. Request a plan revision to change the recording.' });
       reload();
       onChanged?.();
     } catch (e) {
@@ -210,34 +243,39 @@ function DemoScriptActions({ runId, units, onChanged }: { runId: string; units: 
     }
   };
   return (
-    <div data-testid="demo-script-actions" data-undo-host="editor-port" className="wk-walk-actions">
-      {rec.storyline !== undefined && rec.storyline.length > 0 && (
-        <details data-testid="demo-storyline" className="wk-walk-edit">
-          <summary className="wk-walk-quiet">What the engine will record: {rec.storyline.length} chapter{rec.storyline.length === 1 ? '' : 's'}, read-only against the app</summary>
-          <ol className="wk-demo-storyline">
-            {rec.storyline.map((c) => (
-              <li key={c.key}>
-                <strong>{c.title}</strong>
-                {c.steps.length > 0 && <ul>{c.steps.map((st, i) => <li key={i}>{st}</li>)}</ul>}
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
-      <button type="button" data-testid="demo-script-edit" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="wk-prop-btn wk-prop-btn--ghost">Edit the script</button>
-      {open && (
-        <div data-testid="demo-script-box" className="wk-walk-edit">
-          <p className="wk-walk-quiet">The presenter’s script. Change it here before anything records; the recorder reads it when you approve the plan.</p>
-          {/* Read-only while it saves: the save then clears exactly the text it sent (codex fu r2 P2). */}
-          <textarea data-testid="demo-script" value={text} readOnly={busy} onChange={(e) => setDraft({ take, text: e.target.value })} rows={6} className="wk-walk-storyline" aria-label="The presenter’s script" />
-          <div className="wk-prop-btns">
-            <button type="button" data-testid="demo-script-save" disabled={busy || text.trim() === '' || text === (rec.script ?? '')} onClick={() => void save()} className="wk-prop-btn wk-prop-btn--primary">Save the script</button>
+    <>
+      <div data-testid="demo-script-actions" data-undo-host="editor-port" className={inPassage ? 'wk-walk-edit' : 'wk-walk-actions'}>
+        {inPassage && missing && <p role="alert" className="wk-pass-error">No recording steps to review. Request a revised plan or stop.</p>}
+        <RecordingPlan rec={rec} expanded={inPassage} />
+        {inPassage && <p className="wk-walk-quiet">{rec.script?.trim() ? 'Presenter notes' : 'No presenter notes'} · The recorder uses the plan for captions and pointers. Notes add no audio.</p>}
+        {inPassage && !open && rec.script?.trim() && (
+          <textarea aria-label="Presenter notes" readOnly value={rec.script} rows={5} className="wk-walk-storyline" />
+        )}
+        {rec.script !== null && (
+          <button type="button" data-testid="demo-script-edit" aria-expanded={open} disabled={inPassage && (busy || dirty || deciding)}
+            onClick={() => { if (inPassage && open) setDraft(null); setOpen((o) => !o); }} className="wk-prop-btn wk-prop-btn--ghost">
+            {inPassage && open ? 'Close script editor' : 'Edit the script'}
+          </button>
+        )}
+        {open && (
+          <div data-testid="demo-script-box" className="wk-walk-edit">
+            {!inPassage && <p className="wk-walk-quiet">These notes are for the presenter. The recorder uses the plan for titles, captions and pointers. Saving notes adds no audio.</p>}
+            {/* Lock edits during a save or while the reviewed recording is being accepted. */}
+            <textarea data-testid="demo-script" value={text} readOnly={busy || deciding} onChange={(e) => { setDraft({ take, text: e.target.value }); if (inPassage) setNote(null); }} rows={6} className="wk-walk-storyline" aria-label="The presenter’s script" />
+            <div className="wk-prop-btns">
+              <button type="button" data-testid="demo-script-save" disabled={busy || deciding || waiting || text.trim() === '' || !dirty} onClick={() => void save()} className="wk-prop-btn wk-prop-btn--primary">Save the script</button>
+              {inPassage && dirty && (waiting
+                ? <button type="button" onClick={reload} className="wk-pass-inl">Check saved notes</button>
+                : <button type="button" disabled={busy} onClick={() => { setDraft(null); setNote(null); setOpen(false); }} className="wk-prop-btn wk-prop-btn--ghost">Discard edits</button>)}
+            </div>
+            {inPassage && dirty && !waiting && !busy && <p className="wk-walk-quiet" role="status">Save or discard your edits before recording. Stopping or sending back discards unsaved notes.</p>}
           </div>
-        </div>
-      )}
-      <InlineUndo host="editor-port" keys={[gateKeyOf(runId)]} />
-      {note !== null && <p data-testid="demo-script-note" data-tone={note.tone} role={note.tone === 'bad' ? 'alert' : 'status'} className={`wk-walk-quiet${note.tone === 'bad' ? ' wk-walk-bad' : ''}`}>{note.text}</p>}
-    </div>
+        )}
+        {!inPassage && <InlineUndo host="editor-port" keys={[gateKeyOf(runId)]} />}
+        {note !== null && <p data-testid="demo-script-note" data-tone={note.tone} role={note.tone === 'bad' ? 'alert' : 'status'} className={`wk-walk-quiet${note.tone === 'bad' ? ' wk-walk-bad' : ''}`}>{note.text}</p>}
+      </div>
+      {decision?.(block)}
+    </>
   );
 }
 
@@ -257,6 +295,7 @@ function NoteLine({ note, testId }: { note: Note | null; testId: string }): Reac
  *    document the video editor re-cuts).
  */
 function DemoReviewActions({ runId, units, cutOpens, onChanged }: { runId: string; units: readonly UnitLike[]; cutOpens: boolean; onChanged?: () => void }): React.ReactElement | null {
+  const expanded = useHostChrome((s) => s.full === artifactKey('run', 'demo-video', runId));
   const { load, reload } = useRecording(runId, 'demo-video', null, JSON.stringify(units));
   /** The box is bound to the take it was opened on and to the gate instance open then, as crew names it (read on open:
    *  the live stream stamps a gate with the browser's clock, crew's read with its own, so only crew's read compares). */
@@ -268,7 +307,7 @@ function DemoReviewActions({ runId, units, cutOpens, onChanged }: { runId: strin
   const recRef = useRef<Recording | null>(null);
   const rec = load.kind === 'ready' ? load.rec : null;
   useLayoutEffect(() => { recRef.current = rec; }, [rec]);
-  if (rec === null) return null;
+  if (rec === null || rec.runId !== runId) return null;
   const atGate = rec.demoStage === 'review_gate';
   const canCut = cutOpens && rec.demoStage === 'done' && rec.video !== null && (rec.document ?? null) === null;
   if (!atGate && !canCut) return <NoteLine note={note} testId="demo-review-note" />;
@@ -370,7 +409,7 @@ function DemoReviewActions({ runId, units, cutOpens, onChanged }: { runId: strin
   }
   const line = demoReviewLine(rec, policy);
   const tone = policy !== 'person' && review !== undefined && (review.rejected || review.verdict === 'changes') ? 'bad' : policy !== 'person' && review?.verdict === 'accept' ? 'ok' : 'quiet';
-  return (
+  const body = (
     <div data-testid="demo-review" className="wk-demo-review">
       {line !== null && <p data-testid="demo-review-line" data-tone={tone} className={`wk-walk-quiet${tone === 'bad' ? ' wk-walk-bad' : ''}`}>{line}</p>}
       {findings.length > 0 && (
@@ -415,4 +454,12 @@ function DemoReviewActions({ runId, units, cutOpens, onChanged }: { runId: strin
       <NoteLine note={note} testId="demo-review-note" />
     </div>
   );
+  // In the editor header, keep the take visible until someone opens its review.
+  // The normal card keeps the evidence and retake request in the thread.
+  return expanded ? (
+    <details className="wk-demo-review-pop" key={runId}>
+      <summary>Review and retake{tone === 'bad' ? ' · Changes requested' : ''}</summary>
+      {body}
+    </details>
+  ) : body;
 }

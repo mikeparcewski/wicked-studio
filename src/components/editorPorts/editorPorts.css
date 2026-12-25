@@ -8,6 +8,18 @@
 .wk-match-theme__line { margin: 0; font-size: 12px; color: var(--ink-muted); }
 .wk-match-theme__line--bad { color: var(--status-fail); }
 /* A demo's review at its review gate (plugins S4: G8, G22, G23): the verdict, findings, contact sheets, Record it again. */
+.wk-demo-review-pop > summary { cursor: pointer; color: var(--ink-high); font-size: var(--text-sm); padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.wk-demo-review-pop > .wk-demo-review {
+  position: absolute; inset: 100% 0 auto auto; box-sizing: border-box; width: min(430px, 100%);
+  max-height: min(55dvh, 420px); overflow: auto; overscroll-behavior: contain;
+  padding: 12px; background: var(--surface-card); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-overlay);
+}
+.wk-demo-review-pop .wk-demo-review > :is([role="alert"], [role="status"]) { position: sticky; bottom: 0; background: var(--surface-card); }
+@media (max-width: 859px) and (orientation: portrait), (max-width: 680px) {
+  .wk-pcard--full[data-docked="true"] .wk-demo-review-pop > .wk-demo-review {
+    max-height: clamp(80px, calc(100dvh - var(--wk-editor-sheet, 59dvh) - 118px), 400px);
+  }
+}
 .wk-demo-review { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .wk-demo-findings { margin: 0; padding-left: 18px; font-size: var(--text-sm); color: var(--ink-high); display: grid; gap: 4px; overflow-wrap: anywhere; }
 .wk-demo-sheets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

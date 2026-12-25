@@ -81,15 +81,20 @@ describe('the script', () => {
   it('is editable at the plan gate and saved through PUT /runs/:id/demo/script', async () => {
     apiFetch.mockImplementation((path: string, init?: RequestInit) => {
       if (init?.method === 'PUT') return Promise.resolve({ bytes: 12 });
-      return Promise.resolve({ ...DONE, stage: 'plan_gate', video: null, markers: [], sheets: [], review: { verdict: null, findings: [], text: null, rejected: false } });
+      return Promise.resolve({ ...DONE, stage: 'plan_gate', storyline: { skin: 'wicked-labs', segments: [
+        { key: 'walk', title: 'Check the board', steps: [{ caption: { kicker: 'Board', title: 'Next', body: 'Pick a card' } }] },
+      ] }, video: null, markers: [], sheets: [], review: { verdict: null, findings: [], text: null, rejected: false } });
     });
     editor('pane');
     const box = await screen.findByTestId('demo-script');
+    expect(screen.getByTestId('demo-storyline').textContent).toContain('Wicked Labs');
+    expect(screen.getByTestId('demo-storyline').textContent).toContain('Board · Next · Pick a card');
+    expect(screen.getByTestId('demo-script-box').textContent).toContain('Saving notes adds no audio.');
     expect((box as HTMLTextAreaElement).value.startsWith('# Request Board demo script')).toBe(true);
     fireEvent.change(box, { target: { value: 'A new script' } });
     fireEvent.click(screen.getByTestId('demo-script-save'));
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(`/runs/${RUN}/demo/script`, expect.objectContaining({ method: 'PUT', body: JSON.stringify({ content: 'A new script' }) })));
-    await screen.findByText('Script saved — the recorder reads it when you approve the plan.');
+    await screen.findByText('Script saved for the presenter. Request a plan revision to change the recording.');
   });
 
   it('reads as fixed once recorded, and says where to ask', async () => {

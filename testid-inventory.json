@@ -5481,7 +5481,7 @@
     {
       "testId": "demo-storyline",
       "files": [
-        "src/components/editorPorts/RecordingGateActions.tsx"
+        "src/components/editorPorts/RecordingPlan.tsx"
       ]
     },
     {

@@ -1,5 +1,5 @@
 import type { DemoFinding, DemoMarker, DemoStage, DemoView } from '../api/demo.js';
-import { demoProducer, storylineChapters, type StorylineChapter } from '../api/demo.js';
+import { demoProducer, demoSkin, storylineChapters, type StorylineChapter } from '../api/demo.js';
 import type { WalkthroughCheck, WalkthroughState, WalkthroughVerdict, WalkthroughView } from '../api/walkthrough.js';
 
 /**
@@ -70,6 +70,7 @@ export interface Recording {
   recordedBy?: { kind: 'engine'; jail: string | null } | null;
   /** (wicked-core#1249) The storyline the engine records, in words — what the person approves at the plan gate. */
   storyline?: StorylineChapter[];
+  skin?: 'wicked-labs' | null;
   /** A demo's stage as crew names it (the review gate is told apart from the review running); absent for a walkthrough. */
   demoStage?: DemoStage;
   /** A demo's review (G22): the review seat's verdict and findings, or `person` when no model reviews this take
@@ -225,6 +226,7 @@ export function recordingOfDemo(view: DemoView): Recording {
     scriptEditable: view.stage === 'plan_gate',
     recordedBy: (() => { const p = demoProducer(view); return p?.kind === 'engine' ? p : null; })(),
     storyline: storylineChapters(view),
+    skin: demoSkin(view),
     demoStage: view.stage,
     review: demoReviewOf(view),
     sheets: view.sheets.map(({ name, path }) => ({ name, path })),

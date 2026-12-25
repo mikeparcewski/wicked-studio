@@ -285,7 +285,7 @@ describe('a demo the engine records (wicked-core#1249)', () => {
     } as unknown as DemoView);
     expect(r.storyline).toEqual([{
       key: '01-board', title: 'The board', steps: [
-        'Open /apps/esc', 'Caption: Everything open', 'Click the tab “How it counts”', 'Point at “Open tickets” in the app (“Open now”)', 'Wait for button “Zoom”',
+        'Open /apps/esc', 'Caption: k · Everything open', 'Click the tab “How it counts”', 'Point at “Open tickets” in the app (“Open now”)', 'Wait for button “Zoom”',
       ],
     }]);
     expect(recordingOfDemo(base).storyline).toEqual([]);

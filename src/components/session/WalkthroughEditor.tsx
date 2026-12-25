@@ -8,6 +8,7 @@ import {
   seatLine, stateLine, takeFingerprint, underneathLines, type Recording, type RecordingKind, type UnitLike,
 } from '../../board/walkthroughModel.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
+import { RecordingPlan } from '../editorPorts/RecordingPlan.js';
 import { useRecording } from '../editorPorts/useRecording.js';
 import { consumeWalkthroughSeek, useWalkthroughSeek } from '../../store/walkthroughSeek.js';
 import { addAboutChip } from '../../store/composerChips.js';
@@ -187,7 +188,7 @@ function Body({ rec, size, morph, units, reload, composerKey }: {
   // S15d: the presenter's script, rewritten at the plan gate (crew refuses the PUT at any other stage).
   const [scriptDraft, setScriptDraft] = useState<{ take: string; text: string } | null>(null);
   const scriptText = scriptDraft !== null && scriptDraft.take === take ? scriptDraft.text : (rec.script ?? '');
-  const saveScript = (): Promise<void> => act('Script saved — the recorder reads it when you approve the plan.', async () => {
+  const saveScript = (): Promise<void> => act('Script saved for the presenter. Request a plan revision to change the recording.', async () => {
     await putDemoScript(rec.runId, scriptText);
     if (live.current) setScriptDraft(null);
     reload();
@@ -261,7 +262,7 @@ function Body({ rec, size, morph, units, reload, composerKey }: {
     ? rec.kind === 'demo-video' && rec.scriptEditable
       ? (
         <div data-testid="demo-script-box" className="wk-walk-edit">
-          <p className="wk-walk-quiet">The presenter’s script. Change it here before anything records; the recorder reads it when you approve the plan.</p>
+          <p className="wk-walk-quiet">These notes are for the presenter. The recorder uses the plan for titles, captions and pointers. Saving notes adds no audio.</p>
           <textarea data-testid="demo-script" value={scriptText} onChange={(e) => setScriptDraft({ take, text: e.target.value })} rows={6} className="wk-walk-storyline" aria-label="The presenter’s script" />
           <div className="wk-prop-btns">
             <button type="button" data-testid="demo-script-save" disabled={busy || scriptText.trim() === '' || scriptText === (rec.script ?? '')} onClick={() => void saveScript()} className="wk-prop-btn wk-prop-btn--primary">Save the script</button>
@@ -375,6 +376,7 @@ function Body({ rec, size, morph, units, reload, composerKey }: {
               ))}
             </ol>
           )}
+          {open && rec.kind === 'demo-video' && rec.scriptEditable && <RecordingPlan rec={rec} />}
           {narration}
         </div>
       </div>
