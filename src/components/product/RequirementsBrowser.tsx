@@ -33,6 +33,7 @@ export function RequirementsBrowser({ projectId, navigate, selection, 'data-test
     chosen: ReadonlyMap<string, ChosenRequirement>;
     onToggle: (row: ChosenRequirement) => void;
     max?: number;
+    repoId?: string;
   };
   'data-testid'?: string;
 }): React.ReactElement {
@@ -100,10 +101,13 @@ export function RequirementsBrowser({ projectId, navigate, selection, 'data-test
               {row.items.map((r: RequirementSummary) => {
                 const k = reqKey(row.repo.id, r.key);
                 const on = selection?.chosen.has(k) === true;
+                const choiceUnavailable = selection?.repoId !== undefined && row.repo.id !== selection.repoId
+                  ? 'This requirement belongs to another repository.'
+                  : !on && full ? `A draft takes at most ${max} requirements.` : null;
                 return (
                   <li key={r.key} data-testid="requirement" data-repo={row.repo.id} data-key={r.key} className={`wk-list-row${selection !== undefined ? ' wk-pg-proj-pick-row' : ''}`}>
                     {selection !== undefined
-                      ? <Switch label={r.title} checked={on} disabled={!on && full ? `A draft takes at most ${max} requirements.` : null} onChange={() => selection.onToggle({ repoId: row.repo.id, key: r.key, title: r.title })} data-testid="requirement-pick" />
+                      ? <Switch label={r.title} checked={on} disabled={choiceUnavailable} onChange={() => selection.onToggle({ repoId: row.repo.id, key: r.key, title: r.title })} data-testid="requirement-pick" />
                       : <span className="wk-list-row-title">{r.title}</span>}
                     <p className="wk-list-row-meta">{r.reqId} · {r.domain}{r.risk && <> · <span className="wk-reqs-risk">At risk</span></>}</p>
                   </li>

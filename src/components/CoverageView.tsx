@@ -316,7 +316,7 @@ function notIndexedOr(e: unknown): typeof NOT_INDEXED {
   throw e;
 }
 
-export function CoverageView(): React.ReactElement {
+export function CoverageView({ scopeRepos }: { scopeRepos?: readonly Pick<RepoEntry, 'id' | 'name'>[] } = {}): React.ReactElement {
   const [report, setReport] = useState<CoverageReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -328,7 +328,11 @@ export function CoverageView(): React.ReactElement {
   // the daemon store and reports a vacuous 1.0 that names no repo, so let the operator pick a repo.
   // `''` = the legacy daemon-wide view (kept so the panel still renders before any repo is chosen).
   const [repos, setRepos] = useState<RepoEntry[]>([]);
-  const [repoRef, setRepoRef] = useState<string>('');
+  const [selectedRepo, setRepoRef] = useState<string>('');
+  const offeredRepos = scopeRepos ?? repos;
+  const repoRef = scopeRepos === undefined || offeredRepos.some((repo) => repo.id === selectedRepo)
+    ? selectedRepo : offeredRepos[0]?.id ?? '';
+  const noScopedRepo = scopeRepos !== undefined && repoRef === '';
   // #122: the repo's code-graph summary (node counts by kind). Only meaningful per-repo — the daemon
   // store has no repo code graph — so it's null for the daemon-wide view.
   const [graphKinds, setGraphKinds] = useState<GraphKind[] | null>(null);
@@ -390,13 +394,16 @@ export function CoverageView(): React.ReactElement {
 
   // Load the repo list once so the picker can offer real, registered repos.
   useEffect(() => {
+    if (scopeRepos !== undefined) return;
     void api
       .listRepos()
       .then(({ repos: rs }) => setRepos(rs))
       .catch(() => setRepos([])); // no repos endpoint / none registered → daemon-wide view only
-  }, []);
+  }, [scopeRepos]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (!noScopedRepo) void load(); }, [load, noScopedRepo]);
+
+  if (noScopedRepo) return <p>Choose a repository in the conversation’s context to see its coverage.</p>;
 
   return (
     <div className="flex flex-col gap-4">
@@ -412,8 +419,8 @@ export function CoverageView(): React.ReactElement {
             className="rounded px-2 py-1 text-xs disabled:opacity-50"
             style={{ border: '1px solid var(--surface-raised)', color: 'var(--ink-muted)', background: 'transparent' }}
           >
-            <option value="">All (daemon)</option>
-            {repos.map((r) => (
+            {scopeRepos === undefined && <option value="">All (daemon)</option>}
+            {offeredRepos.map((r) => (
               <option key={r.id} value={r.id}>{r.name}</option>
             ))}
           </select>
