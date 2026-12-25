@@ -1,0 +1,33 @@
+name: TEST ONLY voice control
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  control:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "old controller, must fail", ref: 559e87fef4c6c34d8ec6b33d256cd79872153209, want: fail }
+          - { what: "fixed controller, must pass", ref: fbd446e1bf42a4c8ff6f9e62760e36d5971c97d0, want: pass }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          check-latest: false
+      - run: npm ci --no-audit --no-fund
+      - name: The five new cases
+        shell: bash --noprofile --norc {0}
+        run: |
+          npx vitest run tests/voice.flow.test.tsx -t "ties an unfocused answer" --reporter=verbose > out.txt 2>&1; code=$?
+          grep -E "✓|×|FAIL|Tests |AssertionError|Error:" out.txt | head -40
+          echo "RESULT exit=$code want=${{ matrix.want }}"
+          if [ "${{ matrix.want }}" = pass ]; then [ $code = 0 ]; else [ $code != 0 ] && grep -qE "×|FAIL" out.txt; fi
