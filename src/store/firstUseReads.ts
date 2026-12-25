@@ -74,9 +74,7 @@ export const useFirstUseReads = create<FirstUseReads>((set, get) => ({
   save: (patch) => {
     // Only over a setup this load has READ (never over an unread completedAt), and once (codex S4 r2).
     if (saving !== null) return saving;
-    // After a failed refresh the setup read before it still stands, so Skip saves.
-    const read = get().state === 'ok' || get().state === 'failed' && get().counted;
-    if (!read || get().setup.skippedAt !== undefined || patch.completedAt !== undefined && get().setup.completedAt !== undefined) return Promise.resolve(get().state === 'ok');
+    if (get().state !== 'ok' || get().setup.skippedAt !== undefined || patch.completedAt !== undefined && get().setup.completedAt !== undefined) return Promise.resolve(get().state === 'ok');
     const before = get().setup;
     const next = { ...before, ...patch };
     set({ setup: next, saveFailed: false });

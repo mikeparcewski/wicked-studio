@@ -11,7 +11,6 @@ import { useComposerPrefsStore } from '../../store/composerPrefs.js';
 import { Command } from './CommandLine.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { useFirstUseReads } from '../../store/firstUseReads.js';
-import { NewProjectModal } from '../NewProjectModal.js';
 
 /**
  * THE SETUP STEPS (DES-seats-page §5.2), above the Agents table on first use (`?setup=1`). Each
@@ -48,17 +47,23 @@ function Step({ n, done, testId, state, children }: { n: number; done: boolean; 
   );
 }
 
-export function SetupPanel({ rows, open, navigate, helpersKnown = true }: {
+/** What a person has typed into the steps. The page holds it: the steps come down and go up again with every refresh. */
+export interface SetupAuthor { name: string; email: string }
+
+export function SetupPanel({ rows, open, navigate, create, author, setAuthor, helpersKnown = true }: {
   rows: readonly AgentRow[];
   helpersKnown?: boolean;
   /** Open one agent's modal (keeps the setup steps open behind it). */
   open: (key: string) => void;
   navigate: Navigate;
+  /** Open the New project dialog, which the page renders. */
+  create: () => void;
+  author: SetupAuthor;
+  setAuthor: (a: SetupAuthor) => void;
 }): React.ReactElement {
   const titleId = useId();
   const f = useFirstUseReads();
   const newWorkSeats = useNewWorkSeats();
-  const [creating, setCreating] = useState(false);
 
   // crew#1527: whether a pull request can open before the first job, read once here and on Check again. Only the newest
   // read lands (a slow first check never overwrites a newer one), and none after unmount.
@@ -79,9 +84,7 @@ export function SetupPanel({ rows, open, navigate, helpersKnown = true }: {
   const setDeliverPr = useComposerPrefsStore((s) => s.update);
   const deliver = deliveryStep(delivery === undefined ? null : delivery, deliverPr);
   // studio#1388: the git author the person types, for step 5's two commands.
-  const [authorName, setAuthorName] = useState('');
-  const [authorEmail, setAuthorEmail] = useState('');
-  const authorCommands = gitAuthorCommands(authorName, authorEmail);
+  const authorCommands = gitAuthorCommands(author.name, author.email);
   const deliveryChecking = !prefsLoaded || deliverPr && delivery === undefined;
 
   const checks = withRowRuntime(f.checks, rows);
@@ -103,8 +106,8 @@ export function SetupPanel({ rows, open, navigate, helpersKnown = true }: {
 
   // The counts are a reading like any other (real-data gate, 2026-10-13): until they answer, step 3 says
   // it is checking, never "not done"; a failed read says so and Skip still goes to the Desk (nothing saved).
-  const placeFailed = f.state === 'failed';
-  const placeKnown = f.counted && !placeFailed;
+  const placeKnown = f.counted;
+  const placeFailed = !f.counted && f.state === 'failed';
   const reading = f.state === 'idle' || f.state === 'loading';
 
   // crew#1568 D05: only the helpers new work will use (ready and picked), and the ready ones left off.
@@ -177,10 +180,10 @@ export function SetupPanel({ rows, open, navigate, helpersKnown = true }: {
                 <span className="wk-agents-sub">Type the name and email your commits should carry, then run the two commands in a terminal.</span>
                 <div className="wk-agents-setup-author-fields">
                   <label className="wk-field-label">Your name
-                    <input type="text" className="wk-field" data-testid="agents-setup-author-name" autoComplete="name" value={authorName} onChange={(e) => setAuthorName(e.target.value)} />
+                    <input type="text" className="wk-field" data-testid="agents-setup-author-name" autoComplete="name" value={author.name} onChange={(e) => setAuthor({ ...author, name: e.target.value })} />
                   </label>
                   <label className="wk-field-label">Your email
-                    <input type="email" className="wk-field" data-testid="agents-setup-author-email" autoComplete="email" value={authorEmail} onChange={(e) => setAuthorEmail(e.target.value)} />
+                    <input type="email" className="wk-field" data-testid="agents-setup-author-email" autoComplete="email" value={author.email} onChange={(e) => setAuthor({ ...author, email: e.target.value })} />
                   </label>
                 </div>
                 {/* Keyed by the line: a corrected value is a new command, so an earlier Copied never stands for it (review r1b). */}
@@ -215,7 +218,7 @@ export function SetupPanel({ rows, open, navigate, helpersKnown = true }: {
                 : `You already have ${steps.repos} ${steps.repos === 1 ? 'repository' : 'repositories'}. Create a project to group them, or go to the Desk.`)
               : 'Name it; the project page then helps you attach a repository and start the first job.'}
             <div className="wk-agents-setup-moves">
-              <button type="button" data-testid="agents-setup-project" className="wk-btn wk-btn--secondary" onClick={() => setCreating(true)}>Create a project</button>
+              <button type="button" data-testid="agents-setup-project" className="wk-btn wk-btn--secondary" onClick={create}>Create a project</button>
             </div>
           </Step>
         </ol>
@@ -236,7 +239,6 @@ export function SetupPanel({ rows, open, navigate, helpersKnown = true }: {
         <span>A project or a repository added.</span>
         <span className="wk-agents-sub">These steps stay on this page: “Setup guide” opens them again.</span>
       </aside>
-      {creating && <NewProjectModal navigate={navigate} onClose={() => setCreating(false)} deskMode />}
     </section>
   );
 }

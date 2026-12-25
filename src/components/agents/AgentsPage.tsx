@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { readErrorKind } from '../../api/errors.js';
@@ -17,7 +17,8 @@ import { AgentModal } from './AgentModal.js';
 import { useAgentLogin } from './agentLogin.js';
 import { setupSettled, withRowRuntime } from '../../board/firstUse.js';
 import { useFirstUseReads } from '../../store/firstUseReads.js';
-import { SetupPanel } from './SetupPanel.js';
+import { SetupPanel, type SetupAuthor } from './SetupPanel.js';
+import { NewProjectModal } from '../NewProjectModal.js';
 import { useAgentRows } from './useAgentRows.js';
 import { PageAskButton, usePageChatFor } from '../chat/PageChat.js';
 
@@ -141,22 +142,17 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
   const fix = params.get('fix');
   // First use (§5.2): `?setup=1` shows the setup steps above the table; an agent's modal keeps them open behind it.
   const firstUse = useFirstUseReads();
-  // The first read this page asked for has landed: an earlier visit's answer never stands in for it.
-  const [landed, setLanded] = useState(false);
+  // Held here and not in the steps, which are taken down while a refresh is out.
+  const [creating, setCreating] = useState(false);
+  const [author, setAuthor] = useState<SetupAuthor>({ name: '', email: '' });
   useEffect(() => {
-    void firstUse.load(true).finally(() => setLanded(true));
+    void firstUse.load(true);
     const timer = setInterval(() => { void useFirstUseReads.getState().load(true); }, 30_000);
     return () => clearInterval(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const asked = params.get('setup') === '1';
-  const due = landed && firstUse.state === 'ok' && (asked || !setupSettled(firstUse.setup, {
+  const setup = firstUse.state === 'ok' && (params.get('setup') === '1' || !setupSettled(firstUse.setup, {
     rows: v.rows, repos: firstUse.repos, projects: firstUse.projects, checks: withRowRuntime(firstUse.checks, v.rows),
   }));
-  // Once up, the steps stay up while the page is open at that address: they hold what a person is typing, and must
-  // not come down for a refresh, a failed read, or the last check turning good.
-  const upFor = useRef<boolean | null>(null);
-  if (due) upFor.current = asked;
-  const setup = due || upFor.current === asked;
   const join = (path: string, q: string): string => `${path}${path.includes('?') ? '&' : '?'}${q}`;
   const here = params.get('setup') === '1' ? join(basePath, 'setup=1') : basePath;
   const withFix = (key: string): string => join(here, `fix=${encodeURIComponent(key)}`);
@@ -257,7 +253,8 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
   return (
     <div data-testid="agents-panel" className="wk-agents-panel wk-calm-col">
       <CalmHead title={PAGE_NAMES.agents} titleAside={<PageAskButton kind="agents" testId="agents-page-ask" />} sentence={sentence} sentenceTestId={/* testid */ 'agents-sentence'} action={v.hasRoster && v.rows.length > 0 ? undefined : null} />
-      {setup && <SetupPanel rows={v.rows} helpersKnown={v.rosterState === 'ok'} open={open} navigate={navigate} />}
+      {setup && <SetupPanel rows={v.rows} helpersKnown={v.rosterState === 'ok'} open={open} navigate={navigate} create={() => setCreating(true)} author={author} setAuthor={setAuthor} />}
+      {creating && <NewProjectModal navigate={navigate} onClose={() => setCreating(false)} deskMode />}
       {body}
       {fix !== null && known && <AgentModal agentKey={fix} onClose={close} />}
     </div>
