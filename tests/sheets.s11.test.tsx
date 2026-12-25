@@ -9,6 +9,7 @@ import { ACCORDIONS } from '../src/components/RightPanel.js';
 import { ObjectSheet } from '../src/components/sheets/ObjectSheet.js';
 import { objectCommands } from '../src/components/sheets/objectCommands.js';
 import { peekFact } from '../src/components/sheets/AltPeek.js';
+import { resetSystemStore, useSystemStore } from '../src/store/systemSnapshot.js';
 import { markHeld } from '../src/board/heldRuns.js';
 import { closeSheet, openSheet, stopRun, useSheets } from '../src/store/sheets.js';
 import { setCachedRoster } from '../src/store/rosterCache.js';
@@ -288,6 +289,34 @@ describe('codex on S11', () => {
 
 import { AltPeek } from '../src/components/sheets/AltPeek.js';
 function AltPeekHost(): React.ReactElement { return <AltPeek runs={[RUN]} needCount={1} />; }
+
+describe('studio#1471: an empty count while crew’s last read failed is not an all-clear', () => {
+  const UNCHECKED = 'Can\'t reach crew, so studio couldn’t check what needs you';
+  afterEach(() => { resetSystemStore(); });
+
+  it('the Desk sheet says studio could not check; rows it has are still counted; a landed read says the all-clear', () => {
+    useSystemStore.setState({ mode: 'system', snapshotError: 'HTTP 500' });
+    const { rerender } = render(<ObjectSheet runs={[RUN]} navigate={() => {}} needCount={0} />);
+    act(() => openSheet({ kind: 'desk' }, 'helpers'));
+    expect(screen.getByText(`${UNCHECKED}.`)).toBeTruthy();
+    expect(screen.queryByText('Nothing needs you.')).toBeNull();
+    rerender(<ObjectSheet runs={[RUN]} navigate={() => {}} needCount={2} />);
+    expect(screen.getByText('2 things need you.')).toBeTruthy();
+    rerender(<ObjectSheet runs={[RUN]} navigate={() => {}} needCount={0} />);
+    act(() => useSystemStore.setState({ snapshotError: null }));
+    expect(screen.getByText('Nothing needs you.')).toBeTruthy();
+  });
+
+  it('the Desk’s ⌥ peek says the same', () => {
+    useSystemStore.setState({ mode: 'system', healthError: 'Failed to fetch' });
+    useSheets.setState({ pointed: { kind: 'desk' } });
+    render(<AltPeek runs={[RUN]} needCount={0} />);
+    fireEvent.keyDown(document.body, { key: 'Alt' });
+    expect(screen.getByTestId('alt-peek').textContent).toBe(`${UNCHECKED} · 1 running`);
+    act(() => useSystemStore.setState({ healthError: null }));
+    expect(screen.getByTestId('alt-peek').textContent).toBe('Nothing needs you · 1 running');
+  });
+});
 
 describe('codex on S11, the sheet itself', () => {
   it('a session with no run here shows no run tabs; a tab that went away falls back to the first', () => {

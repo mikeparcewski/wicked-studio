@@ -40,6 +40,17 @@ export const CHECKING = 'checking crew';
 /** wicked-crew#1950: crew answers, but a Nerve Center read ran out of studio's time. Yellow, never green. */
 export const SLOW = 'crew is slow to answer';
 
+/**
+ * What stands in for "Nothing needs you" while crew's newest read failed: an empty list then is what studio could not
+ * check, never an all-clear. `null` when the newest read landed (or none has settled yet). The one rule and the one set
+ * of words for the project page, the Desk sheet and the Desk's peek (studio#1471).
+ */
+export function uncheckedNeeds(s: Pick<SystemStore, 'healthError' | 'snapshotError' | 'slow'>): string | null {
+  if (s.healthError === null && s.snapshotError === null) return null;
+  const why = s.slow !== null ? SLOW : CANT_REACH;
+  return `${why[0]!.toUpperCase()}${why.slice(1)}, so studio couldn’t check what needs you`;
+}
+
 type Signals = Pick<SystemStore, 'mode' | 'health' | 'healthAt' | 'healthError' | 'snapshot' | 'snapshotAt' | 'snapshotError' | 'governance' | 'governanceAt'>
   & Partial<Pick<SystemStore, 'slow'>>;
 

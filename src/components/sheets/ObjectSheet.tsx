@@ -32,6 +32,8 @@ import { FileViewer } from '../FileViewer.js';
 import { seatStandingWord } from '../HealthRailSection.js';
 import { AgentModal } from '../agents/AgentModal.js';
 import { signInLapsed } from '../../board/deskModel.js';
+import { uncheckedNeeds } from '../../board/nerveCenter.js';
+import { useSystemStore } from '../../store/systemSnapshot.js';
 import { LiveNarration } from '../LiveNarration.js';
 import { RunSectionBody, runSections, type AccordionId } from '../RightPanel.js';
 import { Sheet } from './Sheet.js';
@@ -636,6 +638,7 @@ function DeskSheet({ tab, runs, navigate, needCount }: { tab: string; runs: Sess
       .catch((e: unknown) => { if (!cancelled) setDiag({ error: e instanceof Error ? e.message : String(e) }); });
     return () => { cancelled = true; };
   }, []);
+  const unchecked = useSystemStore(uncheckedNeeds);
   const live = runs.filter((v) => !TERMINAL.has(v.session.status));
   // S18b: what this session observed in reported `cliUsage` dollars — said only once a frame reported one.
   const logs = useRuntimeStore((s) => s.logs);
@@ -643,7 +646,7 @@ function DeskSheet({ tab, runs, navigate, needCount }: { tab: string; runs: Sess
   return (
     <Sheet
       title="The Desk"
-      sub={needCount === 0 ? 'Nothing needs you.' : `${needCount} ${needCount === 1 ? 'thing needs' : 'things need'} you.`}
+      sub={needCount === 0 ? `${unchecked ?? 'Nothing needs you'}.` : `${needCount} ${needCount === 1 ? 'thing needs' : 'things need'} you.`}
       objectAttr="desk"
       tabs={SHEET_TABS.desk}
       tab={tab}

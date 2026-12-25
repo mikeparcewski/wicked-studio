@@ -1,2 +1,2 @@
 category: fixed
-While crew does not answer, Needs you, the Home count and a project's waiting list no longer keep showing crew's last list, which could miss a new decision: they show what studio itself sees until crew answers again. (Fixes #1471)
+While crew does not answer, Needs you, project pages, gate notices and the counts in the Desk sheet, the Desk's ⌥ peek and the Nerve Center no longer use crew's last list, which could miss a new decision: they use what studio itself sees until crew answers again. With nothing to show, project pages, the Desk sheet and the peek say studio couldn't check, not that nothing needs you. (Fixes #1471)

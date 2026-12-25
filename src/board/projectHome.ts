@@ -14,9 +14,9 @@ import { endedAtMs, finishedAtMs } from './needsYou.js';
 const WEEK_MS = 7 * 86_400_000;
 
 /** "One thing needs you. Two jobs are running across four repositories." */
-export function projectHomeSentence({ known, waiting, running, repos }: { known: boolean; waiting: number; running: number; repos: number }): string {
+export function projectHomeSentence({ known, waiting, running, repos, unchecked = null }: { known: boolean; waiting: number; running: number; repos: number; /** `uncheckedNeeds`: said instead of an all-clear. */ unchecked?: string | null }): string {
   if (!known) return 'Reading this project’s jobs…';
-  const need = waiting === 0 ? 'Nothing needs you.' : `${countWord(waiting)} ${waiting === 1 ? 'thing needs' : 'things need'} you.`;
+  const need = waiting === 0 ? `${unchecked ?? 'Nothing needs you'}.` : `${countWord(waiting)} ${waiting === 1 ? 'thing needs' : 'things need'} you.`;
   const across = repos === 0 ? '' : ` across ${countWord(repos).toLowerCase()} ${repos === 1 ? 'repository' : 'repositories'}`;
   const run = running === 0 ? 'Nothing is running.'
     : `${countWord(running)} ${running === 1 ? 'job is' : 'jobs are'} running${across}.`;

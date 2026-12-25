@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { executingOrd } from '../../api/run-state.js';
 import type { SessionView } from '../../api/types.js';
+import { uncheckedNeeds } from '../../board/nerveCenter.js';
 import { objectAttr, type ObjectRef } from '../../board/objectActions.js';
 import { parseSessionId, runChatIdOf } from '../../board/sessionModel.js';
 import { useRoster } from '../../hooks/useRoster.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { useSheets } from '../../store/sheets.js';
+import { useSystemStore } from '../../store/systemSnapshot.js';
 import { isTypingContext } from '../../hooks/useGlobalShortcuts.js';
 import { seatStandingWord } from '../HealthRailSection.js';
 import { humanTitle } from '../runIdentity.js';
@@ -20,13 +22,13 @@ const RUN_WORD: Record<string, string> = {
 };
 
 /** The one telling fact a peek shows for an object (DESIGN-interaction rule 9). */
-export function peekFact(ref: ObjectRef, ctx: { runs: readonly SessionView[]; needCount: number; runChatId: boolean; standing: (cli: string) => string | null; held?: ReadonlySet<string> }): string {
+export function peekFact(ref: ObjectRef, ctx: { runs: readonly SessionView[]; needCount: number; runChatId: boolean; standing: (cli: string) => string | null; held?: ReadonlySet<string>; unchecked?: string | null }): string {
   if (ref.kind === 'desk') {
     // The calm line's count (deskLiveCounts): an idle chat is open, not running.
     // `held`: the runs a Needs-you row is about, which the Running now card leaves out too.
     const { working, chatsOpen } = deskLiveCounts(ctx.runs, ctx.held);
     const chats = chatsOpen > 0 ? ` · ${chatsOpen} ${chatsOpen === 1 ? 'chat' : 'chats'} open` : '';
-    return `${ctx.needCount === 0 ? 'Nothing needs you' : `${ctx.needCount} ${ctx.needCount === 1 ? 'thing needs' : 'things need'} you`} · ${working} running${chats}`;
+    return `${ctx.needCount === 0 ? ctx.unchecked ?? 'Nothing needs you' : `${ctx.needCount} ${ctx.needCount === 1 ? 'thing needs' : 'things need'} you`} · ${working} running${chats}`;
   }
   if (ref.kind === 'session') {
     const s = parseSessionId(ref.sessionId);
@@ -64,6 +66,7 @@ export function AltPeek({ runs, needCount, heldRuns }: { runs: SessionView[]; ne
   const pointed = useSheets((s) => s.pointed);
   const runChatId = useCapabilities((s) => s.runChatId);
   const roster = useRoster();
+  const unchecked = useSystemStore(uncheckedNeeds);
   const [held, setHeld] = useState(false);
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
@@ -93,7 +96,7 @@ export function AltPeek({ runs, needCount, heldRuns }: { runs: SessionView[]; ne
   const left = rect !== undefined ? Math.max(8, Math.min(window.innerWidth - 340, rect.left)) : 80;
   return (
     <div data-testid="alt-peek" data-object={objectAttr(pointed)} role="status" className="wk-alt-peek" style={{ top, left }}>
-      {peekFact(pointed, { runs, needCount, runChatId, standing, ...(heldRuns !== undefined ? { held: heldRuns } : {}) })}
+      {peekFact(pointed, { runs, needCount, runChatId, standing, unchecked, ...(heldRuns !== undefined ? { held: heldRuns } : {}) })}
     </div>
   );
 }

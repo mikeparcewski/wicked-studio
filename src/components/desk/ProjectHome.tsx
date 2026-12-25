@@ -9,6 +9,7 @@ import { repoNameOf } from '../../board/deskWords.js';
 import { PROJECTS_PATH } from '../../board/navModel.js';
 import type { NeedAction, NeedRow } from '../../board/needsYou.js';
 import type { RepoUse } from '../../board/projectModel.js';
+import { uncheckedNeeds } from '../../board/nerveCenter.js';
 import { homeProgress, projectHomeSentence, weekWords } from '../../board/projectHome.js';
 import { projectAttention, projectSnoozed, projectUnresolved } from '../../board/projectsModel.js';
 import { needTone } from '../../board/needTone.js';
@@ -116,6 +117,7 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
   // After a failed read the retained list is not crew's word now (useRankedNeeds' rule): the fold stands in, so nothing
   // waits unseen.
   const snapshot = useSystemStore(currentSnapshot);
+  const unchecked = useSystemStore(uncheckedNeeds);
   const crewPending = useSystemStore((s) => s.mode === 'unknown' && s.healthError === null);
   const items = useMemo(() => projectAttention(snapshot, ids), [snapshot, ids]);
   // Each gate row says what the dock says (its plain cause); the job's title moves to the line.
@@ -145,7 +147,7 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
   const running = progress.total;
   const shownRepos = repos.filter((u) => u.attached || u.jobs > 0);
   const ready = known && !crewPending;
-  const sentence = projectHomeSentence({ known: ready, waiting, running, repos: shownRepos.length });
+  const sentence = projectHomeSentence({ known: ready, waiting, running, repos: shownRepos.length, unchecked });
   const view = (row: NeedRow): SessionView | null => { const id = needRunId(row); return id === null ? null : runs.find((v) => v.session.id === id) ?? null; };
   const report = deskTabPath('report', undefined, base);
   const reposTab = deskTabPath('repositories', undefined, base);
@@ -189,7 +191,7 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
         {loading || !ready ? <CalmLoading rows={3} data-testid="project-home-loading" label="Reading this project’s jobs" /> : <>
           <CalmSection label="Needs you" data-testid="project-home-needs">
             {waiting === 0
-              ? <p className="wk-calm-foot" data-testid="project-needs-calm">Nothing here is waiting on you.</p>
+              ? <p className="wk-calm-foot" data-testid="project-needs-calm">{unchecked ?? 'Nothing here is waiting on you'}.</p>
               : items !== null
                 ? <CalmRows label="Needs you">
                   {items.slice(0, ROWS_MAX).map((a) => {
