@@ -20,9 +20,8 @@ export interface FirstUseReads {
   /** The last `studio.setup` write failed: the local setup was rolled back, and nothing retries on its own. */
   saveFailed: boolean;
   state: ReadState;
-  /** `full`: read the counts even when setup is settled (the Setup guide shows them). `refresh`: read again behind the
-   *  answer already on screen, which stays until the new one lands: the setup steps hold what a person is typing. */
-  load: (full?: boolean, refresh?: boolean) => Promise<void>;
+  /** `full`: read the counts even when setup is settled (the Setup guide shows them). */
+  load: (full?: boolean) => Promise<void>;
   /** Persist completion once, or an explicit skip; a skipped setup is never written again. */
   save: (patch: SetupState) => Promise<boolean>;
 }
@@ -40,12 +39,11 @@ export const useFirstUseReads = create<FirstUseReads>((set, get) => ({
   counted: false,
   saveFailed: false,
   state: 'idle',
-  load: (full = false, refresh = false) => {
-    // A page that opens forgets an earlier visit's counts, so they never show as current, also when its own read fails.
-    if (!refresh || !get().counted) set({ state: 'loading', counted: false });
+  load: (full = false) => {
     // A full read asked for while a settings-only one is out chains after it (codex S4 r2).
     if (inflight !== null) return full && !inflightFull ? inflight.then(() => (get().counted ? undefined : get().load(true))) : inflight;
     inflightFull = full;
+    set({ state: 'loading' });
     // Settings first: a saved completion or skip lets the landing omit readiness reads.
     inflight = Promise.resolve().then(() => api.getAppearanceSettings())
       .then(async (s) => {
@@ -76,7 +74,7 @@ export const useFirstUseReads = create<FirstUseReads>((set, get) => ({
   save: (patch) => {
     // Only over a setup this load has READ (never over an unread completedAt), and once (codex S4 r2).
     if (saving !== null) return saving;
-    // A refresh that failed leaves the setup read before it, so Skip still saves.
+    // After a failed refresh the setup read before it still stands, so Skip saves.
     const read = get().state === 'ok' || get().state === 'failed' && get().counted;
     if (!read || get().setup.skippedAt !== undefined || patch.completedAt !== undefined && get().setup.completedAt !== undefined) return Promise.resolve(get().state === 'ok');
     const before = get().setup;

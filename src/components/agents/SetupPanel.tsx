@@ -103,8 +103,8 @@ export function SetupPanel({ rows, open, navigate, helpersKnown = true }: {
 
   // The counts are a reading like any other (real-data gate, 2026-10-13): until they answer, step 3 says
   // it is checking, never "not done"; a failed read says so and Skip still goes to the Desk (nothing saved).
-  const placeKnown = f.counted;
-  const placeFailed = !f.counted && f.state === 'failed';
+  const placeFailed = f.state === 'failed';
+  const placeKnown = f.counted && !placeFailed;
   const reading = f.state === 'idle' || f.state === 'loading';
 
   // crew#1568 D05: only the helpers new work will use (ready and picked), and the ready ones left off.

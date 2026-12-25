@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { readErrorKind } from '../../api/errors.js';
@@ -141,15 +141,22 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
   const fix = params.get('fix');
   // First use (§5.2): `?setup=1` shows the setup steps above the table; an agent's modal keeps them open behind it.
   const firstUse = useFirstUseReads();
+  // The first read this page asked for has landed: an earlier visit's answer never stands in for it.
+  const [landed, setLanded] = useState(false);
   useEffect(() => {
-    void firstUse.load(true);
-    const timer = setInterval(() => { void useFirstUseReads.getState().load(true, true); }, 30_000);
+    void firstUse.load(true).finally(() => setLanded(true));
+    const timer = setInterval(() => { void useFirstUseReads.getState().load(true); }, 30_000);
     return () => clearInterval(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // A refresh that fails after a good read leaves the steps up too; their checks then say "Not checked yet".
-  const setup = (firstUse.state === 'ok' || firstUse.state === 'failed' && firstUse.counted) && (params.get('setup') === '1' || !setupSettled(firstUse.setup, {
+  const asked = params.get('setup') === '1';
+  const due = landed && firstUse.state === 'ok' && (asked || !setupSettled(firstUse.setup, {
     rows: v.rows, repos: firstUse.repos, projects: firstUse.projects, checks: withRowRuntime(firstUse.checks, v.rows),
   }));
+  // Once up, the steps stay up while the page is open at that address: they hold what a person is typing, and must
+  // not come down for a refresh, a failed read, or the last check turning good.
+  const upFor = useRef<boolean | null>(null);
+  if (due) upFor.current = asked;
+  const setup = due || upFor.current === asked;
   const join = (path: string, q: string): string => `${path}${path.includes('?') ? '&' : '?'}${q}`;
   const here = params.get('setup') === '1' ? join(basePath, 'setup=1') : basePath;
   const withFix = (key: string): string => join(here, `fix=${encodeURIComponent(key)}`);

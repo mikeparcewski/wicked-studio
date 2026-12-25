@@ -242,14 +242,15 @@ describe('the setup steps (§5.2)', () => {
     let answer: (v: { repos: unknown[] }) => void = () => undefined;
     listRepos.mockReturnValue(new Promise((r) => { answer = r; }));
     let refresh: Promise<void> = Promise.resolve();
-    await act(async () => { refresh = useFirstUseReads.getState().load(true, true); await new Promise((r) => setTimeout(r, 0)); });
+    await act(async () => { refresh = useFirstUseReads.getState().load(true); await new Promise((r) => setTimeout(r, 0)); });
     kept();
     await act(async () => { answer({ repos: [] }); await refresh; });
     kept();
     listRepos.mockRejectedValue(new Error('down'));
-    await act(async () => { await useFirstUseReads.getState().load(true, true); });
+    await act(async () => { await useFirstUseReads.getState().load(true); });
     expect(useFirstUseReads.getState().state).toBe('failed');
     kept();
+    expect(screen.getByTestId('agents-setup-place-reading')).toHaveAttribute('data-state', 'failed');
     // Skip still saves over the setup that was read before.
     fireEvent.click(screen.getByTestId('agents-setup-skip'));
     expect(putSetup).toHaveBeenCalledWith({ skippedAt: expect.any(Number) });
@@ -286,6 +287,37 @@ describe('the setup steps (§5.2)', () => {
     expect(listRepos.mock.calls.length).toBe(reads + 1);
     expect(screen.getByLabelText('Name')).toHaveValue('First pro');
     every.mockRestore();
+  });
+
+  it('a refresh never completes setup on the counts it is replacing', async () => {
+    listRepos.mockResolvedValue({ repos: [{ id: 'r' }] });
+    render(<AgentsPage search="?setup=1" navigate={vi.fn()} />);
+    expect(await screen.findByTestId('agents-setup-step-project')).toHaveAttribute('data-done', 'true');
+    // The last repository goes, its read is slow, and a helper becomes ready meanwhile.
+    let answer: (v: { repos: unknown[] }) => void = () => undefined;
+    listRepos.mockReturnValue(new Promise((r) => { answer = r; }));
+    const { useFirstUseReads } = await import('../src/store/firstUseReads.js');
+    const { setCachedRoster } = await import('../src/store/rosterCache.js');
+    let refresh: Promise<void> = Promise.resolve();
+    await act(async () => { refresh = useFirstUseReads.getState().load(true); setCachedRoster([ready('claude', 'Claude Code')]); await new Promise((r) => setTimeout(r, 20)); });
+    await waitFor(() => expect(screen.getByTestId('agents-setup-count')).toHaveTextContent('1 helper can take new jobs now.'));
+    expect(putSetup).not.toHaveBeenCalled();
+    await act(async () => { answer({ repos: [] }); await refresh; });
+    expect(putSetup).not.toHaveBeenCalled();
+    expect(screen.getByTestId('agents-setup-step-project')).toHaveAttribute('data-done', 'false');
+  });
+
+  it('opened without ?setup, the steps keep a typed name when the last check turns good', async () => {
+    getRoster.mockResolvedValue({ roster: [ready('claude', 'Claude Code')] });
+    const { useFirstUseReads } = await import('../src/store/firstUseReads.js');
+    render(<AgentsPage search="" navigate={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('agents-setup-project'));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'First pro' } });
+    listRepos.mockResolvedValue({ repos: [{ id: 'r' }] });
+    await act(async () => { await useFirstUseReads.getState().load(true); });
+    await waitFor(() => expect(putSetup).toHaveBeenCalledWith({ completedAt: expect.any(Number) }));
+    expect(screen.getByLabelText('Name')).toHaveValue('First pro');
+    expect(screen.getByTestId('agents-setup-desk')).toBeInTheDocument();
   });
 
   it('without ?setup a ready install carries a quiet Setup guide back to the steps', async () => {
