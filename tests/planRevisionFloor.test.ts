@@ -384,6 +384,84 @@ describe('a higher floor after a previously approved plan', () => {
     }
   });
 
+  it.each(['refresh', 'reopen', 'plain'] as const)('binds plan changes to the complete gate read (%s)', async scenario => {
+    const f = fixture();
+    const gate = { ...f.gate, runId: 'job', receivedAt: 12, lifecycle: 'open', gateKind: 'plan_approval', gateSeq: 6 };
+    const { createElement } = await import('react');
+    const { act, cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
+    const { makeView } = await import('./factories.js');
+    const { ProposalCard } = await import('../src/components/session/ProposalCard.js');
+    const { useGateStore } = await import('../src/store/gates.js');
+    const { loadPlanGate, usePlanGateStore, planGateFresh } = await import('../src/store/planGates.js');
+    const { addGateDraftStep, usePlanDrafts } = await import('../src/store/planDrafts.js');
+    const { gateInstance } = await import('../src/board/proposalCard.js');
+    const { markProposalRunForTest } = await import('../src/board/planRevBinding.js');
+    const { flushDecisionsForTest, resetDecisionsForTest } = await import('../src/board/undoQueue.js');
+    const run = makeView({ id: 'job', status: 'awaiting_human', problem: 'Build and verify' });
+    const chain = { source: 'units' as const, steps: [], proposed: false, transportLine: null, done: 0, total: 0, checked: null };
+    const posts: Array<{ path: string; body: { plan?: { steps: Array<{ catalog: string; pool?: number }> } } }> = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const path = new URL(url, 'http://test.invalid').pathname;
+      if (init?.method === 'POST') posts.push({ path, body: JSON.parse(String(init.body)) });
+      return Response.json(path.endsWith('/team') ? f.team : { status: 'ok' });
+    });
+    try {
+      resetDecisionsForTest();
+      markProposalRunForTest('job');
+      useGateStore.setState({ gates: { job: gate } });
+      render(createElement(ProposalCard, { view: run, chain }));
+      const current = () => usePlanGateStore.getState().byRun.job;
+      await waitFor(() => expect(current()?.gateId).toBe('second'));
+      if (scenario !== 'plain') {
+        act(() => addGateDraftStep('job', gateInstance(gate)!, current()!.editSeed, 'review'));
+        expect(screen.getByTestId('session-proposal-go').textContent).toBe('Approve with these changes');
+      }
+      if (scenario === 'refresh') {
+        // Same opening, but a partial refresh no longer proves the accepted steps or pool.
+        f.team.rows.splice(1, 1);
+        await act(async () => { await loadPlanGate('job'); });
+        expect(current()).toBeNull();
+        expect(planGateFresh(usePlanGateStore.getState().readFor.job, gate)).toBe(true);
+        fireEvent.click(screen.getByTestId('session-proposal-option'));
+        const amend = screen.queryByRole('button', { name: 'Approve with these changes' });
+        if (amend) fireEvent.click(amend);
+        await act(async () => { await flushDecisionsForTest(); });
+        expect(posts).toEqual([]);
+        expect(screen.getByTestId('session-proposal-option')).toBeDisabled();
+        expect(usePlanDrafts.getState().gate.job?.added).toEqual(['review']);
+        f.team.rows.splice(1, 0, f.accepted);
+        fireEvent.click(screen.getByRole('button', { name: 'Reload plan' }));
+        await waitFor(() => expect(screen.getByTestId('session-proposal-go').textContent).toBe('Approve with these changes'));
+      } else if (scenario === 'reopen') {
+        // A new opening can have the same ordinal and browser timestamp.
+        const next = { ...gate, gateSeq: 7 };
+        act(() => useGateStore.setState({ gates: { job: next } }));
+        await waitFor(() => expect(planGateFresh(usePlanGateStore.getState().readFor.job, next)).toBe(true));
+        expect(screen.queryByTestId('session-proposal-draft')).toBeNull();
+      }
+      fireEvent.click(screen.getByTestId('session-proposal-go'));
+      expect(posts).toEqual([]);
+      await act(async () => { await flushDecisionsForTest(); });
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({ path: '/api/v1/runs/job/gate', body: {
+        approve: true, planRev: 3, ord: 4, gateSeq: scenario === 'reopen' ? 7 : 6,
+      } });
+      if (scenario === 'refresh') {
+        expect(posts[0]!.body.plan?.steps).toEqual([
+          { catalog: 'test_plan' }, { catalog: 'build', pool: 2 }, { catalog: 'architecture' },
+          { catalog: 'test' }, { catalog: 'run' }, { catalog: 'review' },
+        ]);
+      } else expect(posts[0]!.body.plan).toBeUndefined();
+    } finally {
+      cleanup();
+      resetDecisionsForTest();
+      markProposalRunForTest('job', false);
+      useGateStore.setState({ gates: {}, approaching: {} });
+      usePlanGateStore.setState({ byRun: {}, readFor: {} });
+      vi.unstubAllGlobals();
+    }
+  });
+
   const corrupt: Record<string, (f: ReturnType<typeof fixture>) => void> = {
     'missing proposal': f => f.team.rows.shift(),
     'unrelated proposal': f => { f.proposal.payload.proposal_id = 'other'; },

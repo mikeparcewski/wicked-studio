@@ -194,3 +194,11 @@ export function choiceTokens(choices: readonly GateRowChoice[]): string[] {
     : c.decision === null ? c.key
       : (c.decision as { action?: string }).action ?? (c.decision.approve ? 'approve' : 'reject'))))];
 }
+
+export type GateOpening = { ord?: number | null; receivedAt: number; gateSeq?: number; planRev?: number };
+/** Preserve the older key for daemons that do not number each opening. */
+export function gateInstance(g: GateOpening | undefined): string | null {
+  if (g === undefined) return null;
+  return [g.ord ?? '-', g.receivedAt, ...(g.gateSeq === undefined ? [] : [g.gateSeq]),
+    ...(g.planRev === undefined ? [] : [`rev${g.planRev}`])].join(':');
+}

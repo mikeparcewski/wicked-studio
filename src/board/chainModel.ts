@@ -452,7 +452,9 @@ export function chainOf(view: SessionView, fold: TeamFold | null, opts: ChainOpt
  * `null` when the prompt carries no step list.
  */
 export function gatePlanOf(prompt: string | undefined): { ids: string[]; floor: string[] } | null {
-  const list = /\):\s*(.+)$/s.exec(prompt ?? '')?.[1];
+  // Earlier prompts list the same ordered steps without the parenthesized mode.
+  const list = /\):\s*(.+)$/s.exec(prompt ?? '')?.[1]
+    ?? /^\s*Approve plan rev \d+ before unit \d+ runs:\s*(.+→.+)$/is.exec(prompt ?? '')?.[1];
   if (list === undefined) return null;
   const raw = list.split('→').map((x) => x.trim()).filter((x) => x !== '');
   if (raw.length === 0) return null;
