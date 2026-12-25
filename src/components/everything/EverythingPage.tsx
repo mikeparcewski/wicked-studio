@@ -730,10 +730,6 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
   // session, a document on its bound run's session (live first, else newest, else archived), and a
   // document no run is bound to on this list, opened at full size (`?open=`).
   const runChatId = useCapabilities((s) => s.runChatId);
-  const hrefOf = (r: MadeRow): string => {
-    if (r.runId !== undefined) return madeOpenAddress('video', r.projectId ?? 'default', r.runId, runs, runChatId);
-    return madeOpenAddress('document', r.projectId ?? 'default', r.doc!.name, runs, runChatId);
-  };
   // S16a-4d: the Made list's two doors — "New document" (the bar; `?new=document` opens it) and a
   // "Delete…" on each document row (DocDeleteConfirm, its one "Are you sure?").
   const [deleting, setDeleting] = useState<{ projectId: string; name: string } | null>(null);
@@ -745,8 +741,14 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
     if (!q.open) return [];
     return madeRows(byProject, [], {}, 'all', q.project).filter(r => r.doc?.name === q.open);
   }, [byProject, q.open, q.project]);
-  // An unscoped bookmark can name different files in two projects.
-  const opened = matches.length === 1 ? matches[0]! : null;
+  // Before the full list lands, a single cached match can still have a namesake in another project.
+  const scoped = q.project !== null || (index === 'present' && census === 'daemon');
+  const opened = scoped && matches.length === 1 ? matches[0]! : null;
+  const hrefOf = (r: MadeRow): string => {
+    if (r.runId !== undefined) return madeOpenAddress('video', r.projectId ?? 'default', r.runId, runs, runChatId);
+    const version = opened === null && r.doc!.name === q.open ? q.version : null;
+    return madeOpenAddress('document', r.projectId ?? 'default', r.doc!.name, runs, runChatId, version);
+  };
   // studio#765 (codex r1): a page with a confirmed head of 0 and a known draft run opens on its draft
   // card; "Open it anyway" (or a finished draft whose version the list never shows) opens the editor.
   const [anyway, setAnyway] = useState<string | null>(null);
@@ -768,10 +770,19 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
   return (
     <div data-testid="everything-made" data-count={rows.length} data-kind={q.kind} data-census={census} data-index={index}>
       {q.open && !reading && opened === null && (
-        <p role="status" className="wk-everything-note" data-testid="made-link-missing">
-          {matches.length > 1 ? 'Several projects have a file with that name. Choose the file below.'
-            : 'This file isn’t available in the selected project. Check the link or choose another file below.'}
-        </p>
+        <div role="status" className="wk-everything-note" data-testid="made-link-missing">
+          {matches.length === 0 ? 'This file isn’t available in the selected project. Check the link or choose another file below.' : (
+            <>
+              {matches.length > 1 && 'Several projects have a file with that name. '}
+              Choose a project to open {showText(q.open)}{q.version != null && <> (version {q.version})</>}.
+              <ul>
+                {matches.map((r) => (
+                  <li key={r.key}><a className="wk-link" href={hrefOf(r)} onClick={go(hrefOf(r))}>{nameOf(r.projectId)}</a></li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
       )}
       {opened !== null && opened.doc !== undefined && q.version != null && (
         <section className="wk-made-open" aria-label={showText(opened.title)} data-testid="made-linked-version">
