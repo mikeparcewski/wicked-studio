@@ -34,6 +34,7 @@ import { commitGateDecision, gateLabel, type GateAnswer } from '../board/gateAct
 import { plainGateQuestion } from '../board/deskWords.js';
 import { useAskThreadStore } from '../store/askThread.js';
 import { useGateStore, type OpenGate } from '../store/gates.js';
+import { runsFromPage, unreadWaitingIds } from '../board/hydrationScope.js';
 import { getCachedRoster, setCachedRoster } from '../store/rosterCache.js';
 import { useNeedsCount } from '../store/needsCount.js';
 import { NEEDS_SETTLE_MS } from '../hooks/useNeedsRows.js';
@@ -208,7 +209,7 @@ const defaults = (): VoiceDeps => ({
   inspect: inspectNow,
   classify: async (words, title) => askSystemChat(CLASSIFY_PROMPT(words, title)),
   recent: async () => {
-    const { runs } = await api.listRuns();
+    const runs = await runsFromPage(); // the page's own list: Voice no longer reads the whole list again per turn
     return runs
       .filter((r) => ['completed', 'failed', 'cancelled'].includes(String(r.session.status)))
       .slice(0, 20)
@@ -228,6 +229,8 @@ let deps: VoiceDeps = defaults();
 
 /** Tests: swap any edge (a fake mic, a stub STT, a silent speaker, a recording chat). */
 export function setVoiceDeps(d: Partial<VoiceDeps>): void { deps = { ...deps, ...d }; }
+/** Test seam: the real defaults, for a test that pins what they read. */
+export function voiceDefaultsForTest(): VoiceDeps { return defaults(); }
 export function resetVoiceDeps(): void { deps = defaults(); }
 
 // ── Session state outside React ───────────────────────────────────────────────────────────────
@@ -536,11 +539,16 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
   if (await hearJobWords(text)) return;
 
   // A decision read out, or the only one waiting: a spoken answer proposes it, never sends it.
-  const gates = Object.values(useGateStore.getState().gates);
-  const target = s.awaitingGate !== null ? gates.find((g) => g.runId === s.awaitingGate) : gates.length === 1 ? gates[0] : undefined;
   const words = parseGateAnswer(text);
+  const held = useGateStore.getState().gates;
+  const gates = Object.values(held);
+  // A waiting run can still be loading. A single loaded decision is not necessarily the only one.
+  const unread = words === null ? 0 : unreadWaitingIds(held).length;
+  const count = gates.length + unread;
+  const target = s.awaitingGate !== null ? gates.find((g) => g.runId === s.awaitingGate) : count === 1 ? gates[0] : undefined;
   if (words !== null && target !== undefined) { await proposeGate(target, text, words); return; }
-  if (words !== null && gates.length > 1) { await itSays(`${gates.length} decisions are waiting. Open one and say your answer there, or tell me which job.`); return; }
+  if (words !== null && count > 1) { await itSays(`${count} decisions are waiting. Open one and say your answer there, or tell me which job.`); return; }
+  if (words !== null && unread === 1) { await itSays('One decision is waiting. Open it and say your answer there, or tell me which job.'); return; }
   // The words answered a card. With nothing left for them to act on they are not a question for the chat.
   if (replacesCard) { await itSays('That is no longer waiting. Nothing was sent. Check the job and try again.'); return; }
 
@@ -700,7 +708,17 @@ function openPick(jobs: readonly JobRef[], why: string, then: { kind: 'show' } |
 async function proposeJobAction(job: JobRef, action: JobAction, heard: string): Promise<void> {
   if (action.kind === 'gate') {
     const gate = useGateStore.getState().gates[job.runId];
-    if (gate === undefined) { await itSays(`“${job.title}” has no decision waiting.`); return; }
+    if (gate === undefined) {
+      if (unreadWaitingIds(useGateStore.getState().gates, job.runId).length > 0) {
+        // Show the pending decision. Never carry this answer over to an opening we have not read.
+        const preview = S.getState().preview;
+        if (preview === null || !preview.pinned) showJob(job.runId, { quiet: true });
+        await itSays(`I haven’t read the decision for “${job.title}” yet. Review it first, then say your answer again.`);
+      } else {
+        await itSays(`“${job.title}” has no decision waiting.`);
+      }
+      return;
+    }
     if (S.getState().preview?.runId !== job.runId) showJob(job.runId, { quiet: true });
     await proposeGate(gate, heard, action.words);
     return;
@@ -973,12 +991,15 @@ export function answerAsk(lineIdOf: number, answer: AskAnswer): void {
 
 function watchGates(): void {
   gateUnsub?.();
+  const openedAt = Date.now();
   gateUnsub = useGateStore.subscribe((st, prev) => {
     if (S.getState().phase !== 'full' || st.gates === prev.gates) return;
     // The decision read out was answered elsewhere (or left): a spoken answer no longer goes to it.
     const awaiting = S.getState().awaitingGate;
     if (awaiting !== null && st.gates[awaiting] === undefined) set({ awaitingGate: null });
     for (const g of Object.values(st.gates)) {
+      // A delayed page read can include a decision that predates this Voice session.
+      if (g.fromRead && g.receivedAt < openedAt) continue;
       const before = prev.gates[g.runId];
       if (before !== undefined && before.ord === g.ord && before.receivedAt === g.receivedAt) continue;
       const title = snapshotNow()?.runs.find((r) => r.runId === g.runId)?.title ?? 'A job';

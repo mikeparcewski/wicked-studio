@@ -2,6 +2,7 @@ import { useRankedNeeds } from '../hooks/useRankedNeeds.js';
 import { useEffect, useReducer } from 'react';
 import type { SessionView } from '../api/types.js';
 import { sessionProjectId } from '../hooks/ambientProject.js';
+import { unreadWaitingIds } from '../board/hydrationScope.js';
 import { useGateStore } from '../store/gates.js';
 import type { OpenGate } from '../store/gates.js';
 import { useMembershipStore } from '../store/membership.js';
@@ -131,6 +132,18 @@ export function GateNotifications({ onSelect, projectId = null, runs = [], hideR
     return () => clearTimeout(t);
   });
 
+  // G19: gates beyond the first few are read when shown, so the store alone undercounts; the list's waiting runs that
+  // this strip would also have announced (same hidden, held and project rules) are added to its "+N".
+  const unread = unreadWaitingIds(gates).filter((id) => {
+    if (hideRuns.has(id) || (held !== null && !held.has(id))) return false;
+    if (projectId === null) return true;
+    const run = runs.find((r) => r.session.id === id);
+    const claimed = run !== undefined ? sessionProjectId(run.session) : undefined;
+    const pid = claimed !== undefined ? claimed : projectIdByRun[id];
+    return pid === undefined || pid === projectId;
+  }).length;
+  const more = visible.length - Math.min(visible.length, MAX_TOAST_CARDS) + unread;
+
   if (visible.length === 0) return <></>;
 
   const workOf = (id: string): string | null => {
@@ -186,14 +199,16 @@ export function GateNotifications({ onSelect, projectId = null, runs = [], hideR
             <span className="wk-desk-toast-open">Open →</span>
           </button>
           {/* UX audit row 60: one card; the rest are a count inside it, never a second stacked box. */}
-          {visible.length > cards.length && (
+          {more > 0 && (
             <p
               data-testid="gate-toast-overflow"
               className="wk-toast-line wk-desk-toast-more"
               // Inert by design: the count is a pointer to the Desk, not a control.
+              // The strip is global (it shows on any screen for 20 s after a gate arrives), so the count says whose wait it is:
+              // these are other runs waiting for the person, not something about the screen underneath (nothing is hidden).
               style={{ pointerEvents: 'none', margin: 0 }}
             >
-              {`+${visible.length - cards.length} more waiting on the Desk`}
+              {`+${more} more waiting for you on the Desk`}
             </p>
           )}
         </div>
