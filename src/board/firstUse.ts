@@ -120,11 +120,14 @@ export function setupChecks(snapshot: SystemSnapshot | null, health?: unknown, d
   const estateRow = infra.find((r) => r.key === 'estate');
   const estateMissing = estateRow?.state === 'down' && /isn.t installed|not installed/i.test(estateRow.reason ?? '');
   const estate = estateMissing || estateVersion === null ? false : typeof estateVersion === 'string' && estateVersion.trim() !== '' ? true : null;
-  const skillsReady = skillState === null ? state('skills')
-    : skillState !== 'published' ? false : skills['current'] === undefined ? null : skills['current'] !== null;
+  // The skills reading decides when the service sends one. Its row alone cannot: `degraded` also covers a published
+  // snapshot with a note, such as a garden copy that isn't registered with Claude Code.
   const reading = skillsReading(d['skills']);
+  const skillsReady = reading === null ? state('skills')
+    : skillState === 'published' && skills['current'] === undefined ? null : reading.stage === 'published';
+  const skillsDown = infra.find((r) => r.key === 'skills')?.state === 'down';
   return {
-    skills: skillsBlocked || state('skills') === false ? false : skillsReady,
+    skills: skillsBlocked || skillsDown ? false : skillsReady,
     estate, runtime, runtimeRequired,
     ...(reading !== null ? { skillsReading: reading } : {}),
   };

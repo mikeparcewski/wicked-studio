@@ -146,7 +146,8 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
     const timer = setInterval(() => { void useFirstUseReads.getState().load(true); }, 30_000);
     return () => clearInterval(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const setup = firstUse.state === 'ok' && (params.get('setup') === '1' || !setupSettled(firstUse.setup, {
+  // A refresh that fails after a good read leaves the steps up too; their checks then say "Not checked yet".
+  const setup = (firstUse.state === 'ok' || firstUse.state === 'failed' && firstUse.counted) && (params.get('setup') === '1' || !setupSettled(firstUse.setup, {
     rows: v.rows, repos: firstUse.repos, projects: firstUse.projects, checks: withRowRuntime(firstUse.checks, v.rows),
   }));
   const join = (path: string, q: string): string => `${path}${path.includes('?') ? '&' : '?'}${q}`;

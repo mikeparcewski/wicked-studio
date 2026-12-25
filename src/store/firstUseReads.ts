@@ -43,7 +43,9 @@ export const useFirstUseReads = create<FirstUseReads>((set, get) => ({
     // A full read asked for while a settings-only one is out chains after it (codex S4 r2).
     if (inflight !== null) return full && !inflightFull ? inflight.then(() => (get().counted ? undefined : get().load(true))) : inflight;
     inflightFull = full;
-    set({ state: 'loading' });
+    // Only the first full read is "loading". A later one keeps the last answer on screen until the new one lands:
+    // the setup steps hold what a person is typing, and must not come down for a refresh.
+    if (!get().counted) set({ state: 'loading' });
     // Settings first: a saved completion or skip lets the landing omit readiness reads.
     inflight = Promise.resolve().then(() => api.getAppearanceSettings())
       .then(async (s) => {
