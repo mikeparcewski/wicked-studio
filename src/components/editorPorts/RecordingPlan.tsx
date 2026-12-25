@@ -5,7 +5,7 @@ export function RecordingPlan({ rec, expanded = false }: { rec: Recording; expan
   if (!rec.storyline?.length) return null;
   return (
     <details open={expanded} data-testid="demo-storyline" className="wk-walk-edit">
-      <summary className="wk-walk-quiet">Recording plan · {rec.skin === 'wicked-labs' ? 'Wicked Labs · ' : ''}{rec.storyline.length} chapter{rec.storyline.length === 1 ? '' : 's'}, read-only against the app</summary>
+      <summary className="wk-walk-quiet">Recording plan · {rec.skin === 'wicked-labs' ? 'Wicked Labs · ' : ''}{rec.storyline.length} chapter{rec.storyline.length === 1 ? '' : 's'}</summary>
       <ol className="wk-demo-storyline">
         {rec.storyline.map((c) => (
           <li key={c.key}>
