@@ -12,6 +12,14 @@ const slide = (id: string, wid: string, title: string, body = '', notes = ''): s
   `<section data-slide-id="${id}" data-wid="${wid}"><h2 data-wid="${wid}-h">${title}</h2>${body === '' ? '' : `<p>${body}</p>`}${notes === '' ? '' : `<aside class="notes" data-notes-for="${id}" hidden>${notes}</aside>`}</section>`;
 
 describe('deckOf — the engine’s slides, in document order', () => {
+  it('preserves notes paragraphs, manual line breaks and spaces around inline runs', () => {
+    const markup = '<p>Ask <em>two</em> questions.</p><p>If you <span>can</span>, listen.<br>Pause.</p>';
+    const d = deckOf(slide('a', 'section-0', 'One', '', markup) +
+      slide('b', 'section-1', 'Two', '', 'Plain notes.\nKeep this line.<br><br>After a pause.'));
+    expect(d[0]!.notes).toBe('Ask two questions.\nIf you can, listen.\nPause.');
+    expect(d[1]!.notes).toBe('Plain notes.\nKeep this line.\n\nAfter a pause.');
+  });
+
   it('a moved slide is numbered by its place, not by its kept positional anchor (the order bug)', () => {
     // section-0 was moved to the end: its anchor still says 0
     const html = `<main>${slide('sb', 'section-1', 'Revenue')}${slide('sc', 'section-2', 'Next')}${slide('sa', 'section-0', 'Q3 review')}</main>`;

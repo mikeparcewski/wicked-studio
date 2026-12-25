@@ -51,7 +51,19 @@ const cut = (s: string): string => (s.length > TITLE_MAX ? `${s.slice(0, TITLE_M
  *  engine's `deckOutline`, and what its `notes-set` writes). */
 function notesOf(el: Element): string {
   const own = Array.from(el.querySelectorAll(NOTES)).find((n) => n.parentElement?.closest(SLIDE_SELECTOR) === el);
-  return own === undefined ? '' : (own.textContent ?? '').trim();
+  if (!own) return '';
+  // textContent joins adjacent paragraphs. Keep note breaks even in a detached or hidden document.
+  let notes = '';
+  const visit = (node: Node): void => {
+    if (node.nodeType === 3) { notes += node.textContent ?? ''; return; }
+    if (node.nodeName === 'BR') { notes += '\n'; return; }
+    const block = /^(P|LI|DIV|SECTION|BLOCKQUOTE|H[1-6])$/u.test(node.nodeName);
+    if (block && notes && !notes.endsWith('\n')) notes += '\n';
+    node.childNodes.forEach(visit);
+    if (block && !notes.endsWith('\n')) notes += '\n';
+  };
+  own.childNodes.forEach(visit);
+  return notes.trim();
 }
 
 /** The words of an element, notes left out, with block boundaries kept apart. */
