@@ -54,6 +54,17 @@ describe('G1: an Unfiled run finds the document it made', () => {
     expect(screen.getAllByTestId('placed')).toHaveLength(1);
   });
 
+  it.each([
+    ['workshop-checklist', 'workshop-checklist'],
+    [undefined, 'document'],
+  ] as const)('passes a saved editor kind of %s to the card, falling back to the document style', async (artifactKind, expected) => {
+    listDocs.mockResolvedValue([artifactKind === undefined ? DOC : { ...DOC, artifact_kind: artifactKind }]);
+    render(<RunArtifacts view={run({ artifact_ref: `_unfiled/${DOC.name}` })} composerKey="k" only="made" />);
+    const placed = await screen.findByTestId('placed');
+    expect(placed.dataset['doc']).toBe(DOC.name);
+    expect(placed.dataset['kind']).toBe(expected);
+  });
+
   it('a form-made Unfiled run (no ref): its seam write root names the document', async () => {
     render(<RunArtifacts view={run({ extra_write_roots: [`/state/interactive-drafts/${DOC.name}`] })} composerKey="k" only="made" />);
     expect((await screen.findByTestId('placed')).dataset['doc']).toBe(DOC.name);
