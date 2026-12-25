@@ -1,6 +1,6 @@
 import type { GateDecision, SessionView } from '../api/types.js';
 import { useGateStore } from '../store/gates.js';
-import { loadPlanGate, planGateFresh, usePlanGateStore } from '../store/planGates.js';
+import { loadPlanGate, planGateFresh, planPromptChanged, usePlanGateStore } from '../store/planGates.js';
 
 /**
  * PLAN ANSWERS BOUND TO THE VERSION SHOWN, ON EVERY PATH (DES-CATALOG-002 §2.7.6 "Plan answers are bound to
@@ -45,18 +45,27 @@ function answersPlan(d: GateDecision & { plan?: unknown }): boolean {
  * is needed and not known here (the caller refuses the answer unsent).
  */
 export function seenPlanRev(runId: string, decision: GateDecision & { plan?: unknown }): number | null | undefined {
-  if (!proposalRuns.has(runId) || (decision as { planRev?: unknown }).planRev !== undefined || !answersPlan(decision)) return undefined;
+  if ((decision as { planRev?: unknown }).planRev !== undefined || !answersPlan(decision)) return undefined;
   const gate = useGateStore.getState().gates[runId];
   const { byRun, readFor } = usePlanGateStore.getState();
   const view = byRun[runId];
   const promptRev = gate === undefined ? null : PROMPT_REV.exec(gate.prompt)?.[1] ?? null;
+  if (gate?.gateKind === 'plan_approval' && gate.planRev !== undefined && promptRev !== null && gate.planRev !== Number(promptRev)) return null;
+  if (!proposalRuns.has(runId)) {
+    // A live gate can arrive before the runs index. A numbered plan opening that hasn't been read cannot
+    // be answered as an unversioned legacy gate. Respect the gate's explicit action contract on every path.
+    if (gate?.gateKind !== 'plan_approval') return undefined;
+    if (gate.actions?.some((a) => a.needsPlanRev === true)) return gate.planRev ?? null;
+    return gate.gateSeq !== undefined && !gate.actionsRead ? null : undefined;
+  }
   // The current gate's own classification comes first: a gate crew named another kind needs no revision, whatever an
   // older plan read left cached.
   if (gate?.gateKind !== undefined && gate.gateKind !== 'plan_approval' && promptRev === null) return undefined;
   if (promptRev !== null) return Number(promptRev);
   // A plan gate (or one not classified yet): only a plan read made for THIS gate instance names the version. A failed,
   // stale or empty read is not a classification: the answer is held unsent.
-  if (view != null && planGateFresh(readFor[runId], gate) && (gate === undefined || gate.ord === view.ord)) return view.planRev;
+  if (view != null && planGateFresh(readFor[runId], gate) && gate?.ord === view.ord
+    && !planPromptChanged(view, gate) && (gate.planRev === undefined || gate.planRev === view.planRev)) return view.planRev;
   void loadPlanGate(runId);
   return null;
 }
