@@ -109,8 +109,8 @@ export const MAX_INPUT_LIST = 20;
  * `null` = not an input token, or crew sent no list (the token stays a plain fact).
  *
  * documents: one choice per ok document — `Leave out <label>` replaces the whole document list with the current one
- * minus it. Only an explicitly optional input permits leaving out its last file. An older proposal missing its
- * requirements keeps the original minimum of one. Each struck document is shown,
+ * minus it. The last usable document can't be left out (crew's `documents` input takes one token at least, and an
+ * absent one is refilled from the chat's attachments): it is shown with the reason. Each struck document is shown,
  * never selectable. No "add": new files come in through the composer's attach.
  *
  * sources: one choice per pickable source — `Add <label>` (not picked) or `Leave out <label>` (picked) replaces the
@@ -129,13 +129,12 @@ export function inputTokenChoices(token: ProposalToken, proposal: ArtifactPropos
     // The documents that stay are the usable ones: crew refuses an edit that names a struck token, so a struck document
     // is never sent back (it drops out with the first change the person makes).
     const current = ok.map((d) => d.token);
-    const optional = proposal.needs?.some((n) => n.id === 'documents' && n.required === false) === true;
-    const choices: InputTokenChoice[] = ok.length < 2 && !optional ? [] : ok.map((d) => ({
+    const choices: InputTokenChoice[] = ok.length < 2 ? [] : ok.map((d) => ({
       label: `Leave out ${d.label}`,
       edit: docsEdit(current.filter((t) => t !== d.token)),
     }));
     const unavailable: InputTokenUnavailable[] = [
-      ...(ok.length === 1 && !optional ? [{ label: ok[0]!.label, reason: 'the job’s only document' }] : []),
+      ...(ok.length === 1 ? [{ label: ok[0]!.label, reason: 'the job’s only document' }] : []),
       ...docs.filter((d) => d.status === 'struck').map((d) => ({ label: d.label, reason: d.reason ?? '' })),
     ];
     return { choices, unavailable };

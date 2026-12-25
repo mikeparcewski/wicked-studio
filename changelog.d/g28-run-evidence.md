@@ -1,2 +1,2 @@
-category: fixed
-A job shows the inputs and rule source recorded for its current attempt, and re-reads that attempt after a reconnect. A step that is being retried or reviewed by another seat is no longer shown as inactive.
+category: changed
+When a step goes quiet, its card offers only the actions that can still work, and it names the helper that is actually working. The connection banner tells "live updates are paused" apart from "the service is not running". The sentence that explains where a rule comes from is clearer.

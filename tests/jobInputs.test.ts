@@ -51,19 +51,6 @@ describe('inputTokenChoices — documents', () => {
     ]);
   });
 
-  it('only an explicitly optional input lets the person leave out the final source', () => {
-    const one = { ...token, documents: token.documents.slice(0, 1) };
-    const p = withToken(one, { documents: { kind: 'documents', tokens: ['doc:_unfiled/brief'] } });
-    for (const required of [true, false]) {
-      const needs = [{ id: 'documents', label: 'Documents', kind: 'documents' as const, required, status: 'met' as const }];
-      const menu = inputTokenChoices(asToken(one), { ...p, needs })!;
-      expect(menu.choices).toEqual(required ? [] : [{
-        label: 'Leave out the brief', edit: { inputs: { documents: { kind: 'documents', tokens: [] } } },
-      }]);
-      expect(menu.unavailable).toHaveLength(required ? 1 : 0);
-    }
-  });
-
   it('21 usable documents still leave one out to 20 (crew’s bound); 22 is no list at all', () => {
     const docs = (n: number): unknown => ({ ...token, documents: Array.from({ length: n }, (_, i) => ({ token: `d${i}`, label: `doc ${i}`, status: 'ok' })) });
     const res = inputTokenChoices(asToken(docs(21)), withToken(docs(21)))!;
