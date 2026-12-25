@@ -1,2 +1,2 @@
 category: fixed
-On a failed or stopped job, Try again and Fix it as a bug now say at once that a new job is being prepared and that it runs only when you press Start. Before, nothing changed on the page until crew answered. (Refs #1577)
+On a failed or stopped job, pressing Try again or Fix it as a bug now shows a line that says a new job is being prepared and runs only when you press Start. (Refs #1577)
