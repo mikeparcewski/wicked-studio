@@ -1,3 +1,4 @@
+import { ambientProjectId } from '../../hooks/ambientProject.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { inspectorEditor, listEditors, MCP_SERVER_KIND, type EditorView } from '../../api/editors.js';
 import { mcpApi, mcpPath, type McpServer } from '../../api/mcp.js';
@@ -484,7 +485,7 @@ export function McpInspectPage({ navigate, search }: { navigate: (p: string) => 
         <EmptyState
           title="No MCP inspector plugin is installed."
           body="The inspector is an editor plugin that claims MCP servers. Create one, approve its install, and it opens here."
-          action={<button type="button" className="wk-btn wk-btn--primary" data-testid="mcp-inspect-create" onClick={() => startCreateEditorPlugin()}>Create an editor plugin</button>}
+          action={<button type="button" className="wk-btn wk-btn--primary" data-testid="mcp-inspect-create" onClick={() => startCreateEditorPlugin(ambientProjectId('', search))}>Create an editor plugin</button>}
         />
       </section>,
     );

@@ -181,7 +181,7 @@ export function EditorTestPagePicker({ navigate }: { navigate: (p: string) => vo
 }
 
 /** Open the launch wizard for the editor-plugin workflow (the one start point for a new job). */
-export function startCreateEditorPlugin(): void {
-  openLaunchWizard({ workflowId: CREATE_EDITOR_WORKFLOW_ID });
+export function startCreateEditorPlugin(projectId: string | null = null): void {
+  openLaunchWizard({ workflowId: CREATE_EDITOR_WORKFLOW_ID, projectId, askWords: 'What should this plugin do?' });
 }
 

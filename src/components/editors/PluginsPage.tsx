@@ -1,3 +1,4 @@
+import { ambientProjectId } from '../../hooks/ambientProject.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { removeEditor, setEditorEnabled, type EditorView } from '../../api/editors.js';
 import { PAGE_NAMES } from '../../board/pageNames.js';
@@ -494,7 +495,7 @@ export function PluginsPage({ navigate, search }: { navigate: (p: string) => voi
         <a href={mcpInspectPath()} className="wk-btn wk-btn--secondary" data-testid="editor-plugins-mcp-inspect" onClick={(ev) => { ev.preventDefault(); navigate(mcpInspectPath()); }}>
           Open the MCP inspector
         </a>
-        <button type="button" className="wk-btn wk-btn--primary" data-testid="editor-plugins-create" onClick={() => startCreateEditorPlugin()}>
+        <button type="button" className="wk-btn wk-btn--primary" data-testid="editor-plugins-create" onClick={() => startCreateEditorPlugin(ambientProjectId('', search))}>
           Create a plugin
         </button>
       </>}
