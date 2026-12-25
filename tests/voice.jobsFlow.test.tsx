@@ -262,7 +262,7 @@ describe('tell it …', () => {
     await waitFor(() => expect(sent).toEqual([['gate', 'r-hook', { approve: true, input: 'voice' }]]));
   });
 
-  it('a correction replaces an approval without sending the earlier answer', async () => {
+  it('a send-back said to an approval card sends nothing; after “not that” it is proposed', async () => {
     await enterFull('r-dark');
     await act(async () => { useGateStore.setState({ gates: { 'r-dark': { runId: 'r-dark', ord: 2, prompt: 'Deliver?', lifecycle: 'open', receivedAt: 1 } } }); });
     await say('approve it');
@@ -270,11 +270,13 @@ describe('tell it …', () => {
     const current = () => useVoiceStore.getState().openAsk;
     const first = current();
     expect(first).not.toBeNull();
-    for (const text of ['yes, but not yet', 'go ahead if the tests pass']) {
+    for (const text of ['yes, but not yet', 'go ahead if the tests pass', 'send it back with a note add tests', 'okay, reject it']) {
       await say(text);
       expect(current()).toBe(first);
       expect(sent).toEqual([]);
     }
+    await say('not that');
+    expect(sent).toEqual([]);
     await say('send it back with a note add tests');
     const state = useVoiceStore.getState();
     expect(state.lines.find(l => l.id === first)?.record).toMatch(/Not sent/);
@@ -299,6 +301,23 @@ describe('tell it …', () => {
     expect(ask).not.toHaveBeenCalled();
     expect(sent).toEqual([]);
     expect(said.at(-1)).toMatch(/Nothing (was|is) sent/);
+  });
+
+  it.each(['okay, reject the dark mode job', 'send it back with a note add tests', 'yes, reject it'])('“%s” never moves to another job when the first is settled', async words => {
+    await enterFull();
+    const gate = (runId: string) => ({ runId, ord: 2, prompt: 'Deliver?', lifecycle: 'open' as const, receivedAt: 1 });
+    await act(async () => { useGateStore.setState({ gates: { 'r-dark': gate('r-dark'), 'r-hook': gate('r-hook') } }); });
+    await act(async () => { await hear('approve the dark mode job', 'typed'); });
+    await screen.findByTestId('voice-ask-gate');
+    const first = useVoiceStore.getState().openAsk;
+    act(() => { useVoiceStore.setState({ preview: null }); });
+    await act(async () => { useGateStore.setState({ gates: { 'r-hook': gate('r-hook') } }); });
+    await act(async () => { await hear(words, 'typed'); });
+    expect(useVoiceStore.getState().openAsk).toBe(first);
+    await act(async () => { await hear('confirm', 'typed'); });
+    expect(useVoiceStore.getState().openAsk).toBeNull();
+    expect(sent).toEqual([]);
+    expect(said.at(-1)).toMatch(/moved on; nothing was sent/);
   });
 
   it('an explicit approval can still replace a rejection', async () => {
