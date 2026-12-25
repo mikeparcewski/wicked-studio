@@ -109,7 +109,9 @@ export function clearBatchSelection(): void {
 /** One decision for one id through the shared SEND path; returns the named error or null.
  *  (The undo window was the batch's, once, before the fan-out began.) */
 async function decideOne(runId: string, decision: GateDecision, ord?: number, instance?: OpenGate): Promise<string | null> {
-  if (instance !== undefined && !sameGateShown(instance, useGateStore.getState().gates[runId])) {
+  const open = useGateStore.getState().gates[runId];
+  // A late read may identify a plan after the group was shown or queued.
+  if (instance !== undefined && (!sameGateShown(instance, open) || (groupAnswerable(instance) && !groupAnswerable(open)))) {
     return 'Gate changed. Open this job to review its current request.';
   }
   // studio#1493: the opening of the gate the batch was decided on, when the instance names one for that ord.

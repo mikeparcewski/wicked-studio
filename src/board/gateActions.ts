@@ -494,6 +494,13 @@ export function commitGateReassign(runId: string, cli: string, seatLabel: string
 export async function sendGateDecision(runId: string, decision: GateDecisionWire, instance?: GateInstance): Promise<string | null> {
   const cur = useGateActionStore.getState().byGate[runId] ?? IDLE_GATE_ACTION;
   if (cur.busy || cur.answered !== null) return 'not sent — already answered or still in flight';
+  // A read can name the opening during Undo. Carry the first observed sequence
+  // for that same instance on the wire, without changing a person's plan choice.
+  const open = useGateStore.getState().gates[runId];
+  if (decision.gateSeq === undefined && instance && open && sameInstance(open, instance)) {
+    const seq = evidence.get(open)?.gateSeq ?? open.gateSeq;
+    if (seq !== undefined) decision = { ...decision, gateSeq: seq };
+  }
   patch(runId, { busy: true, ...NO_ERROR });
   try {
     // The ONLY `confirmGate` call in studio (tests/gateWireSingleCaller.test.ts pins it). A refusal

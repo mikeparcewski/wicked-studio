@@ -23,7 +23,7 @@ const { api, ApiError } = await import('../src/api/client.js');
 const { decideGate, useGateActionStore } = await import('../src/board/gateActions.js');
 const { runBatchDecision, toggleBatchSelect, useBatchGateStore } = await import('../src/board/batchGates.js');
 const { setUndoWindowForTest, undoDecision, useUndoQueue, UNDO_WINDOW_MS } = await import('../src/board/undoQueue.js');
-const { useGateStore } = await import('../src/store/gates.js');
+const { beginGateRead, gateFromInfo, useGateStore } = await import('../src/store/gates.js');
 const { useMembershipStore } = await import('../src/store/membership.js');
 const { NeedsQueueSurface } = await import('../src/components/NeedsYouQueue.js');
 const { QuestionRow } = await import('../src/components/desk/QuestionRow.js');
@@ -58,6 +58,74 @@ beforeEach(() => {
 afterEach(() => {
   for (const p of useUndoQueue.getState().pending) undoDecision(p.id);
   vi.useRealTimers();
+});
+
+describe('gate reads while a decision is visible', () => {
+  function read(id: string, fields: { planRev?: number; gateSeq?: number; prompt?: string }): void {
+    const store = useGateStore.getState();
+    const gate = store.gates[id]!;
+    const ticket = beginGateRead(id);
+    const fromCrew = gateFromInfo({ ...gate, receivedAt: '2026-11-06T08:51:11Z', ...fields } as never);
+    expect(store.applyGateRead(ticket, fromCrew)).toBe(true);
+  }
+
+  it.each(['planRev', 'gateSeq'] as const)('keeps Undo when a read adds %s to the same gate', async (field) => {
+    useGateStore.getState().ingest({
+      type: 'awaitingHuman', session: 'b1', ord: 3, prompt: 'Approve the plan?', gateKind: 'plan_approval',
+    } as never);
+    void decideGate('b1', { approve: true });
+    await vi.advanceTimersByTimeAsync(4_000);
+    read('b1', { [field]: 3 });
+    expect(confirmGate).not.toHaveBeenCalled();
+    expect(useUndoQueue.getState().pending).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
+    expect(confirmGate).toHaveBeenCalledTimes(1);
+    expect(confirmGate.mock.calls[0]).toMatchObject(['b1', { approve: true, ord: 3, ...(field === 'gateSeq' ? { gateSeq: 3 } : {}) }]);
+  });
+
+  it.each([{ gateSeq: 4 }, { planRev: 4 }, { prompt: 'Approve a different step?' }])(
+    'a second read that changes a known gate still cancels Undo (%j)', async (delta) => {
+      openGate('b1', 3);
+      void decideGate('b1', { approve: true });
+      read('b1', { planRev: 3, gateSeq: 3 });
+      expect(useUndoQueue.getState().pending).toHaveLength(1);
+      read('b1', delta);
+      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
+      expect(confirmGate).not.toHaveBeenCalled();
+      expect(useUndoQueue.getState().pending).toEqual([]);
+    },
+  );
+
+  it.each(['visible', 'queued'] as const)('keeps a %s group bound to the same openings', async (phase) => {
+    openGate('g1', 1);
+    openGate('g2', 1);
+    const { unmount } = render(
+      <NeedsQueueSurface rows={[gateRow('g1'), gateRow('g2')]} runs={[]} navigate={() => {}} now={NOW_DS} />,
+    );
+    if (phase === 'visible') act(() => read('g1', { gateSeq: 3 }));
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    if (phase === 'queued') act(() => read('g1', { gateSeq: 3 }));
+    expect(confirmGate).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS); });
+    expect(confirmGate.mock.calls.map(([id]) => id)).toEqual(['g1', 'g2']);
+    expect(confirmGate.mock.calls[0]?.[1]).toMatchObject({ approve: true, ord: 1, gateSeq: 3 });
+    unmount();
+  });
+
+  it.each(['visible', 'queued'] as const)('never sweeps a newly identified plan into a %s group', async (phase) => {
+    openGate('g1', 1);
+    openGate('g2', 1);
+    const { unmount } = render(
+      <NeedsQueueSurface rows={[gateRow('g1'), gateRow('g2')]} runs={[]} navigate={() => {}} now={NOW_DS} />,
+    );
+    if (phase === 'visible') act(() => read('g1', { planRev: 3 }));
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    if (phase === 'queued') act(() => read('g1', { planRev: 3 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS); });
+    expect(confirmGate.mock.calls.map(([id]) => id)).not.toContain('g1');
+    expect(useGateStore.getState().gates['g1']?.planRev).toBe(3);
+    unmount();
+  });
 });
 
 describe('the gate moves under a queued decision', () => {

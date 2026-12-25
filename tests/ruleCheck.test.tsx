@@ -62,7 +62,7 @@ describe('studio#1088 — the sent rule-hold answer', () => {
   it.each([
     [{ approve: true }, 'Approved “Fixes #1468”.'],
     [{ approve: false }, 'Rejected “Fixes #1468”.'],
-    [{ approve: false, action: 'request_changes' }, 'Requested changes on “Fixes #1468”.'],
+    [{ approve: false, action: 'request_changes' }, 'Sent back “Fixes #1468”.'],
   ] satisfies Array<[GateDecision, string]>)('keeps the sent line for %j', async (decision, expected) => {
     const outcome = commitGateDecision(RUN, decision);
     await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
