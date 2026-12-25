@@ -266,6 +266,26 @@ describe('the setup steps (§5.2)', () => {
     expect(screen.queryByTestId('agents-setup')).toBeNull();
     await act(async () => { answer({ repos: [{ id: 'r' }] }); });
     expect(await screen.findByTestId('agents-setup-step-project')).toHaveAttribute('data-done', 'true');
+    cleanup();
+    listRepos.mockRejectedValue(new Error('down'));
+    const { useFirstUseReads } = await import('../src/store/firstUseReads.js');
+    render(<AgentsPage search="?setup=1" navigate={vi.fn()} />);
+    await waitFor(() => expect(useFirstUseReads.getState().state).toBe('failed'));
+    expect(screen.queryByTestId('agents-setup')).toBeNull();
+  });
+
+  it('the page’s own 30-second timer keeps the dialog while it reads', async () => {
+    const every = vi.spyOn(globalThis, 'setInterval');
+    render(<AgentsPage search="?setup=1" navigate={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('agents-setup-project'));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'First pro' } });
+    const reads = listRepos.mock.calls.length;
+    listRepos.mockReturnValue(new Promise(() => undefined));
+    const ticks = every.mock.calls.filter(([, ms]) => ms === 30_000).map(([run]) => run as () => void);
+    await act(async () => { ticks.forEach((run) => run()); await new Promise((r) => setTimeout(r, 0)); });
+    expect(listRepos.mock.calls.length).toBe(reads + 1);
+    expect(screen.getByLabelText('Name')).toHaveValue('First pro');
+    every.mockRestore();
   });
 
   it('without ?setup a ready install carries a quiet Setup guide back to the steps', async () => {

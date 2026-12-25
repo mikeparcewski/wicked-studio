@@ -41,8 +41,8 @@ export const useFirstUseReads = create<FirstUseReads>((set, get) => ({
   saveFailed: false,
   state: 'idle',
   load: (full = false, refresh = false) => {
-    // A page that opens never shows an earlier visit's answer as current, also while an old refresh is still out.
-    if (!refresh || !get().counted) set({ state: 'loading' });
+    // A page that opens forgets an earlier visit's counts, so they never show as current, also when its own read fails.
+    if (!refresh || !get().counted) set({ state: 'loading', counted: false });
     // A full read asked for while a settings-only one is out chains after it (codex S4 r2).
     if (inflight !== null) return full && !inflightFull ? inflight.then(() => (get().counted ? undefined : get().load(true))) : inflight;
     inflightFull = full;
