@@ -496,6 +496,7 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
   if (isLeave(text)) { closeVoice(); return; }
 
   const open = s.openAsk !== null ? s.lines.find((l) => l.id === s.openAsk) : undefined;
+  let replacesCard = false;
   if (open?.ask !== undefined && open.record === undefined) {
     const ctx = open.ask.context;
     if (ctx.kind === 'mode') {
@@ -517,6 +518,7 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
       }
       patchLine(open.id, { record: 'Not sent · you said something else' });
       set({ openAsk: null });
+      replacesCard = true;
     }
     if (ctx.kind === 'pickJob') {
       const runIds = ctx.runIds;
@@ -540,6 +542,8 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
   const words = parseGateAnswer(text);
   if (words !== null && target !== undefined) { await proposeGate(target, text, words); return; }
   if (words !== null && gates.length > 1) { await itSays(`${gates.length} decisions are waiting. Open one and say your answer there, or tell me which job.`); return; }
+  // The words answered a card. With nothing left for them to act on they are not a question for the chat.
+  if (replacesCard) { await itSays('That is no longer waiting. Nothing was sent. Check the job and try again.'); return; }
 
   // Words that matched nothing, said while a job is in view: one cheap classification, then the same confirm.
   const shown = S.getState().preview;
