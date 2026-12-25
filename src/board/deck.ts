@@ -26,6 +26,8 @@ export interface DeckSlide {
   title: string;
   /** The slide's speaker notes, as text. */
   notes: string;
+  /** An older writer cannot safely replace every section of this field. */
+  needsNoteSections?: true;
   /** All the slide's words (notes excluded), whitespace collapsed: what a compare reads. */
   text: string;
 }
@@ -47,11 +49,15 @@ export function topSlideElements(doc: Document): Element[] {
 const squash = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const cut = (s: string): string => (s.length > TITLE_MAX ? `${s.slice(0, TITLE_MAX - 1).trimEnd()}…` : s);
 
-/** The slide's own notes: the first notes aside whose nearest slide container is this slide (the
- *  engine's `deckOutline`, and what its `notes-set` writes). */
-function notesOf(el: Element): string {
-  const own = Array.from(el.querySelectorAll(NOTES)).find((n) => n.parentElement?.closest(SLIDE_SELECTOR) === el);
-  if (!own) return '';
+/** Read every notes section owned by this slide. The editor writes the whole field on blur. */
+function notesOf(el: Element): Pick<DeckSlide, 'notes' | 'needsNoteSections'> {
+  const own = Array.from(el.querySelectorAll(NOTES))
+    .filter((n) => n.parentElement?.closest(SLIDE_SELECTOR) === el && n.parentElement?.closest(NOTES) === null);
+  const notes = own.map(noteText).filter(Boolean).join('\n');
+  return own.length > 1 || own[0]?.classList.contains('notes') === false ? { notes, needsNoteSections: true } : { notes };
+}
+
+function noteText(own: Element): string {
   // textContent joins adjacent paragraphs. Keep note breaks even in a detached or hidden document.
   // A source newline right beside a break belongs to that break and adds no blank line.
   let notes = '';
@@ -97,7 +103,7 @@ export function deckOf(html: string): DeckSlide[] {
       wid: el.getAttribute('data-wid'),
       n: i + 1,
       title: cut(heading !== undefined ? squash(heading.textContent ?? '') : text),
-      notes: notesOf(el),
+      ...notesOf(el),
       text,
     };
   });

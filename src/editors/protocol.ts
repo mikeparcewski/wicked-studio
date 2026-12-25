@@ -95,7 +95,7 @@ export type Op =
   | { op: 'slide-insert'; slide: string; after: string | null }
   | { op: 'slide-duplicate'; slide: string }
   | { op: 'slide-move'; slide: string; after: string | null }
-  | { op: 'notes-set'; slide: string; text: string }
+  | { op: 'notes-set'; slide: string; text: string; allSections?: true }
   | { op: 'chapter-move'; chapter: string; after: string | null }
   | { op: 'chapter-rename'; chapter: string; title: string }
   | { op: 'chapter-trim'; chapter: string; inSec: number; outSec: number }

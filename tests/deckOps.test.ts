@@ -26,6 +26,14 @@ describe('the host inventory of a deck', () => {
 });
 
 describe('checkOps: deck ops', () => {
+  it('requires a full-field edit for imported notes and several sections', () => {
+    for (const body of ['<aside data-notes-for="a">A</aside>', '<aside class="notes" data-notes-for="a">A</aside>'.repeat(2)]) {
+      const own = inventoryOf('<section data-slide-id="a">' + body + '</section>');
+      const edit = { op: 'notes-set', slide: 'a', text: 'Edited' };
+      expect(checkOps([edit], own)).toMatchObject({ ok: false });
+      expect(checkOps([{ ...edit, allSections: true }], own)).toMatchObject({ ok: true, items: [{ op: { text: 'Edited', allSections: true } }] });
+    }
+  });
   it('each op maps to ONE deck wire item, named by the slide', () => {
     expect(checkOps([{ op: 'slide-move', slide: 's-intro', after: 's-pilot' }], inv)).toStrictEqual({ ok: true, items: [{ selector: 's-intro', type: 'deck', op: { type: 'slide-move', slide: 's-intro', after: 's-pilot' } }] });
     expect(checkOps([{ op: 'slide-insert', slide: 's-first', after: null }], inv)).toStrictEqual({ ok: true, items: [{ selector: 's-first', type: 'deck', op: { type: 'slide-insert', slide: 's-first', after: null } }] });

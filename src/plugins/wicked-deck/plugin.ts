@@ -52,7 +52,7 @@ type Op =
   | { op: 'slide-insert'; slide: string; after: string | null }
   | { op: 'slide-duplicate'; slide: string }
   | { op: 'slide-move'; slide: string; after: string | null }
-  | { op: 'notes-set'; slide: string; text: string };
+  | { op: 'notes-set'; slide: string; text: string; allSections?: true };
 
 const MARKUP = `
 <div data-testid="deck-editor" id="deck" class="deck" data-kind="deck" data-head="" data-current="" data-count="0" data-size="pane" data-present="false" data-selected="" tabindex="0" role="application" aria-label="The deck">
@@ -90,6 +90,10 @@ const MARKUP = `
     <div id="notes-box" data-testid="deck-notes-tab" class="notes">
       <label for="notes" id="notes-label" data-testid="deck-notes-label">Speaker notes</label>
       <textarea id="notes" data-testid="deck-notes" data-wicked-save placeholder="What to say on this slide. Saved when you leave the field; Undo puts the old notes back."></textarea>
+      <div id="notes-copy" hidden>
+        <label for="notes-copy-text" id="notes-copy-label"></label>
+        <textarea id="notes-copy-text" readonly></textarea>
+      </div>
     </div>
   </div>
   <div data-testid="deck-handle" id="handle" class="handle" tabindex="-1"></div>
@@ -180,6 +184,9 @@ export function start(): void {
   const note = el<HTMLParagraphElement>('note');
   const notes = el<HTMLTextAreaElement>('notes');
   const notesLabel = el<HTMLLabelElement>('notes-label');
+  const noteCopy = el<HTMLDivElement>('notes-copy');
+  const copyLabel = el<HTMLElement>('notes-copy-label');
+  const copyText = el<HTMLTextAreaElement>('notes-copy-text');
   const handle = el<HTMLDivElement>('handle');
 
   // ── the port ────────────────────────────────────────────────────────────────────────
@@ -209,6 +216,7 @@ export function start(): void {
   let head: number | null = null;
   let html = '';
   let slides: DeckSlide[] = [];
+  let supportsNoteSections = false;
   /** The current slide, by its key (`data-slide-id`), and by place for a write that adds one. */
   let current: string | null = null;
   let goIndexAfterRender: number | null = null;
@@ -338,8 +346,15 @@ export function start(): void {
     }
     // Notes: the current slide's; a write in flight or no write grant leaves them read-only.
     notesLabel.textContent = c === null ? 'Speaker notes' : `Speaker notes · slide ${c.n}`;
-    if (document.activeElement !== notes) notes.value = notesDraft !== null && notesDraft.key === current ? notesDraft.text : (c?.notes ?? '');
-    notes.readOnly = !writable;
+    const draft = current === null ? undefined : noteDrafts.get(current);
+    if (document.activeElement !== notes) notes.value = draft ?? c?.notes ?? '';
+    const copy = current === null ? undefined : noteCopies.get(current);
+    noteCopy.hidden = copy === undefined;
+    copyLabel.textContent = copy?.uncertain ? 'Save unconfirmed. Check versions before retrying.' : 'Unsaved draft. Copy before closing.';
+    copyText.value = copy?.text ?? '';
+    const needsUpdate = c?.needsNoteSections === true && !supportsNoteSections;
+    notes.readOnly = !writable || needsUpdate;
+    if (needsUpdate) notesLabel.textContent += ' · Read-only. Reconnect or update Wicked Interactive to edit these notes.';
     const pickable = size !== 'inline' && !present && inventory !== null;
     place(hoverBox, pickable && hover !== selected && editing === null ? box(hover) : null);
     selBox.dataset['wid'] = selected ?? '';
@@ -490,6 +505,7 @@ export function start(): void {
     head = typeof v === 'number' ? v : head;
     readThemeTokens(html);
     stylePanel.refresh();
+    supportsNoteSections = payload['notesSections'] === true;
     slides = deckOf(html);
     if (goIndexAfterRender !== null) {
       const s = slides[Math.max(0, Math.min(slides.length - 1, goIndexAfterRender))];
@@ -607,7 +623,7 @@ export function start(): void {
 
   // ── writes: each ONE version through the host, with its Undo ─────────────────────────
   /** `base` is the version the change was made on (the head, unless a draft began on an older one). */
-  const write = async (ops: Op[], summary: string, saying: string, base: number | null = head, onMoved?: () => void): Promise<boolean> => {
+  const write = async (ops: Op[], summary: string, saying: string, base: number | null = head, onMoved?: () => void, onUnconfirmed?: (code: string) => void): Promise<boolean> => {
     if (base === null || busy || !canWrite()) return false;
     busy = true;
     menuOpen = false;
@@ -620,7 +636,9 @@ export function start(): void {
         return true;
       }
       goIndexAfterRender = null;
-      if (r.error.code === 'stale' || r.error.code === 'head_moved') {
+      const movedHead = r.error.code === 'stale' || r.error.code === 'head_moved';
+      if (!movedHead) onUnconfirmed?.(r.error.code);
+      if (movedHead) {
         if (onMoved !== undefined) onMoved();
         else status(r.error.code === 'stale' && r.error.message ? r.error.message : 'Not changed: the deck changed meanwhile');
         const moved = r.payload?.['head'];
@@ -692,7 +710,8 @@ export function start(): void {
    */
   let notesFor: string | null = null;
   let notesBase: number | null = null;
-  let notesDraft: { key: string; text: string } | null = null;
+  const noteDrafts = new Map<string, string>();
+  const noteCopies = new Map<string, { text: string; uncertain: boolean }>();
   const commitNotes = (): void => {
     const s = slides.find((x) => keyOf(x) === notesFor);
     const base = notesBase;
@@ -703,14 +722,26 @@ export function start(): void {
     const was = s.notes;
     const key = keyOf(s);
     // A kept draft belongs to ITS slide: only that slide's own commit or discard ends it (codex r2).
-    const endDraft = (): void => { if (notesDraft?.key === key) notesDraft = null; };
+    const endDraft = (): void => { if (noteDrafts.delete(key)) draw(); };
     if (text.trim() === was.trim()) { endDraft(); return; }
-    void write([{ op: 'notes-set', slide: s.id, text }], `slide ${s.n}’s notes`, `Saving slide ${s.n}’s notes…`, base, () => {
-      notesDraft = { key, text };
+    const op: Op = { op: 'notes-set', slide: s.id, text, ...(s.needsNoteSections ? { allSections: true as const } : {}) };
+    void write([op], `slide ${s.n}’s notes`, `Saving slide ${s.n}’s notes…`, base, () => {
+      noteDrafts.set(key, text);
       status(`Not saved: the deck changed while you typed slide ${s.n}’s notes. They are still in the field; leave it again to save them over the change.`);
       draw();
-    }).then((ok) => { if (ok) endDraft(); });
+    }, (code) => {
+      // Keep a copy outside the autosaving field. A later read can carry another person's edit.
+      noteDrafts.delete(key);
+      noteCopies.set(key, { text, uncertain: code === 'timeout' || code === 'unavailable' });
+      if (code === 'unsupported' && s.needsNoteSections) supportsNoteSections = false;
+    }).then((ok) => {
+      if (ok) { noteCopies.delete(key); noteDrafts.delete(key); draw(); }
+    });
   };
+  copyText.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    forwardOptionsKey(e, notesBox, (key) => send('ui.key', { key }));
+  });
   notes.addEventListener('focus', () => { notesFor = current; notesBase = head; });
   notes.addEventListener('blur', () => commitNotes());
   notes.addEventListener('keydown', (e) => {
@@ -720,11 +751,11 @@ export function start(): void {
       send('ui.key', { key });
     })) return;
     if (e.altKey && !e.metaKey && !e.ctrlKey && /^Key[A-Z]$/.test(e.code) && isForwardable(`Alt+${e.code.slice(3)}`)) { e.preventDefault(); send('ui.key', { key: `Alt+${e.code.slice(3)}` }); return; }
-    if (e.key === 'Escape') { e.preventDefault(); if (notesDraft?.key === current) notesDraft = null; notes.value = cur()?.notes ?? ''; notesFor = null; handle.focus(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); if (current !== null) noteDrafts.delete(current); notes.value = cur()?.notes ?? ''; notesFor = null; handle.focus(); draw(); return; }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (protocol === 2 && surface === 'options') notes.blur(); else handle.focus(); return; }
     // ⌘K is the host's, from inside the field too (codex r1); Tab past the last control leaves to the host.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); send('ui.key', { key: 'Mod+K' }); return; }
-    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); notes.blur(); send('ui.key', { key: 'Tab' }); return; }
+    if (e.key === 'Tab' && !e.shiftKey && noteCopy.hidden) { e.preventDefault(); notes.blur(); send('ui.key', { key: 'Tab' }); return; }
     if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); handle.focus(); }
   });
 
@@ -819,7 +850,7 @@ export function start(): void {
     ...Array.from(thumbs.querySelectorAll<HTMLButtonElement>('button')).filter(() => size !== 'inline' && !present),
     ...Array.from(tools.querySelectorAll<HTMLButtonElement>('button')).filter((b) => !tools.hidden && !b.hidden && !b.disabled),
     handle,
-    ...(size === 'inline' || present || notesBox.hidden ? [] : [notes]),
+    ...(size === 'inline' || present || notesBox.hidden ? [] : noteCopy.hidden ? [notes] : [notes, copyText]),
   ];
   const goto = (digit: string): void => {
     gotoDigits = `${gotoDigits}${digit}`.slice(-3);

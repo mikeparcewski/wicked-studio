@@ -91,6 +91,8 @@ export interface VersionManifest {
   head: number;
   /** This bridge can report the outcome of each guarded feedback submission. */
   feedback_receipt?: true;
+  /** Advertised by the current document engine for whole-field speaker notes edits. */
+  notes_sections?: true;
   kind?: DocKind;
   versions: VersionEntry[];
 }
@@ -806,7 +808,7 @@ export function injectDocMessage(
 // ── A deck's own operations and review (DES-PRESENTATION-EDITOR-001 I-D1, I-D2; P-D1) ───────────
 
 /** One deck op as the engine takes it (`POST /d/:doc/api/deck {expect_head, op}`). */
-export interface DeckOpWire { type: 'slide-insert' | 'slide-duplicate' | 'slide-move' | 'notes-set'; slide: string; after?: string | null; text?: string }
+export interface DeckOpWire { type: 'slide-insert' | 'slide-duplicate' | 'slide-move' | 'notes-set'; slide: string; after?: string | null; text?: string; all_notes_text?: string }
 
 /** What the deck route answers: the version it made, or that nothing changed. */
 export type DeckOpResult = { version: number; parent: number } | { unchanged: true; head: number };

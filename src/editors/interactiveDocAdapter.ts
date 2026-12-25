@@ -15,6 +15,7 @@ const SLIDE_REASONS: Readonly<Record<string, string>> = {
   'slide-not-found': 'that slide is not in this version',
   'after-slide-not-found': 'the slide it goes after is not in this version',
   'after-is-the-slide': 'a slide cannot go after itself',
+  'multiple-note-sections': 'open this slide in the latest Studio to edit its notes together',
   'notes-hold-anchors': 'these notes hold review anchors, so they can only be changed by asking',
 };
 
@@ -131,6 +132,7 @@ type FeedbackLanding = { version: number; head: number } | { ambiguous: number[]
 export class InteractiveDocAdapter implements HostAdapter {
   head = 0;
   private hasRead = false;
+  private notesSections = false;
   private entries: VersionEntry[] = [];
   /** The base each version this adapter wrote branched from: Undo's fork target. */
   readonly writes = new Map<number, number>();
@@ -193,6 +195,7 @@ export class InteractiveDocAdapter implements HostAdapter {
   private rememberManifest(m: VersionManifest): boolean {
     if (m.head < this.head) return false;
     this.entries = m.versions;
+    this.notesSections = m.notes_sections === true;
     return true;
   }
 
@@ -241,7 +244,7 @@ export class InteractiveDocAdapter implements HostAdapter {
     return { head: m.head, kind: this.kindOf(m.head, was) };
   }
 
-  async read(version?: number): Promise<AdapterResult<{ version: number; content: { type: 'html'; html: string } }>> {
+  async read(version?: number): Promise<AdapterResult<{ version: number; notesSections?: true; content: { type: 'html'; html: string } }>> {
     if (!this.hasRead) await this.refresh().catch(() => null);
     if (!this.hasRead) return { error: 'unavailable', message: 'the page has no version yet' };
     // Retry a default read once if a newer head arrived while reading its HTML.
@@ -251,7 +254,7 @@ export class InteractiveDocAdapter implements HostAdapter {
       const html = res.ok ? await res.text() : null;
       if (version === undefined && v !== this.head) continue;
       if (html === null) return { error: res.status === 404 ? 'bad_request' : 'unavailable', message: `the page could not be read (${res.status})` };
-      return { version: v, content: { type: 'html', html } };
+      return { version: v, content: { type: 'html', html }, ...(this.notesSections ? { notesSections: true } : {}) };
     }
     return { error: 'head_moved', head: this.head, message: 'The page changed while loading. Read it again.' };
   }
@@ -306,9 +309,20 @@ export class InteractiveDocAdapter implements HostAdapter {
    */
   private async writeDeckOp(base: number, item: Extract<WireItem, { type: 'deck' }>): Promise<AdapterResult<{ version: number }>> {
     try {
+      let op: Parameters<typeof postDeckOp>[3] = item.op;
+      if (item.op.type === 'notes-set' && item.op.allSections) {
+        if (typeof item.op.text !== 'string') return { error: 'bad_request', message: 'Missing speaker notes text.' };
+        const m = await getVersions(this.projectId, this.docId).catch(() => null);
+        if (m === null) return { error: 'unsupported', message: 'Could not verify support for these notes. Nothing was sent.' };
+        const moved = this.checkBase(m, base);
+        if (moved) return { error: 'head_moved', message: 'The slides changed. Read the latest version.', head: moved.head, moved };
+        if (!this.notesSections) return { error: 'unsupported', message: 'Update Wicked Interactive to edit these notes. Nothing was sent.' };
+        // A previous server also refuses this shape if it replaces the engine after the check.
+        op = { type: 'notes-set', slide: item.op.slide, all_notes_text: item.op.text };
+      }
       let r: Awaited<ReturnType<typeof postDeckOp>>;
       try {
-        r = await postDeckOp(this.projectId, this.docId, base, item.op);
+        r = await postDeckOp(this.projectId, this.docId, base, op);
       } catch (e: unknown) {
         // An answer the engine gave is mapped below; one that never arrived (the network, an unreadable
         // reply) says the outcome is not known — the op may have landed (codex r1).
@@ -334,6 +348,9 @@ export class InteractiveDocAdapter implements HostAdapter {
       }
       if (e instanceof ApiError) {
         const b = e.body as { error?: unknown; reason?: unknown } | undefined;
+        if (e.status === 400 && item.op.allSections && b?.error === 'op.text must be text') {
+          return { error: 'unsupported', message: 'Update Wicked Interactive to save these notes.' };
+        }
         if (e.status === 422) return { error: 'refused', message: `Not changed: ${SLIDE_REASONS[String(b?.reason)] ?? 'the deck cannot take that'}.` };
         if (e.status === 409 && b?.error === 'not_a_deck') return { error: 'unsupported', message: 'This document is not a deck.' };
         if (e.status === 404 && b?.error === undefined) return { error: 'unsupported', message: 'This document engine has no slide operations yet: update wicked-interactive.' };
