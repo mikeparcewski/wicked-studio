@@ -8,13 +8,14 @@
 // Static, no network, reads only the files named. (The behaviour of a built bundle is asserted in
 // tests/deckBundlePresentSignal.test.ts.)
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 /** True when the bundle text emits `ui.present` with an `on` payload (minified or not). */
 export function hasPresentSignal(html) {
   return /["'`]ui\.present["'`]\s*,\s*\{\s*on\s*:/.test(html);
 }
 
-if (process.argv[1] !== undefined && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const files = process.argv.slice(2);
   if (files.length === 0) { console.error('usage: check-deck-present-signal.mjs <wicked-deck/index.html> ...'); process.exit(2); }
   let bad = 0;

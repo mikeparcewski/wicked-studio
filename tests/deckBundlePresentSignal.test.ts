@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 // @ts-expect-error jsdom ships no types here (the vitest jsdom environment is built on it)
 import { JSDOM } from 'jsdom';
@@ -29,6 +30,17 @@ describe('the built wicked-deck bundle', () => {
     expect(hasPresentSignal(html)).toBe(true);
     expect(hasPresentSignal(html.replace(/ui\.present/g, 'ui.pres3nt'))).toBe(false);
     expect(hasPresentSignal('<html>a v0.24.3-style bundle with ui.fullscreen and ui.status only</html>')).toBe(false);
+  });
+
+  it('checks its files when it is run from a folder with # in its name', () => {
+    const dir = join(out, 'a#b');
+    mkdirSync(dir);
+    const script = join(dir, 'check.mjs');
+    copyFileSync(join(process.cwd(), 'scripts', 'check-deck-present-signal.mjs'), script);
+    const page = join(dir, 'index.html');
+    writeFileSync(page, '<p>no signal</p>');
+    expect(spawnSync(process.execPath, [script]).status).toBe(2);
+    expect(spawnSync(process.execPath, [script, page]).status).toBe(1);
   });
 
   it('emits ui.present {on:true} on Present and {on:false} on Esc, on a host shrink, and again next cycle', async () => {
