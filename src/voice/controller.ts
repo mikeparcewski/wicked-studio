@@ -508,12 +508,11 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
     if (ctx.kind === 'gate' || ctx.kind === 'steer' || ctx.kind === 'job') {
       const c = parseConfirm(text);
       if (c !== null) { answerAsk(open.id, { askId: open.ask.ask.id, option: c === 'confirm' ? 'yes' : 'no' }); return; }
-      // A send-back or rejection can replace the proposal below. A qualified “go ahead” must
-      // not reopen an approval through the more permissive free-form decision parser.
-      const next = parseJobWords(text);
-      const correction = next?.kind === 'act' && next.action.kind === 'gate' && next.action.words.action !== 'approve';
-      if (next === null || (!correction && startsWithConfirmation(text))) {
-        await itSays('Say “confirm” or “not that”, or tap one. Nothing is sent until you confirm.');
+      // A reply that opens like a confirmation and says more (“send it back …”, “okay, reject the other job”) neither
+      // confirms nor starts something else: its job can no longer be told for certain, so the card stays. Any other
+      // instruction replaces the card.
+      if (startsWithConfirmation(text) || parseJobWords(text) === null) {
+        await itSays(`Say “confirm” or “not that”, or tap one. Nothing is sent until you confirm.${ctx.kind === 'gate' ? ' To send it back, say “not that” first.' : ''}`);
         return;
       }
       patchLine(open.id, { record: 'Not sent · you said something else' });
