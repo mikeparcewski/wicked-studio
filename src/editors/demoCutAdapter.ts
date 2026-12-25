@@ -53,14 +53,33 @@ export class DemoCutAdapter implements HostAdapter {
   }
   /** The newest cut version this adapter has read or made (kept across a restore, which drops the cached cut). */
   private newestCut = 0;
+  protected labsAvailable = false;
+  private liveRead = 0;
+  /** Only a current cut read can advertise support. History, cached styles and old replies cannot opt in. */
+  private async currentCut(): Promise<DemoCut> {
+    const read = ++this.liveRead;
+    let labs = false;
+    try {
+      const { supportedPalettes, ...raw } = await this.json<DemoCut & { supportedPalettes?: unknown }>('cut');
+      const cut = this.shaped(raw);
+      labs = cut.version >= this.newestCut && Array.isArray(supportedPalettes)
+        && supportedPalettes.every((v) => typeof v === 'string') && supportedPalettes.includes('wicked-labs');
+      return cut;
+    } finally {
+      if ((read === this.liveRead || !labs) && this.labsAvailable !== labs) {
+        this.labsAvailable = labs;
+        for (const listener of this.listeners) listener();
+      }
+    }
+  }
   private async load(): Promise<DemoCut> {
-    let cut = this.shaped(await this.json<DemoCut>('cut'));
+    let cut = await this.currentCut();
     // Versions only grow (every change, Undo and Restore included, is a new one): a read that answers after a newer one
     // (the idle re-read racing a chat's change or a restore, crew#1814 S3) never takes the editor back. It reads again
     // once (the late answer went out before the newer version); an answer still older is used but never installed.
     if (cut.version < this.newestCut) {
       if (this.cut !== null && this.cut.version === this.newestCut) return this.cut;
-      cut = this.shaped(await this.json<DemoCut>('cut'));
+      cut = await this.currentCut();
       if (cut.version < this.newestCut) return this.cut !== null && this.cut.version >= this.newestCut ? this.cut : cut;
     }
     this.newestCut = cut.version;
@@ -120,6 +139,9 @@ export class DemoCutAdapter implements HostAdapter {
   }
   private async save(base: number, next: DemoCut, styleOnly = false): Promise<AdapterResult<{ version: number }>> {
     const stale = this.stale(base); if (stale !== null) return stale;
+    if ((styleOnly || next.style !== this.cut!.style) && next.style.theme?.palette === 'wicked-labs' && !this.labsAvailable) {
+      return { error: 'unsupported', message: 'This video renderer doesn’t support that skin. Keep the current look or update Wicked Interactive.' };
+    }
     const chapters = next.chapters.map(({ id, title, take, inSec, outSec }) => ({ id, title, take, inSec, outSec }));
     const result = await this.json<{ rev: number; version: number }>(styleOnly ? 'style' : 'recut', styleOnly ? 'PUT' : 'POST', styleOnly ? { rev: this.cut!.rev, style: next.style } : { rev: this.cut!.rev, chapters, ...(next.style === this.cut!.style ? {} : { style: next.style }) });
     this.cut = timedCut({ ...next, ...result });

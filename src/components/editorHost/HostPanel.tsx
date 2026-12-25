@@ -168,7 +168,7 @@ function GroupBody({ group, tab, withRun }: { group: OptionsGroup; tab: PanelTab
       {showFrame && pluginTab !== null && <PluginTabSwitch hostRef={hostRef} tab={pluginTab.id} />}
       {torn !== null && showFrame && <p data-testid="host-panel-torn" className="wk-host-note">This part didn’t start · {torn}</p>}
       {pluginTab !== null && pluginTab.render === 'controls' && v2 && (
-        <ControlsTab key={pluginTab.id} tab={pluginTab} confirmed={values[pluginTab.id] ?? {}} change={(id, value) => hostRef.current?.changeOption(pluginTab.id, id, value) ?? Promise.resolve(false)} />
+        <ControlsTab key={pluginTab.id} tab={pluginTab} adapter={group.adapter} confirmed={values[pluginTab.id] ?? {}} change={(id, value) => hostRef.current?.changeOption(pluginTab.id, id, value) ?? Promise.resolve(false)} />
       )}
       {pluginTab !== null && !v2 && !v1Pane && (
         <div data-testid="host-panel-v1" className="wk-hpanel-v1">
@@ -306,13 +306,20 @@ type ControlState = 'confirmed' | 'pending' | 'reverted';
 
 /** A controls tab (§5.3), host-rendered: the plugin's confirmed values, a pending state per control while a change is
  *  in flight, and a revert to the confirmed value when the plugin refuses or does not answer. */
-export function ControlsTab({ tab, confirmed, change }: {
+export function ControlsTab({ tab, confirmed, change, adapter }: {
   tab: OptionsTab;
+  adapter?: OptionsGroup['adapter'];
   confirmed: Record<string, unknown>;
   change: (id: string, value: unknown) => Promise<boolean>;
 }): React.ReactElement {
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [state, setState] = useState<Record<string, ControlState>>({});
+  // The same document version can be served by a renderer with different options after a reconnect.
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    if (adapter?.optionAvailable) return adapter.subscribe?.(() => refresh((n) => n + 1));
+    return undefined;
+  }, [adapter]);
   // Per control, the newest change: an earlier change's answer never clears a newer pending one (codex h2b-r1 P2).
   const gen = useRef<Record<string, number>>({});
   const set = (c: Control, value: unknown): void => {
@@ -328,7 +335,10 @@ export function ControlsTab({ tab, confirmed, change }: {
   };
   return (
     <div data-testid="host-controls" data-tab={tab.id} className="wk-hcontrols">
-      {(tab.controls ?? []).map((c) => {
+      {(tab.controls ?? []).map((control) => {
+        const c = control.options && adapter?.optionAvailable
+          ? { ...control, options: control.options.filter((o) => adapter.optionAvailable?.(tab.id, control.id, o.id) !== false) }
+          : control;
         const value = c.id in draft ? draft[c.id] : confirmed[c.id];
         const st = state[c.id] ?? 'confirmed';
         return (
@@ -355,13 +365,15 @@ function ControlInput({ c, id, value, onChange }: { c: Control; id: string; valu
           ))}
         </span>
       );
-    case 'select':
+    case 'select': {
+      const available = typeof value === 'string' && c.options?.some((o) => o.id === value);
       return (
-        <select id={id} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} className="wk-hcontrol-input">
-          {typeof value !== 'string' && <option value="" disabled>Choose</option>}
+        <select id={id} value={available ? value : ''} onChange={(e) => onChange(e.target.value)} className="wk-hcontrol-input">
+          {!available && <option value="" disabled>{typeof value === 'string' ? 'Current choice unavailable' : 'Choose'}</option>}
           {(c.options ?? []).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
       );
+    }
     case 'color':
       // The native picker needs SOME hex until the plugin's value arrives: a control value, not host styling.
       return <input id={id} type="color" value={swatchHex(value)} onChange={(e) => onChange(e.target.value)} className="wk-hcontrol-color" />;

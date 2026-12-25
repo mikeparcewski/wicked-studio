@@ -72,10 +72,54 @@ describe('demo cut adapter over the E1 proxy', () => {
     const [url, init] = fetchMock.mock.calls[1]! as [string, RequestInit];
     expect(url).toContain('/api/demo/style'); expect(init.method).toBe('PUT'); expect(JSON.parse(init.body as string)).toEqual({ rev: 1, style });
   });
+  it.each([
+    {}, { supportedPalettes: null }, { supportedPalettes: 'wicked-labs' },
+    { supportedPalettes: ['skin', 'custom'] }, { supportedPalettes: [false, 'wicked-labs'] },
+  ])('withholds Labs and makes no write without explicit current support (%j)', async (extra) => {
+    const wire = vi.fn().mockResolvedValueOnce(json({ ...demoCut4, ...extra }));
+    vi.stubGlobal('fetch', wire);
+    const a = new DemoCutSurfaceAdapter(binding);
+    const style = changedVideoStyle(demoCut4.style, 'theme', 'palette', 'wicked-labs');
+    expect(await a.theme(1, { kind: 'video-style', style })).toMatchObject({ error: 'unsupported' });
+    expect(wire).toHaveBeenCalledTimes(1);
+    expect(wire.mock.calls[0]?.[1]).toMatchObject({ method: 'GET' });
+    expect(a.optionAvailable('theme', 'palette', 'wicked-labs')).toBe(false);
+    expect(a.optionAvailable('theme', 'palette', 'custom')).toBe(true);
+    expect(a.artifact().head).toBe(1);
+  });
+  it('rechecks support before sending and ignores the palette list on a historical cut', async () => {
+    const labs = { ...demoCut4, supportedPalettes: ['skin', 'custom', 'wicked-labs'] };
+    const wire = vi.fn().mockResolvedValueOnce(json({ ...labs, version: 2 }))
+      .mockResolvedValueOnce(json({ ...demoCut4, version: 2 })).mockResolvedValueOnce(json(labs))
+      .mockResolvedValueOnce(json({ ...demoCut4, version: 2 }));
+    vi.stubGlobal('fetch', wire);
+    const a = new DemoCutSurfaceAdapter(binding);
+    const offered = () => a.optionAvailable('theme', 'palette', 'wicked-labs');
+    expect(offered()).toBe(false);
+    await a.read();
+    expect(offered()).toBe(true);
+    expect(await a.read(1)).toMatchObject({ version: 1 });
+    expect(offered()).toBe(false);
+    const style = changedVideoStyle(demoCut4.style, 'theme', 'palette', 'wicked-labs');
+    expect(await a.theme(2, { kind: 'video-style', style })).toMatchObject({ error: 'unsupported' });
+    expect(wire.mock.calls.map((call) => call[1].method)).toEqual(['GET', 'GET', 'GET', 'GET']);
+  });
+  it('a late read cannot restore support after a newer read removed it', async () => {
+    let finish!: (r: Response) => void;
+    const wire = vi.fn().mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce(json(demoCut4));
+    vi.stubGlobal('fetch', wire);
+    const a = new DemoCutSurfaceAdapter(binding);
+    const first = a.read();
+    await a.read();
+    finish(json({ ...demoCut4, supportedPalettes: ['skin', 'custom', 'wicked-labs'] }));
+    await first;
+    expect(a.optionAvailable('theme', 'palette', 'wicked-labs')).toBe(false);
+  });
   it('round-trips the selected skin through style, reload and an earlier in-memory version', async () => {
     const style = changedVideoStyle(demoCut4.style, 'theme', 'palette', 'wicked-labs');
     const saved = { ...demoCut4, rev: 2, version: 3, style, render: { burnIn: true }, resolvedTheme: { ...style.theme, font: 'Wicked Sans' } };
-    const wire = vi.fn().mockResolvedValueOnce(json(demoCut4)).mockResolvedValueOnce(json({ rev: 2, version: 3 }))
+    const wire = vi.fn().mockResolvedValueOnce(json({ ...demoCut4, supportedPalettes: ['skin', 'custom', 'wicked-labs'] })).mockResolvedValueOnce(json({ rev: 2, version: 3 }))
       .mockResolvedValueOnce(json(saved)).mockResolvedValueOnce(json(saved));
     vi.stubGlobal('fetch', wire);
     const a = new DemoCutAdapter('p', 'demo', 'Demo');
@@ -90,7 +134,7 @@ describe('demo cut adapter over the E1 proxy', () => {
   });
   it('reports a legacy renderer refusal and keeps the prior head', async () => {
     const style = changedVideoStyle(demoCut4.style, 'theme', 'palette', 'wicked-labs');
-    const wire = vi.fn().mockResolvedValueOnce(json(demoCut4)).mockResolvedValueOnce(json({ error: 'invalid_body', field: 'style.theme.palette' }, 400));
+    const wire = vi.fn().mockResolvedValueOnce(json({ ...demoCut4, supportedPalettes: ['skin', 'custom', 'wicked-labs'] })).mockResolvedValueOnce(json({ error: 'invalid_body', field: 'style.theme.palette' }, 400));
     vi.stubGlobal('fetch', wire);
     const a = new DemoCutAdapter('p', 'demo', 'Demo');
     expect(await a.theme(1, { kind: 'video-style', style })).toMatchObject({ error: 'unsupported', message: expect.stringContaining('renderer') });
@@ -100,7 +144,7 @@ describe('demo cut adapter over the E1 proxy', () => {
   it('forwards the renderer’s recovery hint without replaying or advancing the failed edit', async () => {
     const style = changedVideoStyle(demoCut4.style, 'theme', 'palette', 'wicked-labs');
     const hint = 'Wicked Labs needs the recorder’s Chromium. Check the browser installation.';
-    const wire = vi.fn().mockResolvedValueOnce(json(demoCut4)).mockResolvedValueOnce(json({ error: 'video_skin_unavailable', field: 'style.theme.palette', hint }, 400));
+    const wire = vi.fn().mockResolvedValueOnce(json({ ...demoCut4, supportedPalettes: ['skin', 'custom', 'wicked-labs'] })).mockResolvedValueOnce(json({ error: 'video_skin_unavailable', field: 'style.theme.palette', hint }, 400));
     vi.stubGlobal('fetch', wire);
     const a = new DemoCutAdapter('p', 'demo', 'Demo');
     expect(a.rendersOnWrite).toBe(true);

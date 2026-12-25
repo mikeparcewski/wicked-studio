@@ -81,7 +81,12 @@ export function cutOfRecording(rec: Recording, title: string): DemoCut {
     ...(review !== null ? { review } : {}) };
 }
 
+function labsOption(tab: string, control: string, option: string): boolean {
+  return tab === 'theme' && control === 'palette' && option === 'wicked-labs';
+}
+
 export class RecordingSurfaceAdapter implements SurfaceAdapter {
+  optionAvailable(tab: string, control: string, option: string): boolean { return !labsOption(tab, control, option); }
   readonly source: 'demo' | 'walkthrough';
   private rec: Recording | null = null;
   private head = 1;
@@ -226,6 +231,9 @@ export class RecordingSurfaceAdapter implements SurfaceAdapter {
 
 /** E1's cut, as a surface adapter: chapters are its parts, the style is its theme. */
 export class DemoCutSurfaceAdapter extends DemoCutAdapter implements SurfaceAdapter {
+  optionAvailable(tab: string, control: string, option: string): boolean {
+    return this.labsAvailable || !labsOption(tab, control, option);
+  }
   readonly source = 'demo' as const;
   constructor(private readonly binding: ArtifactBinding) { super(binding.projectId, binding.docId ?? '', binding.title, binding.kind); }
   capabilities(): readonly AdapterCapability[] {

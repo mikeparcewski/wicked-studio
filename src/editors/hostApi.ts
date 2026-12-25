@@ -87,7 +87,9 @@ export interface SurfaceAdapter extends HostAdapter {
   /** The MCP session the operator connected in host chrome, for an `mcp` artifact (H5): handed to the card's host
    *  as `HostOptions.mcp`. Absent = `mcp.request` answers `unavailable`. */
   mcpBridge?(): McpHostBridge | undefined;
-  /** Host chrome re-renders on a change of pills/parts/head. */
+  /** Limit a declared choice to options the current backend supports. The adapter also validates writes. */
+  optionAvailable?(tab: string, control: string, option: string): boolean;
+  /** Host chrome re-renders on a change of pills/parts/head or the available options. */
   subscribe?(onChange: () => void): () => void;
   /** Wait for the writes in flight to settle and answer the head (DES-CHAT-ARTIFACTS-001 §5.1: a chat message names
    *  the version a hand edit just made). Absent = the adapter keeps no writes in flight. */

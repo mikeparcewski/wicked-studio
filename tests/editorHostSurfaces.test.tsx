@@ -1,5 +1,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DemoCutSurfaceAdapter, RecordingSurfaceAdapter } from '../src/editors/adapters/recording.js';
+import { demoCut4 } from '../src/editors/fixtures/demoCut4.js';
+import { parseSurfaces } from '../src/editors/surfaces.js';
+import videoSurfaces from '../src/plugins/wicked-video/surfaces.json';
 import { FakeSurfaceAdapter } from '../src/editors/adapters/fake.js';
 import {
   RUN_TAB, firstTabOf, groupKey, joinGroup, relay, replayGroupSelection, sameTab, useHostChrome, useHostPanel, type OptionsGroup,
@@ -129,6 +133,50 @@ describe('the group relay', () => {
 });
 
 describe('ControlsTab', () => {
+  it('wires backend availability through the panel that opens a video', async () => {
+    wide(false);
+    const parsed = parseSurfaces(videoSurfaces);
+    if (!parsed.ok) throw new Error('Bad video declaration');
+    const g = group(parsed.value, 2);
+    const binding = { ...g.binding, source: 'demo' as const, kind: 'demo-video', docId: 'film' };
+    const adapter = new DemoCutSurfaceAdapter(binding);
+    render(<HostPanel runTab={<p>run</p>} ribbon={<span>ribbon</span>} />);
+    act(() => { useHostPanel.getState().openGroup({ ...g, binding, adapter }, { owner: 'plugin', id: 'theme' }); });
+    const skin = screen.getByLabelText('Video skin');
+    expect(skin.textContent).toContain('Corporate Light');
+    expect(skin.textContent).not.toContain('Wicked Labs');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...demoCut4, supportedPalettes: ['wicked-labs'] })));
+    await act(async () => { await adapter.read(); });
+    expect(screen.getByLabelText('Video skin').textContent).toContain('Wicked Labs');
+  });
+  it('offers the real video palette only while the current renderer advertises it', async () => {
+    const parsed = parseSurfaces(videoSurfaces);
+    if (!parsed.ok) throw new Error('Bad video declaration');
+    const theme = parsed.value.options!.tabs.find((t) => t.id === 'theme')!;
+    const binding = { ...group(SURF).binding, source: 'demo' as const, kind: 'demo-video', docId: 'film' };
+    const adapter = new DemoCutSurfaceAdapter(binding);
+    const wire = vi.fn().mockResolvedValueOnce(Response.json(demoCut4))
+      .mockResolvedValueOnce(Response.json({ ...demoCut4, supportedPalettes: ['skin', 'custom', 'wicked-labs'] }))
+      .mockResolvedValueOnce(Response.json(demoCut4));
+    vi.stubGlobal('fetch', wire);
+    const change = vi.fn().mockResolvedValue(true);
+    const controls = { tab: theme, confirmed: { palette: 'studio' }, change };
+    const { rerender } = render(<ControlsTab {...controls} adapter={adapter} />);
+    const labs = () => screen.queryByRole('option', { name: 'Wicked Labs' });
+    expect(labs()).toBeNull();
+    await act(async () => { await adapter.read(); });
+    expect(labs()).toBeNull();
+    expect(screen.getByRole('option', { name: 'Corporate Light' })).toBeTruthy();
+    await act(async () => { await adapter.refresh(); });
+    expect(labs()).toBeTruthy();
+    await act(async () => { fireEvent.change(screen.getByLabelText('Video skin'), { target: { value: 'wicked-labs' } }); });
+    expect(change).toHaveBeenCalledWith('palette', 'wicked-labs');
+    await act(async () => { await adapter.refresh(); });
+    expect(labs()).toBeNull();
+    rerender(<ControlsTab {...controls} confirmed={{ palette: 'wicked-labs' }} adapter={new RecordingSurfaceAdapter(binding, 'demo')} />);
+    expect(labs()).toBeNull();
+    expect(screen.getByRole('option', { name: 'Current choice unavailable' })).toBeTruthy();
+  });
   const tab = SURF.options!.tabs[1]!;
   it('shows pending, then the confirmed value', async () => {
     let done: (v: boolean) => void = () => undefined;
