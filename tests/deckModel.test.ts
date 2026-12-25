@@ -12,6 +12,27 @@ const slide = (id: string, wid: string, title: string, body = '', notes = ''): s
   `<section data-slide-id="${id}" data-wid="${wid}"><h2 data-wid="${wid}-h">${title}</h2>${body === '' ? '' : `<p>${body}</p>`}${notes === '' ? '' : `<aside class="notes" data-notes-for="${id}" hidden>${notes}</aside>`}</section>`;
 
 describe('deckOf — the engine’s slides, in document order', () => {
+  it('preserves notes paragraphs, manual line breaks and spaces around inline runs', () => {
+    const markup = '<p>Ask <em>two</em> questions.</p><p>If you <span>can</span>, listen.<br>Pause.</p>';
+    const d = deckOf(slide('a', 'section-0', 'One', '', markup) +
+      slide('b', 'section-1', 'Two', '', 'Plain notes.\nKeep this line.<br><br>After a pause.'));
+    expect(d[0]!.notes).toBe('Ask two questions.\nIf you can, listen.\nPause.');
+    expect(d[1]!.notes).toBe('Plain notes.\nKeep this line.\n\nAfter a pause.');
+  });
+
+  it.each([
+    ['paragraphs on their own lines', '<p>A</p>\n<p>B</p>', 'A\nB'],
+    ['indented paragraphs', '\n    <p>A</p>\n    <p>B</p>\n  ', 'A\nB'],
+    ['a newline after a br', 'A<br>\nB', 'A\nB'],
+    ['a newline before a br', 'A\n<br>B', 'A\nB'],
+    ['a newline after a br inside a paragraph', '<p>A<br>\n  B</p>', 'A\nB'],
+    ['two br on their own lines', 'A<br>\n<br>\nB', 'A\n\nB'],
+    ['two br with a space between', 'A<br> <br>B', 'A\n\nB'],
+    ['an empty line kept in plain notes', 'A\n\nB', 'A\n\nB'],
+  ])('adds no blank line of its own: %s', (_what, notes, read) => {
+    expect(deckOf(slide('a', 'section-0', 'One', '', notes))[0]!.notes).toBe(read);
+  });
+
   it('a moved slide is numbered by its place, not by its kept positional anchor (the order bug)', () => {
     // section-0 was moved to the end: its anchor still says 0
     const html = `<main>${slide('sb', 'section-1', 'Revenue')}${slide('sc', 'section-2', 'Next')}${slide('sa', 'section-0', 'Q3 review')}</main>`;
