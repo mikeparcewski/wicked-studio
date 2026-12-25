@@ -25109,6 +25109,12 @@
       ]
     },
     {
+      "testId": "sources-tabs",
+      "files": [
+        "src/components/sources/SourcesPage.tsx"
+      ]
+    },
+    {
       "testId": "sources-unsupported-why",
       "files": [
         "src/components/sources/SourcesPage.tsx"

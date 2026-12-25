@@ -114,6 +114,7 @@ describe('the web source on the Data sources page', () => {
       return Promise.resolve({});
     });
     render(<SourcesPage navigate={() => undefined} search="" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Web' }));
     await waitFor(() => expect(screen.getByTestId('web-source-why').textContent).toBe(NO_ENGINE));
     expect(screen.getByTestId('web-source-state').textContent).toContain('needs a container engine');
     fireEvent.click(screen.getByTestId('web-add'));

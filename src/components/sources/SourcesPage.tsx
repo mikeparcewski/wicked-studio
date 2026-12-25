@@ -6,6 +6,7 @@ import { PAGE_NAMES } from '../../board/pageNames.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { CalmAction, CalmHead, CalmPage } from '../calm/Calm.js';
+import { Tabs } from '../ui/Tabs.js';
 import { DataPanel, type PanelRowWrite } from './DataPanel.js';
 import { NO_APP_GRANTS, RowWriteDialog, type RowWriteGrantPort } from './RowWriteDialog.js';
 import { SourceSheet, type SheetTarget } from './SourceSheet.js';
@@ -145,13 +146,20 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
   // `?source=<name>` opens that source's sheet: the address owns it, so Back (or a link to a source that
   // isn't there) closes it. A new source's sheet is the page's own, not the address's.
   const deep = readSourceDeepLink(search);
+  const [tab, setTab] = useState('data');
+  const tabs = [
+    { id: 'data', label: 'Data & APIs' },
+    ...(web === null ? [] : [{ id: 'web', label: 'Web' }]),
+    ...(pmOn ? [{ id: 'trackers', label: 'Project management' }] : []),
+  ];
+  const active = tabs.some((t) => t.id === tab) ? tab : 'data';
   /** The source (name and id) a rename crew answered unsure was made on: the address on that name follows only it. */
   const heldId = useRef<{ name: string; id: string } | null>(null);
   if (heldId.current !== null && heldId.current.name !== deep) heldId.current = null;
   useEffect(() => {
     if (deep === null) { setSheet((s) => (s !== null && s.mode !== 'new' ? null : s)); setPmSheet((s) => (s !== null && s.mode !== 'new' ? null : s)); return; }
     // One sheet at a time: the address that opens one closes the other kind's.
-    if (deep === CREW_SOURCE) { setPmSheet(null); setSheet({ mode: 'crew' }); return; }
+    if (deep === CREW_SOURCE) { setTab('data'); setPmSheet(null); setSheet({ mode: 'crew' }); return; }
     // (wicked-crew#1906) A sheet this page follows by id (a rename crew answered unsure) stays with that id, before any
     // lookup by name: another source saved under the name, or one that once had it, is not the one the person had open.
     const held = heldId.current !== null && heldId.current.name === deep ? heldId.current.id : null;
@@ -164,10 +172,10 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
       if (mine.name !== deep) { navigate(sourcesPath(mine.name), { replace: true }); return; }
     }
     const s = sources.find((x) => x.name === deep);
-    if (s !== undefined) { setPmSheet(null); setSheet({ mode: 'saved', server: s }); return; }
+    if (s !== undefined) { setTab('data'); setPmSheet(null); setSheet({ mode: 'saved', server: s }); return; }
     const pm = pmOn ? pmSources.find((x) => x.name === deep && pmSystemOf(x as { pm?: unknown }) !== null) : undefined;
-    if (pm !== undefined) { setSheet(null); setPmSheet((cur) => (cur !== null && cur.mode === 'new' ? cur : { mode: 'saved', server: pm })); return; }
-    if (pmSources.some((x) => x.name === deep)) { setSheet(null); setPmSheet(null); setError(`${deep} is a project-management tool this studio can’t read: update studio.`); return; }
+    if (pm !== undefined) { setTab('trackers'); setSheet(null); setPmSheet((cur) => (cur !== null && cur.mode === 'new' ? cur : { mode: 'saved', server: pm })); return; }
+    if (pmSources.some((x) => x.name === deep)) { setTab('trackers'); setSheet(null); setPmSheet(null); setError(`${deep} is a project-management tool this studio can’t read: update studio.`); return; }
     // (wicked-crew#1906) An address from before a rename follows the source to its name now.
     const renamed = [...sources, ...pmSources].find((x) => ((x as McpServer & RenamedServerFields).formerNames ?? []).includes(deep));
     if (renamed !== undefined) { navigate(sourcesPath(renamed.name), { replace: true }); return; }
@@ -205,7 +213,18 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
   // A sheet closed by the address (Back) forgets what it was opened for.
   useEffect(() => { if (sheet === null) setSheetFocus(null); }, [sheet]);
   /** "Add a data source" (the page's button and the panel's ＋): a Grant still reading its table never opens over it. */
-  const openAdd = (): void => { openGen.current++; setPmSheet(null); setSheet({ mode: 'new' }); };
+  const openAdd = useCallback((): void => {
+    openGen.current++;
+    setWebOpen(false);
+    setPmSheet(null);
+    setSheet({ mode: 'new' });
+  }, []);
+  useEffect(() => {
+    if (new URLSearchParams(search).get('new') !== '1' || deep !== null) return;
+    setTab('data');
+    openAdd();
+    navigate(sourcesPath(), { replace: true });
+  }, [search, deep, navigate, openAdd]);
   const close = (): void => { setSheet(null); setSheetFocus(null); if (deep !== null) navigate(sourcesPath()); };
   const setWrites = (name: string, allowed: boolean): void => {
     setSources((list) => list.map((s) => (s.name === name ? { ...s, allowWrites: allowed } : s)));
@@ -273,26 +292,40 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
     <CalmPage data-testid="sources-page" className="wk-src-page">
       <CalmHead
         title={PAGE_NAMES.sources}
-        sentence={loading ? 'Reading sources…' : `${count === 0 ? 'No data sources yet. Crew’s own data is always here.' : `${count} source${count === 1 ? '' : 's'}, plus crew’s own data.`} Apps read them through queries crew checks; helpers see ${anyAgentSwitches ? 'a source’s structure, and its rows only where you let them query it' : 'their structure, never their rows'}.`}
+        sentence="Connect the information your chats and apps can use. You choose which projects have access and what helpers can read or change."
         action={<CalmAction label="Add a data source" onClick={openAdd} testId="sources-add" />}
       />
-      <div className="wk-src-page-body">
-        <DataPanel
-          sources={sources}
-          epochs={epochs}
-          loading={loading}
-          error={error}
-          onAdd={openAdd}
-          onOpen={(name) => open(name)}
-          onTest={(name) => open(name, 'test')}
-          onAsk={(name) => open(name, 'ask')}
-          onRename={(name) => open(name, 'rename')}
-          onDeclare={declare}
-          actions={shownActions}
-          onGrantAction={(id) => void grantAction(id)}
-        />
-        {web !== null && <WebSourceBox setup={web} onOpen={() => { openGen.current++; setSheet(null); setPmSheet(null); setWebOpen(true); }} />}
-        {pmOn && <PmSourcesList sources={pmSources} onOpen={(name) => open(name)} onAdd={(system) => { openGen.current++; setSheet(null); setPmSheet({ mode: 'new', system }); }} />}
+      {tabs.length > 1 && <Tabs aria-label="Source type" idBase="sources" data-testid="sources-tabs" tabs={tabs} active={active} onChange={setTab} />}
+      <div className="wk-src-page-body" {...(tabs.length > 1 ? { id: 'sources-panel', role: 'tabpanel', 'aria-labelledby': 'sources-tab-' + active } : {})}>
+        {active === 'data' && <>
+          <p className="wk-src-intro">
+            {loading ? 'Reading sources…' : count === 0 ? 'No data sources yet. Crew’s own data is always here.' : `${count} source${count === 1 ? '' : 's'}, plus crew’s own data.`}{' '}
+            Connect a database, file or API. Apps read through checked queries. Helpers see {anyAgentSwitches ? 'a source’s structure, and its rows only where you let them query it' : 'the structure, never the rows'}.
+          </p>
+          <DataPanel
+            sources={sources}
+            epochs={epochs}
+            loading={loading}
+            error={error}
+            onAdd={openAdd}
+            onOpen={(name) => open(name)}
+            onTest={(name) => open(name, 'test')}
+            onAsk={(name) => open(name, 'ask')}
+            onRename={(name) => open(name, 'rename')}
+            onDeclare={declare}
+            actions={shownActions}
+            onGrantAction={(id) => void grantAction(id)}
+          />
+        </>}
+        {active === 'web' && web !== null && <>
+          <p className="wk-src-intro">Give selected projects access to public information. Choose whether helpers can search the web and read pages when researching a question.</p>
+          <WebSourceBox setup={web} onOpen={() => { openGen.current++; setSheet(null); setPmSheet(null); setWebOpen(true); }} />
+        </>}
+        {active === 'trackers' && pmOn && <>
+          <p className="wk-src-intro">Connect an issue tracker and link its projects to your work. Helpers can use the issues you link as context for a chat or a job.</p>
+          {error !== null && <p role="alert" className="wk-src-note">{error}</p>}
+          <PmSourcesList sources={pmSources} onOpen={(name) => open(name)} onAdd={(system) => { openGen.current++; setSheet(null); setPmSheet({ mode: 'new', system }); }} />
+        </>}
       </div>
       {sheet !== null && (
         <SourceSheet
@@ -326,7 +359,7 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
           onAgents={(name, agents) => setSources((list) => list.map((s) => (s.name === name ? ({ ...s, agents } as McpServer) : s)))}
           onDescribed={(name) => setEpochs((m) => ({ ...m, [name]: (Object.hasOwn(m, name) ? (m[name] ?? 0) : 0) + 1 }))}
           onClose={close}
-          {...(pmOn ? { onPickPm: (system: PmSheetSystem) => { setSheet(null); setPmSheet({ mode: 'new', system }); } } : {})}
+          {...(pmOn ? { onPickPm: (system: PmSheetSystem) => { setTab('trackers'); setSheet(null); setPmSheet({ mode: 'new', system }); } } : {})}
         />
       )}
       {pmOn && pmSheet !== null && (

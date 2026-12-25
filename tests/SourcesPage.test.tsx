@@ -187,5 +187,5 @@ describe('review r3 folds (codex)', () => {
 it('slice C: a source-free page uses complete sentences and calls coding tools helpers', async () => {
   servers = [];
   render(<SourcesPage navigate={vi.fn()} search="" />);
-  expect(await screen.findByText(/No data sources yet\. Crew’s own data is always here\./)).toHaveTextContent('helpers see');
+  expect(await screen.findByText(/No data sources yet\. Crew’s own data is always here\./)).toHaveTextContent(/helpers see/i);
 });
