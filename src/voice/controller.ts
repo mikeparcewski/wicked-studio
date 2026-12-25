@@ -41,7 +41,7 @@ import { useSystemStore } from '../store/systemSnapshot.js';
 import type { SystemSnapshot } from '../api/system.js';
 import { loadDashboard, readDashboardData, useDashStore } from './dashboardStore.js';
 import { INITIAL_VOICE, lineId, useVoiceStore, type ListenMode, type VoiceAskContext, type VoiceLine } from '../store/voice.js';
-import { isLeave, parseConfirm, parseEntry, parseGateAnswer, parseMode } from './intent.js';
+import { isLeave, parseConfirm, parseEntry, parseGateAnswer, parseMode, startsWithConfirmation } from './intent.js';
 import { BrowserMic, BrowserSpeaker, crewStt, type MicSource, type Speaker, type SttEngine } from './io.js';
 import { Vad } from './vad.js';
 import { dashboardWidgets, isRunningJob, jobsOnTile, loadWord } from './widgets.js';
@@ -507,9 +507,12 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
     if (ctx.kind === 'gate' || ctx.kind === 'steer' || ctx.kind === 'job') {
       const c = parseConfirm(text);
       if (c !== null) { answerAsk(open.id, { askId: open.ask.ask.id, option: c === 'confirm' ? 'yes' : 'no' }); return; }
-      // A new instruction while a confirm is open replaces it (nothing was sent); anything else is asked again.
-      if (parseJobWords(text) === null) {
-        await itSays(ctx.kind === 'gate' ? 'Say “confirm” or “not that”, or tap one. Nothing is sent until you confirm.' : 'Say “confirm” or “not that”, or tap one. Nothing is sent until you confirm.');
+      // A send-back or rejection can replace the proposal below. A qualified “go ahead” must
+      // not reopen an approval through the more permissive free-form decision parser.
+      const next = parseJobWords(text);
+      const correction = next?.kind === 'act' && next.action.kind === 'gate' && next.action.words.action !== 'approve';
+      if (next === null || (!correction && startsWithConfirmation(text))) {
+        await itSays('Say “confirm” or “not that”, or tap one. Nothing is sent until you confirm.');
         return;
       }
       patchLine(open.id, { record: 'Not sent · you said something else' });

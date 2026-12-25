@@ -54,11 +54,25 @@ export function isLeave(text: string): boolean {
   return /^(please )?(stop listening|leave voice( mode)?|exit voice( mode)?|exit|close voice( mode)?|goodbye|bye|that's all|end voice( mode)?)\b/.test(norm(text));
 }
 
+const CONFIRMING = "confirm|confirmed|yes|yeah|yep|correct|that's right|do it|send it|go ahead|ok|okay";
+const affirmative = new RegExp(`^(${CONFIRMING}|send)\\b`, 'i');
+// "Yes please" and "Okay. Go ahead." are still only a confirmation. One other word makes it something else. "Send" can
+// take an object ("send thanks"), so it stands alone or at the end.
+const GAP = '(?:[,.!] ?| )';
+const wholeConfirmation = new RegExp(
+  `^(?:send|(?:${CONFIRMING})(?:${GAP}(?:${CONFIRMING}|please|now|thanks|thank you))*(?:${GAP}send)?)(?:${GAP}(?:please|now))?$`, 'i');
+
+export function startsWithConfirmation(text: string): boolean {
+  return affirmative.test(norm(text));
+}
+
 /** An on-screen confirm, answered aloud. */
 export function parseConfirm(text: string): 'confirm' | 'cancel' | null {
   const t = norm(text);
   if (/^(not that|no|nope|cancel|wrong|stop|never ?mind|don't)\b/.test(t)) return 'cancel';
-  if (/^(confirm|confirmed|yes|yeah|yep|correct|that's right|do it|send it|send|go ahead|ok|okay)\b/.test(t)) return 'confirm';
+  // Do not strip unknown words or symbols. Only a whole, unqualified reply can send the action.
+  const reply = text.trim().replace(/’/g, "'").replace(/\s+/g, ' ').replace(/[.!]+$/, '').trimEnd();
+  if (wholeConfirmation.test(reply)) return 'confirm';
   return null;
 }
 

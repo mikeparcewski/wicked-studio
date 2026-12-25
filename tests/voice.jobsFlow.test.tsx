@@ -262,6 +262,52 @@ describe('tell it …', () => {
     await waitFor(() => expect(sent).toEqual([['gate', 'r-hook', { approve: true, input: 'voice' }]]));
   });
 
+  it('a correction replaces an approval without sending the earlier answer', async () => {
+    await enterFull('r-dark');
+    await act(async () => { useGateStore.setState({ gates: { 'r-dark': { runId: 'r-dark', ord: 2, prompt: 'Deliver?', lifecycle: 'open', receivedAt: 1 } } }); });
+    await say('approve it');
+    await screen.findByTestId('voice-ask-gate');
+    const current = () => useVoiceStore.getState().openAsk;
+    const first = current();
+    expect(first).not.toBeNull();
+    for (const text of ['yes, but not yet', 'go ahead if the tests pass']) {
+      await say(text);
+      expect(current()).toBe(first);
+      expect(sent).toEqual([]);
+    }
+    await say('send it back with a note add tests');
+    const state = useVoiceStore.getState();
+    expect(state.lines.find(l => l.id === first)?.record).toMatch(/Not sent/);
+    expect(state.lines.find(l => l.id === state.openAsk)?.ask?.context).toMatchObject({
+      kind: 'gate', runId: 'r-dark', decision: { approve: false, action: 'request_changes', amend: 'Add tests' },
+    });
+    expect(sent).toEqual([]);
+    await say('confirm');
+    expect(sent).toEqual([['gate', 'r-dark', { approve: false, action: 'request_changes', amend: 'Add tests', input: 'voice' }]]);
+  });
+
+  it('an explicit approval can still replace a rejection', async () => {
+    await enterFull('r-dark');
+    await act(async () => { useGateStore.setState({ gates: { 'r-dark': { runId: 'r-dark', ord: 2, prompt: 'Deliver?', lifecycle: 'open', receivedAt: 1 } } }); });
+    await say('reject it');
+    await screen.findByTestId('voice-ask-gate');
+    await say('approve it');
+    expect(sent).toEqual([]);
+    await say('confirm');
+    expect(sent).toEqual([['gate', 'r-dark', { approve: true, input: 'voice' }]]);
+  });
+
+  it.each(['steer', 'stop'])('a qualified reply does not send a %s', async (action) => {
+    await enterFull('r-dark');
+    await say(action === 'steer' ? 'tell it to use CSS variables' : 'stop it');
+    if (action === 'stop') await say('because testing is complete');
+    await screen.findByTestId('voice-ask-' + action);
+    await act(async () => { await hear('yes, but not yet', 'typed'); });
+    expect(sent).toEqual([]);
+    await say('not that');
+    expect(sent).toEqual([]);
+  });
+
   it('a finished job cannot be steered', async () => {
     await enterFull();
     await say('tell the webhook payloads job to add an example');
