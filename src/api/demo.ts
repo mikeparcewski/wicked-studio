@@ -50,6 +50,13 @@ export function demoProducer(view: DemoView): { kind: 'engine'; jail: string | n
   return null;
 }
 
+/** Display only the closed set of skins the recorder supports. Never trust a label from plan text. */
+export function demoSkin(view: DemoView): 'wicked-labs' | null {
+  const raw = (view as { storyline?: unknown }).storyline;
+  return raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+    && (raw as { skin?: unknown }).skin === 'wicked-labs' ? 'wicked-labs' : null;
+}
+
 /** One step of the approved storyline, in words (refs/storyline-json.md's closed list). */
 export interface StorylineChapter {
   key: string;
@@ -75,13 +82,13 @@ function stepWords(step: unknown): string[] {
   const str = (v: unknown): string => (typeof v === 'string' ? v : '');
   switch (verb) {
     case 'go': return [`Open ${str(a.path)}`];
-    case 'caption': return [`Caption: ${str(a.title)}`];
+    case 'caption': return [`Caption: ${[str(a.kicker), str(a.title), str(a.body)].filter(Boolean).join(' · ')}`];
     case 'point': return [`Point at ${targetWords(a.target)}${str(a.label) !== '' ? ` (“${str(a.label)}”)` : ''}`];
     case 'unpoint': return [];
     case 'click': return [`Click ${targetWords(a.target)}`];
     case 'type': return [`Type “${str(a.text)}” into ${targetWords(a.target)}`];
     case 'hold': return [];
-    case 'card': return [`Card: ${str(a.title)}`];
+    case 'card': return [`Card: ${[str(a.title), str(a.body)].filter(Boolean).join(' · ')}`];
     case 'waitVisible': return [`Wait for ${targetWords(a.target)}`];
     case 'waitForPath': return [`Wait for ${str(a.path)}`];
     case 'fast': return [`Time-lapse: ${str(a.label)}`];

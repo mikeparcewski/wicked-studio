@@ -396,6 +396,19 @@ describe('the demo script at the plan gate, as host chrome (codex final review P
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
   }
+  it.each(['wicked-labs', undefined, '<bad>'] as const)('shows the recording plan independently of the presenter script for skin %s', async (skin) => {
+    const view = { ...planDemo('plan_gate'), script: null, storyline: { skin, segments: [{
+      key: 'intro', title: 'Guide', steps: [{ card: { title: 'Week', body: 'Read the note' } }],
+    }] } } as unknown as DemoView;
+    const fetchMock = demoServer(view);
+    render(<RecordingGateActions runId={RUN} kind="demo-video" step={null} units={units} script />);
+    const plan = await screen.findByTestId('demo-storyline');
+    expect(plan.querySelector('summary')?.textContent?.includes('Wicked Labs')).toBe(skin === 'wicked-labs');
+    expect(plan.textContent).toContain('Week · Read the note');
+    expect(plan.textContent).not.toContain('<bad>');
+    expect(screen.queryByTestId('demo-script-edit')).toBeNull();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0);
+  });
   it('a plugin card offers Edit the script at the plan gate and PUTs the new script', async () => {
     const fetchMock = demoServer(planDemo('plan_gate'));
     render(<RecordingGateActions runId={RUN} kind="demo-video" step={null} units={units} script />);
