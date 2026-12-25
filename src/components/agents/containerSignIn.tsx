@@ -9,7 +9,7 @@ import { isShortcutsPaletteOpen } from '../../hooks/useGlobalShortcuts.js';
 import { useLayerStore } from '../../store/layers.js';
 import { isMacPlatform, selectWords } from '../../board/terminalLinks.js';
 import { Terminal } from '../Terminal.js';
-import { AgentLoginProvider, SignInNotCompleted } from './agentLogin.js';
+import { AgentLoginProvider, GOOGLE_AI_STUDIO_KEY_URL, SignInNotCompleted } from './agentLogin.js';
 import { holdInert, useLoginCover } from './inertHold.js';
 
 /**
@@ -64,6 +64,7 @@ export async function waitForOutcome(key: string, waitMs = OUTCOME_WAIT_MS, poll
  */
 export function loginFinishLine(key: string, name: string, onHost: boolean): string {
   if (key === 'pi') return 'Type /login and finish it in your browser. Signed in? Quit pi (ctrl+d) or close this window to save it.';
+  if (key === 'agy' && onHost) return 'Open the Google sign-in link. Paste the authorization code into this terminal and press Enter.';
   if (onHost) return `Follow ${name}’s sign-in steps in this terminal. It closes by itself when ${name} is done, and studio checks the sign-in. Closing it early keeps a sign-in that already finished.`;
   return `Follow ${name}’s sign-in steps in this terminal. When it finishes, this closes and studio checks the sign-in (up to a minute).`;
 }
@@ -77,6 +78,7 @@ interface Session {
   key: string;
   name: string;
   onHost: boolean;
+  googleOAuth?: boolean;
   /** The login container's terminal opened (its POST answered). */
   opened: boolean;
   /** Settled: the terminal closed or failed to open; later events are ignored. */
@@ -106,7 +108,7 @@ export function linkCopyNote(ok: boolean, mac = isMacPlatform()): string {
  * mouse, so there a click or drag may never reach the link. Here it is a real link (a click opens it in a new tab, a
  * drag carries it to the address bar), its text can be selected, and Copy link puts it on the clipboard.
  */
-export function SignInLink({ url }: { url: string }): React.ReactElement | null {
+export function SignInLink({ url, label = 'Sign-in link' }: { url: string; label?: string }): React.ReactElement | null {
   /** The last copy's answer, for the link it copied (a note for another link is never shown). */
   const [note, setNote] = useState<{ ok: boolean; url: string } | null>(null);
   const anchor = useRef<HTMLAnchorElement | null>(null);
@@ -138,7 +140,7 @@ export function SignInLink({ url }: { url: string }): React.ReactElement | null 
   const shown = note !== null && note.url === url ? note : null;
   return (
     <div className="wk-agents-link" data-testid="agents-login-link">
-      <span className="wk-agents-h" id="agents-login-link-label">Sign-in link</span>
+      <span className="wk-agents-h" id="agents-login-link-label">{label}</span>
       <div className="wk-agents-link-row">
         <a ref={anchor} href={url} target="_blank" rel="noopener noreferrer" data-testid="agents-login-link-url" aria-describedby="agents-login-link-label" className="wk-agents-link-url">{url}</a>
         <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm wk-agents-link-copy" data-testid="agents-login-link-copy" onClick={copy}>Copy link</button>
@@ -247,7 +249,8 @@ function LoginTerminal({ session, open, onOpenError, onClosed, onExit }: {
     if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
-  const { key, name, opened, onHost } = session;
+  const { key, name, opened, onHost, googleOAuth } = session;
+  const geminiKeyLogin = key === 'agy' && !onHost && googleOAuth !== true;
   // (studio#1362) The newest link the helper printed; kept when its screen moves on (the person may still need it).
   const [link, setLink] = useState<string | null>(null);
   const onLinks = useCallback((urls: readonly string[]): void => {
@@ -263,19 +266,22 @@ function LoginTerminal({ session, open, onOpenError, onClosed, onExit }: {
         </div>
         <div className="wk-agents-modal-body">
           <p data-testid="agents-login-line" role="status">
-            {opened
-              ? loginFinishLine(key, name, onHost)
+            {geminiKeyLogin
+              ? 'Finish Google sign-in in your browser. In Google AI Studio, create or copy a Gemini API key, then paste it into the terminal and press Enter.'
+              : opened
+              ? loginFinishLine(key, name, onHost || googleOAuth === true)
               : onHost ? `Opening ${name}’s own sign-in on this computer…` : `Opening ${name}’s sign-in… The first sign-in can take a few minutes while it is prepared.`}
           </p>
           {/* (studio#1362) A helper's sign-in can keep the mouse for itself: say how to open its link and copy from it. */}
-          {opened && <p data-testid="agents-login-copy" className="wk-agents-safe">{link !== null
+          {geminiKeyLogin && <SignInLink url={GOOGLE_AI_STUDIO_KEY_URL} label="Google sign-in for AI Studio" />}
+          {opened && !geminiKeyLogin && <p data-testid="agents-login-copy" className="wk-agents-safe">{link !== null
             ? `Open the sign-in link below, or press Copy link and paste it into your browser. ${selectWords()}`
             : `Click a sign-in link in the terminal to open it in a new tab. ${selectWords()}`}</p>}
-          {opened && link !== null && <SignInLink url={link} />}
+          {opened && !geminiKeyLogin && link !== null && <SignInLink url={link} />}
           <p id={tabHintId} className="wk-agents-safe">Press Tab or Shift+Tab to move between the terminal and the sign-in controls.</p>
           <Terminal cwd="." open={open} onOpenError={onOpenError} onExit={onExit} onLinks={onLinks} tabNavigates />
-          {opened && onHost && <CallbackPaste cli={key} name={name} />}
-          <span className="wk-agents-safe">{onHost ? `Studio opens ${name}’s own sign-in on this computer.` : `Studio opens ${name}’s sign-in; follow its steps there.`} Studio never shows your password or token. For Claude, paste only the code your browser shows into claude’s own prompt: the sign-in reads the token claude prints, and asks you to paste it (unechoed) only if it cannot.</span>
+          {opened && onHost && key !== 'agy' && <CallbackPaste cli={key} name={name} />}
+          <span className="wk-agents-safe">{geminiKeyLogin ? 'Your key stays hidden as you paste it. Studio checks the helper after the terminal closes.' : <>{onHost ? `Studio opens ${name}’s own sign-in on this computer.` : `Studio opens ${name}’s sign-in; follow its steps there.`} Studio never shows your password or token. {key === 'claude' && 'For Claude, paste the code your browser shows into Claude’s prompt. The sign-in reads the token Claude prints and asks you to paste it without echo only if needed.'}</>}</span>
         </div>
       </div>
     </div>,
@@ -291,12 +297,12 @@ export function ContainerSignInProvider({ children }: { children: React.ReactNod
   const seq = useRef(0);
   const show = (s: Session | null): void => { live.current = s; setSession(s === null ? null : { ...s }); };
 
-  const signIn = useCallback((key: string, onChecking?: () => void): Promise<void> => {
+  const signIn = useCallback((key: string, onChecking?: () => void, displayedSeat?: RosterSeat): Promise<void> => {
     // One login terminal at a time (crew holds one sign-in per seat; studio shows one window).
     if (live.current !== null) return Promise.reject(new Error(`finish the ${live.current.name} sign-in first`));
-    const seat = getCachedRoster()?.find((s) => s.key === key);
+    const seat = displayedSeat?.key === key ? displayedSeat : getCachedRoster()?.find((s) => s.key === key);
     const name = seat !== undefined ? seatLabel(seat) : key;
-    return new Promise<void>((resolve, reject) => { show({ id: ++seq.current, key, name, onHost: seat?.['sign_in_on'] === 'host', opened: false, done: false, watch: new AbortController(), pending: null, onChecking, resolve, reject }); });
+    return new Promise<void>((resolve, reject) => { show({ id: ++seq.current, key, name, onHost: seat?.['sign_in_on'] === 'host', googleOAuth: seat?.['sign_in_method'] === 'google_oauth', opened: false, done: false, watch: new AbortController(), pending: null, onChecking, resolve, reject }); });
   }, []);
 
   const signOut = useCallback(async (key: string): Promise<void> => { await api.seatContainerLogout(key); }, []);

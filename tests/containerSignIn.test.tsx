@@ -30,7 +30,7 @@ const { ContainerSignInProvider, loginFinishLine, offersContainer, waitForOutcom
 const { useAuthOps } = await import('../src/components/agents/agentLogin.js');
 const { resetAgentsReads } = await import('../src/store/agentsReads.js');
 const { holdInert } = await import('../src/components/agents/inertHold.js');
-const { clearCachedRoster } = await import('../src/store/rosterCache.js');
+const { clearCachedRoster, setCachedRoster } = await import('../src/store/rosterCache.js');
 
 // ── the fake daemon ──────────────────────────────────────────────────────────
 interface Daemon {
@@ -38,6 +38,7 @@ interface Daemon {
   container: string[];
   /** Container seats whose sign-in runs the HOST's own CLI (crew `sign_in_on: 'host'`: codex, pi, opencode). */
   hostSignIn: string[];
+  googleOAuth?: boolean;
   /** Signed-in seats whose last step on the container floor did not answer (crew#1095 codes live_check_failed). */
   noAnswer: string[];
   /** GETs of the outcome that answer 404 before the ingest "lands". */
@@ -66,6 +67,7 @@ const seat = (key: string, name: string): RosterSeat => {
         : [],
     ...(d.container.includes(key) ? { sign_in: 'container' } : {}),
     ...(d.hostSignIn.includes(key) ? { sign_in_on: 'host' } : {}),
+    ...(key === 'agy' && d.googleOAuth === true ? { sign_in_method: 'google_oauth' } : {}),
   } as RosterSeat;
 };
 
@@ -82,7 +84,9 @@ async function daemon(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (method === 'GET' && path === '/roster') {
     const refresh = url.searchParams.get('refresh');
     if (refresh !== null && d.refreshHold !== null) await d.refreshHold;
-    return respond(200, { roster: [seat('claude', 'Claude Code'), seat('codex', 'Codex')], ...(refresh !== null ? { refresh: { key: refresh, outcome: 'probed' } } : {}) });
+    const roster = [seat('claude', 'Claude Code'), seat('codex', 'Codex')];
+    if (d.container.includes('agy')) roster.push(seat('agy', 'Antigravity'));
+    return respond(200, { roster, ...(refresh !== null ? { refresh: { key: refresh, outcome: 'probed' } } : {}) });
   }
   if (method === 'GET' && path === '/roster/record') return respond(200, { days: 7, since: 0, until: 0, runsRead: 0, truncated: false, seats: [] });
   // (wicked-core#2202) A pasted browser address for an open host sign-in.
@@ -152,6 +156,47 @@ describe('container sign-in hooks (crew#1006)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Claude Code' });
     expect(within(dialog).queryByTestId('agents-signin')).toBeNull();
     expect(within(dialog).getByTestId('agents-command')).toHaveTextContent('claude login');
+  });
+
+  it('opens Google AI Studio for Antigravity without waiting for a terminal link', async () => {
+    d.container.push('agy');
+    renderTab('?fix=agy');
+    const modal = await screen.findByRole('dialog', { name: 'Antigravity' });
+    const browserSignIn = within(modal).getByRole('link', { name: 'Open Google AI Studio' });
+    expect(browserSignIn).toHaveAttribute('href', 'https://aistudio.google.com/apikey');
+    expect(browserSignIn).toHaveAttribute('target', '_blank');
+    expect(posts()).toEqual([]);
+    fireEvent.click(within(modal).getByRole('button', { name: 'Paste Gemini API key' }));
+
+    const login = await screen.findByTestId('agents-login');
+    const link = within(login).getByTestId('agents-login-link-url');
+    expect(link).toHaveAttribute('href', 'https://aistudio.google.com/apikey');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAccessibleDescription('Google sign-in for AI Studio');
+    expect(within(login).getByRole('button', { name: 'Copy link' })).toBeVisible();
+    expect(within(login).getByTestId('agents-login-line')).toHaveTextContent('paste it into the terminal');
+    expect(within(login).queryByTestId('agents-login-copy')).toBeNull();
+    await waitFor(() => expect(login).toHaveAttribute('data-state', 'open'));
+    expect(posts()).toEqual([{ path: '/seats/agy/container-login', body: { cols: 100, rows: 30 } }]);
+  });
+
+  it('opens the OAuth terminal for the Antigravity sign-in shown in the modal when another roster answer arrives', async () => {
+    d.container.push('agy');
+    d.googleOAuth = true;
+    renderTab('?fix=agy');
+    const modal = await screen.findByRole('dialog', { name: 'Antigravity' });
+    const signIn = within(modal).getByRole('button', { name: 'Sign in to Antigravity' });
+
+    act(() => {
+      d.googleOAuth = false;
+      setCachedRoster([seat('claude', 'Claude Code'), seat('codex', 'Codex'), seat('agy', 'Antigravity')]);
+      signIn.click();
+    });
+
+    const login = await screen.findByTestId('agents-login');
+    await waitFor(() => expect(login).toHaveAttribute('data-state', 'open'));
+    expect(within(login).getByTestId('agents-login-line')).toHaveTextContent('Paste the authorization code into this terminal');
+    expect(within(login).queryByRole('link', { name: /aistudio/i })).toBeNull();
   });
 
   it('Sign in opens the login container’s terminal, and its exit flips the row to signed in', async () => {

@@ -5,7 +5,7 @@ import { AlertCircle, AlertTriangle, Info } from 'lucide-react';
 import { crewCommand, helperNotInstalled, helperRuntimeDown, issueCopy, SEVERITY_WORD, type CopyCommand } from '../../board/agentsCopy.js';
 import { authOf, commandDisplay, countWords, rowForKey, type AgentIssue, type AgentRow } from '../../board/agentsModel.js';
 import { healthText } from '../../board/rowHeadline.js';
-import { hookOffers, SignInNotCompleted, useAgentLogin, useAuthOps } from './agentLogin.js';
+import { GOOGLE_AI_STUDIO_KEY_URL, hookOffers, SignInNotCompleted, useAgentLogin, useAuthOps } from './agentLogin.js';
 import { holdInert, useLoginCover } from './inertHold.js';
 import type { RosterSeat } from '../../api/types.js';
 import { getCachedRoster, setCachedRoster } from '../../store/rosterCache.js';
@@ -305,7 +305,7 @@ export function AgentModal({ agentKey, onClose, intent }: {
       if (current()) { setFrom('card'); setOutcome({ kind: 'signin-checking' }); }
     };
     let pending: void | Promise<void>;
-    try { pending = kind === 'in' ? login.signIn?.(key, onChecking) : hook(key); } catch (e) { pending = Promise.reject(e); }
+    try { pending = kind === 'in' ? login.signIn?.(key, onChecking, row?.seat) : hook(key); } catch (e) { pending = Promise.reject(e); }
     const end = (): void => useAuthOps.getState().end(key);
     // After the hook: ONE bounded re-check of the agent that deposits its row whether or not this modal is
     // still open, with the agent's lock held until it lands, so nothing newer can be overwritten by it and
@@ -367,16 +367,31 @@ export function AgentModal({ agentKey, onClose, intent }: {
     || (intent === 'sign-in' && !row.issues.some((i) => i.code === 'signed_out') && (row.login !== null || hookSignIn)));
   // The result line's one place: the top once its own block is gone (a card that cleared, or a footer check that found a card).
   const topResult = (from === 'card' && settledOutcome) || (from === 'foot' && cardChecks && outcome.kind !== 'idle');
+  const geminiKeyLogin = row?.key === 'agy' && row.seat.sign_in === 'container'
+    && row.seat.sign_in_on !== 'host' && row.seat['sign_in_method'] !== 'google_oauth';
   const signInButton = hookSignIn && row !== undefined ? (
-    <div><button type="button" data-testid="agents-signin" className="wk-btn wk-btn--primary" disabled={busy !== null} onClick={() => runAuth('in', row.key)}>{`Sign in to ${name}`}</button></div>
+    <div>
+      {geminiKeyLogin && <p>Open Google AI Studio and finish Google sign-in in your browser. Copy a Gemini API key there, then return here to paste it.</p>}
+      <div className="wk-agents-check-row">
+        {geminiKeyLogin && <a className="wk-btn wk-btn--primary" href={GOOGLE_AI_STUDIO_KEY_URL} target="_blank" rel="noopener noreferrer">Open Google AI Studio</a>}
+        <button type="button" data-testid="agents-signin" className={`wk-btn ${geminiKeyLogin ? 'wk-btn--secondary' : 'wk-btn--primary'}`} disabled={busy !== null} onClick={() => runAuth('in', row.key)}>
+          {geminiKeyLogin ? 'Paste Gemini API key' : `Sign in to ${name}`}
+        </button>
+      </div>
+    </div>
   ) : null;
+  const signInCheckHint = hookSignIn
+    ? `After you sign in, this reads ${name}’s sign-in from studio’s service.`
+    : row?.key === 'agy'
+      ? 'After you sign in, this checks Antigravity’s saved login. Your first chat message checks whether it can respond.'
+      : `After you sign in, this asks ${name} and sends one short request.`;
   const checkBlock = (
     <div className="wk-agents-check" data-testid="agents-check-block">
       <div className="wk-agents-check-row">
         <button type="button" data-testid="agents-check" onClick={() => checkAgain('card')} disabled={outcome.kind === 'checking' || busy !== null} aria-busy={outcome.kind === 'checking'} className="wk-btn wk-btn--primary">
           I’ve signed in: check again
         </button>
-        <span className="wk-agents-check-hint">{hookSignIn ? `After you sign in, this reads ${name}’s sign-in from studio’s service.` : `After you sign in, this asks ${name} and sends one short request.`}</span>
+        <span className="wk-agents-check-hint">{signInCheckHint}</span>
       </div>
       {from === 'card' && !settledOutcome && resultLine}
     </div>
