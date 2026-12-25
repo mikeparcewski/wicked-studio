@@ -11,7 +11,7 @@ import type { MicFrame, MicSource } from '../src/voice/io.js';
 import { hear, openVoice, resetVoice, resetVoiceDeps, setVoiceDeps } from '../src/voice/controller.js';
 import { resetDashStore, useDashStore } from '../src/voice/dashboardStore.js';
 import { useVoiceStore } from '../src/store/voice.js';
-import { useGateStore } from '../src/store/gates.js';
+import { beginGateRead, useGateStore } from '../src/store/gates.js';
 import { useRuntimeStore } from '../src/store/runtime.js';
 import type { UnitInspection } from '../src/api/inspect.js';
 import type { Rigor } from '../src/voice/jobs.js';
@@ -347,5 +347,137 @@ describe('tell it …', () => {
     await say('tell the webhook payloads job to add an example');
     await waitFor(() => expect(said.some((s) => /has finished, so there’s nothing to steer/.test(s))).toBe(true));
     expect(sent).toEqual([]);
+  });
+});
+
+describe('answering the same decision in Voice', () => {
+  const decision = (runId: string) => ({ runId, ord: 2, prompt: 'Approve the review?', lifecycle: 'open', receivedAt: 100 });
+
+  // A new opening may have the very same step, question and timestamp. Only its sequence changes.
+  async function readDecision(runId: string, gateSeq: number, receivedAt = 100): Promise<void> {
+    await act(async () => {
+      const applied = useGateStore.getState().applyGateRead(beginGateRead(runId), { ...decision(runId), receivedAt, gateSeq, actionsRead: true });
+      expect(applied).toBe(true);
+    });
+  }
+
+  function pause(stage: 'transcription' | 'lookup'): () => Promise<void> {
+    let resume!: () => void;
+    const waiting = new Promise<void>((resolve) => { resume = resolve; });
+    const reached = vi.fn(() => waiting);
+    if (stage === 'transcription') {
+      setVoiceDeps({ stt: { transcribe: async () => { const words = heard.shift(); await reached(); return words ?? ''; } } });
+    } else {
+      setVoiceDeps({ recent: async () => { await reached(); return []; } });
+    }
+    return async () => {
+      expect(reached).toHaveBeenCalledTimes(1);
+      await act(async () => { resume(); });
+    };
+  }
+
+  async function expectRefusal(): Promise<void> {
+    expect(await screen.findByText(/That decision changed\. Nothing was sent\./)).toBeTruthy();
+    expect(screen.queryByTestId('voice-ask-gate')).toBeNull();
+    expect(useVoiceStore.getState().openAsk).toBeNull();
+    expect(sent).toEqual([]);
+  }
+
+  it('refuses a replacement that arrived during transcription and accepts a fresh answer', async () => {
+    await enterFull();
+    await readDecision('r-dark', 1);
+    const resume = pause('transcription');
+    await say('approve it');
+    await readDecision('r-dark', 2);
+    await resume();
+    await expectRefusal();
+    await act(async () => { await hear('approve it', 'typed'); });
+    await screen.findByTestId('voice-ask-gate');
+    expect(sent).toEqual([]);
+    await act(async () => { await hear('confirm', 'typed'); });
+    expect(sent).toEqual([['gate', 'r-dark', { approve: true, input: 'voice' }]]);
+  });
+
+  it('refuses a replacement on the named job while looking up jobs', async () => {
+    await enterFull();
+    await readDecision('r-dark', 1);
+    const resume = pause('lookup');
+    await say('approve the dark mode job');
+    await readDecision('r-dark', 2);
+    await resume();
+    await expectRefusal();
+  });
+
+  it('keeps the original opening while the person chooses which job', async () => {
+    await enterFull();
+    await readDecision('r-hook', 1);
+    await say('approve the webhook job');
+    const picker = await screen.findByTestId('voice-ask-pickJob');
+    expect(within(picker).getByRole('radio', { name: 'Retry failed webhook sends' })).toBeTruthy();
+    await readDecision('r-hook', 2);
+    await say('the first one');
+    await expectRefusal();
+  });
+
+  it('checks the opening again on the confirm click', async () => {
+    await enterFull();
+    await readDecision('r-dark', 1);
+    await say('approve it');
+    const card = await screen.findByTestId('voice-ask-gate');
+    expect(sent).toEqual([]);
+    await readDecision('r-dark', 2);
+    fireEvent.click(within(card).getByRole('radio', { name: 'Confirm: approve' }));
+    expect(await screen.findByText(/Not sent · that gate has moved on/)).toBeTruthy();
+    expect(sent).toEqual([]);
+  });
+
+  it('accepts a read supplying the missing sequence for the same live opening', async () => {
+    await enterFull();
+    await act(async () => { useGateStore.getState().setGate(decision('r-dark')); });
+    const resume = pause('transcription');
+    await say('approve it');
+    await readDecision('r-dark', 1);
+    await resume();
+    await screen.findByTestId('voice-ask-gate');
+    expect(sent).toEqual([]);
+    await act(async () => { await hear('confirm', 'typed'); });
+    expect(sent).toEqual([['gate', 'r-dark', { approve: true, input: 'voice' }]]);
+  });
+
+  it('keeps the answer when a restarted crew reports another time for the same numbered decision', async () => {
+    await enterFull();
+    await readDecision('r-hook', 7);
+    await say('approve the webhook job');
+    await screen.findByTestId('voice-ask-pickJob');
+    await readDecision('r-hook', 7, 110);
+    await say('the first one');
+    await screen.findByTestId('voice-ask-gate');
+    expect(sent).toEqual([]);
+    await say('confirm');
+    expect(sent).toEqual([['gate', 'r-hook', { approve: true, input: 'voice' }]]);
+  });
+
+  it('refuses another number at another time', async () => {
+    await enterFull();
+    await readDecision('r-hook', 7);
+    await say('approve the webhook job');
+    await screen.findByTestId('voice-ask-pickJob');
+    await readDecision('r-hook', 8, 110);
+    await say('the first one');
+    await expectRefusal();
+  });
+
+  it('keeps the named decision when another job changes during lookup', async () => {
+    await enterFull();
+    await readDecision('r-dark', 1);
+    await readDecision('r-hook', 2);
+    const resume = pause('lookup');
+    await say('approve the dark mode job');
+    await readDecision('r-hook', 3);
+    await resume();
+    await screen.findByTestId('voice-ask-gate');
+    expect(sent).toEqual([]);
+    await say('confirm');
+    expect(sent).toEqual([['gate', 'r-dark', { approve: true, input: 'voice' }]]);
   });
 });
