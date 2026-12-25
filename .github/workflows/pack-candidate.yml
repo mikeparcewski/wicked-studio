@@ -1,0 +1,38 @@
+# Builds the release candidate exactly as the release workflow does and keeps the package as an artifact. Publishes nothing.
+name: Pack 0.24.4 candidate
+on:
+  push:
+    branches: ['ci/pack-0.24.4']
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TESTID_BASE_REF: HEAD^1
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: bff631c4da8cbb2af37a86de4743a952ac39f22c
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '24'
+      - run: npm install -g npm@12
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Pack
+        run: |
+          mkdir out
+          npm pack --pack-destination out
+          cd out && sha256sum *.tgz | tee SHA256SUMS
+          tar -tzf *.tgz | sort > FILES
+          git -C .. rev-parse HEAD 'HEAD^{tree}' > SOURCE
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: wicked-studio-0.24.4-candidate
+          path: out
+          retention-days: 7
