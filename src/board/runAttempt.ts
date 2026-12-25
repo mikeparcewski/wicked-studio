@@ -6,7 +6,8 @@ import type { ArtifactAttempt } from '../editors/hostApi.js';
  *    crew's run view from its `run.landing_failed` record: "interrupted by a restart", "the run finished without writing
  *    the draft file", …);
  *  - `stopped` when the run ended cancelled or failed with no reason recorded;
- *  - `working` otherwise (a completed run's draft lands within seconds, or crew records why it did not).
+ *  - `completed` while the card checks the saved result, which may still be landing;
+ *  - `working` otherwise.
  */
 export function attemptOfRun(session: { status?: unknown; landing_failed?: { reason?: unknown } | null }): ArtifactAttempt {
   const failed = session.landing_failed;
@@ -14,5 +15,6 @@ export function attemptOfRun(session: { status?: unknown; landing_failed?: { rea
     const why = typeof failed.reason === 'string' ? failed.reason.trim().replace(/[.\s]+$/u, '') : '';
     return why !== '' ? { state: 'failed', why } : { state: 'stopped' };
   }
+  if (session.status === 'completed') return { state: 'completed' };
   return session.status === 'cancelled' || session.status === 'failed' ? { state: 'stopped' } : { state: 'working' };
 }
