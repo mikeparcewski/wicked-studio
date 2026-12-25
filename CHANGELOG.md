@@ -12,6 +12,20 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.24.4] — 2026-12-25
+
+### Fixed
+
+- Voice now requires a complete confirmation before sending a pending action. “Send it back” and “yes, but not yet” no longer confirm an approval, a stop or an instruction to a job.
+
+### Known issues
+
+**Use the on-screen buttons in the intended job to answer decisions, give instructions or stop work.**
+
+- After a reconnect, Voice can apply an answer to a different decision on the same job. Reopen the job and read the current decision before answering. [#1647](https://github.com/mikeparcewski/wicked-studio/issues/1647)
+- If Voice announces a second job while the first job’s confirmation is open, saying “confirm” still answers the first job. Close Voice and check the job name before you act.
+- In continuous listening mode, a pause of 900 milliseconds or more after “yes” can confirm the action before Voice hears the rest of your sentence. Hold Space for the whole sentence or use the on-screen buttons.
+
 ## [0.24.3] — 2026-12-19
 
 ### Changed
