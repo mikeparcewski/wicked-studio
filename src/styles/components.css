@@ -1891,6 +1891,8 @@ html :is(input, textarea)::placeholder { color: var(--ink-placeholder); opacity:
 .wk-menu-item:hover, .wk-menu-item:focus-visible, .wk-menu-item--active { background: var(--accent-wash); color: var(--ink-high); outline: none; }
 .wk-menu-item:disabled { cursor: not-allowed; color: var(--ink-dim); background: none; }
 .wk-menu-item--danger { color: var(--status-fail); }
+.wk-menu-choice { display: grid; grid-template-columns: minmax(0, 1fr) 1em; align-items: baseline; gap: 8px; width: 100%; overflow-wrap: anywhere; }
+.wk-menu-choice-check { color: var(--accent); text-align: end; }
 .wk-menu-item-note { font-size: var(--text-xs); color: var(--ink-dim); padding: 6px 10px; }
 .wk-menu-item .wk-menu-item-note { padding: 0; }
 .wk-combo { position: relative; min-width: 0; }

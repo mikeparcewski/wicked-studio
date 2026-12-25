@@ -1,5 +1,6 @@
 import { useId, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { menuOwnsEscape } from '../hooks/useDismissable.js';
 import { isShortcutsPaletteOpen } from '../hooks/useGlobalShortcuts.js';
 import { isTopModal, useLayerStore } from '../store/layers.js';
 
@@ -39,7 +40,7 @@ export function useModalEscape(onClose: () => void): void {
 
   useEffect(() => {
     function handler(e: KeyboardEvent): void {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || menuOwnsEscape(e)) return;
       if (useLayerStore.getState().shortcutOverlayOpen) return; // overlay closes first
       if (isShortcutsPaletteOpen()) return; // palette closes before modal (§7.7 chain)
       if (!isTopModal(modalId.current)) return; // a later-opened modal closes first

@@ -85,7 +85,8 @@ with sync_playwright() as p:
     page.get_by_test_id("new-project-modal").wait_for()
     check("desk-door", page.get_by_test_id("new-project-start").count() == 0)
     page.get_by_test_id("new-project-name").fill("s17a journey project")
-    page.get_by_test_id("new-project-repo").select_option(index=1)
+    page.get_by_test_id("new-project-repo-button").click()
+    page.get_by_test_id("new-project-repo-list").locator("button[data-item]").nth(1).click()
     page.get_by_test_id("new-project-create").click()
     # Operator 2026-11-09: a new project lands on its homepage, never a filtered Sessions list.
     page.wait_for_function("() => /^\\/projects\\/proj_[0-9]+$/.test(location.pathname)", timeout=10000)

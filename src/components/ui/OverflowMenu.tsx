@@ -5,6 +5,7 @@ export interface MenuItem {
   id: string; label: string; onSelect: () => void; danger?: boolean; disabled?: string | null;
   /** The item's own testid, when a journey selects it (a move that moved behind a menu keeps its id). */
   testId?: string;
+  checked?: boolean;
 }
 
 /**
@@ -35,7 +36,8 @@ export function OverflowMenu({ label, items, text, tone = 'quiet', 'data-testid'
       {open && (
         <div id={`${id}-menu`} role="menu" aria-label={label} className="wk-menu" data-testid={`${testId}-list`}>
           {items.map((it, i) => (
-            <button key={it.id} ref={(el) => { refs.current[i] = el; }} type="button" role="menuitem"
+            <button key={it.id} ref={(el) => { refs.current[i] = el; }} type="button" role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+              aria-checked={it.checked}
               aria-disabled={it.disabled != null} data-item={it.id} data-testid={it.testId}
               className={`wk-menu-item${it.danger === true ? ' wk-menu-item--danger' : ''}`}
               onKeyDown={(e) => {
@@ -46,7 +48,11 @@ export function OverflowMenu({ label, items, text, tone = 'quiet', 'data-testid'
               }}
               onClick={() => { if (it.disabled != null) return; setOpen(false); btn.current?.focus(); it.onSelect(); }}
             >
-              <span>{it.label}</span>
+              {it.checked === undefined ? <span>{it.label}</span> : (
+                <span className="wk-menu-choice">
+                  <span>{it.label}</span><span className="wk-menu-choice-check" aria-hidden>{it.checked ? '✓' : ''}</span>
+                </span>
+              )}
               {it.disabled != null && <span className="wk-menu-item-note">{it.disabled}</span>}
             </button>
           ))}
