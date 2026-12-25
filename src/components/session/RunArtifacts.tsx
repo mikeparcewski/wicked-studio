@@ -247,7 +247,7 @@ export function RunArtifacts({ view, composerKey, chain, only, frame }: {
           projectId={mount}
           docId={d.name}
           composerKey={composerKey}
-          kind={editorKindOf(d.style)}
+          kind={editorKindOf(d.style, d.artifact_kind)}
           repoId={repoNameOf(view)}
           attempt={attempt}
         />

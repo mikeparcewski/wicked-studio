@@ -758,7 +758,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
           {/* A version lens from the address (`?v=N`): read-only, over the live frame, which stays mounted. */}
           {full && lensVersion !== null && binding.docId !== undefined && binding.docId !== '' && (
             <div className="wk-pcard-lens">
-              <VersionLens projectId={binding.projectId} docId={binding.docId} version={lensVersion} onBack={() => { leaveFull(); }} />
+              <VersionLens verify projectId={binding.projectId} docId={binding.docId} version={lensVersion} onBack={() => { leaveFull(); }} />
             </div>
           )}
           {!interactive && !full && torn === null && (
