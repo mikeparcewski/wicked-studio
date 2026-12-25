@@ -213,6 +213,9 @@ export function start(): void {
   let current: string | null = null;
   let goIndexAfterRender: number | null = null;
   let present = false;
+  /** The host hides its own private panels (speaker notes among them) while the slide is shown to an audience. */
+  let presentSent = false;
+  const syncPresent = (): void => { if (presentSent !== present) { presentSent = present; send('ui.present', { on: present }); } };
   let busy = false;
   let rendering = false;
   let queued: { version?: number } | null = null;
@@ -801,16 +804,31 @@ export function start(): void {
     if (slides.length === 0) return;
     commitNotes();
     present = true;
+    syncPresent();
     select(null);
     if (grants.includes('ui.fullscreen')) await req('ui.fullscreen', {});
     draw();
     placeFrame();
     deck.focus();
   };
-  const leavePresent = (): void => { present = false; draw(); placeFrame(); deck.focus(); };
+  const leavePresent = (): void => { present = false; syncPresent(); draw(); placeFrame(); deck.focus(); };
 
   window.addEventListener('resize', () => { placeFrame(); draw(); });
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { placeFrame(); draw(); }).observe(stage);
+  // Drawing changes the stage's available space. Wait until the next frame so
+  // WebKit can finish delivering the current set of size changes first.
+  if (typeof ResizeObserver === 'function') {
+    let scheduled = false;
+    new ResizeObserver(() => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        if (!stage.isConnected) return;
+        placeFrame();
+        draw();
+      });
+    }).observe(stage);
+  }
 
   // ── keys (§5.10) ─────────────────────────────────────────────────────────────────────
   const ring = (): HTMLElement[] => [
@@ -901,6 +919,7 @@ export function start(): void {
     document.body.dataset['size'] = to;
     if (to === 'inline') { present = false; cancelEdit(); selected = null; menuOpen = false; (document.activeElement as HTMLElement | null)?.blur?.(); }
     if (to !== 'full' && present) present = false;
+    syncPresent();
     // Only v1's inline preview shows slide 1; a v2 morph keeps the current frame.
     if (protocol === 1 && (was === 'inline') !== (to === 'inline') && slides.length > 0) showSlide();
     placeFrame();
