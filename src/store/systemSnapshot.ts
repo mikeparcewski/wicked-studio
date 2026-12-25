@@ -200,6 +200,11 @@ export function useSystemPoll(): void {
   }, []);
 }
 
+/** Crew's `/system` answer while it is still crew's word: the newest `/health` and `/system` reads both succeeded. A
+ *  failed read keeps the last snapshot in the store, but nothing may read its list as what waits now (studio#1471). */
+export const currentSnapshot = (s: SystemStore): SystemSnapshot | null =>
+  (s.mode === 'system' && s.healthError === null && s.snapshotError === null ? s.snapshot : null);
+
 /** Tests: forget every answer. */
 export function resetSystemStore(): void {
   inflight = null;

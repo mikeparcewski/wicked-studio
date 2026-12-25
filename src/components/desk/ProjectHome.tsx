@@ -18,7 +18,7 @@ import { actionPath, rowVerb, waitWords } from '../../board/rankedNeeds.js';
 import { rowHeadline, rowLead } from '../../board/rowHeadline.js';
 import { useDeliverRefusals, useRowHeadlines } from '../../hooks/useRowHeadlines.js';
 import { UnfiledLine } from './UnfiledLine.js';
-import { useSystemStore } from '../../store/systemSnapshot.js';
+import { currentSnapshot, useSystemStore } from '../../store/systemSnapshot.js';
 import { useRowSilence } from '../../hooks/useCrewSilence.js';
 import { relTime } from '../../board/relTime.js';
 import { sessionPath } from '../../board/sessionModel.js';
@@ -113,9 +113,9 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
   // not there: they are crew's `unresolved[]`, folded into one "to tidy up" line with their spend.
   // An older crew: the board's fold, without failures older than a week. Until crew first answers, the
   // section is held (no number from the fold flashing before crew's).
-  // A failed /system read's retained list is not crew's word now (useRankedNeeds' rule): the fold stands in, so nothing
-  // waits unseen. A failed /health read alone is not seen here yet (studio#1471).
-  const snapshot = useSystemStore((s) => (s.mode === 'system' && s.snapshotError === null ? s.snapshot : null));
+  // After a failed read the retained list is not crew's word now (useRankedNeeds' rule): the fold stands in, so nothing
+  // waits unseen.
+  const snapshot = useSystemStore(currentSnapshot);
   const crewPending = useSystemStore((s) => s.mode === 'unknown' && s.healthError === null);
   const items = useMemo(() => projectAttention(snapshot, ids), [snapshot, ids]);
   // Each gate row says what the dock says (its plain cause); the job's title moves to the line.

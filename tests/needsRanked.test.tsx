@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { normalizeSnapshot, type SystemSnapshot } from '../src/api/system.js';
 import { nerveState, toResolveWords } from '../src/board/nerveCenter.js';
 import { agoRange, costWords, rankedSections, rankedSentence, resolveGroups } from '../src/board/rankedNeeds.js';
@@ -111,6 +111,16 @@ describe('the number every surface reads', () => {
     useSystemStore.setState({ mode: 'system', snapshot: { ...ranked(), ranked: false }, snapshotAt: NOW, snapshotError: null });
     render(<Count rows={[]} />);
     expect(screen.getByTestId('n').textContent).toBe('0');
+  });
+
+  it.each(['healthError', 'snapshotError'] as const)('studio#1471: a failed read (%s) drops the kept list for the fold, until a read lands again', (failed) => {
+    useSystemStore.setState({ mode: 'system', snapshot: ranked(), snapshotAt: NOW });
+    render(<Count rows={[]} />);
+    expect(screen.getByTestId('n').textContent).toBe('5');
+    act(() => { useSystemStore.setState({ [failed]: 'Failed to fetch' }); });
+    expect(screen.getByTestId('n').textContent).toBe('0');
+    act(() => { useSystemStore.setState({ [failed]: null }); });
+    expect(screen.getByTestId('n').textContent).toBe('5');
   });
 });
 

@@ -95,4 +95,12 @@ describe('the project sentence counts the jobs its In progress list shows', () =
     expect(screen.queryAllByTestId('project-progress-row')).toHaveLength(0);
     expect(screen.getByTestId('project-sentence')).toHaveTextContent('One thing needs you. Nothing is running.');
   });
+
+  it('studio#1471: after a failed health read the kept list no longer holds the job', () => {
+    crewHolds('prevents');
+    useSystemStore.setState({ healthError: 'Failed to fetch' });
+    render(<ProjectHome project={PROJECT} projectId="p1" runs={[working()]} allRuns={[working()]} needRows={[]} repos={[]} now={Date.now()} known loading={false} navigate={() => {}} isDefault={false} />);
+    expect(screen.getAllByTestId('project-progress-row')).toHaveLength(1);
+    expect(screen.getByTestId('project-sentence')).toHaveTextContent('One job is running.');
+  });
 });
