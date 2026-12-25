@@ -96,7 +96,7 @@ describe('the skills check', () => {
   const published = { state: 'published', current: { gen: 1 } };
 
   it('published skills with a note are done; an error, nothing published or a row that is down is not', () => {
-    const note = { kind: 'skills.source', severity: 'warn', message: 'seeded from the installer copy; register the plugin with Claude Code' };
+    const note = { kind: 'skills.source', severity: 'warning', message: 'seeded from the installer copy; register the plugin with Claude Code' };
     expect(read('degraded', { ...published, findings: [note] })).toBe(true);
     expect(read('degraded', { ...published, findings: [{ ...note, severity: 'error' }] })).toBe(false);
     expect(read('ok', { ...published, current: null })).toBe(false);
@@ -242,14 +242,30 @@ describe('the setup steps (§5.2)', () => {
     let answer: (v: { repos: unknown[] }) => void = () => undefined;
     listRepos.mockReturnValue(new Promise((r) => { answer = r; }));
     let refresh: Promise<void> = Promise.resolve();
-    await act(async () => { refresh = useFirstUseReads.getState().load(true); await new Promise((r) => setTimeout(r, 0)); });
+    await act(async () => { refresh = useFirstUseReads.getState().load(true, true); await new Promise((r) => setTimeout(r, 0)); });
     kept();
     await act(async () => { answer({ repos: [] }); await refresh; });
     kept();
     listRepos.mockRejectedValue(new Error('down'));
-    await act(async () => { await useFirstUseReads.getState().load(true); });
+    await act(async () => { await useFirstUseReads.getState().load(true, true); });
     expect(useFirstUseReads.getState().state).toBe('failed');
     kept();
+    // Skip still saves over the setup that was read before.
+    fireEvent.click(screen.getByTestId('agents-setup-skip'));
+    expect(putSetup).toHaveBeenCalledWith({ skippedAt: expect.any(Number) });
+  });
+
+  it('coming back to the page waits for a fresh answer, never the last visit’s', async () => {
+    const first = render(<AgentsPage search="?setup=1" navigate={vi.fn()} />);
+    expect(await screen.findByTestId('agents-setup-step-project')).toHaveAttribute('data-done', 'false');
+    first.unmount();
+    let answer: (v: { repos: unknown[] }) => void = () => undefined;
+    listRepos.mockReturnValue(new Promise((r) => { answer = r; }));
+    render(<AgentsPage search="?setup=1" navigate={vi.fn()} />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.queryByTestId('agents-setup')).toBeNull();
+    await act(async () => { answer({ repos: [{ id: 'r' }] }); });
+    expect(await screen.findByTestId('agents-setup-step-project')).toHaveAttribute('data-done', 'true');
   });
 
   it('without ?setup a ready install carries a quiet Setup guide back to the steps', async () => {

@@ -143,7 +143,7 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
   const firstUse = useFirstUseReads();
   useEffect(() => {
     void firstUse.load(true);
-    const timer = setInterval(() => { void useFirstUseReads.getState().load(true); }, 30_000);
+    const timer = setInterval(() => { void useFirstUseReads.getState().load(true, true); }, 30_000);
     return () => clearInterval(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // A refresh that fails after a good read leaves the steps up too; their checks then say "Not checked yet".

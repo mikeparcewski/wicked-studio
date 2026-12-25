@@ -20,8 +20,9 @@ export interface FirstUseReads {
   /** The last `studio.setup` write failed: the local setup was rolled back, and nothing retries on its own. */
   saveFailed: boolean;
   state: ReadState;
-  /** `full`: read the counts even when setup is settled (the Setup guide shows them). */
-  load: (full?: boolean) => Promise<void>;
+  /** `full`: read the counts even when setup is settled (the Setup guide shows them). `refresh`: read again behind the
+   *  answer already on screen, which stays until the new one lands: the setup steps hold what a person is typing. */
+  load: (full?: boolean, refresh?: boolean) => Promise<void>;
   /** Persist completion once, or an explicit skip; a skipped setup is never written again. */
   save: (patch: SetupState) => Promise<boolean>;
 }
@@ -39,13 +40,12 @@ export const useFirstUseReads = create<FirstUseReads>((set, get) => ({
   counted: false,
   saveFailed: false,
   state: 'idle',
-  load: (full = false) => {
+  load: (full = false, refresh = false) => {
+    // A page that opens never shows an earlier visit's answer as current, also while an old refresh is still out.
+    if (!refresh || !get().counted) set({ state: 'loading' });
     // A full read asked for while a settings-only one is out chains after it (codex S4 r2).
     if (inflight !== null) return full && !inflightFull ? inflight.then(() => (get().counted ? undefined : get().load(true))) : inflight;
     inflightFull = full;
-    // Only the first full read is "loading". A later one keeps the last answer on screen until the new one lands:
-    // the setup steps hold what a person is typing, and must not come down for a refresh.
-    if (!get().counted) set({ state: 'loading' });
     // Settings first: a saved completion or skip lets the landing omit readiness reads.
     inflight = Promise.resolve().then(() => api.getAppearanceSettings())
       .then(async (s) => {
@@ -76,7 +76,9 @@ export const useFirstUseReads = create<FirstUseReads>((set, get) => ({
   save: (patch) => {
     // Only over a setup this load has READ (never over an unread completedAt), and once (codex S4 r2).
     if (saving !== null) return saving;
-    if (get().state !== 'ok' || get().setup.skippedAt !== undefined || patch.completedAt !== undefined && get().setup.completedAt !== undefined) return Promise.resolve(get().state === 'ok');
+    // A refresh that failed leaves the setup read before it, so Skip still saves.
+    const read = get().state === 'ok' || get().state === 'failed' && get().counted;
+    if (!read || get().setup.skippedAt !== undefined || patch.completedAt !== undefined && get().setup.completedAt !== undefined) return Promise.resolve(get().state === 'ok');
     const before = get().setup;
     const next = { ...before, ...patch };
     set({ setup: next, saveFailed: false });
