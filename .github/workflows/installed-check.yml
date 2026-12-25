@@ -1,0 +1,60 @@
+# Installs the packed 0.24.4 candidate like a user would and checks Voice in a browser. Publishes nothing.
+name: Installed check 0.24.4 candidate
+on:
+  push:
+    branches: ['ci/check-0.24.4']
+permissions:
+  contents: read
+  actions: read # reads the package that the pack run kept
+jobs:
+  installed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PACK_RUN: '51853251646'
+      PACK_SHA256: 6e9ea5d2144d02e5e9653377e2247eed27fa9996abef532b95e37da0ba079ea8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: '3.12'
+      - name: Fetch the packed candidate and check its hash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$PACK_RUN" -R "$GITHUB_REPOSITORY" -n wicked-studio-0.24.4-candidate -D "$RUNNER_TEMP/pack"
+          echo "$PACK_SHA256  $RUNNER_TEMP/pack/wicked-studio-0.24.4.tgz" | sha256sum -c -
+          [ "$(head -1 "$RUNNER_TEMP/pack/SOURCE")" = bff631c4da8cbb2af37a86de4743a952ac39f22c ]
+      - name: Install the candidate and the released 0.24.3 in empty folders
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/new" "$RUNNER_TEMP/old" "$RUNNER_TEMP/out"
+          (cd "$RUNNER_TEMP/new" && npm init -y >/dev/null && npm install --no-audit --no-fund "$RUNNER_TEMP/pack/wicked-studio-0.24.4.tgz")
+          (cd "$RUNNER_TEMP/old" && npm init -y >/dev/null && npm install --no-audit --no-fund wicked-studio@0.24.3)
+      - name: Every installed file equals the archive
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/raw" && tar -xzf "$RUNNER_TEMP/pack/wicked-studio-0.24.4.tgz" -C "$RUNNER_TEMP/raw"
+          diff -r --exclude=node_modules "$RUNNER_TEMP/raw/package" "$RUNNER_TEMP/new/node_modules/wicked-studio"
+          find "$RUNNER_TEMP/raw/package" -type f | wc -l
+      - name: Install Playwright and Chromium
+        run: |
+          python -m pip install -r e2e/requirements-ci.txt
+          bash .github/scripts/pw-install.sh python chromium
+      - name: The released 0.24.3 shows the fault (control)
+        run: python -I -B candidate-check/voice-check.py --package-dir "$RUNNER_TEMP/old/node_modules/wicked-studio" --expect 0.24.3 --out "$RUNNER_TEMP/out/0.24.3"
+      - name: The candidate passes every Voice case
+        if: always()
+        run: python -I -B candidate-check/voice-check.py --package-dir "$RUNNER_TEMP/new/node_modules/wicked-studio" --expect 0.24.4 --out "$RUNNER_TEMP/out/0.24.4"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: installed-check-0.24.4
+          path: ${{ runner.temp }}/out
+          retention-days: 7
