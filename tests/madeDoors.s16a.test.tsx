@@ -1,3 +1,4 @@
+import { asTeam, expectJobNoticeBefore } from './secondaryLaunchNotice.js';
 import { api } from '../src/api/client.js';
 import { useNewWorkSeatsStore } from '../src/store/newWorkSeats.js';
 // S16a-4d: the Made list's two doors — "New document" (one POST per press, none on render; a
@@ -69,11 +70,13 @@ describe('S16a-4d — the name and the body (one spelling with the thread)', () 
 
 describe('S16a-4d — the New document door', () => {
   it('one POST per press, none on render; success hands back the canonical name', async () => {
+    asTeam();
     vi.mocked(interactive.createDoc).mockResolvedValue({ name: 'offsite-plan', head: 1 });
     const onCreated = vi.fn();
     render(<NewDocument projects={PROJECTS} initialProject="notes" onClose={vi.fn()} onCreated={onCreated} onOpen={vi.fn()} />);
     expect(interactive.createDoc).not.toHaveBeenCalled();
     await userEvent.type(screen.getByTestId('made-new-document-brief'), 'Offsite plan');
+    expectJobNoticeBefore(screen.getByTestId('made-new-document-create'));
     await userEvent.click(screen.getByTestId('made-new-document-create'));
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('notes', 'offsite-plan', ''));
     expect(interactive.createDoc).toHaveBeenCalledTimes(1);

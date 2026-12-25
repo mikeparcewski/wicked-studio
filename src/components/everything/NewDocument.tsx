@@ -1,3 +1,4 @@
+import { JobVisibilityNotice } from '../JobVisibilityNotice.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNewWorkSeats } from '../../store/newWorkSeats.js';
 import { createDoc, listDocs, UNFILED_MOUNT } from '../../api/interactive.js';
@@ -232,6 +233,7 @@ function NewDocumentForm({ projects, initialProject, initialFormat = '', onClose
         </p>
       )}
       {error !== null && <p data-testid="made-new-document-error" role="alert" className="wk-artifact-line wk-artifact-line--bad">{error}</p>}
+      <JobVisibilityNotice />
       <div className="wk-prop-btns">
         <button type="button" data-testid="made-new-document-create" disabled={busy || blocked} onClick={() => void create()} className="wk-prop-btn wk-prop-btn--primary">{busy ? 'Creating…' : 'Create'}</button>
         <button type="button" onClick={onClose} disabled={busy} className="wk-prop-btn wk-prop-btn--ghost">Cancel</button>
