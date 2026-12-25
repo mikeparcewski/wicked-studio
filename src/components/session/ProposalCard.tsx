@@ -11,7 +11,7 @@ import type { SessionView } from '../../api/types.js';
 import type { RunDiff } from '../../api/wave6-wire.js';
 import type { ChainModel } from '../../board/chainModel.js';
 import { api } from '../../api/client.js';
-import { commitGateDecision, GATE_HASH, IDLE_GATE_ACTION, gateKeyOf, useGateActionStore, type GateAnswer } from '../../board/gateActions.js';
+import { commitGateDecision, refreshGate, GATE_HASH, IDLE_GATE_ACTION, gateKeyOf, useGateActionStore, type GateAnswer } from '../../board/gateActions.js';
 import { InlineUndo } from '../InlineUndo.js';
 import { afterDeliveryChecks, deliverCardOf, deliverFailureOf, deliverLine, gateInstance, PLAN_STOP, proposalCard, proposalKindOf, type ProposalKind } from '../../board/proposalCard.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
@@ -28,7 +28,7 @@ import { useRunEvents } from '../../hooks/useRunEvents.js';
 import { Tech } from '../Tech.js';
 import { draftLine, heldPoolsOf } from '../../board/planDraft.js';
 import { planStepWords, plannedRun } from '../../board/planOrder.js';
-import { usePlanGate } from '../../store/planGates.js';
+import { loadPlanGate, usePlanGate } from '../../store/planGates.js';
 import { dropGateDraft, gateDraftFor, gateDraftPlan, usePlanDrafts } from '../../store/planDrafts.js';
 import { gateVerdictFor, checkOutcome } from '../gateVerdictModel.js';
 import { deliverIdentityOf, diffstatOf, unitAmendmentsOf } from '../gateMoveModel.js';
@@ -170,6 +170,14 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   const listed = useGateActions(runId, gate, `${acceptance?.required ?? ''}:${acceptance?.satisfied ?? ''}`);
   const offered = listed !== undefined ? new Set(listed.map((a) => a.action))
     : new Set(offerActions(gateOffers(gate === undefined ? {} : { choices: gate.choices ?? undefined, skipQe: deliverRefused ? skipQeOffer : undefined })));
+  // Approval and a typed approval note both require the current opening. A live frame can
+  // precede both the plan rows and the server's list of allowed answers.
+  const listPending = listed === undefined && served && gate?.actionsRead !== true;
+  const needsPlan = card?.kind === 'plan' && gate !== undefined
+    && (served || gate.gateSeq !== undefined || gate.planRev !== undefined || listed?.some((a) => a.needsPlanRev === true) === true);
+  const waiting = needsPlan && (listPending || planGate.pending || planGate.reading);
+  const planUnavailable = needsPlan && (!planGate.fresh || !planGate.view?.planSteps.length);
+  const planHold = waiting ? 'Loading the full plan…' : planUnavailable ? 'Reload the plan before approving.' : null;
   const asked = card !== null && gate !== undefined ? card.kind : null;
   useEffect(() => { if (asked !== null) lastKinds.set(runId, asked); }, [runId, asked]);
   // The one "Are you sure?" takes focus when it opens; Cancel gives it back to Deliver (Copilot).
@@ -206,7 +214,7 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   const answerRef = useRef<(note?: string) => void>(() => undefined);
   // A card way with its own reason box (Don't start) stands it down: one note input per choice (as GateRow does).
   // A refused approval that can be tried again takes a (new) note too (xreview r1).
-  const noteChoice = planGateNote && card !== null && card.kind === 'plan' && ask === null && gate !== undefined
+  const noteChoice = planHold === null && offered.has(OFFER_APPROVE) && planGateNote && card !== null && card.kind === 'plan' && ask === null && gate !== undefined
     && (card.state === 'ask' || (card.state === 'fail' && card.canRetry))
     && (picked === null || picked === 'go');
   useOfferReply(runId, noteChoice
@@ -226,7 +234,7 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   const planWords = draft !== null && planGate.view !== null ? planStepWords(planGate.view.planSteps) : undefined;
 
   const answer = (note?: string): void => {
-    if (deliverRefused) return; // crew refuses it: never send a delivery that cannot land
+    if (deliverRefused || planHold !== null) return; // crew refuses it: never send a delivery that cannot land
     if (sending.current || gate === undefined) return; // double clicks are ignored
     sending.current = true;
     setUi((u) => ({ ...u, confirming: null }));
@@ -271,7 +279,7 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   };
   answerRef.current = (note) => answer(note);
   const go = (): void => {
-    if (deliverRefused) return;
+    if (deliverRefused || planHold !== null) return;
     if (card.kind === 'deliver' && card.state !== 'confirm') { setUi((u) => ({ ...u, confirming: instance })); return; }
     answer();
   };
@@ -359,7 +367,8 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
       : draft !== null ? 'Your changes go with the approval; the helpers build the plan as you edited it. You can undo for 10 s.'
         : ask !== null ? 'The conversation becomes a build with these steps; review runs on a different helper.'
           : 'The helpers start on this plan; nothing is delivered until you say so.',
-    ...(deliverRefused ? { disabled: 'Refused until QE acceptance passes' } : { recommended: true }),
+    ...(deliverRefused ? { disabled: 'Refused until QE acceptance passes' }
+      : planHold !== null ? { disabled: planHold } : { recommended: true }),
     run: () => go(),
   });
   // studio#1113: a send-back the gate lists (a plan gate's: the plan goes back to its lead with your note) is drawn too.
@@ -390,9 +399,8 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   // studio#1175: the plan editor is offered exactly where the engine lists `edit_plan` (no list, an older daemon: as before).
   // While a capable daemon's list is still being read the control waits (it never flashes for a gate that will not list it); a
   // run that is not a planned one needs the held plan read first (when the engine lists the edit), or the editor would only say it cannot open.
-  const listPending = listed === undefined && served && gate?.actionsRead !== true;
   const editListed = listed !== undefined ? offered.has('edit_plan') : !listPending;
-  if (chat && card.kind === 'plan' && onEdit !== undefined && (editing || (editListed && (plannedRun(view) || listed === undefined || planGate.view !== null)))) {
+  if (chat && planHold === null && card.kind === 'plan' && onEdit !== undefined && (editing || (editListed && (plannedRun(view) || listed === undefined || planGate.view !== null)))) {
     ways.push({ id: 'edit', token: 'edit', label: editing ? 'Done editing' : 'Change something', testid: 'session-proposal-edit',
       consequence: editing ? 'Closes the plan editor; your changes stay on this card until you approve or drop them.'
         : 'Opens the plan editor under this message: change, add or reorder steps. Nothing is sent until you approve.',
@@ -439,32 +447,43 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
     : { label: card.kind === 'deliver' || ask === null ? 'Why stop? (kept with the record)' : 'Why end it? (kept with the record)', placeholder: 'One line is enough',
       send: card.kind === 'deliver' || ask === null ? 'Stop with this reason' : 'End with this reason' };
   const waysCard = (
-    <AskCard
-      // Editor, draft or refusal changes put the selection back on the recommended move.
-      key={`${instance}:${editing ? 'e' : ''}:${draft !== null ? 'd' : ''}:${deliverRefused ? 'refused' : ''}`}
-      ask={proposalAsk}
-      header={false}
-      busy={action.busy}
-      onSelect={setPicked}
-      testIds={{ root: /* testid */ 'session-proposal-ask', group: /* testid */ 'session-proposal-choices', option: /* testid */ 'session-proposal-option',
-        consequence: /* testid */ 'session-proposal-consequence', confirm: primaryId,
-        send: picked === 'skip-qe' ? /* testid */ 'session-proposal-skip-qe-send' : primaryId,
-        reason: picked === 'skip-qe' ? /* testid */ 'session-proposal-skip-qe-reason' : /* testid */ 'session-proposal-reason-text' }}
-      optionProps={(o) => {
-        const w = ways.find((x) => x.id === o.id);
-        return { 'data-testid': w?.testid, 'data-option': o.id, ...(o.id === 'edit' ? { 'aria-expanded': String(editing) } : {}),
-          ...(o.id === 'go' && deliverRefused ? { 'aria-describedby': `${runId}-go-why` } : {}) };
-      }}
-      confirmProps={(o) => (o?.id === 'go' ? { 'data-draft': draft !== null ? 'true' : 'false' } : {})}
-      confirmExtra={(o) => (o?.id === 'go' && card.kind === 'deliver' && seat.record !== null
-        ? <span data-testid="session-proposal-track-record" className="wk-session-gate-record">{seat.record}</span> : null)}
-      reasonFor={reasonOf}
-      // The undo window is said only for a way on that answers the gate (Change something, Drop the changes and a
-      // relaunch send nothing).
-      footnote={picked === 'go' && card.kind === 'deliver' ? 'Deliver asks once more before anything leaves studio.'
-        : picked === 'go' || picked === 'end' || picked === 'skip-qe' || (picked === 'not-now' && ask !== null) ? 'You can undo for 10 s after you continue.' : null}
-      onAnswer={(a) => ways.find((w) => w.id === a.option)?.run(a.reason)}
-    />
+    <>
+      {planHold !== null && (
+        <p className="wk-prop-why" role="status">
+          {planHold}{' '}
+          {(!waiting || listPending) && <button type="button" onClick={() => {
+            if (listPending) void refreshGate(runId);
+            else void loadPlanGate(runId);
+          }}>Reload plan</button>}
+        </p>
+      )}
+      <AskCard
+        // Editor, draft or refusal changes put the selection back on the recommended move.
+        key={`${instance}:${planHold === null ? 'ready' : 'reading'}:${editing ? 'e' : ''}:${draft !== null ? 'd' : ''}:${deliverRefused ? 'refused' : ''}`}
+        ask={proposalAsk}
+        header={false}
+        busy={action.busy}
+        onSelect={setPicked}
+        testIds={{ root: /* testid */ 'session-proposal-ask', group: /* testid */ 'session-proposal-choices', option: /* testid */ 'session-proposal-option',
+          consequence: /* testid */ 'session-proposal-consequence', confirm: primaryId,
+          send: picked === 'skip-qe' ? /* testid */ 'session-proposal-skip-qe-send' : primaryId,
+          reason: picked === 'skip-qe' ? /* testid */ 'session-proposal-skip-qe-reason' : /* testid */ 'session-proposal-reason-text' }}
+        optionProps={(o) => {
+          const w = ways.find((x) => x.id === o.id);
+          return { 'data-testid': w?.testid, 'data-option': o.id, ...(o.id === 'edit' ? { 'aria-expanded': String(editing) } : {}),
+            ...(o.id === 'go' && deliverRefused ? { 'aria-describedby': `${runId}-go-why` } : {}) };
+        }}
+        confirmProps={(o) => (o?.id === 'go' ? { 'data-draft': draft !== null ? 'true' : 'false' } : {})}
+        confirmExtra={(o) => (o?.id === 'go' && card.kind === 'deliver' && seat.record !== null
+          ? <span data-testid="session-proposal-track-record" className="wk-session-gate-record">{seat.record}</span> : null)}
+        reasonFor={reasonOf}
+        // The undo window is said only for a way on that answers the gate (Change something, Drop the changes and a
+        // relaunch send nothing).
+        footnote={picked === 'go' && card.kind === 'deliver' ? 'Deliver asks once more before anything leaves studio.'
+          : picked === 'go' || picked === 'end' || picked === 'skip-qe' || (picked === 'not-now' && ask !== null) ? 'You can undo for 10 s after you continue.' : null}
+        onAnswer={(a) => ways.find((w) => w.id === a.option)?.run(a.reason)}
+      />
+    </>
   );
 
   return (

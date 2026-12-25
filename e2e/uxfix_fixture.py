@@ -2359,11 +2359,14 @@ PLAN_GATE_RUN = _team_run(
     "r-plan-gate", "awaiting_human", "produce the studio redesign spec and prototype",
     {"kind": "user_plan", "name": None, "user_plan": True, "system": False},
     workflow_id="r-plan-gate:plan-1", unit_ix=1, human_confirm="all")
-PLAN_GATE_PROMPT = ("Approve plan rev 2 before unit 2 runs (manual mode; band 70-100; manual mode): "
-                    "understand → test_plan → design → architecture → produce → critique → review → "
-                    "security_review → deliver. Approve, approve with an edited plan, or reject.")
 _SHA_A = "3071a7632882ade840e3c73772eaf44288c6b4c3"
 _SHA_B = "e9d64e746433a8db220597d6030772163ce984b9"
+_PLAN_GATE_REASON = f"fail closed at 100: graph indexed at {_SHA_A} is not the run base {_SHA_B}"
+# Core plan_gate::gate_prompt lists the running order, including pa-scope and tagged floor steps.
+PLAN_GATE_PROMPT = ("Approve plan rev 2 before unit 2 runs (manual mode; band 70-100, high risk; manual mode): "
+                    "pa-scope → understand → test_plan (floor) → design → architecture (floor) → build → "
+                    f"review → security_review (floor) → deliver. Band 70-100 from: score 100; {_PLAN_GATE_REASON}. "
+                    "Floor added: test_plan, architecture, security_review. Approve, approve with an edited plan, or reject.")
 PLAN_GATE_TEAM = {
     "runId": "r-plan-gate", "transport": "bus", "reason": None, "planRev": 2, "pending": None,
     "ended": False,
@@ -2375,7 +2378,7 @@ PLAN_GATE_TEAM = {
                 {"catalog": "review", "id": "review"}, {"catalog": "deliver", "id": "deliver"}]}},
         {"event_id": 618, "event_type": "wicked.team.path.scored", "payload": {
             "score": 100, "deterministic": 100, "basis": "intent",
-            "reasons": [f"fail closed at 100: graph indexed at {_SHA_A} is not the run base {_SHA_B}"]}},
+            "reasons": [_PLAN_GATE_REASON]}},
     ],
     "units": [
         {"ord": 1, "rows": [
