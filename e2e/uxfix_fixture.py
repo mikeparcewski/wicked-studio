@@ -10453,9 +10453,20 @@ def ensure_build(fail) -> Path:
     return dist
 
 
+class _FixtureServer(ThreadingHTTPServer):
+    """Queue short browser connection bursts while the fixture is serving the previous request.
+
+    Python 3.12 listens with a backlog of five. Parallel project, gate and asset reads can then
+    reset an unrelated health request and make a multi-seat journey silently run as single-seat.
+    This changes only the loopback test server. Responses and test deadlines stay the same.
+    """
+
+    request_queue_size = 128
+
+
 def start_server(port: int, dist: Path) -> str:
     """Serve `dist` + the fixture API on 127.0.0.1:`port` (daemon thread); returns the origin."""
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), partial(W2Handler, directory=str(dist)))
+    httpd = _FixtureServer(("127.0.0.1", port), partial(W2Handler, directory=str(dist)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{port}"
 
