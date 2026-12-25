@@ -40,10 +40,13 @@ export function ruleSentence(rule: SteeringRule, projectName: string | null): st
     case 'allow': effect = 'allows outright when it fires'; break;
     // studio#1314: no effect is not "never blocks". wicked-core's consider_rules
     // (crates/wicked-governance/src/conformance.rs) puts every live, in-scope rule in force, recall-only and
-    // decide-lane alike; review checks work against it, and a breach can hold a gate.
+    // decide-lane alike; review checks work against it, and a breach can hold a gate (rule_check.rs: only the shipped
+    // process rows are `blocking: false`). "Hold work to it" is a different mechanism: it adds required STEPS to the plan.
+    // An effect-less rule adds none, and the sentence says so without naming the control (a decision rule shows none), so
+    // the sentence and the control cannot be read as a contradiction. Engine behaviour is described, not changed.
     case undefined: effect = PROCESS_RULE_IDS.has(rule.id)
       ? 'a process rule review reports on; as shipped, it never holds a gate'
-      : 'helpers are told about it when it applies, and review checks work against it: a breach can hold a gate'; break;
+      : 'helpers are told about it when it applies and it adds no required steps to the plan; review still checks finished work against it, and a breach found there can hold a gate'; break;
     default: effect = `${String(rule.effect)} when it fires`; break;
   }
   const body = `${lead} — ${effect}.`;

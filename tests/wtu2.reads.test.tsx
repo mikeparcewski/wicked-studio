@@ -71,6 +71,31 @@ describe('the acceptance read for a run whose override removed the pair', () => 
   });
 });
 
+it('refreshes a running job’s acceptance only while its checks are visible', async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  try {
+    const view = { session: { id: 'r-review', status: 'executing', unit_ix: 4 }, units: [] } as unknown as SessionView;
+    apiFetch.mockResolvedValue({ runId: 'r-review', gate: { required: true, satisfied: false } });
+    const { rerender, result, unmount } = renderHook(({ shown }) => useRunAcceptance(view, emptyChain, undefined, true, shown),
+      { initialProps: { shown: false } });
+    expect(apiFetch).not.toHaveBeenCalled();
+    await act(async () => { rerender({ shown: true }); });
+    expect(apiFetch).toHaveBeenCalledExactlyOnceWith('/runs/r-review/acceptance');
+    apiFetch.mockResolvedValue({ runId: 'r-review', gate: { required: true, satisfied: true } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(result.current?.gate.satisfied).toBe(true);
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    rerender({ shown: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    unmount();
+  } finally {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 describe('a recording the artifact could not re-read places no moment', () => {
   it('a failed re-read withdraws the published take', async () => {
     apiFetch.mockResolvedValueOnce(walkView());

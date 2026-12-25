@@ -195,6 +195,7 @@ export type { WalkthroughCheckState, WalkthroughStepState } from './walkthrough.
 export interface RunAcceptanceView {
   runId: string;
   gate: AcceptanceGate;
+  acceptance?: { verdict?: { createdAt?: string } | null };
   /** Absent on daemons older than the conformance section (crew < 0.8). */
   conformance?: AcceptanceConformance;
   /** WT-W2 (crew ≥ 0.7.47): absent before it, and absent when the requirement names no walkthrough step. */

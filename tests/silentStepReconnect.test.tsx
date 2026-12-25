@@ -176,6 +176,6 @@ describe('the silent line says why (wicked-crew#2007)', () => {
   it('the card names the helper, the step and the cause, and does not call it a slow turn', () => {
     render(<SilentStepCard view={view()} silent={{ minutes: 6, ord: 2, cli: 'codex', reconnecting: true, gatewayDown: true }} name={() => 'Codex'} />);
     expect(screen.getByTestId('silent-step-headline').textContent).toBe('No output for 6 min from Codex on Triage: Codex is reconnecting to its model');
-    expect(screen.getByTestId('silent-step-why').textContent).toBe('It keeps retrying, so this is not a slow turn. The model gateway is down: Nerve Center shows it. If it stays silent, the job’s watchdog moves the step to another helper on its own.');
+    expect(screen.getByTestId('silent-step-why').textContent).toBe('It keeps retrying, so this is not a slow turn. The model gateway is down: Nerve Center shows it.');
   });
 });

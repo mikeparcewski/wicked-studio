@@ -1,3 +1,5 @@
+import { useSystemStore } from '../store/systemSnapshot.js';
+import { STALE_MS } from '../board/nerveCenter.js';
 import { useConnectionStore } from '../store/connection.js';
 import { useAuthGate } from '../api/authToken.js';
 
@@ -16,7 +18,10 @@ export function ConnectionStatus(): React.ReactElement | null {
   const status = useConnectionStore((s) => s.status);
   // Team mode: while the token screen is up the daemon IS answering (it asked for a token), so "start the daemon" is wrong.
   const needsToken = useAuthGate((s) => s.needsToken);
+  const healthAt = useSystemStore(s => s.healthAt);
+  const failed = useSystemStore(s => s.healthError !== null);
   if (status !== 'disconnected' || needsToken) return null;
+  const answering = !failed && healthAt !== null && Date.now() - healthAt < STALE_MS;
 
   return (
     <div
@@ -40,11 +45,13 @@ export function ConnectionStatus(): React.ReactElement | null {
         boxShadow: 'var(--shadow-overlay)',
       }}
     >
+      {answering ? <>Live updates paused. Studio is reconnecting. Saved job details may be out of date.</> : <>
       <strong>Lost the connection to the wicked-crew daemon</strong> — reconnecting.{' '}
       <span data-testid="connection-remedy">
         If it is not running, start it with <code>{START_DAEMON_COMMAND}</code> (or at every login:{' '}
         <code>{INSTALL_SERVICE_COMMAND}</code>); <code>wicked-crew status</code> says which.
       </span>
+      </>}
     </div>
   );
 }

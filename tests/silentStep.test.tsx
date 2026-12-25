@@ -32,10 +32,22 @@ describe('a running step silent past crew\'s quiet mark', () => {
     expect(silentStep(view('awaiting_human'), events, T0 + 21 * MIN)).toBeNull();
   });
 
+  it('names a live reviewer from a heartbeat without letting it reset the quiet clock', () => {
+    const run = view();
+    const reviewing = { type: 'toolActivity', session: 'r1', ord: 2, attempt: 0, cli: 'opencode', state: 'working', ts: T0 + 20 * MIN } as unknown as CoreEvent;
+    const events = [ev('unitDispatched', T0), reviewing];
+    expect(silentStep(run, events, T0 + 21 * MIN)).toEqual({ minutes: 21, ord: 2, cli: 'opencode' });
+    const retried = [...events, ev('unitDispatched', T0 + 21 * MIN)];
+    expect(silentStep(run, retried, T0 + 32 * MIN)).toEqual({ minutes: 11, ord: 2, cli: 'codex' });
+  });
+
   it('the card names the helper and the step, and offers the executing run\'s levers', async () => {
     const reassign = vi.spyOn(api, 'reassignRun').mockResolvedValue({ status: 'ok', ord: 2, cli: 'pi' });
     const inject = vi.spyOn(api, 'injectMessage').mockResolvedValue({} as never);
-    render(<SilentStepCard view={view()} silent={{ minutes: 21, ord: 2, cli: 'codex' }} name={(c) => (c === 'codex' ? 'Codex' : 'Pi CLI')} />);
+    const run = view();
+    run.session.clis = ['codex', 'pi'];
+    run.units.push(makeUnit({ id: 'r1:build', session_id: 'r1', ord: 3 }));
+    render(<SilentStepCard view={run} silent={{ minutes: 21, ord: 2, cli: 'codex' }} name={(c) => (c === 'codex' ? 'Codex' : 'Pi CLI')} />);
     expect(screen.getByTestId('silent-step-headline').textContent).toBe('No output for 21 min from Codex on Reproduce');
     fireEvent.click(screen.getByTestId('silent-step-nudge'));
     await waitFor(() => expect(inject).toHaveBeenCalledWith('r1', expect.stringContaining('silent'), 'all'));
@@ -43,6 +55,17 @@ describe('a running step silent past crew\'s quiet mark', () => {
     await waitFor(() => expect(screen.getByTestId('silent-step-note').textContent).toBe('Reproduce is running again on Pi CLI.'));
     // studio#1121: the move names the silent step the card shows.
     expect(reassign).toHaveBeenCalledWith('r1', undefined, undefined, 2);
+  });
+
+  it('restarts the sole helper during initial scoping when no later step can receive a check-in', async () => {
+    const reassign = vi.spyOn(api, 'reassignRun').mockResolvedValue({ status: 'ok', ord: 1, cli: 'opencode' });
+    const run = makeView({ id: 'r1', clis: ['opencode'] }, [
+      makeUnit({ id: 'r1:scope', session_id: 'r1', ord: 1, assigned_cli: 'opencode', status: 'distributed' }),
+    ]);
+    render(<SilentStepCard view={run} silent={{ minutes: 21, ord: 1, cli: 'opencode' }} name={() => 'OpenCode'} />);
+    expect(screen.queryByTestId('silent-step-nudge')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Restart with OpenCode' }));
+    await waitFor(() => expect(reassign).toHaveBeenCalledWith('r1', 'opencode', undefined, 1));
   });
 });
 

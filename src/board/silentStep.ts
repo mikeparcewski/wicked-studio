@@ -49,6 +49,20 @@ export function lastActivityAt(events: readonly CoreEvent[]): number | null {
   return null;
 }
 
+/** A review can run on a different helper from the one assigned to the step. Its current worker
+ * heartbeat identifies the helper, but stays separate from the clock that measures real output. */
+export function workingSeat(events: readonly CoreEvent[], ord: number, attempt: number): string | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!;
+    if (event.ord !== ord) continue;
+    if (event.type === 'unitDispatched' || event.type === 'unitReassigned') break;
+    if (event.type !== 'toolActivity' || !isHeartbeatFrame(event)) continue;
+    if (typeof event.attempt === 'number' && event.attempt !== attempt) continue;
+    if (typeof event.cli === 'string' && event.cli !== '') return event.cli;
+  }
+  return null;
+}
+
 /** How long the run's running step has been silent, or null when it is not executing, waits on a question, or spoke in
  *  the last {@link SILENT_AFTER_MS}. `liveAt`: the newest live frame's arrival time (live frames carry no `ts`).
  *  `crew`: crew's fresh verdict ({@link crewSilence}), which decides when it is not `undefined`. */
@@ -82,7 +96,8 @@ export function silentStep(view: SessionView, events: readonly CoreEvent[] | nul
   const ix = (view.session as unknown as { unit_ix?: unknown }).unit_ix;
   const ordered = [...view.units].sort((a, b) => a.ord - b.ord);
   const unit = (typeof ix === 'number' ? ordered[ix] : undefined) ?? ordered.find((u) => u.status === 'distributed') ?? null;
-  const cli = typeof unit?.assigned_cli === 'string' && unit.assigned_cli !== '' ? unit.assigned_cli : null;
+  const assigned = typeof unit?.assigned_cli === 'string' && unit.assigned_cli !== '' ? unit.assigned_cli : null;
+  const cli = unit === null ? assigned : workingSeat(events ?? [], unit.ord, view.session.attempt) ?? assigned;
   return { minutes, ord: unit?.ord ?? null, cli, ...why };
 }
 
