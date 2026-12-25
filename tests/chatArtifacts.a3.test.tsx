@@ -1,3 +1,4 @@
+import { asTeam, expectJobNoticeBefore, expectNoJobNotice } from './secondaryLaunchNotice.js';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -178,6 +179,15 @@ describe('Change something on a create card (A3)', () => {
     expect(posts).toStrictEqual([]);
     // The control the person used is gone: focus goes to the form itself, never to its Make it (Enter there sends nothing).
     expect(document.activeElement).toBe(form);
+  });
+
+  it.each([true, false])('shows the audience before starting an edited proposal for a team only (team=%s)', async (team) => {
+    if (team) asTeam();
+    const form = await openForm();
+    const submit = within(form).getByTestId('proposal-answer-go');
+    if (team) expectJobNoticeBefore(submit);
+    else expectNoJobNotice();
+    expect(posts).toHaveLength(0);
   });
 
   it('Make it answers THIS proposal with the edits, never a create; the card then shows what was started', async () => {

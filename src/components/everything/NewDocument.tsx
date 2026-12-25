@@ -453,6 +453,7 @@ function AnswerProposalForm({ answer, projects, onClose }: { answer: AnswerPropo
         )}
       </div>
       {error !== null && <p data-testid="proposal-answer-error" role="alert" className="wk-artifact-line wk-artifact-line--bad">{error}</p>}
+      <JobVisibilityNotice />
       <div className="wk-prop-btns">
         <button type="button" data-testid="proposal-answer-go" disabled={busy || blocked} onClick={() => void go()} className="wk-prop-btn wk-prop-btn--primary">{busy ? 'Starting…' : 'Make it'}</button>
         <button type="button" data-testid="proposal-answer-cancel" onClick={onClose} disabled={busy} className="wk-prop-btn wk-prop-btn--ghost">Cancel</button>

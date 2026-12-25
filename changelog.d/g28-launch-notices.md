@@ -1,2 +1,2 @@
 category: added
-The launch wizard and the new-document flow show the job-visibility notice before a team launch, so you see who can read the job from every launcher, not only the testing panel.
+The launch wizard and both new-document forms show team members who can read a job before they start it. This includes editing a document proposal in chat.
