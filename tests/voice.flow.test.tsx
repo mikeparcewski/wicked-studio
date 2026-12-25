@@ -421,8 +421,9 @@ describe('voice mode', () => {
 
         expect(Object.keys(useGateStore.getState().gates)).toEqual(['r-hook']);
         expect(useGateStore.getState().gates['r-hook']).toMatchObject({ fromRead: true, receivedAt: before });
-        expect(useVoiceStore.getState().awaitingGate).toBeNull();
-        expect(notices()).toEqual([]);
+        const replaced = change === 'replaced' || change === 'reopened';
+        expect(useVoiceStore.getState().awaitingGate).toBe(replaced ? 'r-hook' : null);
+        expect(notices()).toHaveLength(replaced ? 1 : 0);
         if (change === 'enriched') {
           expect(await screen.findByTestId('voice-ask-gate')).toBeTruthy();
           expect(decided).toEqual([]);
