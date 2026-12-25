@@ -159,6 +159,12 @@ describe('container sign-in hooks (crew#1006)', () => {
   });
 
   it('opens Google AI Studio for Antigravity without waiting for a terminal link', async () => {
+    let release = (): void => {};
+    const starting = new Promise<void>((resolve) => { release = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') await starting;
+      return daemon(input, init);
+    }));
     d.container.push('agy');
     renderTab('?fix=agy');
     const modal = await screen.findByRole('dialog', { name: 'Antigravity' });
@@ -166,7 +172,7 @@ describe('container sign-in hooks (crew#1006)', () => {
     expect(browserSignIn).toHaveAttribute('href', 'https://aistudio.google.com/apikey');
     expect(browserSignIn).toHaveAttribute('target', '_blank');
     expect(posts()).toEqual([]);
-    fireEvent.click(within(modal).getByRole('button', { name: 'Paste Gemini API key' }));
+    fireEvent.click(within(modal).getByRole('button', { name: 'Open Gemini key prompt' }));
 
     const login = await screen.findByTestId('agents-login');
     const link = within(login).getByTestId('agents-login-link-url');
@@ -174,9 +180,15 @@ describe('container sign-in hooks (crew#1006)', () => {
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAccessibleDescription('Google sign-in for AI Studio');
     expect(within(login).getByRole('button', { name: 'Copy link' })).toBeVisible();
-    expect(within(login).getByTestId('agents-login-line')).toHaveTextContent('paste it into the terminal');
+    const status = within(login).getByTestId('agents-login-line');
+    expect(login).toHaveAttribute('data-state', 'opening');
+    expect(status).toHaveTextContent('Opening Antigravity');
+    expect(status).not.toHaveTextContent(/paste/i);
+    await act(async () => { release(); });
     expect(within(login).queryByTestId('agents-login-copy')).toBeNull();
     await waitFor(() => expect(login).toHaveAttribute('data-state', 'open'));
+    expect(status).toHaveTextContent('Wait until the terminal says “paste the key here (it is not shown)”.');
+    expect(status).toHaveTextContent('Then paste your Gemini API key and press Enter.');
     expect(posts()).toEqual([{ path: '/seats/agy/container-login', body: { cols: 100, rows: 30 } }]);
   });
 

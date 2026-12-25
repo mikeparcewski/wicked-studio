@@ -266,10 +266,10 @@ function LoginTerminal({ session, open, onOpenError, onClosed, onExit }: {
         </div>
         <div className="wk-agents-modal-body">
           <p data-testid="agents-login-line" role="status">
-            {geminiKeyLogin
-              ? 'Finish Google sign-in in your browser. In Google AI Studio, create or copy a Gemini API key, then paste it into the terminal and press Enter.'
-              : opened
-              ? loginFinishLine(key, name, onHost || googleOAuth === true)
+            {opened
+              ? geminiKeyLogin
+                ? 'Wait until the terminal says “paste the key here (it is not shown)”. Then paste your Gemini API key and press Enter.'
+                : loginFinishLine(key, name, onHost || googleOAuth === true)
               : onHost ? `Opening ${name}’s own sign-in on this computer…` : `Opening ${name}’s sign-in… The first sign-in can take a few minutes while it is prepared.`}
           </p>
           {/* (studio#1362) A helper's sign-in can keep the mouse for itself: say how to open its link and copy from it. */}

@@ -371,11 +371,11 @@ export function AgentModal({ agentKey, onClose, intent }: {
     && row.seat.sign_in_on !== 'host' && row.seat['sign_in_method'] !== 'google_oauth';
   const signInButton = hookSignIn && row !== undefined ? (
     <div>
-      {geminiKeyLogin && <p>Open Google AI Studio and finish Google sign-in in your browser. Copy a Gemini API key there, then return here to paste it.</p>}
+      {geminiKeyLogin && <p>Open Google AI Studio and finish Google sign-in in your browser. Copy a Gemini API key there, then return here to open the key prompt.</p>}
       <div className="wk-agents-check-row">
         {geminiKeyLogin && <a className="wk-btn wk-btn--primary" href={GOOGLE_AI_STUDIO_KEY_URL} target="_blank" rel="noopener noreferrer">Open Google AI Studio</a>}
         <button type="button" data-testid="agents-signin" className={`wk-btn ${geminiKeyLogin ? 'wk-btn--secondary' : 'wk-btn--primary'}`} disabled={busy !== null} onClick={() => runAuth('in', row.key)}>
-          {geminiKeyLogin ? 'Paste Gemini API key' : `Sign in to ${name}`}
+          {geminiKeyLogin ? 'Open Gemini key prompt' : `Sign in to ${name}`}
         </button>
       </div>
     </div>
