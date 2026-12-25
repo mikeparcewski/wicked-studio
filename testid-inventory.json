@@ -5619,24 +5619,6 @@
       ]
     },
     {
-      "testId": "desk-card-failure",
-      "files": [
-        "src/components/desk/DeskHome.tsx"
-      ]
-    },
-    {
-      "testId": "desk-card-failure-detail",
-      "files": [
-        "src/components/desk/DeskHome.tsx"
-      ]
-    },
-    {
-      "testId": "desk-card-failure-qe",
-      "files": [
-        "src/components/desk/DeskHome.tsx"
-      ]
-    },
-    {
       "testId": "desk-card-title",
       "files": [
         "src/components/desk/DeskHome.tsx"

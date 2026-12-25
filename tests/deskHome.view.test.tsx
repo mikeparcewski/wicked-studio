@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import type { SessionView } from '../src/api/types.js';
 import type { NeedRow } from '../src/board/needsYou.js';
 import { DeskHome } from '../src/components/desk/DeskHome.js';
+import { useGateStore } from '../src/store/gates.js';
 import { useBatchGateStore } from '../src/board/batchGates.js';
 import { useLaunchWizard, resetLaunchWizard } from '../src/store/launchWizard.js';
 import { useComposerPrefsStore } from '../src/store/composerPrefs.js';
@@ -19,12 +20,6 @@ beforeEach(() => { useCapabilities.setState({ loaded: true, chatJobProposals: fa
  * replaced stays reachable: every waiting item is one link away (the Nerve Center), every job is in
  * All jobs, the report is linked.
  */
-
-const mocks = vi.hoisted(() => ({ runBatch: vi.fn(async () => {}) }));
-vi.mock('../src/board/batchGates.js', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../src/board/batchGates.js')>();
-  return { ...original, runBatchDecision: mocks.runBatch };
-});
 
 function need(id: string, kind: NeedRow['kind'], extra: Partial<NeedRow> = {}): NeedRow {
   const key = `${kind === 'failed-run' ? 'fail' : kind}:${id}`;
@@ -49,9 +44,8 @@ beforeEach(() => {
   resetLaunchWizard();
   useBatchGateStore.setState({ selected: [], running: false, queued: false, failures: [] });
   useComposerPrefsStore.setState((s) => ({ prefs: { ...s.prefs, startInChat: false } }));
-  mocks.runBatch.mockClear();
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); useGateStore.setState({ gates: {} }); });
 
 describe('the landing', () => {
   it('nothing waiting: a calm line, no card, and the sentence says so', () => {
@@ -81,14 +75,19 @@ describe('the landing', () => {
     expect(navigate).toHaveBeenLastCalledWith('/needs');
   });
 
-  it('a simple low-impact plan is approved in place through the one audited batch path', () => {
+  it('a summary opens the plan review without committing an unseen decision', () => {
+    useGateStore.setState({ gates: { g: {
+      runId: 'g', ord: 0, gateKind: 'plan_approval', lifecycle: 'open',
+      prompt: 'Approve plan', receivedAt: NOW, gateSeq: 7, planRev: 3,
+    } } });
     const runs = [deskRun('g', { status: 'awaiting_human' })];
-    mount({ runs, needRows: [need('g', 'gate', { groupKey: 'approval', action: { kind: 'open', path: '/s/run%3Ag#gate', label: 'Approve plan… ›' } })] });
+    const { navigate } = mount({ runs, needRows: [need('g', 'gate', { groupKey: 'approval', action: { kind: 'open', path: '/s/run%3Ag#gate', label: 'Approve plan… ›' } })] });
     const card = screen.getByTestId('desk-card');
-    expect(within(card).getByTestId('desk-card-secondary')).toHaveTextContent('See the plan');
-    fireEvent.click(within(card).getByTestId('desk-card-primary'));
-    expect(useBatchGateStore.getState().selected).toEqual(['g']);
-    expect(mocks.runBatch).toHaveBeenCalledWith({ approve: true });
+    expect(within(card).queryByTestId('desk-card-secondary')).toBeNull();
+    fireEvent.click(within(card).getByRole('link', { name: 'Review plan' }));
+    expect(navigate).toHaveBeenCalledWith('/s/run%3Ag#gate');
+    expect(useBatchGateStore.getState().selected).toEqual([]);
+    expect(useBatchGateStore.getState()).toMatchObject({ queued: false, running: false });
   });
 
   it('nothing can run: the agents setup item leads the card; other setup only when nothing waits', () => {

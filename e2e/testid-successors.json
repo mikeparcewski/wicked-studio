@@ -1078,6 +1078,9 @@
     "requirements-minimum-save": "domain-followup-reject-send",
     "settings-min-coverage": "view-settings",
     "settings-min-coverage-invalid": "view-settings",
-    "settings-min-coverage-unsupported": "view-settings"
+    "settings-min-coverage-unsupported": "view-settings",
+    "desk-card-failure": "need-group-failure",
+    "desk-card-failure-detail": "need-group-failure-detail",
+    "desk-card-failure-qe": "need-group-failure-qe"
   }
 }

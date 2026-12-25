@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionView } from '../src/api/types.js';
 import type { NeedRow } from '../src/board/needsYou.js';
-import { approvesInPlace, homeSentence, needCardWords, progressRows, shippedTodayWords, topNeed } from '../src/board/deskHome.js';
+import { homeSentence, needCardWords, progressRows, shippedTodayWords, topNeed } from '../src/board/deskHome.js';
 import { attentionBadge, attentionRows } from '../src/board/attention.js';
 
 /**
@@ -60,19 +60,14 @@ describe('the card', () => {
     expect(w.secondary).toBeNull();
   });
 
-  it('only a simple, low-impact plan gate is approved in place; everything else opens its evidence', () => {
+  it('opens the real plan even for a simple low-impact gate and keeps ordinary gate actions', () => {
     const v = run('g', 'awaiting_human');
-    const plan = need('g', 'gate', { groupKey: 'approval', action: { kind: 'open', path: '/s/run%3Ag#gate', label: 'Approve plan… ›' } });
-    expect(approvesInPlace(plan, v)).toBe(true);
-    const w = needCardWords(plan, v, { agentName: name, ago: null });
-    expect(w.primary).toEqual({ kind: 'approve', label: 'Approve plan', runId: 'g' });
-    expect(w.secondary).toMatchObject({ kind: 'act', label: 'See the plan' });
-    expect(approvesInPlace({ ...plan, action: { kind: 'open', path: '/x', label: 'Review diff… ›' } }, v)).toBe(false);
-    expect(approvesInPlace({ ...plan, action: { kind: 'open', path: '/x', label: 'Send back… ›' } }, v)).toBe(false);
-    expect(approvesInPlace({ ...plan, action: { kind: 'open', path: '/x', label: 'Open gate ›' } }, v)).toBe(false);
-    // A gate with free text or more than two answers carries no `approval` group key.
-    expect(approvesInPlace(need('g', 'gate', { action: plan.action }), v)).toBe(false);
-    expect(approvesInPlace(plan, null)).toBe(false);
+    for (const [label, expected] of [['Approve plan… ›', 'Review plan'], ['Open gate ›', 'Review and decide']] as const) {
+      const row = need('g', 'gate', { groupKey: 'approval', action: { kind: 'open', path: '/s/run%3Ag#gate', label } });
+      const w = needCardWords(row, v, { agentName: name, ago: null });
+      expect(w.primary).toEqual({ kind: 'act', label: expected, action: row.action });
+      expect(w.secondary).toBeNull();
+    }
   });
 
   it('a failure offers Retry and See why', () => {
