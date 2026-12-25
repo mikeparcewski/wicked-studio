@@ -35,6 +35,25 @@ describe('voice: what the words mean', () => {
     expect(parseConfirm('hmm')).toBeNull();
   });
 
+  it('only a complete confirmation can send a pending action', () => {
+    for (const word of ['confirm', 'confirmed', 'yes', 'yeah', 'yep', 'correct', "that's right", 'do it', 'send it', 'send', 'go ahead', 'ok', 'okay']) {
+      expect(parseConfirm(word)).toBe('confirm');
+      expect(parseConfirm('  ' + word.toUpperCase() + '!  ')).toBe('confirm');
+      expect(parseConfirm(word + ' but wait')).toBeNull();
+    }
+    expect(parseConfirm('That’s right.')).toBe('confirm');
+    for (const reply of ['yes please', 'yeah, go ahead', 'okay do it', 'yes, send it please', 'ok, confirm', 'do it now', 'yes thank you',
+      'Yes. Confirm.', 'yes,please', 'send now', 'okay, send']) {
+      expect(parseConfirm(reply)).toBe('confirm');
+    }
+    for (const reply of ['send it back with a note add tests', 'ok send it back', 'yes, but not yet', 'go ahead if ready', 'confirm?', 'yes 不',
+      'yes no', 'okay wait', 'do it later', 'yes to the other job', 'send it to the other job', 'go ahead and stop', 'yes please send it back',
+      'please', 'now', 'thanks', 'yes, , confirm', 'okay not now', 'yes approve it',
+      'send thanks', 'send thank you', 'send yes', 'send thanks now', 'yes, send thanks']) {
+      expect(parseConfirm(reply)).toBeNull();
+    }
+  });
+
   it('a decision answer is matched to the dock’s own moves; a negation answers nothing', () => {
     expect(parseGateAnswer('approve it and ship it')).toEqual({ action: 'approve' });
     expect(parseGateAnswer('looks good, go ahead')).toEqual({ action: 'approve' });

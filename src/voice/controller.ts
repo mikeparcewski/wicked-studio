@@ -41,7 +41,7 @@ import { useSystemStore } from '../store/systemSnapshot.js';
 import type { SystemSnapshot } from '../api/system.js';
 import { loadDashboard, readDashboardData, useDashStore } from './dashboardStore.js';
 import { INITIAL_VOICE, lineId, useVoiceStore, type ListenMode, type VoiceAskContext, type VoiceLine } from '../store/voice.js';
-import { isLeave, parseConfirm, parseEntry, parseGateAnswer, parseMode } from './intent.js';
+import { isLeave, parseConfirm, parseEntry, parseGateAnswer, parseMode, startsWithConfirmation } from './intent.js';
 import { BrowserMic, BrowserSpeaker, crewStt, type MicSource, type Speaker, type SttEngine } from './io.js';
 import { Vad } from './vad.js';
 import { dashboardWidgets, isRunningJob, jobsOnTile, loadWord } from './widgets.js';
@@ -496,6 +496,7 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
   if (isLeave(text)) { closeVoice(); return; }
 
   const open = s.openAsk !== null ? s.lines.find((l) => l.id === s.openAsk) : undefined;
+  let replacesCard = false;
   if (open?.ask !== undefined && open.record === undefined) {
     const ctx = open.ask.context;
     if (ctx.kind === 'mode') {
@@ -507,13 +508,16 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
     if (ctx.kind === 'gate' || ctx.kind === 'steer' || ctx.kind === 'job') {
       const c = parseConfirm(text);
       if (c !== null) { answerAsk(open.id, { askId: open.ask.ask.id, option: c === 'confirm' ? 'yes' : 'no' }); return; }
-      // A new instruction while a confirm is open replaces it (nothing was sent); anything else is asked again.
-      if (parseJobWords(text) === null) {
-        await itSays(ctx.kind === 'gate' ? 'Say “confirm” or “not that”, or tap one. Nothing is sent until you confirm.' : 'Say “confirm” or “not that”, or tap one. Nothing is sent until you confirm.');
+      // A reply that opens like a confirmation and says more (“send it back …”, “okay, reject the other job”) neither
+      // confirms nor starts something else: its job can no longer be told for certain, so the card stays. Any other
+      // instruction replaces the card.
+      if (startsWithConfirmation(text) || parseJobWords(text) === null) {
+        await itSays(`Say “confirm” or “not that”, or tap one. Nothing is sent until you confirm.${ctx.kind === 'gate' ? ' To send it back, say “not that” first.' : ''}`);
         return;
       }
       patchLine(open.id, { record: 'Not sent · you said something else' });
       set({ openAsk: null });
+      replacesCard = true;
     }
     if (ctx.kind === 'pickJob') {
       const runIds = ctx.runIds;
@@ -537,6 +541,8 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
   const words = parseGateAnswer(text);
   if (words !== null && target !== undefined) { await proposeGate(target, text, words); return; }
   if (words !== null && gates.length > 1) { await itSays(`${gates.length} decisions are waiting. Open one and say your answer there, or tell me which job.`); return; }
+  // The words answered a card. With nothing left for them to act on they are not a question for the chat.
+  if (replacesCard) { await itSays('That is no longer waiting. Nothing was sent. Check the job and try again.'); return; }
 
   // Words that matched nothing, said while a job is in view: one cheap classification, then the same confirm.
   const shown = S.getState().preview;
