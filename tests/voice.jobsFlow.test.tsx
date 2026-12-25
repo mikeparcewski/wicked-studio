@@ -11,7 +11,7 @@ import type { MicFrame, MicSource } from '../src/voice/io.js';
 import { closeVoice, hear, openVoice, resetVoice, resetVoiceDeps, setVoiceDeps } from '../src/voice/controller.js';
 import { resetDashStore, useDashStore } from '../src/voice/dashboardStore.js';
 import { useVoiceStore } from '../src/store/voice.js';
-import { useGateStore } from '../src/store/gates.js';
+import { beginGateRead, gateFromInfo, useGateStore } from '../src/store/gates.js';
 import { useRuntimeStore } from '../src/store/runtime.js';
 import type { UnitInspection } from '../src/api/inspect.js';
 import type { Rigor } from '../src/voice/jobs.js';
@@ -258,6 +258,48 @@ describe('show me this job', () => {
     expect(screen.queryByTestId('voice-ask-gate')).toBeNull();
     expect(useVoiceStore.getState().openAsk).toBeNull();
     expect(sent).toEqual([]);
+  });
+
+  it.each(['replaced', 'reopened', 'first read', 'enriched'] as const)('binds speech across a reconnect read (%s)', async change => {
+    const runId = 'r-dark';
+    const read = (ord: number, at: number, details: { gateSeq?: number; planRev?: number }) => {
+      const gate = gateFromInfo({
+        runId, ord, lifecycle: 'open', gateKind: 'plan_approval', receivedAt: new Date(at).toISOString(),
+        prompt: ord === 2 ? 'Approve the first plan?' : 'Approve the second plan?', ...details,
+      } as never);
+      expect(useGateStore.getState().applyGateRead(beginGateRead(runId), gate)).toBe(true);
+    };
+    // Both decisions predate Voice. Reconnect delivers the second read during the lookup.
+    const before = Date.now() - 60_000;
+    if (change !== 'first read') read(2, before, change === 'enriched' ? {} : { gateSeq: 5, planRev: 2 });
+    let finish!: () => void;
+    const recent = vi.fn(() => new Promise<never[]>(resolve => { finish = () => resolve([]); }));
+    setVoiceDeps({ recent });
+    await enterFull(runId);
+    await say('show me this job');
+    expect((await screen.findByTestId('voice-job')).getAttribute('data-run')).toBe(runId);
+    expect(useVoiceStore.getState().awaitingGate).toBeNull();
+    let turn!: Promise<void>;
+    await act(async () => { turn = hear('approve it'); });
+    expect(recent).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      if (change === 'replaced') read(3, before + 1000, { gateSeq: 6, planRev: 3 });
+      else read(2, before, { gateSeq: change === 'reopened' ? 6 : 5, planRev: 2 });
+    });
+    expect(useGateStore.getState().gates[runId]).toMatchObject({
+      fromRead: true, gateSeq: change === 'replaced' || change === 'reopened' ? 6 : 5, planRev: change === 'replaced' ? 3 : 2,
+    });
+    expect(useVoiceStore.getState().awaitingGate).toBeNull();
+    await act(async () => { finish(); await turn; });
+    expect(sent).toEqual([]);
+    if (change === 'enriched') {
+      expect(screen.getByTestId('voice-ask-gate')).toBeTruthy();
+      await say('confirm');
+      await waitFor(() => expect(sent).toEqual([['gate', runId, { approve: true, input: 'voice' }]]));
+    } else {
+      expect(screen.queryByTestId('voice-ask-gate')).toBeNull();
+      expect(useVoiceStore.getState().openAsk).toBeNull();
+    }
   });
 
   it('drops a recent-job lookup after Voice closes', async () => {

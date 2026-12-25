@@ -1076,6 +1076,14 @@ function watchGates(): void {
     if (S.getState().phase !== 'full' || st.gates === prev.gates) return;
     // The decision read out was answered elsewhere (or left): a spoken answer no longer goes to it.
     const awaiting = S.getState().awaitingGate;
+    // A decision already in view on entry was never announced. A reconnect
+    // can replace it with an older server read without changing the preview.
+    const focus = focused();
+    if (focus !== null && focus !== awaiting) {
+      const prior = prev.gates[focus];
+      const next = st.gates[focus];
+      if (prior === undefined ? next !== undefined : !sameGateShown(prior, next)) gateRevision += 1;
+    }
     if (awaiting !== null) {
       const prior = prev.gates[awaiting];
       if (prior !== undefined && !sameGateShown(prior, st.gates[awaiting])) gateRevision += 1;
