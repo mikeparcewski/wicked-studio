@@ -1,3 +1,4 @@
+import { JobVisibilityNotice } from '../JobVisibilityNotice.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { launchChatId } from './launchChatId.js';
 import { api, apiWire } from '../../api/client.js';
@@ -1179,6 +1180,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
               <p id="launch-wizard-skip-note" className="wk-field-note">You can turn New job back on in Settings → View.</p>
             </div>
           )}
+          {step === 'review' && launched === null && <JobVisibilityNotice />}
           {launched === null && (step === 'review' ? launchBlocker : blocker) !== null && step !== 'workflow' && <p className="wk-field-note" data-testid="launch-wizard-blocker" role="status">{step === 'review' ? launchBlocker : blocker}</p>}
           {launched !== null ? (
           <div className="wk-launch-wizard-actions">

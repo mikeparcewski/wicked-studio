@@ -3,6 +3,7 @@
  * options, review — instead of the composer's inline strip, and Launch sends exactly the body the
  * strip sent for the same choices (EXPECTED was recorded from the strip on main 7cf54b7).
  */
+import { asTeam, expectJobNoticeBefore, expectNoJobNotice } from './secondaryLaunchNotice.js';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -94,10 +95,12 @@ describe('launch wizard', () => {
   });
 
   it('Launch sends the same body the strip sent for the same choices', async () => {
+    asTeam();
     render(<Harness />);
     act(() => { useLaunchSeats.getState().toggle('codex'); });
     act(() => { openLaunchWizard({ workflowId: 'mcp-server', composerKey: 'desk' }); });
     await screen.findByTestId('launch-wizard');
+    expectNoJobNotice();
     fireEvent.change(screen.getByTestId('launch-wizard-intent'), { target: { value: 'build an MCP server for the ledger' } });
     next();
     await waitFor(() => expect((screen.getByTestId('launch-wizard-repo') as HTMLSelectElement).value).toBe('repo-1'));
@@ -105,6 +108,7 @@ describe('launch wizard', () => {
     fireEvent.change(screen.getByTestId('launch-wizard-gate'), { target: { value: 'all' } });
     next();
     expect(screen.getByTestId('launch-wizard-step').dataset.step).toBe('review');
+    expectJobNoticeBefore(screen.getByTestId('launch-wizard-launch'));
     fireEvent.click(screen.getByTestId('launch-wizard-launch'));
     await waitFor(() => expect(posts.some((p) => p.path === '/runs')).toBe(true));
     expect(posts.find((p) => p.path === '/runs')!.body).toEqual(EXPECTED);
