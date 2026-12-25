@@ -2,6 +2,7 @@ import {
   importEntryOutcome,
   importSteeringRules,
   isSteeringUnsupported,
+  STEERING_TYPE_LABELS,
   STEERING_UNSUPPORTED_COPY,
   type SteeringType,
 } from '../api/steering.js';
@@ -89,6 +90,8 @@ export async function importRuleFile(doc: { name: string; content: string }, typ
         tone: o.ok ? 'work' : 'fail',
         text: o.ok ? o.text : isJson ? plainSkip(i, o.reason ?? '') : plainSkip(i, o.reason ?? '').replace(/^Rule \d+ skipped/, `${doc.name} skipped`),
       })),
+      // studio#1570: the type is never silent. The import's type reaches only a rule whose file names none.
+      ...(ok > 0 ? [{ tone: 'work' as const, text: `Filed under ${STEERING_TYPE_LABELS[type]}, except a rule whose file sets its own steering_type.` }] : []),
     ];
   } catch (e) {
     if (isSteeringUnsupported(e)) return [{ tone: 'gate', text: STEERING_UNSUPPORTED_COPY }];

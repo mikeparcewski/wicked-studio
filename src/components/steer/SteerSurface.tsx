@@ -689,7 +689,7 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
       )}
 
       {importing && (
-        <ImportDialog defaultType={pageType} background={scrollRef} onClose={() => setImporting(false)} onImported={() => { void load(); }} />
+        <ImportDialog defaultType={type} background={scrollRef} onClose={() => setImporting(false)} onImported={() => { void load(); }} />
       )}
       {selected !== null && (
         <SteeringRuleDrawer
@@ -729,7 +729,8 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
 
 /** Import rule files: a markdown doctrine doc or a JSON batch, filed under one steering type. */
 export function ImportDialog({ defaultType, background, onClose, onImported }: {
-  defaultType: SteeringType;
+  /** The type the page shows; `null` when it shows them all, and the person picks one (studio#1570). */
+  defaultType: SteeringType | null;
   /** The page behind: inert while the dialog is open (codex r2 #8). */
   background: React.RefObject<HTMLElement | null>;
   onClose: () => void;
@@ -738,14 +739,14 @@ export function ImportDialog({ defaultType, background, onClose, onImported }: {
   useModalEscape(onClose);
   const box = useRef<HTMLDivElement | null>(null);
   useDialogFocus(true, box, { modal: true, background, prefer: 'select' });
-  const [t, setT] = useState<SteeringType>(defaultType);
+  const [t, setT] = useState<SteeringType | null>(defaultType);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<{ tone: string; text: string }[]>([]);
   const [error, setError] = useState<unknown>(null);
   const example = useMemo(() => importExampleDoc(), []);
   const run = async (): Promise<void> => {
-    if (file === null || busy) return;
+    if (file === null || t === null || busy) return;
     setBusy(true); setError(null); setNotes([]);
     try {
       const content = await readFileText(file);
@@ -773,7 +774,8 @@ export function ImportDialog({ defaultType, background, onClose, onImported }: {
         </details>
         <label className="wk-se-field">
           <span>File them under</span>
-          <select className="wk-field" value={t} onChange={(e) => setT(e.target.value as SteeringType)} data-testid="steer-import-type">
+          <select className="wk-field" value={t ?? ''} onChange={(e) => setT(e.target.value as SteeringType)} data-testid="steer-import-type">
+            {t === null && <option value="" disabled>Choose a type…</option>}
             {STEERING_TYPES.map((x) => <option key={x} value={x}>{STEERING_TYPE_LABELS[x]}</option>)}
           </select>
         </label>
@@ -786,7 +788,7 @@ export function ImportDialog({ defaultType, background, onClose, onImported }: {
         {error !== null && <StateBanner kind={readErrorKind(error)} what="the import" error={error instanceof Error ? error.message : String(error)} onRetry={() => void run()} />}
         <div className="wk-se-dialog-actions">
           <button type="button" className="wk-btn wk-btn--secondary" onClick={onClose} data-testid="steer-import-cancel">{notes.length > 0 ? 'Done' : 'Cancel'}</button>
-          <button type="button" className="wk-btn wk-btn--primary" disabled={file === null || busy} onClick={() => void run()} data-testid="steer-import-go">
+          <button type="button" className="wk-btn wk-btn--primary" disabled={file === null || t === null || busy} onClick={() => void run()} data-testid="steer-import-go">
             {busy ? 'Importing…' : 'Import'}
           </button>
         </div>
