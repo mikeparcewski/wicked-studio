@@ -44,6 +44,9 @@ const bodies = (): unknown[] => confirmGate.mock.calls.map((c) => c[1]);
 const runIdsSent = (): string[] => confirmGate.mock.calls.map((c) => c[0]);
 
 function renderGroup(): void {
+  for (const runId of ['g1', 'g2']) {
+    useGateStore.getState().setGate({ runId, ord: 2, gateSeq: 7, prompt: 'Continue?', lifecycle: 'open', receivedAt: NOW });
+  }
   render(
     <NeedsQueueSurface
       rows={[gateRow('g1'), gateRow('g2')]}
@@ -84,7 +87,7 @@ describe('approval group row — Approve all', () => {
     expect(useBatchGateStore.getState().selected).toEqual(['g1', 'g2']); // seeded, frozen while queued
     await fireWindow();
     expect(runIdsSent()).toEqual(['g1', 'g2']);
-    expect(bodies()).toEqual([{ approve: true }, { approve: true }]);
+    expect(bodies()).toEqual([{ approve: true, ord: 2, gateSeq: 7 }, { approve: true, ord: 2, gateSeq: 7 }]);
     expect(useBatchGateStore.getState().selected).toEqual([]); // each success leaves the selection
   });
 
@@ -105,7 +108,7 @@ describe('approval group row — Reject all (bare)', () => {
     fireEvent.click(screen.getByTestId('need-group-reject-all'));
     await fireWindow();
     expect(runIdsSent()).toEqual(['g1', 'g2']);
-    expect(bodies()).toEqual([{ approve: false }, { approve: false }]);
+    expect(bodies()).toEqual([{ approve: false, ord: 2, gateSeq: 7 }, { approve: false, ord: 2, gateSeq: 7 }]);
   });
 
   it('Undo within the window sends nothing', async () => {
@@ -128,8 +131,8 @@ describe('approval group row — Reject with a reason', () => {
     await fireWindow();
     expect(runIdsSent()).toEqual(['g1', 'g2']);
     expect(bodies()).toEqual([
-      { approve: false, amend: 'wrong branch' },
-      { approve: false, amend: 'wrong branch' },
+      { approve: false, amend: 'wrong branch', ord: 2, gateSeq: 7 },
+      { approve: false, amend: 'wrong branch', ord: 2, gateSeq: 7 },
     ]);
   });
 
@@ -138,7 +141,7 @@ describe('approval group row — Reject with a reason', () => {
     fireEvent.click(screen.getByTestId('need-group-reject'));
     fireEvent.keyDown(screen.getByTestId('need-group-reject-reason'), { key: 'Enter' });
     await fireWindow();
-    expect(bodies()).toEqual([{ approve: false }, { approve: false }]);
+    expect(bodies()).toEqual([{ approve: false, ord: 2, gateSeq: 7 }, { approve: false, ord: 2, gateSeq: 7 }]);
   });
 
   it('Escape closes the reason input and sends nothing', async () => {
@@ -220,6 +223,72 @@ describe('QuestionRow — Reject with an optional reason (boundary 2)', () => {
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByTestId('need-choice-reason')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(40); });
+    expect(confirmGate).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('group actions require visible, unchanged requests', () => {
+  function open(runId: string, gateKind: string, prompt: string, seq = 8): void {
+    act(() => { useGateStore.getState().setGate({ runId, gateKind, ord: 2, gateSeq: seq, prompt, lifecycle: 'open', receivedAt: NOW }); });
+  }
+
+  it('opens the individual review when every gate needs a plan, even with a numbered prompt', () => {
+    renderGroup();
+    open('g1', 'plan_approval', 'Approve plan rev 7 before unit 2 runs');
+    open('g2', 'plan_approval', 'Approve?');
+    expect(screen.queryByTestId('need-group-approve-all')).toBeNull();
+    expect(screen.queryByTestId('need-group-reject-all')).toBeNull();
+    expect(screen.getByTestId('need-group-review').getAttribute('href')).toMatch(/g1#gate$/);
+    expect(confirmGate).not.toHaveBeenCalled();
+  });
+
+  it('keeps an eligible approval but excludes the unread plan in a mixed group', async () => {
+    renderGroup();
+    open('g1', 'plan_approval', 'Approve?');
+    const approve = screen.getByTestId('need-group-approve-all');
+    expect(approve).toHaveTextContent('Approve 1 eligible');
+    fireEvent.click(approve);
+    await fireWindow();
+    expect(runIdsSent()).toEqual(['g2']);
+    expect(bodies()).toEqual([{ approve: true, ord: 2, gateSeq: 7 }]);
+  });
+
+  it('does not offer a blind decision if the gates were never read', () => {
+    renderGroup();
+    act(() => { useGateStore.setState({ gates: {} }); });
+    expect(screen.queryByTestId('need-group-approve-all')).toBeNull();
+    expect(screen.getByTestId('need-group-review')).toHaveAttribute('href');
+    expect(useUndoQueue.getState().pending).toHaveLength(0);
+  });
+
+  it('opens a replacement individually even though the group still has two jobs', async () => {
+    renderGroup();
+    open('g1', 'def', 'An unrelated replacement');
+    expect(screen.getByTestId('need-group-review').getAttribute('href')).toMatch(/g1#gate$/);
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    await fireWindow();
+    expect(runIdsSent()).toEqual(['g2']);
+  });
+
+  it('keeps the reject draft when another opening at the same step replaces a member', async () => {
+    renderGroup();
+    fireEvent.click(screen.getByTestId('need-group-reject'));
+    const input = screen.getByTestId('need-group-reject-reason');
+    fireEvent.change(input, { target: { value: 'wrong venue' } });
+    open('g2', 'def', 'Should we send this now?');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).toHaveValue('wrong venue');
+    expect(screen.getByText(/The selection changed/)).toBeVisible();
+    await fireWindow();
+    expect(confirmGate).not.toHaveBeenCalled();
+  });
+
+  it('cancels the group if a replacement arrives within the undo interval', async () => {
+    renderGroup();
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    open('g2', 'plan_approval', 'Approve plan rev 7?');
+    await fireWindow();
     expect(confirmGate).not.toHaveBeenCalled();
   });
 });

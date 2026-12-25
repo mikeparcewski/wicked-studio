@@ -53,6 +53,8 @@ export interface PendingDecision {
   dueAt: number;
   /** The page-close contract for this decision, when it is not a gate's ({@link CLOSE_NOTE}). */
   closeNote?: string;
+  /** The wire `action` of the answer (`retry`, `retry_rules`, `request_changes`…), for the headline's words only. */
+  action?: string;
 }
 
 /**
@@ -225,6 +227,8 @@ export interface QueueSpec {
   amend?: string | null;
   /** The page-close line, when the decision is not a gate's (defaults to {@link CLOSE_NOTE}). */
   closeNote?: string;
+  /** The wire `action` of the answer, for the headline's words only (see {@link headlineVerb}); never sent. */
+  action?: string;
   /** Sends the decision — runs exactly once, when the window ends, unless undone or cancelled. */
   commit: () => Promise<void> | void;
   /** Runs when the operator undoes the decision (release per-gate "queued" state). */
@@ -264,6 +268,7 @@ export function queueDecision(spec: QueueSpec): number {
     id, verb: spec.verb, keys, origin: origin.name, ...(origin.el !== undefined ? { originEl: origin.el } : {}), runIds: [...spec.runIds], preview: spec.preview,
     label: spec.label ?? null, amend: spec.amend ?? null, queuedAt, dueAt: queuedAt + windowMs,
     ...(spec.closeNote !== undefined ? { closeNote: spec.closeNote } : {}),
+    ...(spec.action !== undefined ? { action: spec.action } : {}),
   };
   useUndoQueue.setState((s) => ({ pending: [...s.pending, entry] }));
   ensureSeen(id, keys);
@@ -508,14 +513,37 @@ export function secondsLeft(p: PendingDecision, now: number): number {
 const HEADLINE_VERB: Record<DecisionVerb, string> = {
   approve: 'Approving',
   reject: 'Rejecting',
-  'request-changes': 'Requesting changes',
+  'request-changes': 'Sending back',
   'edit-plan': 'Adding',
   stop: 'Stopping',
 };
 
+/**
+ * The answers the wire carries as `approve: true` but that are NOT an approval: the headline says what the person
+ * chose. The wire answer is unchanged; only the words are. Any other `approve: true` answer keeps "Approving".
+ */
+const ACTION_HEADLINE: Readonly<Record<string, string>> = {
+  retry: 'Retrying this step on',
+  retry_rules: 'Re-checking the rules on',
+  retry_qe: 'Redoing the QE check on',
+  rejudge: 'Asking the judge again on',
+  extend: 'Re-running the checks on',
+  targeted: 'Re-running the targeted tests on',
+  skip_rules: 'Skipping the rules on',
+  accept_partial: 'Sending your answer on',
+  accept_suggestion: 'Sending your answer on',
+  amend_intent: 'Sending your answer on',
+};
+
+/** The headline's verb: the chosen action's own words when the wire carries it as an approval, else the verb's. */
+export function headlineVerb(p: Pick<PendingDecision, 'verb' | 'action'>): string {
+  if (p.verb === 'approve' && p.action !== undefined) return ACTION_HEADLINE[p.action] ?? HEADLINE_VERB.approve;
+  return HEADLINE_VERB[p.verb];
+}
+
 /** "Approving the plan for “Fix the double charge” in 8 s" / "Rejecting 3 gates in 4 s". */
 export function undoHeadline(p: PendingDecision, now: number): string {
-  const verb = HEADLINE_VERB[p.verb];
+  const verb = headlineVerb(p);
   const what = p.runIds.length > 1 ? ` ${p.runIds.length} gates` : p.label !== null ? ` ${p.label}` : '';
   return `${verb}${what} in ${secondsLeft(p, now)} s`;
 }
@@ -523,7 +551,7 @@ export function undoHeadline(p: PendingDecision, now: number): string {
 /** What the inline block's live region says ONCE when a decision is queued — no seconds, so the 1 s tick never
  *  re-announces it: "Approving the plan for “Fix it”. You can undo it until it sends." */
 export function undoAnnouncement(p: PendingDecision): string {
-  const verb = HEADLINE_VERB[p.verb];
+  const verb = headlineVerb(p);
   const what = p.runIds.length > 1 ? ` ${p.runIds.length} gates` : p.label !== null ? ` ${p.label}` : '';
   // No duration: a block that shows it late (another took over) would promise a fresh window it does not have.
   return `${verb}${what}. You can undo it until it sends.`;
@@ -584,6 +612,7 @@ export function deliverPreview(t: DeliverTarget): string {
  */
 /** The inline Undo's line for each escalation arm (`GateDecision.action`, api-types 0.57.0). */
 const ESCALATION_PREVIEW: Record<string, string> = {
+  retry_qe: 'A new reviewer session checks fresh evidence. QE must still pass.',
   extend: 'The checks re-run on the tree as it stands, each under twice its time bound.',
   targeted: "The checks re-run with the repo's declared targeted test command in place of the full test set. With none declared the engine refuses it and the gate stays open (an engine before core-ts 0.15.38 waives the test set instead).",
   accept_partial: 'Tests waived by the operator: the checks that passed re-run; the ones that did not pass or did not run are waived and named in the floor note.',
@@ -624,17 +653,20 @@ export function describeDecision(
   return { verb: 'reject', preview: decisionPreview('reject', count, note) };
 }
 
-const PAST: Record<string, string> = { approve: 'Approved', reject: 'Rejected', 'request-changes': 'Requested changes on', 'edit-plan': 'Added', stop: 'Stopped' };
+const PAST: Record<string, string> = { approve: 'Approved', reject: 'Rejected', 'request-changes': 'Sent back', 'edit-plan': 'Added', stop: 'Stopped' };
 
 /** studio#1088: a rule-hold answer says what was sent. */
-export function decisionSent(decision: GateDecision, label: string): string {
+export function decisionSent(decision: GateDecision, label: string, says?: string): string {
   if (decision.action === 'skip_rules') {
     const count = (decision.skipRules ?? []).length;
     return `Skipped ${count} rule${count === 1 ? '' : 's'} on ${label} with your reason; the rule check runs again.`;
   }
+  if (decision.approve && decision.action === 'retry_qe') return `Requested a fresh QE check on ${label}.`;
   if (decision.action === 'retry_rules') {
     return `Asked for the rule check again on ${label}; the step does not run again.`;
   }
+  // G20 (C61): a retry the wire carries as a bare approve says what it was (`says`), never "Approved".
+  if (((decision as { action?: string }).action ?? says) === 'retry') return `Retried this step on ${label}.`;
   const { verb } = describeDecision(decision);
   return `${PAST[verb] ?? 'Answered'} ${label}.`;
 }

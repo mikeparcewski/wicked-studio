@@ -78,6 +78,8 @@ export interface GateRowChoice {
   decision: GateAnswer | null;
   /** The seat to hand the unit to instead of re-running the same seat. */
   reassignCli?: string;
+  /** What the answer is called when its wire form is a plain approve (a Retry): words for the Undo and its result only. */
+  says?: string;
   /** Whether this answer takes words, and whether they are required. */
   note: NotePolicy;
   /** (DES-RULE-CHECK-001) The unchecked steering rules this choice skips: the note is each one's reason
@@ -242,6 +244,7 @@ export interface GateRowModel {
   /** studio#835: the step's seat cannot work (out of quota, signed out, not installed) and the engine will not
    *  send the step to it again — the row says so first; absent on every other gate. */
   deadSeat?: DeadSeat;
+  transportRetry?: true;
   /** (PRODUCT-WORKS J4) The run's other seats a reassign does NOT offer because they cannot take work now
    *  (benched, signed out, not eligible), with the reason and, for a bench, when it lifts — shown greyed
    *  out beside the choices, never silently dropped. Absent when every other seat is offered (or none). */
@@ -562,7 +565,18 @@ export function sessionGateChoices(input: SessionGateInput): GateRowModel | null
   if (base === null) return null;
   const model = withDepth(base, input);
   if (input.actions === undefined) return model;
-  const ctx = gateContextOf(input.gate, input.events);
+  const failedSeat = model.deadSeat;
+  // A worker connection can fail without the run benching its seat. Trust the live
+  // retry offer and keep the gate's existing decision contract.
+  if (failedSeat?.cause === 'unusable'
+    && /\(worker error\).*\bTransport error\b/is.test(input.gate.prompt)
+    && !input.benched?.some((seat) => seat.cli === failedSeat.cli)
+    && input.actions.some((action) => action.action === 'approve' && action.intent === 'retry')) {
+    delete model.deadSeat;
+    model.transportRetry = true;
+    model.question = `${seatKeyName(failedSeat.cli, input.roster)} lost its connection. Retry this step?`;
+  }
+  const ctx = gateContextOf(input.gate, input.events, input.units);
   if (isStepChoices(model, ctx)) return withListed(model, stepChoiceActions(model, input.actions), input.roster ?? null, ctx);
   return CONTRACT_EXEMPT.has(model.reason) ? withListed(model, consentActions(model, input.actions), input.roster ?? null, ctx) : withContract(model, input.actions, input.roster ?? null, ctx);
 }
@@ -590,8 +604,12 @@ function stepChoiceActions(model: GateRowModel, actions: readonly GateAction[]):
 }
 
 /** The gate's kind for its listed answers' words: the read's own, else its pause frame's. */
-function gateContextOf(gate: OpenGate, events: SessionGateInput['events']): GateContext {
-  return { gateKind: gate.gateKind ?? (events === null || events === undefined ? null : gateFrameFor(events, gate.ord)?.gateKind ?? null) };
+function gateContextOf(gate: OpenGate, events: SessionGateInput['events'], units: readonly WorkUnit[]): GateContext {
+  const gateKind = gate.gateKind ?? gateFrameFor(events, gate.ord)?.gateKind ?? null;
+  const unit = units.find((item) => item.ord === gate.ord) as (WorkUnit & { reviewer_seat?: string | null }) | undefined;
+  const namedHelperReview = gateKind === 'review_adjudication'
+    && !!unit?.reviewer_seat && /^helper-gate-\d+$/.test(unit.id.split(':').at(-1) ?? '');
+  return { gateKind, namedHelperReview };
 }
 
 /**
@@ -658,7 +676,9 @@ function withContract(model: GateRowModel, actions: readonly GateAction[], roste
   const choices = listedChoices.choices.map(keepScope);
   const overflow = listedChoices.overflow.map(keepScope);
   const rerun = [...model.choices, ...model.overflow].find((c) => c.key === 'rerun');
-  if (rerun !== undefined && actions.some((a) => a.action === OFFER_REQUEST_CHANGES)) overflow.push(rerun);
+  if (!ctx.namedHelperReview && rerun !== undefined && actions.some((a) => a.action === OFFER_REQUEST_CHANGES)) {
+    overflow.push(rerun);
+  }
   const recKey = model.recommended !== null ? model.choices[model.recommended]?.key : undefined;
   const rec = recKey === undefined ? -1 : choices.findIndex((c) => c.key === recKey);
   const offered = new Set(actions.flatMap((a) => a.seats ?? []));
@@ -1306,7 +1326,7 @@ function baseGateChoices(input: SessionGateInput): BaseRowModel | null {
     const retryOffers = escalationOffers(verdict, gate.ord, units, runId, gate.prompt);
     const ruleArms = ruleChoicesAt(rulesHoldAt(events, units, gate.ord));
     const listed = new Set(offerActions(rowOffers(gate, false, [...retryOffers.map((o) => o.action), ...ruleArms.map((c) => decisionAction(c.decision as { approve?: boolean; action?: string } | null)).filter((t): t is string => t !== null)])));
-    if (listed.has(OFFER_APPROVE)) choices.push({ key: 'retry', label: 'Retry', decision: { approve: true }, note: 'none', title: 'Try the same unit again with the same seat.' });
+    if (listed.has(OFFER_APPROVE)) choices.push({ key: 'retry', label: 'Retry', says: 'retry', decision: { approve: true }, note: 'none', title: 'Try the same unit again with the same seat.' });
     // studio#600: the restored-tree gate's other engine arm — adopt the evaluator's pinned edit —
     // when the engine pinned it (`escalationOffers` mirrors the engine's own acceptance check).
     for (const offer of retryOffers) {

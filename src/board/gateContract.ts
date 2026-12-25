@@ -98,7 +98,7 @@ export const USE_STAND_INS = 'use_stand_ins';
 export type StandInScope = 'job' | 'always';
 const STAND_IN_SCOPE_WORDS: ReadonlyArray<readonly [StandInScope, string, string]> = [
   ['job', 'Use a stand-in for this job',
-    'A fresh session of a signed-in helper does only the missing check: it sees the work but none of the builder\'s reasoning. The job, the gate and the delivery say a stand-in did it. Later checks in this job use stand-ins too if a helper is missing.'],
+    'A fresh session of a signed-in helper does only the missing check: it sees the work but none of the builder\'s reasoning and uses a different model when available. The job, the gate and the delivery say a stand-in did it. Later checks in this job use stand-ins too if a helper is missing.'],
   ['always', 'Use stand-ins for every job',
     'The same for this check, and later jobs use stand-ins whenever a helper is missing, without asking. You can change this in Settings.'],
 ];
@@ -120,6 +120,7 @@ function decisionFor(a: GateAction): GateAnswer {
 /** What the list alone does not say about the gate it answers: its kind (`gateKind`, else its frame's). */
 export interface GateContext {
   gateKind?: string | null;
+  namedHelperReview?: boolean;
 }
 
 /** The controls a listed answer draws — one, or for an approve that takes an optional note, two; one per seat for a reassign. */
@@ -146,15 +147,27 @@ export function choicesForAction(a: GateAction, seatLabel: (cli: string) => stri
         title: `Accept the work as it stands with the reviewer's open items carried; ${ids.join(', ')} are recorded as skipped by you, with your note as the reason. The review does not run again.`,
       }];
     }
+    if (ctx.namedHelperReview === true && a.intent === 'land_with_carried_items' && a.noteIntent === undefined) {
+      return [{
+        key: a.note === 'required' ? 'steer' : 'approve',
+        label: 'Approve with open findings',
+        decision: decisionFor(a),
+        note: a.note,
+        title: 'Continue with the helper’s open findings on the record and your decision attached.',
+      }];
+    }
     const [plain, noted, title] = APPROVE_WORDS[a.intent] ?? ['Approve', 'Approve with a note', 'Approve the gate.'];
     const out: GateRowChoice[] = [];
     const ask = noteAsk(a.note);
-    if (!ask.box || ask.optional) out.push({ key: 'approve', label: plain, decision: decisionFor(a), note: 'none', title });
+    // A listed retry sends a plain approval. Keep its meaning for the Undo preview and receipt only.
+    const retry = a.intent === 'retry' ? { says: 'retry' } : {};
+    if (!ask.box || ask.optional) out.push({ key: 'approve', label: plain, decision: decisionFor(a), note: 'none', title, ...retry });
     if (ask.box) {
       const fix = a.noteIntent === 'floor_fix';
       // A note that sends the work back (a team dispute's noted approve) is worded as the send-back it is.
       const back = a.noteIntent === 'send_back';
       out.push({ key: 'steer', label: fix ? FLOOR_FIX_WORDS[0] : back ? 'Send back with a note' : noted, decision: decisionFor(a), note: 'required',
+        ...(a.noteIntent === undefined ? retry : {}),
         title: fix ? FLOOR_FIX_WORDS[1] : back ? 'Your note sends the work back to be done again.' : title });
     }
     return out;
@@ -175,6 +188,12 @@ export function choicesForAction(a: GateAction, seatLabel: (cli: string) => stri
   if (a.action.startsWith('consent:')) {
     const id = a.action.slice('consent:'.length);
     return [{ key: `choice:${a.action}`, label: id, decision: decisionFor(a), note: a.note, title: `Answer with “${id}”.` }];
+  }
+  if (ctx.namedHelperReview === true && a.action === 'request_changes' && a.intent === 'send_back') {
+    return [{
+      key: 'send-back', label: 'Keep going', decision: decisionFor(a), note: a.note,
+      title: 'Send the helper’s findings back to the builder for another round.',
+    }];
   }
   const [label, title] = NAMED_WORDS[a.action] ?? [a.action.replace(/_/g, ' '), `Answer the gate with ${a.action}.`];
   return [{ key: KEYS[a.action] ?? `offer:${a.action}`, label, decision: decisionFor(a), note: a.note, title }];

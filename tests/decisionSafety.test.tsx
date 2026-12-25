@@ -179,7 +179,7 @@ describe('batch counts only what it will send', () => {
     void decideGate('b1', { approve: true });
     toggleBatchSelect('b1');
     expect(useBatchGateStore.getState().selected).toEqual([]);
-    useBatchGateStore.setState({ selected: ['b1', 'r-b'] }); // selected BEFORE b1 was decided
+    useBatchGateStore.setState({ selected: ['b1', 'r-b'], shown: useGateStore.getState().gates }); // selected BEFORE b1 was decided
     void runBatchDecision({ approve: true });
     expect(useUndoQueue.getState().pending.map((p) => p.runIds)).toEqual([['b1'], ['r-b']]);
     expect(results()).toContain('not-sent: 1 selected gate already has a decision — left out of the batch.');

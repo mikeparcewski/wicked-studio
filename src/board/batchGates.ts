@@ -1,8 +1,8 @@
-import { useGateStore } from '../store/gates.js';
+import { isSimpleGate, type OpenGate, useGateStore } from '../store/gates.js';
 import { create } from 'zustand';
 import type { GateDecision } from '../api/types.js';
 import {
-  type GateInstance, IDLE_GATE_ACTION, gateKeyOf, isDecisionPending, sendGateDecision, unwatchDecision, useGateActionStore, watchDecision,
+  sameGateShown, IDLE_GATE_ACTION, gateKeyOf, isDecisionPending, sendGateDecision, unwatchDecision, useGateActionStore, watchDecision,
 } from './gateActions.js';
 import { describeDecision, queueDecision, reportDecision, restoreNote } from './undoQueue.js';
 import { PLAN_UNSEEN_TEXT, seenPlanRev } from './planRevBinding.js';
@@ -44,11 +44,20 @@ export interface BatchFailure {
 
 /** What the last fan-out sent to each run (its plan revision and gate included), so a retry answers exactly that
  *  target. Module state beside the store: the store's shape is the bar's. */
-const sentByRun = new Map<string, { decision: GateDecision; ord: number | undefined; instance?: GateInstance }>();
+const sentByRun = new Map<string, { decision: GateDecision; ord: number | undefined; instance?: OpenGate }>();
+
+/** A folded group never shows the steps of a plan. A late read can lack a gate kind. */
+export function groupAnswerable(gate: OpenGate | undefined): gate is OpenGate {
+  return gate !== undefined && gate.lifecycle === 'open' && isSimpleGate(gate)
+    && gate.gateKind !== 'plan_approval' && gate.planRev === undefined
+    && !gate.actions?.some((a) => a.needsPlanRev) && !/^\s*approve (?:the )?plan\b/i.test(gate.prompt);
+}
 
 interface BatchGateStore {
   /** Selected run ids, in selection order — the fan-out order. */
   selected: string[];
+  /** Selection-time opening for each member, retained through the undo window and retries. */
+  shown?: Record<string, OpenGate | undefined>;
   /** A fan-out is in flight — the bar's `2/3…` state; re-entry is dropped. */
   running: boolean;
   /** Wave 2a: a batch decision sits in its undo window (nothing sent yet);
@@ -63,7 +72,7 @@ interface BatchGateStore {
   lastDecision: GateDecision | null;
 }
 
-const IDLE = { selected: [], running: false, queued: false, done: 0, total: 0, failures: [], lastDecision: null };
+const IDLE = { selected: [], shown: {}, running: false, queued: false, done: 0, total: 0, failures: [], lastDecision: null };
 
 export const useBatchGateStore = create<BatchGateStore>(() => ({ ...IDLE }));
 
@@ -79,9 +88,13 @@ export function toggleBatchSelect(runId: string): void {
   useBatchGateStore.setState((s) => {
     if (s.running || s.queued) return s; // frozen while a fan-out is queued or running
     if (!s.selected.includes(runId) && isDecisionPending(runId)) return s;
-    return s.selected.includes(runId)
-      ? { selected: s.selected.filter((id) => id !== runId) }
-      : { selected: [...s.selected, runId] };
+    const shown = { ...s.shown };
+    if (s.selected.includes(runId)) {
+      delete shown[runId];
+      return { selected: s.selected.filter((id) => id !== runId), shown };
+    }
+    shown[runId] = useGateStore.getState().gates[runId];
+    return { selected: [...s.selected, runId], shown };
   });
 }
 
@@ -95,7 +108,10 @@ export function clearBatchSelection(): void {
 
 /** One decision for one id through the shared SEND path; returns the named error or null.
  *  (The undo window was the batch's, once, before the fan-out began.) */
-async function decideOne(runId: string, decision: GateDecision, ord?: number, instance?: GateInstance): Promise<string | null> {
+async function decideOne(runId: string, decision: GateDecision, ord?: number, instance?: OpenGate): Promise<string | null> {
+  if (instance !== undefined && !sameGateShown(instance, useGateStore.getState().gates[runId])) {
+    return 'Gate changed. Open this job to review its current request.';
+  }
   // studio#1493: the opening of the gate the batch was decided on, when the instance names one for that ord.
   const seq = instance !== undefined && instance.ord === ord ? instance.gateSeq : undefined;
   return sendGateDecision(runId, ord === undefined ? decision : { ...decision, ord, ...(seq !== undefined ? { gateSeq: seq } : {}) }, instance);
@@ -108,9 +124,25 @@ async function decideOne(runId: string, decision: GateDecision, ord?: number, in
  * Undo releases everything and sends nothing. The returned promise settles when
  * the fan-out finishes (or the batch is undone).
  */
-export function runBatchDecision(decision: GateDecision): Promise<void> {
+export function runBatchDecision(decision: GateDecision, group?: readonly OpenGate[]): Promise<void> {
+  if (group !== undefined) {
+    const state = useBatchGateStore.getState();
+    if (state.running || state.queued || group.length === 0) return Promise.resolve();
+    const shown = Object.fromEntries(group.map((gate) => [gate.runId, gate]));
+    useBatchGateStore.setState({ selected: [...new Set(group.map((gate) => gate.runId))], shown });
+  }
   const s = useBatchGateStore.getState();
   if (s.running || s.queued || s.selected.length === 0) return Promise.resolve();
+  const gates = useGateStore.getState().gates;
+  if (s.selected.some((id) => {
+    const shown = s.shown?.[id];
+    if (shown === undefined) return group !== undefined || gates[id] !== undefined;
+    return !sameGateShown(shown, gates[id]) || (group !== undefined && !groupAnswerable(gates[id]));
+  })) {
+    reportDecision('not-sent', 'A selected request changed. Review it again before answering.', { keys: [BATCH_KEY] });
+    useBatchGateStore.setState({ selected: [], shown: {} });
+    return Promise.resolve();
+  }
   const ids = eligibleSelection(s.selected);
   const skipped = s.selected.length - ids.length;
   if (skipped > 0) {
@@ -125,7 +157,7 @@ export function runBatchDecision(decision: GateDecision): Promise<void> {
   const unseen = ids.filter((id) => {
     const r = seenPlanRev(id, decision);
     if (typeof r === 'number') revs[id] = r;
-    return r === null;
+    return r === null || (group !== undefined && typeof r === 'number');
   });
   if (unseen.length > 0) {
     reportDecision('not-sent', `${unseen.length} selected ${unseen.length === 1 ? 'gate is a job’s plan' : 'gates are jobs’ plans'} not read here — left out of the batch. ${PLAN_UNSEEN_TEXT}`, { keys: [BATCH_KEY] });
@@ -146,10 +178,10 @@ export function runBatchDecision(decision: GateDecision): Promise<void> {
   useBatchGateStore.setState({ queued: true });
   markQueued(true);
   let ords: Record<string, number | undefined> = {};
-  const instances: Record<string, GateInstance> = {};
+  const instances: Record<string, OpenGate> = {};
   for (const id of ids) {
-    const gate = useGateStore.getState().gates[id];
-    if (gate !== undefined) instances[id] = { ord: gate.ord, receivedAt: gate.receivedAt, ...(gate.gateSeq !== undefined ? { gateSeq: gate.gateSeq } : {}) };
+    const gate = s.shown?.[id];
+    if (gate !== undefined) instances[id] = gate;
   }
   const release = (): void => {
     unwatchDecision(ids);
@@ -193,7 +225,7 @@ export function runBatchDecision(decision: GateDecision): Promise<void> {
  * A second call while one runs is dropped (plus `sendGateDecision`'s own per-run
  * guard underneath — the shared-store double-submit contract).
  */
-async function fanOut(ids: string[], decision: GateDecision, ords: Record<string, number | undefined> = {}, revs: Record<string, number> = {}, instances: Record<string, GateInstance> = {}): Promise<void> {
+async function fanOut(ids: string[], decision: GateDecision, ords: Record<string, number | undefined> = {}, revs: Record<string, number> = {}, instances: Record<string, OpenGate> = {}): Promise<void> {
   if (useBatchGateStore.getState().running) return;
   sentByRun.clear(); // only the newest fan-out's targets are retried
   useBatchGateStore.setState({

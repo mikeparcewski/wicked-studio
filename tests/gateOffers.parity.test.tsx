@@ -9,6 +9,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { teamPlanApi } from '../src/api/teamPlan.js';
 import * as client from '../src/api/client.js';
 import type { CoreEvent, WorkUnit } from '../src/api/types.js';
 import type { ChainModel } from '../src/board/chainModel.js';
@@ -336,6 +337,31 @@ describe('GateRow submits, for each action it draws, the decision the gate lists
   // studio#1170: the session gate row draws the engine's list and nothing else — the capped QE review lands (never
   // "Retry with a note", studio#1155 / #1167), the distinct_evaluator retry offers Reassign on the distinct seat.
   const radios = (): string[] => screen.queryAllByRole('radio').map((r) => r.getAttribute('aria-label') ?? r.textContent ?? '');
+  it('draws the three named helper decisions without changing the engine’s answers', () => {
+    const actions: GateAction[] = [
+      { action: 'approve', intent: 'land_with_carried_items', note: 'optional' },
+      { action: 'request_changes', intent: 'send_back', note: 'optional' },
+      { action: 'reject', intent: 'stop', note: 'none' },
+    ];
+    const gate = gateOf({ ord: 2, gateKind: 'review_adjudication', actions,
+      prompt: 'Unit 2 verdict is NOT PASS again (round 3) — Approve = LAND WITH CARRIED ITEMS.' });
+    const units = [
+      UNITS[0]!,
+      { ...UNITS[1]!, id: `${RUN}:helper-gate-1`, reviewer_seat: 'codex' },
+    ];
+    const rerun = {
+      ord: 1, phase: 'fix', kept: [], redone: ['fix', 'review'], minutes: null, untimed: [],
+      consequence: 'Run the fix and review again.',
+      decision: { approve: false, action: 'request_changes' as const, ord: 2 },
+    };
+    const model = sessionGateChoices({ runId: RUN, gate, units, events: [], pool: ['claude', 'codex'], roster: null, actions, rerun })!;
+    expect(model.choices.map((choice) => choice.label)).toEqual(['Approve with open findings', 'Keep going', 'Stop']);
+    expect(model.overflow).toEqual([]);
+    expect(choiceTokens(model.choices)).toEqual(['approve', 'request_changes', 'reject']);
+    expect(model.choices[0]?.note).toBe('optional');
+    expect(model.choices[1]?.decision).toMatchObject({ approve: false, action: 'request_changes' });
+  });
+
   it('capped QE review with the engine\'s list: Land, Send back, Stop; no retry', async () => {
     const actions = [
       { action: 'approve', intent: 'land_with_carried_items', note: 'optional' as const },
@@ -430,10 +456,19 @@ describe('GateRow submits, for each action it draws, the decision the gate lists
         vi.spyOn(client.api, 'confirmGate').mockResolvedValue({ ok: true } as never);
         vi.mocked(client.api.confirmGate).mockClear();
         useGateActionStore.setState({ byGate: {} });
+        if (shape.gateKind === 'plan_approval') {
+          vi.spyOn(teamPlanApi, 'team').mockResolvedValue({ units: [], rows: [
+            { event_id: 1, event_type: 'wicked.team.plan.proposed', payload: { steps: [{ id: 'build', catalog: 'build' }] } },
+            { event_id: 2, event_type: 'wicked.team.gate.opened', payload: { kind: 'plan_approval', gate_id: 'g1', ord: 1, plan_rev: 1 } },
+          ] } as never);
+        }
         const gate = gateOf({ ord: shape.gateKind === 'deliver' ? 3 : 1, gateKind: shape.gateKind, prompt: 'The gate.', fromRead: true, actionsRead: true, actions: shape.actions, ...(shape.gateKind === 'plan_approval' ? { planRev: 1 } : {}) });
         useGateStore.setState({ gates: { [RUN]: gate } });
         render(<ProposalCard view={makeView({ id: RUN, status: 'awaiting_human' } as never, UNITS)} chain={CARD_CHAIN} acceptance={null} />);
         const id = token === 'approve' ? 'go' : token === 'reject' ? 'end' : token === 'request_changes' ? 'send-back' : token === 'skip_qe' ? 'skip-qe' : `act:${token}`;
+        if (shape.gateKind === 'plan_approval' && tokens.includes('approve')) {
+          await waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-option="go"]')?.disabled).toBe(false));
+        }
         const way = document.querySelector<HTMLElement>(`[data-option="${id}"]`);
         expect(way, `${name}: ${token} is drawn`).not.toBeNull();
         fireEvent.click(way!);
