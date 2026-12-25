@@ -518,7 +518,7 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken', gate
   if (gateChanged) {
     // Never interpret earlier words as an action on the newly displayed job.
     if (s.openAsk !== null || parseJobWords(text) !== null || parseGateAnswer(text) !== null || parseConfirm(text) !== null) {
-      await itSays('A new decision arrived while you were speaking. Nothing was sent. Please name the job and repeat your request.');
+      await itSays('The pending decisions changed while you were speaking. Nothing was sent. Please name the job and repeat your request.');
     } else await askChat(text);
     return;
   }
@@ -1079,6 +1079,14 @@ function watchGates(): void {
     // A decision already in view on entry was never announced. A reconnect
     // can replace it with an older server read without changing the preview.
     const focus = focused();
+    const gates = Object.values(st.gates);
+    // With no job or announced decision, an answer can fall back to the only
+    // open gate. A silent reconnect read can change that target, even by
+    // removing one of two gates. Extra details on the same opening are safe.
+    if (focus === null && awaiting === null) {
+      const prior = Object.values(prev.gates);
+      if (prior.length !== gates.length || prior.some(g => !sameGateShown(g, st.gates[g.runId]))) gateRevision += 1;
+    }
     if (focus !== null && focus !== awaiting) {
       const prior = prev.gates[focus];
       const next = st.gates[focus];
@@ -1089,7 +1097,7 @@ function watchGates(): void {
       if (prior !== undefined && !sameGateShown(prior, st.gates[awaiting])) gateRevision += 1;
       if (st.gates[awaiting] === undefined) set({ awaitingGate: null });
     }
-    for (const g of Object.values(st.gates)) {
+    for (const g of gates) {
       const before = prev.gates[g.runId];
       if (before !== undefined && before.ord === g.ord && before.receivedAt === g.receivedAt) continue;
       // A late read can discover decisions that were already waiting when voice opened.

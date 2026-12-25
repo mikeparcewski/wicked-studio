@@ -391,6 +391,52 @@ describe('voice mode', () => {
       expect([asked, steered, decided]).toEqual([[], [], []]);
     });
 
+    it.each(['first read', 'replaced', 'reopened', 'two to one', 'enriched'] as const)(
+      'ties an unfocused answer to the decisions present before transcription (%s)', async change => {
+        const before = Date.now() - 60_000;
+        const read = (runId: string, ord: number, gateSeq?: number) => {
+          const next = gateFromInfo({
+            runId, ord, lifecycle: 'open', gateKind: 'plan_approval', prompt: 'Approve the plan?',
+            receivedAt: new Date(before).toISOString(), gateSeq,
+          } as never);
+          expect(useGateStore.getState().applyGateRead(beginGateRead(runId), next)).toBe(true);
+        };
+        if (change !== 'first read') read('r-hook', 2, change === 'enriched' ? undefined : 5);
+        if (change === 'two to one') read('r-dark', 1, 4);
+        await enterFull();
+        await speak('space bar');
+        expect(useVoiceStore.getState()).toMatchObject({ preview: null, pageFocus: null, awaitingGate: null });
+
+        let release!: (words: string) => void;
+        setVoiceDeps({ stt: { transcribe: () => new Promise<string>(resolve => { release = resolve; }) } });
+        await act(async () => { holdToTalk(true); holdToTalk(false); });
+        await act(async () => {
+          if (change === 'two to one') {
+            expect(useGateStore.getState().applyGateRead(beginGateRead('r-dark'), null)).toBe(true);
+          } else {
+            read('r-hook', change === 'replaced' ? 3 : 2, change === 'enriched' ? 5 : 6);
+          }
+          release('approve it');
+        });
+
+        expect(Object.keys(useGateStore.getState().gates)).toEqual(['r-hook']);
+        expect(useGateStore.getState().gates['r-hook']).toMatchObject({ fromRead: true, receivedAt: before });
+        expect(useVoiceStore.getState().awaitingGate).toBeNull();
+        expect(notices()).toEqual([]);
+        if (change === 'enriched') {
+          expect(await screen.findByTestId('voice-ask-gate')).toBeTruthy();
+          expect(decided).toEqual([]);
+          await act(async () => { await hear('confirm', 'typed'); });
+          expect(decided).toEqual([['r-hook', { approve: true, input: 'voice' }]]);
+        } else {
+          await waitFor(() => expect(said.some(line => line.includes('Nothing was sent'))).toBe(true));
+          expect(screen.queryByTestId('voice-ask-gate')).toBeNull();
+          expect(useVoiceStore.getState().openAsk).toBeNull();
+          expect([asked, steered, decided]).toEqual([[], [], []]);
+        }
+      },
+    );
+
     it('keeps a simultaneous command from acting on a replacement when read aloud is off', async () => {
       await enterFull();
       await speak('streaming');
