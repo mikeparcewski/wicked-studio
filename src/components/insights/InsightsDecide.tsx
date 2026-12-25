@@ -11,7 +11,7 @@ import { setRetryPrefill } from '../../store/retryPrefill.js';
 import { CalmButton } from '../calm/Calm.js';
 
 /** Where a settings recommendation's Accept lands. */
-export const SETTINGS_SECTION_PATHS: Record<string, string> = { seats: '/agents', gates: '/system' };
+export const SETTINGS_SECTION_PATHS: Record<string, string> = { seats: '/agents', gates: '/system?tab=reviews' };
 
 /** The page an Accept opens, or `null` when it opens nothing (the host panel shows what to do: for runs, it lists them
  *  to archive or retry, crew#1165). */

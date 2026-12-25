@@ -158,6 +158,19 @@ describe('everyday words on the face, the detail behind "Why we think this"', ()
     expect(view.reviews[0]?.footnote).toBeNull();
     expect(viewOf({ ...response(), reviews: [{ ...response().reviews[0]!, interpreted: false }] }).view.reviews[0]?.footnote).toMatch(/Worded by crew/u);
   });
+
+  it('explains a recorded chat answer without guessing why a run was cancelled', () => {
+    const review = { ...response().reviews[0]!, improvements: [], recommendations: [] };
+    const totals = { runs: 1, cancelled: 1, cancelledAfterAnswer: 1 };
+    const { view } = viewOf({ ...response(), reviews: [{ ...review, totals }] });
+    expect(view.reviews[0]?.sentence).toContain('A chat answer was recorded before the run was cancelled.');
+    expect(view.reviews[0]?.sentence).not.toMatch(/nothing needs changing|restart|delivered/iu);
+    expect(words.reviewSentence({ ...review, totals: { runs: 6, cancelled: 3, cancelledAfterAnswer: 2 } }))
+      .toContain('2 of 3 cancelled runs recorded a chat answer first.');
+    for (const invalid of [{ runs: 1, cancelled: 1 }, { ...totals, runs: 1.5 }, { ...totals, cancelledAfterAnswer: 2 }, { ...totals, cancelledAfterAnswer: 0.5 }]) {
+      expect(words.reviewSentence({ ...review, totals: invalid })).not.toContain('answer');
+    }
+  });
 });
 
 describe('the plugin\'s trend lines', () => {
@@ -172,20 +185,28 @@ describe('the plugin\'s trend lines', () => {
     expect(svg.querySelectorAll('text.axis')).toHaveLength(2);
     expect(formatMetric('ratio', 0.42)).toBe('42%');
     expect(formatMetric('minutes', 150)).toBe('2.5 h');
+    for (const minutes of [1 / 60000, 0.25, 31227 / 60000, 59999 / 60000]) {
+      expect(formatMetric('minutes', minutes)).toBe('<1 min');
+      expect(words.fmt('minutes', minutes)).toBe('<1 min');
+    }
+    expect(words.fmt('minutes', 0)).toBe('0 min');
+    expect(formatMetric('minutes', 0)).toBe('0 min');
+    expect(words.fmt('minutes', 1)).toBe('1 min');
+    expect(formatMetric('minutes', null)).toBe('none');
     expect(TREND_METRICS).toEqual(['spend', 'pass_rate', 'override_rate', 'wait_on_people', 'unresolved_rate']);
   });
 });
 
 describe('the one calm line (Nerve Center, Report)', () => {
   it('says how many are new, links to Insights, and says nothing on a crew without reviews', async () => {
-    expect(insightsLineWords(3, true)).toBe('3 new recommendations → Insights');
-    expect(insightsLineWords(1, true)).toBe('1 new recommendation → Insights');
-    expect(insightsLineWords(0, true)).toBe('No new recommendations · Insights →');
+    expect(insightsLineWords(3, true)).toBe('3 new recommendations → Run insights');
+    expect(insightsLineWords(1, true)).toBe('1 new recommendation → Run insights');
+    expect(insightsLineWords(0, true)).toBe('No new recommendations · Run insights →');
     expect(insightsLineWords(null, false)).toBeNull();
     insights.mockResolvedValue(response());
     const navigate = vi.fn();
     render(<InsightsLine navigate={navigate} testId="nc-insights-line" />);
-    const link = await screen.findByText('2 new recommendations → Insights');
+    const link = await screen.findByText('2 new recommendations → Run insights');
     fireEvent.click(link);
     expect(navigate).toHaveBeenCalledWith('/insights');
     cleanup();
@@ -249,7 +270,7 @@ describe('Schedules (Build & settings)', () => {
     const rowEl = await screen.findByTestId('schedule-row');
     expect(rowEl.textContent).toContain('Review recent work');
     expect(rowEl.textContent).toContain('All projects');
-    fireEvent.change(screen.getByTestId('schedule-cadence'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Every 3 days' }));
     await waitFor(() => expect(saveSchedule).toHaveBeenCalledWith('review-recent-work', expect.objectContaining({ everyHours: 72, enabled: true })));
     fireEvent.click(screen.getByTestId('schedule-enabled'));
     await waitFor(() => expect(saveSchedule).toHaveBeenLastCalledWith('review-recent-work', expect.objectContaining({ enabled: false })));
@@ -278,7 +299,7 @@ describe('Schedules (Build & settings)', () => {
     expect(screen.queryByTestId('schedule-reduced-offer')).toBeNull();
     expect(screen.queryByTestId('schedule-reduced')).toBeNull();
     fireEvent.click(await screen.findByTestId('schedule-run-now'));
-    expect((await screen.findByTestId('schedule-reduced-offer')).textContent).toMatch(/none can review it independently/u);
+    expect((await screen.findByTestId('schedule-reduced-offer')).textContent).toMatch(/Connect another seat for an independent review[.].*future runs of this schedule/u);
     // The first click asked plainly; nothing was accepted before the person's own click.
     expect(runNow).toHaveBeenCalledExactlyOnceWith('review-recent-work');
     expect(saveSchedule).not.toHaveBeenCalled();

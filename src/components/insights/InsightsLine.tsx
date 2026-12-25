@@ -8,8 +8,8 @@ export const INSIGHTS_PATH = '/insights';
  *  (this crew does not review runs, or the read failed). */
 export function insightsLineWords(count: number | null, reviewed: boolean): string | null {
   if (count === null) return null;
-  if (count > 0) return `${count} new recommendation${count === 1 ? '' : 's'} → Insights`;
-  return reviewed ? 'No new recommendations · Insights →' : 'Insights →';
+  if (count > 0) return `${count} new recommendation${count === 1 ? '' : 's'} → Run insights`;
+  return reviewed ? 'No new recommendations · Run insights →' : 'Run insights →';
 }
 
 /**
