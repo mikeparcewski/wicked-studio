@@ -4,7 +4,7 @@ import { demoCut4, fakeDemoCutAdapter } from '../src/editors/fixtures/demoCut4.j
 import { chapterInventoryOf, checkOps } from '../src/editors/ops.js';
 import { canonicalSurfaces, parseSurfaces } from '../src/editors/surfaces.js';
 import surfaces from '../src/plugins/wicked-video/surfaces.json';
-import { videoValues, type DemoCut } from '../src/editors/demoCutModel.js';
+import { changedVideoStyle, videoValues, type DemoCut } from '../src/editors/demoCutModel.js';
 import { cutOfRecording } from '../src/editors/adapters/recording.js';
 import type { Recording } from '../src/board/walkthroughModel.js';
 
@@ -406,6 +406,51 @@ describe('walkthrough proof in the video editor', () => {
 });
 
 describe('video timing and caption overlays', () => {
+  it('starts the Labs render on its title without duplicating captions baked by the renderer', async () => {
+    const style = changedVideoStyle(demoCut4.style, 'theme', 'palette', 'wicked-labs');
+    const player = await show({ ...demoCut4, style, render: { burnIn: true }, ffmpeg: { ok: true, burnIn: false } });
+    player.dispatchEvent(new Event('loadedmetadata'));
+    expect(player.currentTime).toBe(0);
+    player.currentTime = 3; player.dispatchEvent(new Event('timeupdate'));
+    expect(document.getElementById('caption')).toHaveAttribute('hidden');
+    expect(root().style.getPropertyValue('--video-font')).toBe('Wicked Sans');
+    expect(root().style.getPropertyValue('--video-accent')).toBe('#ffda19');
+    expect(document.getElementById('theme-summary')).toHaveTextContent('Wicked Labs');
+    node('video-chip').click();
+    expect(player.currentTime).toBe(demoCut4.chapters[0]!.startSec);
+  });
+  it('preserves the soft captions of a legacy render marked unavailable even on a newer encoder', async () => {
+    const player = await show({ ...demoCut4, render: { burnIn: 'unavailable' }, ffmpeg: { ok: true, burnIn: true } });
+    player.dispatchEvent(new Event('loadedmetadata'));
+    player.currentTime = 3; player.dispatchEvent(new Event('timeupdate'));
+    expect(document.getElementById('caption')).not.toHaveAttribute('hidden');
+    expect(document.getElementById('caption')).toHaveTextContent('Open the scope');
+  });
+  it('identifies existing source artwork separately from the theme for added cards', async () => {
+    const style = changedVideoStyle(demoCut4.style, 'captions', 'on', false);
+    await show({ ...demoCut4, sourceStyle: 'wicked-labs', style });
+    expect(document.getElementById('status')).toHaveTextContent('Wicked Labs artwork is in the recording');
+    expect(document.getElementById('theme-summary')).toHaveTextContent('Studio skin');
+    expect(document.getElementById('caption')).toHaveAttribute('hidden');
+    send('options.changed', { tab: 'theme', id: 'titletext', value: 'One more card' }, 'add-title');
+    await vi.waitFor(() => expect(seen.find(m => m.re === 'add-title')?.payload).toMatchObject({ applied: true }));
+    expect(document.getElementById('status')).toHaveTextContent('New cards and captions appear on top.');
+  });
+  it('pages unburned Labs captions with the chapter clock, excluding both title cards', async () => {
+    const style = changedVideoStyle(demoCut4.style, 'theme', 'palette', 'wicked-labs');
+    Object.assign(style.captions, { maxLines: 1, wrapChars: 20 });
+    const player = await show({ ...demoCut4, style, render: { burnIn: false }, ffmpeg: { ok: true, burnIn: true } });
+    player.dispatchEvent(new Event('loadedmetadata'));
+    const caption = document.getElementById('caption')!;
+    expect(caption).toHaveAttribute('hidden');
+    player.currentTime = 3; player.dispatchEvent(new Event('timeupdate'));
+    expect(caption).not.toHaveAttribute('hidden');
+    expect(caption.textContent).toBe('Open the scope to');
+    player.currentTime = 10; player.dispatchEvent(new Event('timeupdate'));
+    expect(caption.textContent).toBe('will build.');
+    player.currentTime = 39; player.dispatchEvent(new Event('timeupdate'));
+    expect(caption).toHaveAttribute('hidden');
+  });
   it('keeps [0, null, 12] chapters visible but never seeks or captions the absent chapter, even after metadata', async () => {
     const player = await show(recordingCut());
     const chips = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="video-chip"]'));
@@ -490,6 +535,20 @@ describe('video timing and caption overlays', () => {
 });
 
 describe('controls tabs publish and confirm the cut style', () => {
+  it('offers Wicked Labs next to Studio, confirms the selection and reverts through the original control', async () => {
+    const palette = surfaces.options.tabs.find(t => t.id === 'theme')?.controls?.find(c => c.id === 'palette');
+    expect(palette?.options?.slice(0, 2)).toEqual([{ id: 'studio', label: 'Studio skin · default' }, { id: 'wicked-labs', label: 'Wicked Labs' }]);
+    send('options.changed', { tab: 'theme', id: 'palette', value: 'wicked-labs' }, 'apply-labs');
+    await vi.waitFor(() => expect(seen.find(m => m.re === 'apply-labs')?.payload).toMatchObject({ applied: true, values: { palette: 'wicked-labs', background: '#141414', accent: '#ffda19' } }));
+    expect(messages('ui.status').at(-1)?.payload).toEqual({ line: 'Rendering video…' });
+    expect(document.getElementById('status')).toHaveTextContent(/^$/);
+    expect(messages('theme.set')[0]?.payload).toMatchObject({ base: 1, tokens: { kind: 'video-style', style: { theme: { palette: 'wicked-labs', titleCard: demoCut4.style.theme.titleCard } } } });
+    send('options.changed', { tab: 'theme', id: 'titlesubtitle', value: 'One request' }, 'apply-subtitle');
+    await vi.waitFor(() => expect(seen.find(m => m.re === 'apply-subtitle')?.payload).toMatchObject({ applied: true, values: { palette: 'wicked-labs', titlesubtitle: 'One request' } }));
+    send('options.changed', { tab: 'theme', id: 'palette', value: 'studio' }, 'leave-labs');
+    await vi.waitFor(() => expect(seen.find(m => m.re === 'leave-labs')?.payload).toMatchObject({ applied: true, values: { palette: 'studio', titlesubtitle: 'One request' } }));
+    expect(messages('theme.set')).toHaveLength(3);
+  });
   it('publishes crew’s resolved skin colours and Archivo and ignores later host colour tokens', async () => {
     const resolvedTheme = { background: '#101112', foreground: '#fafafa', accent: '#abcdef', font: 'Archivo' as const };
     await show({ ...demoCut4, resolvedTheme });

@@ -103,6 +103,8 @@ export interface NotApplied { items: { selector: string; reason: string }[]; wor
 
 /** What the host can do with the artifact. A method an artifact does not support answers `unsupported`. */
 export interface HostAdapter {
+  /** Only a host-side adapter may opt into waiting for a render before acknowledging an edit. */
+  readonly rendersOnWrite?: boolean;
   artifact(): ArtifactRef;
   media?(ref: MediaRef): Promise<AdapterResult<{ type: string; blob: Blob }>>;
   read(version?: number): Promise<AdapterResult<{ version: number; content: { type: 'html'; html: string } | Record<string, unknown> }>>;
@@ -638,7 +640,9 @@ export class EditorHost {
     }
     const id = msg.id;
     let settled = false;
-    const limitMs = msg.type === 'mcp.request' ? LIMITS.mcpReplyMs : msg.type === 'data.action' || msg.type === 'link.open' ? LIMITS.askReplyMs : LIMITS.replyMs;
+    const rendering = this.o.adapter.rendersOnWrite === true && (msg.type === 'theme.set' || msg.type === 'version.write');
+    const limitMs = rendering ? LIMITS.renderReplyMs
+      : msg.type === 'mcp.request' ? LIMITS.mcpReplyMs : msg.type === 'data.action' || msg.type === 'link.open' ? LIMITS.askReplyMs : LIMITS.replyMs;
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
@@ -646,8 +650,8 @@ export class EditorHost {
       // after the timer puts its written line (with Undo) after this one. Were the plugin to say it on
       // hearing the reply, its status could arrive after that written line and replace it.
       // A torn host says nothing: its replacement owns the line now (codex r5).
-      if (msg.type === 'version.write' && !this.torn) {
-        this.o.ui.status('Not changed yet: no answer in 10 s — it may still land');
+      if ((msg.type === 'version.write' || rendering) && !this.torn) {
+        this.o.ui.status(rendering ? 'The render has not finished. Check Versions before trying again.' : 'Not changed yet: no answer in 10 s — it may still land');
         this.timeoutLine = id;
       }
       this.post(refuse(id, 'timeout', `no answer in ${Math.round(limitMs / 1000)} s`));
@@ -1136,7 +1140,10 @@ export class EditorHost {
     this.hostSeq += 1;
     const id = `h-${this.hostSeq}`;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => { this.pending.delete(id); resolve(null); }, HOST_REPLY_MS);
+      // The options control stays pending through theme.set and the confirming artifact.read.
+      const rendering = type === 'options.changed' && this.o.adapter.rendersOnWrite === true && this.grants.has('artifact.theme');
+      const waitMs = rendering ? LIMITS.renderReplyMs + LIMITS.replyMs + HOST_REPLY_MS : HOST_REPLY_MS;
+      const timer = setTimeout(() => { this.pending.delete(id); resolve(null); }, waitMs);
       this.pending.set(id, { resolve, timer });
       this.post(request(type, id, payload));
     });

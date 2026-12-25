@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EditorHost, type HostAdapter, type HostLogEntry, type HostUi } from '../src/editors/host.js';
+import { EditorHost, HOST_REPLY_MS, type HostAdapter, type HostLogEntry, type HostUi } from '../src/editors/host.js';
 import { FakeDocAdapter } from '../src/editors/fakeAdapter.js';
-import { negotiate, parseInbound, parseReady, type PermissionId } from '../src/editors/protocol.js';
+import { LIMITS, negotiate, parseInbound, parseReady, type PermissionId } from '../src/editors/protocol.js';
 import {
   canonicalSurfaces, clampCardHeight, controlValueOk, parseSurfaces, sameSurfaces, usesDecisionWord, v1Surfaces, valuesOk,
   type Surfaces,
@@ -326,6 +326,45 @@ describe('the host, protocol 2', () => {
     await expect(flat.host.setMode('advanced')).resolves.toBeNull();
     expect(seen.some((m) => m.type === 'host.mode')).toBe(false);
     flat.host.teardown('done');
+  });
+
+  it('keeps one rendered theme edit pending past the normal control and write deadlines', async () => {
+    const { host, ui, adapter, ready } = makeHost({ surface: 'options', grants: ['artifact.read', 'artifact.theme'] });
+    const base = adapter.artifact().head;
+    let finish!: () => void;
+    const theme = vi.fn(() => new Promise<{ version: number }>(resolve => { finish = () => resolve({ version: base + 1 }); }));
+    Object.assign(adapter, { rendersOnWrite: true, theme });
+    const port = ready([2], DECL);
+    const seen = plugin(port, m => {
+      if (m.type === 'options.changed') port.postMessage(env('theme.set', { base, tokens: {} }, 'render'));
+      return undefined;
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const outcome = vi.fn();
+    const pending = host.changeOption('captions', 'show', false).then(outcome);
+    await vi.waitFor(() => expect(theme).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(LIMITS.replyMs + 500);
+    expect(outcome).not.toHaveBeenCalled();
+    expect(seen.find(m => m.re === 'render')).toBeUndefined();
+    finish();
+    await vi.waitFor(() => expect(seen.find(m => m.re === 'render')).toMatchObject({ ok: true, payload: { version: base + 1 } }));
+    port.postMessage({ p: 'wicked.editor', v: 1, re: seen.find(m => m.type === 'options.changed')!.id, ok: true, payload: { applied: true, rev: 1, values: { show: false } } });
+    await pending;
+    expect(outcome).toHaveBeenCalledExactlyOnceWith(true);
+    expect(ui.written).toHaveBeenCalledTimes(1);
+    expect(theme).toHaveBeenCalledTimes(1);
+    host.teardown('done');
+  });
+
+  it.each([[false, true], [true, false]])('retains the ordinary options deadline for render=%s, theme grant=%s', async (render, grant) => {
+    const { host, adapter, ready } = makeHost({ surface: 'options', grants: grant ? ['artifact.theme'] : [] });
+    Object.assign(adapter, { rendersOnWrite: render });
+    plugin(ready([2], DECL), () => undefined);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pending = host.changeOption('captions', 'show', false);
+    await vi.advanceTimersByTimeAsync(HOST_REPLY_MS + 1);
+    await expect(pending).resolves.toBe(false);
+    host.teardown('done');
   });
 
   it('options.changed: confirmed by the reply, serialized per tab, newest rev wins, stale snapshots dropped', async () => {

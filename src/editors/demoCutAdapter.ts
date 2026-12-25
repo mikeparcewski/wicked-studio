@@ -12,6 +12,7 @@ import type { MediaRef } from './protocol.js';
  * here lives only in this session, so a reload loses nothing.
  */
 export class DemoCutAdapter implements HostAdapter {
+  readonly rendersOnWrite = true;
   head = 0;
   private announcedHead: number | null = null;
   private readonly listeners = new Set<() => void>();
@@ -82,7 +83,15 @@ export class DemoCutAdapter implements HostAdapter {
       await this.load().catch(() => { this.cut = null; });
       return { error: 'head_moved', message: 'The cut changed; read it again before editing.', ...(this.cut === null ? {} : { head: this.head, moved: { head: this.head, kind: 'generated' as const } }) };
     }
-    const code = e instanceof ApiError ? (e.body as { error?: unknown } | undefined)?.error : undefined;
+    const body = e instanceof ApiError ? e.body as { error?: unknown; field?: unknown; hint?: unknown } | undefined : undefined;
+    const code = body?.error;
+    if (code === 'video_skin_unavailable') {
+      const hint = typeof body?.hint === 'string' ? body.hint.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+      return { error: 'unavailable', message: hint || 'Wicked Labs could not render this video. Check the Interactive installation or choose another skin.' };
+    }
+    if (code === 'invalid_body' && body?.field === 'style.theme.palette') {
+      return { error: 'unsupported', message: 'This video renderer doesn’t support that skin. Keep the current look or update Wicked Interactive.' };
+    }
     if (code === 'no_snapshot') return { error: 'unsupported', message: 'That version has no kept cut (it was made before the cut kept its history, or it is not a cut render); it can be looked at, not restored.' };
     if (code === 'no_history' || (e instanceof ApiError && e.status === 404 && code === undefined)) return { error: 'unsupported', message: 'This wicked-interactive keeps no cut history; update it to look at or restore earlier cuts.' };
     if (code === 'head_moved') {

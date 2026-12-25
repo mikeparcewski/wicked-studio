@@ -189,6 +189,8 @@ export const LIMITS = {
   pingEveryMs: 10_000,
   pingReplyMs: 2_000,
   replyMs: 10_000,
+  /** A render on a write can take up to two minutes to create overlays before encoding. */
+  renderReplyMs: 150_000,
   /** `mcp.request`'s reply limit: the bridge answers `504` after 60 s, so the host waits a little longer
    *  to hear that answer (DES-MCP-INSPECTOR-001 §4). */
   mcpReplyMs: 62_000,

@@ -4,7 +4,7 @@ import { placementEntry } from '../src/store/artifactInView.js';
 import { DemoCutSurfaceAdapter } from '../src/editors/adapters/recording.js';
 import { demoCut4 } from '../src/editors/fixtures/demoCut4.js';
 import { chapterInventoryOf, checkOps } from '../src/editors/ops.js';
-import type { ChapterOp } from '../src/editors/demoCutModel.js';
+import { changedVideoStyle, type ChapterOp } from '../src/editors/demoCutModel.js';
 import type { ArtifactBinding } from '../src/editors/hostApi.js';
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
@@ -71,6 +71,42 @@ describe('demo cut adapter over the E1 proxy', () => {
     expect(await a.theme(1, { kind: 'video-style', style })).toEqual({ version: 2 });
     const [url, init] = fetchMock.mock.calls[1]! as [string, RequestInit];
     expect(url).toContain('/api/demo/style'); expect(init.method).toBe('PUT'); expect(JSON.parse(init.body as string)).toEqual({ rev: 1, style });
+  });
+  it('round-trips the selected skin through style, reload and an earlier in-memory version', async () => {
+    const style = changedVideoStyle(demoCut4.style, 'theme', 'palette', 'wicked-labs');
+    const saved = { ...demoCut4, rev: 2, version: 3, style, render: { burnIn: true }, resolvedTheme: { ...style.theme, font: 'Wicked Sans' } };
+    const wire = vi.fn().mockResolvedValueOnce(json(demoCut4)).mockResolvedValueOnce(json({ rev: 2, version: 3 }))
+      .mockResolvedValueOnce(json(saved)).mockResolvedValueOnce(json(saved));
+    vi.stubGlobal('fetch', wire);
+    const a = new DemoCutAdapter('p', 'demo', 'Demo');
+    expect(await a.theme(1, { kind: 'video-style', style })).toEqual({ version: 3 });
+    const [url, init] = wire.mock.calls[1]! as [string, RequestInit];
+    expect(url).toContain('/api/v1/projects/p/interactive/d/demo/api/demo/style');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ rev: 1, style });
+    const reopened = new DemoCutAdapter('p', 'demo', 'Demo');
+    expect(await reopened.read()).toMatchObject({ version: 3, content: { style, render: { burnIn: true }, resolvedTheme: { font: 'Wicked Sans' } } });
+    expect(await a.read(1)).toMatchObject({ version: 1, content: { style: demoCut4.style } });
+  });
+  it('reports a legacy renderer refusal and keeps the prior head', async () => {
+    const style = changedVideoStyle(demoCut4.style, 'theme', 'palette', 'wicked-labs');
+    const wire = vi.fn().mockResolvedValueOnce(json(demoCut4)).mockResolvedValueOnce(json({ error: 'invalid_body', field: 'style.theme.palette' }, 400));
+    vi.stubGlobal('fetch', wire);
+    const a = new DemoCutAdapter('p', 'demo', 'Demo');
+    expect(await a.theme(1, { kind: 'video-style', style })).toMatchObject({ error: 'unsupported', message: expect.stringContaining('renderer') });
+    expect(a.artifact().head).toBe(1);
+    expect(wire).toHaveBeenCalledTimes(2);
+  });
+  it('forwards the renderer’s recovery hint without replaying or advancing the failed edit', async () => {
+    const style = changedVideoStyle(demoCut4.style, 'theme', 'palette', 'wicked-labs');
+    const hint = 'Wicked Labs needs the recorder’s Chromium. Check the browser installation.';
+    const wire = vi.fn().mockResolvedValueOnce(json(demoCut4)).mockResolvedValueOnce(json({ error: 'video_skin_unavailable', field: 'style.theme.palette', hint }, 400));
+    vi.stubGlobal('fetch', wire);
+    const a = new DemoCutAdapter('p', 'demo', 'Demo');
+    expect(a.rendersOnWrite).toBe(true);
+    expect(await a.theme(1, { kind: 'video-style', style })).toEqual({ error: 'unavailable', message: hint });
+    expect(a.artifact().head).toBe(1);
+    expect(wire).toHaveBeenCalledTimes(2);
   });
   it('reads effective defaults, the document title and chapter start/duration', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...demoCut4, style: {} })));
