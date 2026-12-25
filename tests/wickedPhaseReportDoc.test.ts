@@ -66,6 +66,15 @@ async function boot(answer: (m: Msg) => Answer | Promise<Answer>, { waitDoc = tr
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+describe('the phase report', () => {
+  it('distinguishes absent repository results from other work reviews', async () => {
+    const b = await boot((m) => m.type === 'doc.read' ? { ok: true, payload: { view: view(1) } } : { ok: true, payload: {} });
+    expect(b.$('#dash')?.textContent).toContain('Repository checks');
+    expect(b.$('#dash')?.textContent).toContain('No repository results reported yet.');
+    expect(b.$('#dash')?.textContent).not.toContain('No checks have run yet.');
+  });
+});
+
 describe('the working-document editor', () => {
   it('a refresh while editing never moves the save’s base: a change made meanwhile is a conflict, then the person decides', async () => {
     let head = 1;
