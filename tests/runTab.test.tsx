@@ -232,6 +232,8 @@ describe('RunTab', () => {
   it('renders a string acceptance summary, and a structured summary’s line (DES-CHAT-NATIVE-RUN: nothing the thread used to say is lost)', async () => {
     const acceptance = { runId: 'run-1', summary: 'All checks passed.' } as unknown as RunAcceptanceView;
     useRunAcceptanceStore.setState({ byRun: { 'run-1': acceptance } });
+    // The open panel reads the checks itself, for a job still going too.
+    vi.spyOn(client.api, 'getRunAcceptance').mockResolvedValue(acceptance);
     await tab();
     expect(screen.getByTestId('run-tab-acceptance')).toHaveTextContent('All checks passed.');
     act(() => useRunAcceptanceStore.setState({ byRun: { 'run-1': { ...acceptance, summary: { required: true, satisfied: true, line: 'Checked', walkthrough: null } } } }));

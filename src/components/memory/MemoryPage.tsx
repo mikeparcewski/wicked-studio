@@ -5,13 +5,15 @@ import {
   eraseMemoryItem, listMemories, listRetiredMemories, memoryCoverage, memoryPath, readMemoryView, retireMemory, retireMemoryItem,
   type MemoryCoverage, type MemoryItem, type MemoryView,
 } from '../../api/memory.js';
-import { FILE_PROPOSAL_TIERS, isProposalsUnsupported, listProposals, proposalKind, type FileProposalTier } from '../../api/proposals.js';
+import { FILE_PROPOSAL_TIERS, isProposalsUnsupported, proposalKind, type FileProposalTier } from '../../api/proposals.js';
 import type { RepoEntry } from '../../api/types.js';
 import { fetchReposCached, getCachedRepos, invalidateRepoCache } from '../../store/repoCache.js';
 import { ApiError, readErrorKind } from '../../api/errors.js';
 import { api } from '../../api/client.js';
 import { relTime } from '../../board/relTime.js';
 import type { Navigate } from '../../hooks/useRoute.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { useNeedsSources } from '../../store/needsSources.js';
 import { useProjectsStore } from '../../store/projects.js';
 import { useCapabilities } from '../../store/capabilities.js';
@@ -20,7 +22,7 @@ import { useModalEscape } from '../Modal.js';
 import { shortContent } from '../ProposalChips.js';
 import { NotAcceptedList } from '../NotAcceptedList.js';
 import { ProposalsSection } from '../ProposalsSection.js';
-import { StateBanner, TechDetails } from '../ui/index.js';
+import { StateBanner, TechDetails, WaitingUpdate } from '../ui/index.js';
 import { CalmButton, CalmEmpty, CalmFacts, CalmHead, CalmLoading, CalmMenu, CalmNote, CalmRow, CalmRows, CalmSearch, CalmSection, CalmSeg } from '../calm/Calm.js';
 import { memoryOrigin, memorySentence, shortDate } from '../../board/calmMemory.js';
 import { useDialogFocus } from '../steer/useDialogFocus.js';
@@ -145,6 +147,15 @@ export function MemoryPage({ search, navigate, address = (p) => p, project = nul
       if (generation === loadGeneration.current) setLoading(false);
     }
   }, []);
+  /** A teammate's change: the rows stay as they are until the new ones can be shown, and when the read fails. */
+  const readQuietly = async (): Promise<() => void> => {
+    // Its turn is taken when the answer is here: a page read already on its way still counts when this one fails.
+    const at = loadGeneration.current;
+    const rows = await listMemories(query === '' ? {} : { query });
+    if (at !== loadGeneration.current) return () => undefined;
+    const generation = ++loadGeneration.current;
+    return () => { if (generation === loadGeneration.current) { setMemories(rows); setError(null); setUnsupported(false); setLoading(false); } };
+  };
   // A write's re-read bumps `rev`, so it reads the CURRENT query, never the one its dialog opened under.
   const [rev, setRev] = useState(0);
   useEffect(() => { void load(query); }, [load, query, rev]);
@@ -161,17 +172,18 @@ export function MemoryPage({ search, navigate, address = (p) => p, project = nul
   }, []);
   useEffect(() => { loadCoverage(); }, [loadCoverage]);
 
-  const [pending, setPending] = useState<number | null | 'unsupported'>(null);
+  // The count beside Proposed is the length of the same answer the cards come from (`readProposals`).
+  const pendingList = useNeedsSources((s) => s.proposals);
+  const [pendingUnsupported, setPendingUnsupported] = useState(false);
+  /** What the open list of cards shows, when it is open: a card still waiting to be updated is still counted. */
+  const [cardsShown, setCardsShown] = useState<number | null>(null);
+  const pending: number | null | 'unsupported' = pendingUnsupported ? 'unsupported' : cardsShown !== null ? cardsShown : pendingList === null ? null : pendingList.filter((p) => proposalKind(p) === 'memory').length;
   const [reviewTick, setReviewTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    void listProposals({ state: 'pending' })
-      .then((ps) => {
-        if (cancelled) return;
-        setPending(ps.filter((p) => proposalKind(p) === 'memory').length);
-        useNeedsSources.getState().depositProposals(ps);
-      })
-      .catch((e: unknown) => { if (!cancelled) setPending(isProposalsUnsupported(e) ? 'unsupported' : null); });
+    void useNeedsSources.getState().readProposals()
+      .then(() => { if (!cancelled) setPendingUnsupported(false); })
+      .catch((e: unknown) => { if (!cancelled && isProposalsUnsupported(e)) setPendingUnsupported(true); });
     return () => { cancelled = true; };
   }, [reviewTick]);
 
@@ -179,7 +191,7 @@ export function MemoryPage({ search, navigate, address = (p) => p, project = nul
   useEffect(() => { if (useProjectsStore.getState().projects.length === 0) void useProjectsStore.getState().load(); }, []);
   const projectName = useCallback((id: string): string | null => projects.find((p) => p.id === id)?.name ?? null, [projects]);
 
-  const reread = (): void => { setRev((r) => r + 1); loadCoverage(); };
+  const reread = (): void => { update.covered(); setRev((r) => r + 1); loadCoverage(); setRetiredRev((r) => r + 1); };
   /** Bumped when a write files a proposal, so an open Proposals list reads it (Add's approve may fail). */
   const [proposalsRev, setProposalsRev] = useState(0);
 
@@ -213,6 +225,13 @@ export function MemoryPage({ search, navigate, address = (p) => p, project = nul
   const [retiredRev, setRetiredRev] = useState(0);
   // DES-LEARN §6.3: Steering's ways in, opened from the Add menu, shown above the list.
   const [panel, setPanel] = useState<'import' | 'table' | 'retired' | null>(null);
+  /** A teammate (or an agent) kept, edited or retired something: the memories and their total. (The proposals and their
+   *  count follow the app's one read of them, `useSharedStores`.) The table edits in place, so it is not reloaded. */
+  const update = useSharedRefresh(sharedKinds('memory'), () => {
+    loadCoverage();
+    setRetiredRev((r) => r + 1);
+    return readQuietly();
+  }, { enabled: panel !== 'table' });
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // ── Pieces (the calm page: title + one sentence + one action; a quiet search; roomy rows) ──────
@@ -329,7 +348,7 @@ export function MemoryPage({ search, navigate, address = (p) => p, project = nul
       {coverage.kind === 'failed' && error === null && <StateBanner kind={coverage.error.kind} what="the memory totals" error={coverage.error.message} onRetry={loadCoverage} />}
       {view === 'proposals' ? (
         <div className="wk-se-proposals wk-calm-proposals" data-testid="memory-proposals">
-          <ProposalsSection kind="memory" heading="Memory proposals" editable revision={proposalsRev} runId={runFilter}
+          <ProposalsSection onShown={setCardsShown} kind="memory" heading="Memory proposals" editable revision={proposalsRev} runId={runFilter}
             onShowAll={() => go('proposals')} onDecision={() => { setReviewTick((t) => t + 1); reread(); }} onSettled={() => setRejectedRev((r) => r + 1)} />
         </div>
       ) : view === 'not-accepted' ? (
@@ -353,7 +372,7 @@ export function MemoryPage({ search, navigate, address = (p) => p, project = nul
             ? <CalmButton onClick={clearFilters} testId="memories-clear">Clear filters</CalmButton>
             : <CalmButton onClick={addIt}>Tell your helpers something</CalmButton>} />
       ) : (
-        <CalmRows data-testid="memories-list" label="Memories">{visible.map(memoryRow)}</CalmRows>
+        <div ref={update.ref}><WaitingUpdate update={update} /><CalmRows data-testid="memories-list" label="Memories">{visible.map(memoryRow)}</CalmRows></div>
       )}
       {view === 'memories' && !loading && !unsupported && error === null && visible.length > 0 && (
         <p className="wk-calm-foot" data-testid="memories-count" data-count={visible.length}>

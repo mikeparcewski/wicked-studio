@@ -14,6 +14,8 @@ import { fetchReposCached, getCachedRepos } from '../../store/repoCache.js';
 import { openLaunchWizard } from '../../store/launchWizard.js';
 import { openAskDock } from '../../store/askDock.js';
 import { projectDetailPath, type Navigate } from '../../hooks/useRoute.js';
+import { sharedChangeOf } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { ProjectRepositories } from '../ProjectRepositories.js';
 import { ProjectTrackers } from '../ProjectTrackers.js';
 import { ProjectDocumentsRoot } from '../ProjectDocumentsRoot.js';
@@ -129,6 +131,18 @@ export function ProjectDesk({ projectId, navigate, runs, needRows, now, search, 
     void load();
     return () => { loadVersion.current += 1; };
   }, [load]);
+  // This project renamed or archived, or something filed in it or taken out: read again in place.
+  useSharedRefresh((e) => { const f = sharedChangeOf(e); return f !== null && (f.kind === 'project' || f.kind === 'member') && f.project_id === projectId; }, async () => {
+    const version = loadVersion.current;
+    const loaded = await api.getProject(projectId);
+    if (loadVersion.current !== version) return;
+    // Newer than a page read still on its way, and the end of whatever that or an earlier one could not read.
+    loadVersion.current += 1;
+    setDetail(loaded);
+    setError(null);
+    setErrorStatus(null);
+    setLoading(false);
+  });
   const base = projectDetailPath(projectId);
   // No `?tab=` is the project's home (the calm page); its views keep their tabs (`?tab=work`, `?tab=runs`…).
   const rawTab = new URLSearchParams(search).get('tab');

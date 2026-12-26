@@ -153,7 +153,8 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate }: { view: Se
   const id = view.session.id;
   const { chain } = useRunChain(view);
   const gate = useGateStore((s) => s.gates[id]);
-  const acceptance = useRunAcceptance(view, chain, gate, true);
+  // The panel's Checks line and summary are on screen with it, for whoever has it open.
+  const acceptance = useRunAcceptance(view, chain, gate, true, true);
   // The whole log (not only while executing): a finished run's delivery receipt reads it too.
   const { events } = useRunEvents(id);
   const action = useGateActionStore((s) => s.byGate[id] ?? IDLE_GATE_ACTION);

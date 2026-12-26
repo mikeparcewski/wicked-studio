@@ -13,7 +13,7 @@ import { AGENTS_PATH } from '../../hooks/useRoute.js';
 import { newDocBody, newDocName } from '../../board/newDocument.js';
 import { useRoster } from '../../hooks/useRoster.js';
 import { docSlug } from '../../interactive/docSlug.js';
-import { useDocsCache } from '../../store/docsCache.js';
+import { askDocs, useDocsCache } from '../../store/docsCache.js';
 import { peekNewDocumentBrief, takeNewDocumentBrief, useNewDocumentSeedGen } from '../../store/newDocumentSeed.js';
 import { DocSubjectPicker, type DocFormat, type SubjectStatus } from '../DocSubjectPicker.js';
 
@@ -137,7 +137,8 @@ function NewDocumentForm({ projects, initialProject, initialFormat = '', onClose
     try {
       const created = await createDoc(projectId, body);
       // The list shows it at once: one re-read of this project's documents into the shared cache.
-      void listDocs(projectId).then((docs) => useDocsCache.getState().deposit(projectId, docs)).catch(() => undefined);
+      const asked = askDocs();
+      void listDocs(projectId).then((docs) => useDocsCache.getState().deposit(projectId, docs, asked)).catch(() => undefined);
       onCreated(projectId, created.name, format);
     } catch (e) {
       const wire = e instanceof Error ? e.message : String(e);

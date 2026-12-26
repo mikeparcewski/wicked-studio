@@ -380,7 +380,8 @@ describe('SteerSurface Table layout — the optimistic commit discipline (studio
     await user.type(id, 'SEC-TABLE-1');
     await user.type(screen.getByTestId('steering-draft-statement'), 'Pin every action to a sha{Enter}');
     await waitFor(() => expect(upsertConformanceRule).toHaveBeenCalledWith(expect.objectContaining({ id: 'SEC-TABLE-1', statement: 'Pin every action to a sha', steering_type: 'security' })));
-    await waitFor(() => expect(listConformanceRules).toHaveBeenCalledTimes(2));
+    // The page's read, the check that the id is still free, and the reload.
+    await waitFor(() => expect(listConformanceRules).toHaveBeenCalledTimes(3));
   });
 
   it('a refused draft save stays on the draft row with the engine reason, and nothing reloads', async () => {
@@ -397,7 +398,8 @@ describe('SteerSurface Table layout — the optimistic commit discipline (studio
     await user.type(screen.getByTestId('steering-draft-statement'), 'Pin every action to a sha{Enter}');
     expect(await screen.findByTestId('steering-draft-error')).toHaveTextContent(/INV-C1: id must not be blank/);
     expect(screen.getByTestId('steering-draft-statement')).toHaveValue('Pin every action to a sha');
-    expect(listConformanceRules).toHaveBeenCalledTimes(1);
+    // The page's read and the check that the id is still free: no reload.
+    expect(listConformanceRules).toHaveBeenCalledTimes(2);
   });
 
   it('retire through the grid takes the row out of Active and echoes the reason note', async () => {

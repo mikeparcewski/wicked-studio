@@ -6,7 +6,7 @@ import { api } from '../../api/client.js';
 import { RULES_PATH, rulePath } from '../../api/decisions.js';
 import { readErrorKind } from '../../api/errors.js';
 import { isMcpRule, MCP_POLICY_TEMPLATE, nextMcpPolicyId } from '../../api/mcp.js';
-import { isProposalsUnsupported, listProposals, proposalKind } from '../../api/proposals.js';
+import { isProposalsUnsupported, proposalKind } from '../../api/proposals.js';
 import {
   authorSteeringRules,
   DEFAULT_STEERING_TYPE,
@@ -38,6 +38,8 @@ import { governedRuns, ruleUsage, usageWindows, USAGE_WINDOW_DAYS } from '../../
 import { useGovernanceClaims } from '../../hooks/useGovernanceClaims.js';
 import { useDaemonRuleStore } from '../../hooks/useDaemonRuleStore.js';
 import { useLatestEval } from '../../hooks/useLatestEval.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { usePhone } from '../../hooks/usePhone.js';
 import { useNeedsSources } from '../../store/needsSources.js';
@@ -51,10 +53,11 @@ import { SteeringStoreHealth, type ScoreboardState } from '../SteeringHealth.js'
 import { SteeringRetireModal } from '../SteeringRetireModal.js';
 import { SteeringRuleDrawer } from '../SteeringRuleDrawer.js';
 import { SteeringRuleFormModal } from '../SteeringRuleForm.js';
+import { RuleConflict, ruleConflictOf, type RuleConflictView } from './RuleConflict.js';
 import { SteeringGrid, type GridDraft } from '../SteeringGrid.js';
 import { planCommit } from '../../board/steeringCommit.js';
 import { readFileText } from '../fileText.js';
-import { FilePick, StateBanner, TechDetails } from '../ui/index.js';
+import { FilePick, StateBanner, TechDetails, WaitingUpdate } from '../ui/index.js';
 import type { MenuItem } from '../ui/OverflowMenu.js';
 import { CalmButton, CalmEmpty, CalmHead, CalmLoading, CalmMenu, CalmNote, CalmRow, CalmRows, CalmSearch, CalmSection, CalmSeg } from '../calm/Calm.js';
 import { FacetAutocomplete } from '../FacetAutocomplete.js';
@@ -167,11 +170,13 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
   const [sortTick, setSortTick] = useState(0);
   /** `resort`: a read the person asked for (Refresh, a proposal decision), so the Table layout sorts its answer again;
    *  a save's own reload keeps the rows where they are. */
+  /** The newest rules crew answered, on screen or still waiting for the pointer: what an edit is checked against. */
+  const newest = useRef<SteeringRule[]>([]);
   const load = useCallback(async (resort = false): Promise<SteeringRule[] | null> => {
     const mine = ++seq.current;
     try {
       const { rules } = await api.listConformanceRules();
-      if (mine === seq.current) { setRead({ kind: 'ok', rules: rules as SteeringRule[] }); setRefreshFailed(null); if (resort) setSortTick((t) => t + 1); }
+      if (mine === seq.current) { newest.current = rules as SteeringRule[]; setRead({ kind: 'ok', rules: rules as SteeringRule[] }); setRefreshFailed(null); if (resort) setSortTick((t) => t + 1); }
       return rules as SteeringRule[];
     } catch (e) {
       if (mine === seq.current) {
@@ -193,20 +198,35 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
   const claims = useGovernanceClaims();
   const latest = useLatestEval();
   const daemonStore = useDaemonRuleStore();
-  const [pending, setPending] = useState<number | null | 'unsupported'>(null);
+  // Steer reviews the POLICY proposals (memory's are the Memory page's): the count and the cards share one answer.
+  const pendingList = useNeedsSources((s) => s.proposals);
+  const [pendingUnsupported, setPendingUnsupported] = useState(false);
+  /** What the open list of cards shows, when it is open: a card still waiting to be updated is still counted. */
+  const [cardsShown, setCardsShown] = useState<number | null>(null);
+  const pending: number | null | 'unsupported' = pendingUnsupported ? 'unsupported' : cardsShown !== null ? cardsShown : pendingList === null ? null : pendingList.filter((p) => proposalKind(p) === 'policy').length;
   const [reviewTick, setReviewTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    void listProposals({ state: 'pending' })
-      .then((ps) => {
-        if (cancelled) return;
-        // Steer reviews the POLICY proposals; memory proposals are the Memory page's.
-        setPending(ps.filter((p) => proposalKind(p) === 'policy').length);
-        useNeedsSources.getState().depositProposals(ps);
-      })
-      .catch((e: unknown) => { if (!cancelled) setPending(isProposalsUnsupported(e) ? 'unsupported' : null); });
+    void useNeedsSources.getState().readProposals()
+      .then(() => { if (!cancelled) setPendingUnsupported(false); })
+      .catch((e: unknown) => { if (!cancelled && isProposalsUnsupported(e)) setPendingUnsupported(true); });
     return () => { cancelled = true; };
   }, [reviewTick]);
+
+  // A rule a teammate added, changed or retired: the list read again, and shown once nobody's pointer or typing is in it.
+  const update = useSharedRefresh(sharedKinds('rule'), async () => {
+    // Its turn is taken when the answer is here: a page read already on its way still counts when this one fails.
+    const at = seq.current;
+    let next: SteeringRule[];
+    try { next = (await api.listConformanceRules()).rules as SteeringRule[]; } catch (e) {
+      if (at === seq.current) setRefreshFailed(e);
+      return false;
+    }
+    if (at !== seq.current) return undefined;
+    const mine = ++seq.current;
+    newest.current = next;
+    return () => { if (mine === seq.current) { setRead({ kind: 'ok', rules: next }); setRefreshFailed(null); } };
+  });
 
   const rules = useMemo(() => (read.kind === 'ok' ? read.rules : []), [read]);
   const projects = useProjectsStore((s) => s.projects);
@@ -338,15 +358,43 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
    *  planned against the row as it is now (studio#476: never a stale copy sent or reverted to). */
   const rulesRef = useRef(rules);
   rulesRef.current = rules;
-  const setRules = (f: (rs: SteeringRule[]) => SteeringRule[]): void => setRead((cur) => (cur.kind === 'ok' ? { kind: 'ok', rules: f(cur.rules) } : cur));
-  const commitRule = (made: SteeringRule, prev: SteeringRule): void => {
+  const setRules = (f: (rs: SteeringRule[]) => SteeringRule[]): void => {
+    newest.current = f(newest.current);
+    setRead((cur) => (cur.kind === 'ok' ? { kind: 'ok', rules: f(cur.rules) } : cur));
+  };
+  /** The rule as it is now. Asked of crew when a change was heard that has not been read yet, and always for `fresh`. */
+  const ruleNow = async (id: string, fresh = false): Promise<SteeringRule | undefined> => {
+    if (fresh || update.pending()) newest.current = (await api.listConformanceRules()).rules as SteeringRule[];
+    return newest.current.find((r) => r.id === id);
+  };
+  /** An edit that met someone else's: both values stay on screen until the person chooses. */
+  const [conflict, setConflict] = useState<{ view: RuleConflictView; made: SteeringRule; current: SteeringRule; fields: string[] } | null>(null);
+  /** `chosen`: the person saw `prev`'s values beside their own and chose theirs, so crew is asked again first: the choice
+   *  counts for those values only, and any other value is a new conflict. */
+  const commitRule = (made: SteeringRule, prev: SteeringRule, chosen = false): void => {
+    // Left as it was: nothing to save, whatever the row says by now.
+    if (planCommit(made, prev, prev).kind === 'nothing') return;
     setNote(null);
-    const plan = planCommit(made, prev, rulesRef.current.find((r) => r.id === prev.id));
+    if (!chosen && !update.pending()) { commitOnto(made, prev, newest.current.find((r) => r.id === prev.id)); return; }
+    // Nothing is sent without knowing what it would write over; the words stay to be saved again.
+    const unsent = (why: string): void => {
+      const fields = Object.keys(made).filter((f) => JSON.stringify((made as unknown as Record<string, unknown>)[f]) !== JSON.stringify((prev as unknown as Record<string, unknown>)[f]));
+      setConflict({ view: ruleConflictOf(made, prev, prev, fields), made, current: prev, fields });
+      setNote({ tone: 'fail', text: `Not saved: ${why}` });
+    };
+    void ruleNow(prev.id, chosen).then((current) => {
+      if (chosen && current === undefined) unsent(`${prev.id} is no longer there.`);
+      else commitOnto(made, prev, current);
+    }, (e: unknown) => unsent(`${prev.id} may have changed and could not be read again (${e instanceof Error ? e.message : String(e)}).`));
+  };
+  const commitOnto = (made: SteeringRule, prev: SteeringRule, current: SteeringRule | undefined): void => {
+    const plan = planCommit(made, prev, current);
     if (plan.kind === 'nothing') return;
     if (plan.kind === 'stale') {
-      setNote({ tone: 'fail', text: `${prev.id}: not saved — its ${plan.fields.join(', ')} changed since this edit began; the row shows the daemon's value, edit it again` });
+      setConflict({ view: ruleConflictOf(made, prev, plan.current, plan.fields), made, current: plan.current, fields: plan.fields });
       return;
     }
+    setConflict(null);
     const { rule: next, revertTo } = plan;
     // A read already in flight predates this edit: drop its answer, or it would put the old row back under the
     // optimistic one and a next edit would send that stale copy (codex r1 #1340). The save's own reload follows.
@@ -358,10 +406,21 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
         // Revert only the row this edit put there: a newer edit or a fresh read since then is the truth now.
         setRules((cur) => cur.map((r) => (r === next ? revertTo : r)));
         setNote({ tone: 'fail', text: `Couldn’t save that change to ${next.id}, so the cell went back to its saved value: ${e instanceof Error ? e.message : String(e)}` });
+        // An answer dropped above for this edit is asked for again.
+        if (update.pending()) update.reread();
       });
   };
   /** The grid's draft row save — the grid clears the draft when this resolves, and shows a refusal on the row. */
-  const createRule = async (rule: SteeringRule): Promise<void> => {
+  const createRule = async (rule: SteeringRule, replaces: SteeringRule | null): Promise<void> => {
+    // The id is checked against crew's rules now, not the list on screen: two people are offered the same next id, and
+    // the write would silently replace the other's rule. Only the rule this person was shown may be updated.
+    const current = await ruleNow(rule.id, true);
+    if (current !== undefined && (replaces === null || planCommit(current, replaces, replaces).kind !== 'nothing')) {
+      throw new Error(replaces === null
+        ? `Not saved: ${rule.id} was just used for another rule (“${current.statement}”). Your words are kept; use another id, for example ${nextRuleId(newest.current, rule.rule_type === 'policy' ? 'policy' : 'pattern')}.`
+        : `Not saved: someone else changed ${rule.id} (it now says “${current.statement}”). Your words are kept; use another id, or edit that rule.`);
+    }
+    if (current === undefined && replaces !== null) throw new Error(`Not saved: ${rule.id} is no longer there. Your words are kept.`);
     await api.upsertConformanceRule(rule);
     afterSaved(rule.id, steeringTypeOf(rule));
   };
@@ -592,7 +651,7 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
       {filterNotes}
       {view === 'proposals' ? (
         <div className="wk-se-proposals wk-calm-proposals" data-testid="governance-review-inbox">
-          <ProposalsSection kind="policy" heading="Rule proposals" onDecision={() => { setReviewTick((t) => t + 1); void load(true); }} onSettled={() => setRejectedRev((r) => r + 1)} />
+          <ProposalsSection onShown={setCardsShown} kind="policy" heading="Rule proposals" onDecision={() => { setReviewTick((t) => t + 1); void load(true); }} onSettled={() => setRejectedRev((r) => r + 1)} />
         </div>
       ) : view === 'not-accepted' ? (
         <NotAcceptedList kind="policy" revision={rejectedRev} projectName={projectName} />
@@ -604,10 +663,19 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
       ) : tableLayout ? (
         <>
           {unseeded && unseededEmpty}
+          {conflict !== null && (
+            <RuleConflict conflict={conflict.view} onTheirs={() => setConflict(null)}
+              onMine={() => {
+                const { made, current, fields } = conflict;
+                setConflict(null);
+                commitRule({ ...current, ...Object.fromEntries(fields.map((f) => [f, (made as unknown as Record<string, unknown>)[f]])) }, current, true);
+              }} />
+          )}
+          <div ref={update.ref}><WaitingUpdate update={update} />
           <SteeringGrid rules={rules} type={type ?? 'all'} loading={false} error={null} selectedId={selectedId} unseeded={unseeded}
             onSelect={(id) => navigate(openPath(id))} onCommit={commitRule} onCreate={createRule}
             onRetired={(r, reason) => { setNote({ tone: 'ok', text: `Retired ${r.id}. Helpers no longer follow it; it stays listed under Retired. Your reason: “${reason}”` }); void load(); }}
-            addRequestTick={addTick} idFilter={tableIds} draftStore={gridDraft} />
+            addRequestTick={addTick} idFilter={tableIds} draftStore={gridDraft} /></div>
         </>
       ) : unseeded ? (
         unseededEmpty
@@ -617,7 +685,7 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
           body={view === 'retired' ? <p>A retired rule stays listed here, never deleted.</p> : needle !== '' || facet !== null ? undefined : <p>Add one with Add a rule in the ⋯ menu, or describe what you want in a chat.</p>}
           action={needle !== '' || facet !== null ? <CalmButton onClick={() => { setQ(''); setFacet(null); }}>Clear the search</CalmButton> : undefined} />
       ) : (
-        <CalmRows data-testid="steer-rule-list" label="Rules">{listed.slice(0, shown).map(ruleRow)}</CalmRows>
+        <div ref={update.ref}><WaitingUpdate update={update} /><CalmRows data-testid="steer-rule-list" label="Rules">{listed.slice(0, shown).map(ruleRow)}</CalmRows></div>
       )}
       {listView && !tableLayout && read.kind === 'ok' && listed.length > shown && (
         <button type="button" className="wk-calm-more" data-testid="steer-show-all" onClick={() => setShown(listed.length)}>Show all {listed.length}</button>
@@ -705,12 +773,12 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
         />
       )}
       {editing !== null && (
-        <SteeringRuleFormModal key={editing.token} type={steeringTypeOf(editing.rule)} initial={editing.rule} onClose={() => setEditing(null)}
+        <SteeringRuleFormModal key={editing.token} type={steeringTypeOf(editing.rule)} initial={editing.rule} current={ruleNow} onClose={() => setEditing(null)}
           // A save that completes late closes only the opening that started it.
           onSaved={(id) => { const mine = editing.token; const t = steeringTypeOf(editing.rule); setEditing((cur) => (cur !== null && cur.token === mine ? null : cur)); afterSaved(id, t); }} />
       )}
       {creating !== null && (
-        <SteeringRuleFormModal key={creating.token} type={creating.type} initial={creating.rule} create existingIds={rules.map((r) => r.id)}
+        <SteeringRuleFormModal key={creating.token} type={creating.type} initial={creating.rule} create current={ruleNow} existingIds={rules.map((r) => r.id)}
           onClose={() => setCreating(null)}
           onSaved={(id) => { const mine = creating.token; const t = creating.type; setCreating((cur) => (cur !== null && cur.token === mine ? null : cur)); afterSaved(id, t); }} />
       )}

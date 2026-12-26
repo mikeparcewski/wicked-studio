@@ -100,6 +100,7 @@ import { useDecisionsStore } from './store/decisions.js';
 import { useTeamPlanStore } from './store/teamPlan.js';
 import { useWatchStore } from './store/watch.js';
 import { useWatchHydrate } from './hooks/useWatchFeed.js';
+import { changesRunList, useSharedStores } from './hooks/useSharedStores.js';
 import { WatchtowerPage } from './components/watch/WatchtowerPage.js';
 import { SteerSurface } from './components/steer/SteerSurface.js';
 import { useNeedsNumber } from './hooks/useRankedNeeds.js';
@@ -215,7 +216,7 @@ export function App(): React.ReactElement {
       // Slice L (DES-FEEDBACK-002 §8.2): the desktop layer folds off the SAME
       // subscription — hidden-tab-only, opt-in, permission-gated, never prompts.
       notifyGateIfUnfocused(event);
-      if (LIFECYCLE_EVENTS.has(event.type)) refresh();
+      if (LIFECYCLE_EVENTS.has(event.type) || changesRunList(event)) refresh();
     },
     [ingestGate, ingestCampaign, ingestAnnotation, ingestElicitation, ingestNotif, ingestRuntime, ingestRunEvent, ingestDocThread, ingestLiveChat, ingestStallEscalation, refresh],
   );
@@ -271,6 +272,7 @@ export function App(): React.ReactElement {
   // TR-W8: finished and delivered runs are Watchtower rows, from the run list studio already reads.
   useEffect(() => { useWatchStore.getState().runs(runs); }, [runs]);
   useWatchHydrate();
+  useSharedStores();
 
   // Wave 2b: the operator's visit clock — an absence past the threshold opens a handover.
   useVisitClock();

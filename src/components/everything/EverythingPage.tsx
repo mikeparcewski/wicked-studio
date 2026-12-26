@@ -23,6 +23,8 @@ import { projectTestsPath as testsPath } from '../../api/testing.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { endChatKeepingHistory } from '../../store/askDock.js';
 import { useDocsCache } from '../../store/docsCache.js';
+import { changesDocuments, sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { useNeedsSources } from '../../store/needsSources.js';
 import { useLiveChatsStore } from '../../store/liveChats.js';
 import { displayText as showTextOf } from '../../board/homePath.js';
@@ -42,7 +44,7 @@ import { draftCard, draftRunOf } from '../../board/draftStatus.js';
 import { NewDocument } from './NewDocument.js';
 import { DEMO_VIDEO_ID, openLaunchWizard } from '../../store/launchWizard.js';
 import { DocDeleteConfirm } from '../DocDelete.js';
-import { EmptyState, OverflowMenu, Skeleton, StateBanner, TechDetails } from '../ui/index.js';
+import { EmptyState, OverflowMenu, Skeleton, StateBanner, TechDetails, WaitingUpdate } from '../ui/index.js';
 import { readErrorKind } from '../../api/errors.js';
 import { statusWord, chatStatusWord, type StatusTone } from '../../board/statusWords.js';
 import { absTime, relTime } from '../../board/relTime.js';
@@ -191,13 +193,15 @@ function SessionsTab({ liveness, runs, runsLoaded, runsError, onRetryRuns, needR
   // Archived projects are their own read (`GET /projects?status=archived`): the board model keeps
   // the shared store to the active register, so the store cannot name them.
   const [archivedProjects, setArchivedProjects] = useState<Project[]>([]);
+  const [archivedRev, setArchivedRev] = useState(0);
+  useSharedRefresh(sharedKinds('project'), () => setArchivedRev((n) => n + 1));
   useEffect(() => {
     let cancelled = false;
     api.listProjects('archived')
       .then(({ projects: ps }) => { if (!cancelled) setArchivedProjects(ps.filter((p) => p.status === 'archived')); })
       .catch(() => { /* no register, no line — never a guessed one */ });
     return () => { cancelled = true; };
-  }, [q.project]);
+  }, [q.project, archivedRev]);
 
   return (
     <div data-testid="everything-sessions" data-count={total} data-filter={q.filter} data-project={q.project ?? ''}>
@@ -743,7 +747,15 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
   }, [byProject, q.open, q.project]);
   const reading = index === 'untried' || (index === 'present' && census === 'opened');
   // While the full list is being read, a single cached match can still have a namesake in another project.
-  const opened = (q.project !== null || !reading) && matches.length === 1 ? matches[0]! : null;
+  const found = (q.project !== null || !reading) && matches.length === 1 ? matches[0]! : null;
+  // The editor open here outlives its row: a document a teammate deleted leaves the list, and the work in the editor
+  // stays until this person closes it. (Deleting it here closes it.)
+  const openAt = q.open ? `${q.project ?? ''}/${q.open}` : null;
+  const kept = useRef<{ at: string; row: MadeRow } | null>(null);
+  if (openAt === null || kept.current?.at !== openAt) kept.current = null;
+  if (found !== null && openAt !== null) kept.current = { at: openAt, row: found };
+  const opened = found ?? (matches.length === 0 ? kept.current?.row ?? null : null);
+  const gone = found === null && opened !== null;
   // A link to an older version is read-only; the current version is the working document, so it opens editable.
   const linkedRead = useVersionRead(opened?.projectId ?? 'default', opened?.doc?.name ?? '', null, opened !== null && q.version != null);
   const linked = q.version != null && q.version !== linkedRead?.head ? q.version : null;
@@ -758,6 +770,8 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
   const openedKey = opened === null ? null : opened.key;
   const draftRun = opened !== null && opened.doc !== undefined && opened.doc.head === 0 ? draftRunOf(runs, opened.projectId ?? 'default', opened.doc.name) : null;
   const draft = opened === null || opened.doc === undefined || anyway === openedKey ? null : draftCard(opened.doc.head, draftRun, runsLoaded);
+  // A teammate's document, version or delete: the one index read again. An open editor does not follow the list (`kept`).
+  const update = useSharedRefresh(changesDocuments, () => useDocsCache.getState().refreshIndex());
   const openAnyway = useCallback(() => setAnyway(openedKey), [openedKey]);
   const askable = projects.filter((p) => p.id !== 'default').map((p) => p.id);
   const loadAll = (): void => { void useDocsCache.getState().loadAll(askable); };
@@ -785,6 +799,7 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
           )}
         </div>
       )}
+      {gone && <p role="status" className="wk-everything-note" data-testid="made-open-deleted">This document is no longer in the list; someone may have deleted it. What is open here stays until you close it.</p>}
       {opened !== null && opened.doc !== undefined && linked !== null && (
         <section className="wk-made-open" aria-label={showText(opened.title)} data-testid="made-linked-version">
           <VersionLens verify projectId={opened.projectId ?? 'default'} docId={opened.doc.name} version={linked}
@@ -834,7 +849,7 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
         />
       )}
       {deleting !== null && (
-        <DocDeleteConfirm projectId={deleting.projectId} docId={deleting.name} subject="document" onClose={() => setDeleting(null)} onDeleted={() => setDeleting(null)} />
+        <DocDeleteConfirm projectId={deleting.projectId} docId={deleting.name} subject="document" onClose={() => setDeleting(null)} onDeleted={() => { if (opened?.doc?.name === deleting.name && (opened.projectId ?? 'default') === deleting.projectId) kept.current = null; setDeleting(null); }} />
       )}
       {reading && rows.length === 0 && <Skeleton data-testid="everything-made-reading" rows={3} />}
       {(censusLine !== null || offerLoad || progress !== null) && (
@@ -859,7 +874,7 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
           body="Documents, pages, decks and demo videos your sessions make show up here." />
       )}
       {rows.length > 0 && (
-        <ul className="wk-everything-list wk-desk-card wk-everything-group wk-everything-madelist">
+        <><WaitingUpdate update={update} /><ul ref={update.ref} className="wk-everything-list wk-desk-card wk-everything-group wk-everything-madelist">
           {rows.map((r) => (
             <li key={r.key} className="wk-made-li">
               <a href={hrefOf(r)} onClick={go(hrefOf(r))} data-testid="everything-made-row" data-kind={r.kind} data-project-id={r.projectId ?? ''} {...(r.runId !== undefined ? { 'data-run-id': r.runId, 'data-status': r.runStatus ?? '' } : { 'data-name': r.doc!.name })} className="wk-desk-session wk-everything-row">
@@ -876,7 +891,7 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
               )}
             </li>
           ))}
-        </ul>
+        </ul></>
       )}
     </div>
   );
