@@ -12,12 +12,14 @@ import { PageChat } from '../src/components/chat/PageChat.js';
 import { useCapabilities } from '../src/store/capabilities.js';
 import { resetCatalogV2 } from '../src/store/catalogV2.js';
 import { prepareChatDraft, resetChatFlow } from '../src/store/chatFlow.js';
+import { useConnectionStore } from '../src/store/connection.js';
 import { useGateStore } from '../src/store/gates.js';
 import { useNeedsCount } from '../src/store/needsCount.js';
 import { usePageChat } from '../src/store/pageChat.js';
 import { clearCachedRoster, setCachedRoster } from '../src/store/rosterCache.js';
 import { useSessionDrafts } from '../src/store/sessionDrafts.js';
 import { resetSystemStore, useSystemStore } from '../src/store/systemSnapshot.js';
+import { chooseGate } from './askGateHelpers.js';
 import { makeUnit, makeView } from './factories.js';
 import { CHAT_ROSTER, READY_CHAT_CAPS, stubChatCrew, type ChatCrew } from './fixtures/chatWorkspace.js';
 
@@ -153,5 +155,50 @@ describe('a running chat', () => {
     render(<PageChat kind="repos" runs={RUNS} navigate={vi.fn()} variant="inline" provider={{ knows: 'Repositories', data: () => [] }} />);
     await screen.findByTestId('session-composer-input');
     expect(needs()).toEqual([]);
+  });
+});
+
+describe('this chat’s own job, the ninth that waits after a reload', () => {
+  const ahead = Array.from({ length: 8 }, (_, i) => job(`ahead-${i}`, null));
+  const all = [...ahead, job('mine', CHAT)];
+  const connection = useConnectionStore.getState();
+  let gateRead: () => Response | Promise<Response>;
+  afterEach(() => { useConnectionStore.setState(connection, true); });
+
+  /** The page’s shared read covers the first eight jobs: this chat’s own has no question in the store yet. */
+  async function reload(): Promise<void> {
+    useConnectionStore.setState({ status: 'connected' });
+    crew.answer = ((prior) => (path, init, url) => (path === '/runs/mine/gate' && (init?.method ?? 'GET') === 'GET' ? gateRead() : prior(path, init, url)))(crew.answer);
+    publish(ahead);
+    noteRunsKnown(all);
+    const rows = needsYouRows({ runs: all, gates: useGateStore.getState().gates, failedAt: {}, attachedAt: {}, projectIds: {}, chats: [], repos: [], campaigns: [], now: Date.now() });
+    useNeedsCount.setState({ phase: 'complete', count: rows.length, rows });
+    window.history.replaceState(null, '', conversationPath({ conversation: CHAT }));
+    render(<ChatWorkspace navigate={vi.fn()} runs={all} runsLoaded runChatId />);
+    await screen.findByText('Hello.');
+  }
+  const inNeeds = () => useNeedsCount.getState().rows.some((row) => row.key.endsWith(':mine')) && listed().some((key) => key?.endsWith(':mine'));
+
+  it('draws its question above the box, once, and it can be answered there', async () => {
+    gateRead = () => Response.json({ runId: 'mine', ord: 1, prompt: 'Approve mine?', lifecycle: 'open', gateKind: 'def', choices: ['approve', 'reject'], receivedAt: new Date(Date.now() - 1000).toISOString() });
+    await reload();
+    const approve = await waitFor(() => {
+      const found = screen.getAllByTestId('session-gate-choice').filter((el) => el.dataset['choiceKey'] === 'approve');
+      expect(found).toHaveLength(1);
+      return found[0]!;
+    });
+    fireEvent.click(screen.getByTestId('chat-needs-toggle'));
+    expect(inNeeds()).toBe(false);
+    chooseGate(approve);
+    await act(async () => { await flushDecisionsForTest(); });
+    await waitFor(() => expect(crew.writes.map((w) => w.path)).toEqual(['/runs/mine/gate']));
+  });
+
+  it('stays in Needs you while its question could not be read here', async () => {
+    gateRead = () => Response.json({ error: 'busy' }, { status: 503 });
+    await reload();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+    expect(screen.queryAllByTestId('session-gate-choice')).toEqual([]);
+    expect(screen.getByTestId('chat-needs-count')).toHaveTextContent('9');
   });
 });

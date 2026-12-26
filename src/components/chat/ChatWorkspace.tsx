@@ -1815,8 +1815,9 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
   }, [voiceUnclear]);
   const jobQuestions = useElicitationStore((state) => state.elicitations);
   // The jobs whose question this conversation draws itself (on the job, or above the box): never a second time in Needs you.
-  // An answer turn's own gate is not drawn here, so it stays in the list.
-  const askedHere = chatRuns.filter(({ session }) => !isAskTurnRun(session) || jobQuestions[session.id] !== undefined).map(({ session }) => session.id);
+  // An answer turn's own gate is not drawn here, and a question not read yet is not on screen: those stay in the list.
+  const askedHere = chatRuns.filter(({ session }) => jobQuestions[session.id] !== undefined
+    || (gates[session.id] !== undefined && !isAskTurnRun(session))).map(({ session }) => session.id);
   const atStart = chat === null && messages.length === 0 && deck === null;
   startScreen.current = atStart;
   const answersByChat = useMemo(() => new Map(conversationChatIds.map((id) => [id,
