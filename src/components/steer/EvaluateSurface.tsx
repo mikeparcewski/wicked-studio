@@ -466,7 +466,8 @@ export function EvaluateSurface({ navigate, title = 'Evaluate', intro = SENTENCE
         {reading ? <Skeleton rows={2} variant="row" /> : !unread && (
           <EvaluationOverview results={results} totals={totals} rulesFailed={rulesFailed} onShow={showResults}
             scope={ev === null ? null : [`Last run ${relTime(ev.at)}`, `${ev.summary.total} ${ev.summary.total === 1 ? 'sample' : 'samples'}`,
-              ev.typeFilter === null ? 'All steering types' : STEERING_TYPE_LABELS[ev.typeFilter as SteeringType] ?? ev.typeFilter, ev.corpus ?? 'Built-in behaviours'].join(' · ')} />
+              // A run made in this tab does not say its type until the history has it: say none rather than all.
+              ...(ev.id === null ? [] : [ev.typeFilter === null ? 'All steering types' : STEERING_TYPE_LABELS[ev.typeFilter as SteeringType] ?? ev.typeFilter]), ev.corpus ?? 'Built-in behaviours'].join(' · ')} />
         )}
 
         <EvalRecommended history={history} historyRead={latest.kind !== 'loading'} ruleCount={rules?.length ?? null} runs={runs} busy={run.kind === 'busy'} onAct={onRec} />

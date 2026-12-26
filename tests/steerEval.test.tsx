@@ -359,10 +359,14 @@ describe('codex r1 #9 / r2 #4, #6 / r3 #1: a run made here, ordered without cloc
     await user.click(screen.getByTestId('evaluate-back'));
     historyUp = false;
     await user.click(screen.getByTestId('evaluate-options-toggle'));
+    await user.selectOptions(screen.getByTestId('testing-evals-type'), 'security');
     await user.type(screen.getByTestId('testing-evals-corpus'), 'evals:mine');
     await user.click(screen.getByTestId('testing-evals-run'));
     // The refresh after the run failed: the run made here is the answer, and the failure is said.
     expect(await screen.findByTestId('evaluate-refresh-failed')).toBeInTheDocument();
+    // It was limited to one type, and the report does not carry which: the summary never claims all of them.
+    expect(screen.getByTestId('evaluate-overview')).toHaveTextContent('5 samples · evals:mine');
+    expect(screen.getByTestId('evaluate-overview')).not.toHaveTextContent('All steering types');
     await user.click(screen.getByTestId('evaluate-all-behaviours'));
     await waitFor(() => expect(screen.getByTestId('testing-evals-provenance')).toHaveTextContent('Corpus: evals:mine'));
     expect(useEvalReportStore.getState().latest).not.toBeNull();
