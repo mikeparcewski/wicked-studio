@@ -8,7 +8,7 @@ scroller; focusing its first item scrolled the scroller, and the picker's own sc
 the click (the operator: "clicking does nothing").
 
 At 1440x700 (the rail) and 390x844 (the drawer), against the in-process fixture:
-  1. expand Recent, hover a run row, click its Move to project icon;
+  1. under Recents, hover a run row, click its Move to project icon;
   2. 300 ms later the picker is still open (aria-expanded=true), sits inside the viewport, and the element at its
      centre is inside the picker (nothing covers it);
   3. readable in both themes (the theme set BEFORE the page loads, then 600 ms for the colour transitions): every text
@@ -97,8 +97,6 @@ def open_picker(page, w: int, h: int) -> None:
     rail = page.get_by_test_id("session-rail")
     rail.wait_for(state="visible", timeout=15000)
     rows = rail.locator(".wk-rail-session-row")
-    if rows.count() == 0:
-        rail.get_by_role("button", name="Recent").first.click()
     try:
         rows.first.wait_for(state="visible", timeout=15000)
     except Exception as e:  # noqa: BLE001
@@ -150,8 +148,6 @@ def edge_row_stays_open(page, w: int, h: int) -> None:
     rail = page.get_by_test_id("session-rail")
     rail.wait_for(state="visible", timeout=15000)
     rows = rail.locator(".wk-rail-session-row")
-    if rows.count() == 0:
-        rail.get_by_role("button", name="Recent").first.click()
     rows.first.wait_for(state="visible", timeout=15000)
     geo = page.evaluate(EDGE)
     check(f"edge-overflowing-{w}", geo is not None and geo["scrollHeight"] > geo["clientHeight"]

@@ -427,6 +427,33 @@ with sync_playwright() as p:
         page.screenshot(path=str(SHOTS / "desk-doc-editors-deck-missing.png"))
         fail("deck-plugin", "the full deck shows no wicked-deck filmstrip")
     titles = deck_frame.locator('[data-testid="deck-thumb"]').evaluate_all("bs => bs.map(b => b.dataset.n + ' ' + b.querySelector('.t').innerText)")
+    # The LARGE slide shows its words, not only the thumbnails: title and line on screen inside the stage, for slide 1, for
+    # slide 2 once it is chosen, and for slide 1 again. The capture waits for the words.
+    stage = deck_frame.locator('[data-testid="deck-frame"]')
+    large = deck_frame.frame_locator('[data-testid="deck-frame"]').first  # the newest (a previous one stays until it loads)
+
+    def large_slide(n: int, title: str, line: str) -> dict:
+        deck_frame.locator(f'[data-testid="deck-thumb"][data-n="{n}"]').click()
+        got = {}
+        for part, words in (("title", title), ("line", line)):
+            el = large.get_by_text(words, exact=True).first
+            try:
+                el.wait_for(state="visible", timeout=10000)
+            except Exception:
+                page.screenshot(path=str(SHOTS / "desk-doc-editors-deck-empty.png"))
+                fail("deck-large-slide", {"slide": n, "missing": words, "shows": large.locator("body").inner_text()[:300]})
+            box, frame = el.bounding_box(), stage.first.bounding_box()
+            got[part] = {"box": box, "ok": box is not None and frame is not None and box["width"] > 0 and box["height"] > 8
+                         and box["x"] >= max(0, frame["x"]) and box["y"] >= max(0, frame["y"])
+                         and box["x"] + box["width"] <= min(W, frame["x"] + frame["width"]) + 1
+                         and box["y"] + box["height"] <= min(H, frame["y"] + frame["height"]) + 1}
+        return got
+
+
+    walk = {"1": large_slide(1, "Library room booking", "A study room in two taps."),
+            "2": large_slide(2, "Residents first", "Free rooms come first; nobody scrolls past full ones."),
+            "1-again": large_slide(1, "Library room booking", "A study room in two taps.")}
+    check("deck-large-slide", all(part["ok"] for shown in walk.values() for part in shown.values()), **walk)
     page.wait_for_timeout(SETTLE_MS)
     page.screenshot(path=str(SHOTS / "desk-doc-editors-deck-full.png"))
     # ── 8. kind + the deck's own full editor ──────────────────────────────────────

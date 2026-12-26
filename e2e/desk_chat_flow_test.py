@@ -2,7 +2,7 @@
 bubbles for the agent messages".
 
 The operator's path, through the real buttons, on the fixture's capable crew (`chat_workspace`):
-  1. Desk → New job, from the sidebar and from ⌘K while another chat is open: a NEW chat, unsent, with the `/` command
+  1. Desk → New job, from the Jobs page and from ⌘K while another chat is open: a NEW chat, unsent, with the `/` command
      list open on its box. Nothing is posted; the chat that was open keeps its draft.
   2. Typing a question there and pressing Send opens ONE chat with ONE message; the draft address becomes the chat's
      own; the operator's words are a bubble on the right and the helper's reply one on the left, marked with who answered.
@@ -18,7 +18,7 @@ import sys
 import urllib.parse
 import urllib.request
 
-from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, open_new_job, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4602"))
 SHOTS = REPO / "e2e" / "shots"
@@ -90,9 +90,9 @@ with sync_playwright() as p:
         "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
         f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
 
-    # 1. New job from the sidebar, then from ⌘K beside a chat that holds a draft.
+    # 1. New job from the Jobs page (the sidebar's Recents), then from ⌘K beside a chat that holds a draft.
     page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
-    page.get_by_test_id("desk-rail-new-job").click()
+    open_new_job(page)
     first = landed_on_new_chat(page, "newjob-is-a-new-chat")
     for t in ("wicked-light", "wicked-dark"):
         theme(page, t)
@@ -129,17 +129,17 @@ with sync_playwright() as p:
 
     # 3. After a reload, New job is again a new chat.
     page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
-    page.get_by_test_id("desk-rail-new-job").click()
+    open_new_job(page)
     third = landed_on_new_chat(page, "each-new-job-is-a-new-chat")
     check("nothing-more-was-sent", third not in (first, second) and len(chat_posts(origin)) == 2, posts=chat_posts(origin))
     ctx.close()
 
-    # Phone: New job is the top bar's.
+    # Phone: the drawer's Recents, then New job.
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1, is_mobile=True, has_touch=True)
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
-    page.get_by_test_id("topbar-new-job").click()
+    open_new_job(page)
     landed_on_new_chat(page, "phone-newjob-is-a-new-chat")
     over = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
     page.screenshot(path=str(SHOTS / "desk-chat-flow-fresh-phone.png"))

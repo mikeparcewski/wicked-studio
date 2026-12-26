@@ -32,7 +32,7 @@ import json
 import os
 import sys
 
-from uxfix_fixture import OPEN_RAIL_SECTIONS, HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4346"))
 W, H = 1440, 700
@@ -95,7 +95,7 @@ HEADER = """() => ({
   composer: !!document.querySelector('[data-testid="composer"][data-composer="desk"]'),
   command: !!document.querySelector('[data-testid="desk-rail-search"]'),
   chat: document.querySelector('[data-testid="desk-rail-chat"]')?.getAttribute('aria-label') ?? null,
-  newJob: document.querySelector('[data-testid="desk-rail-new-job"]')?.getAttribute('aria-label') ?? null,
+  newJob: !!document.querySelector('[data-testid="session-rail"] [aria-label^="New job"]'),
 })"""
 
 dist = ensure_build(fail)
@@ -108,7 +108,6 @@ errors: list[str] = []
 with sync_playwright() as p:
     browser = p.chromium.launch()
     page = browser.new_page(viewport={"width": W, "height": H}, device_scale_factor=1)
-    page.add_init_script(OPEN_RAIL_SECTIONS)  # these checks read rows and pages under every heading
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script(
         "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
@@ -167,7 +166,7 @@ with sync_playwright() as p:
     page.goto(f"{origin}/", wait_until="networkidle")
     page.locator('[data-testid="desk-story"][data-count]').wait_for(state="visible", timeout=15000)
 
-    # ── 4. no composer: Search, Chat and New job in the rail's action row ──────────
+    # ── 4. no composer: New and Search in the sidebar; New job is on the Jobs page ──────────
     head = page.evaluate(HEADER)
     page.get_by_test_id("desk-rail-search").click()
     try:
@@ -178,7 +177,7 @@ with sync_playwright() as p:
     page.keyboard.press("Escape")
     page.wait_for_timeout(300)
     check("no-composer-command-bar", not head["composer"] and head["command"] and head["chat"] == "New chat"
-          and head["newJob"] == "New job" and palette, palette=palette, **head)
+          and not head["newJob"] and palette, palette=palette, **head)
 
     # ── 6. letters open a new chat with them; nothing is sent ──────────────────
     set_fixture(origin, chat_workspace=True, reset_chat_posts=True)
@@ -219,11 +218,10 @@ with sync_playwright() as p:
     #       Skills · MCP · Plugins · Workflows · General · Nerve Center (last); no Notifications entry.
     dests = page.evaluate("""() => [...document.querySelectorAll(
       '[data-testid="session-rail"] [data-nav-dest]')].map(e => e.dataset.navDest)""")
-    # Learn sits at the foot above Build & settings, always (operator 2026-11-04; it led Work before).
-    expected = ["page:home", "page:projects", "page:jobs", "page:apps", "page:repos", "page:report", "page:understand", "page:evaluate",
-                "page:steering", "page:memory", "page:agents", "page:learn", "page:build", "watch"]
-    page.get_by_test_id("desk-rail-build").click()
-    page.get_by_test_id("build-link-settings").click()
+    # The new sidebar (operator 2026-12-21): Insights, Projects, Repositories, Apps, then Learn, Settings and Nerve Center.
+    # Governance's and Behaviors' pages are listed once their group is open (desk_sidebar proves every one).
+    expected = ["page:home", "page:report", "page:projects", "page:repos", "page:apps", "page:jobs", "page:learn", "page:settings", "watch"]
+    page.get_by_test_id("rail-workspace-settings").click()
     page.wait_for_function("() => window.location.pathname === '/system'", timeout=5000)
     check("every-destination", dests == expected, dests=dests, expected=expected)
 

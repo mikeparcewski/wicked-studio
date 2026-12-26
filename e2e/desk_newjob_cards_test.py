@@ -21,7 +21,7 @@ import os
 import sys
 from datetime import datetime, timezone
 
-from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, open_new_job, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4523"))
 SHOTS = REPO / "e2e" / "shots"
@@ -115,8 +115,7 @@ def new_page(browser, w: int, h: int, catalog: bool):
     if catalog:
         page.route("**/api/v1/workflows/catalog*", lambda r: r.fulfill(status=200, json=CATALOG))
     page.goto(f"{origin}/", wait_until="networkidle")
-    # The phone's rail is a drawer: New job is the top bar's there.
-    page.get_by_test_id("topbar-new-job" if phone else "desk-rail-new-job").click()
+    open_new_job(page)
     page.wait_for_selector('[data-testid="launch-catalog"]:not([data-source="loading"])', timeout=8000)
     page.wait_for_timeout(250)
     return ctx, page

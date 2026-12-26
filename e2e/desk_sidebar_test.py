@@ -1,39 +1,40 @@
 #!/usr/bin/env python3
 """
-desk_sidebar_test.py — THE SIDEBAR'S HEADINGS AND ICON RAIL (operator 2026-11-04, studio-sidebar-1104) in a real
-browser, on the in-process fixture:
+desk_sidebar_test.py — THE SIDEBAR (operator 2026-12-21 and 2026-12-23) in a real browser, on the in-process fixture:
 
-  1. LEARN sits at the foot, above Build & settings, then Nerve Center; never in a group, no "Start here".
-  2. FRESH STORAGE: only Work is open; Insight, Govern and Recent are shut (their lists hidden, their pages not
-     listed); nothing is written to studio.sidebar.v1 until the viewer changes something.
-  3. KEYBOARD: Enter and Space toggle a heading (a real button with aria-expanded and aria-controls); the change
-     is saved, and a reload restores it. Junk in storage falls back to Work open.
-  4. THE PAGE ON SCREEN IS FINDABLE: on /memory with nothing saved, Govern opens for the view (Memory is the
-     current page, the heading's home link is aria-current="true"), and that opening is not saved.
-  5. THE ICON RAIL: the fold control folds the rail to 56 px (remembered across a reload, focus kept on the
-     control); every heading shows as a named icon with a tooltip (Work, Insight, Govern, Recent, Learn, Build &
-     settings, Nerve Center); a group's icon opens its home page (Projects, Report, Steering), Learn, Build &
-     settings and Nerve Center open theirs, and Recent (no home page) unfolds the rail with Recent open. The brand
-     unfolds it too.
-  6. NERVE CENTER keeps its state's fill at icon size: the same tone and the same background colour as the full
-     tile, not the rail's ground, and its state in its name.
-  7. A PHONE (390x844) keeps its full drawer even with the rail folded on a desktop.
-  8. 0 page errors.
+  1. ORDER: New, Search, Insights, Projects +, Repositories +, Apps +, then Recents (a heading that links to Jobs, with a
+     filter and no plus), then Learn, Governance, Behaviors, Settings, and Nerve Center last. No old heading or button.
+  2. NEW opens an unsent chat in the project on screen (its name says so); outside a project, in none. Nothing is sent.
+  3. PLUS: New project opens its window; Add a repository and Create an app open their forms in the project on screen.
+  4. GOVERNANCE, BEHAVIORS and the RECENTS FILTER open to the RIGHT, beside the sidebar, level with their button and
+     inside the window, by mouse and by keyboard. Escape closes and gives focus back; a click elsewhere closes; opening
+     one closes the other. A short window pushes the list up instead of cutting it.
+  5. EVERY PAGE of the old sidebar is still reached by pressing: Jobs, Understand and Build & settings among them; the
+     button of the open page's group is marked, and the page in its list.
+  6. NERVE CENTER is one line. Its overview is hidden at rest and shows on hover and on keyboard focus. A number shows
+     when something needs a look, never while all is well.
+  7. NEW, SEARCH, INSIGHTS and PROJECTS stay while the rest scrolls; the foot stays on screen.
+  8. THE ICON RAIL: 56 px, remembered; every control a named icon with a tooltip, in the same order; a group opens
+     beside it; a press on an empty part unfolds it; Nerve Center keeps its colour. An old saved value is read.
+  9. A PHONE keeps the full drawer; a group opens in place under its button; Escape closes only the group first.
+ 10. 0 page errors.
 
-Captures: e2e/shots/desk-sidebar-{fresh,memory,icons}-1440x900.png, desk-sidebar-drawer-390x844.png.
-Env: FEEDBACK_PORT (default 4717).
+Captures: e2e/shots/desk-sidebar-{full,govern,behaviors,filter,nerve,icons,icons-menu}-1440x900.png,
+desk-sidebar-drawer-390x844.png. Env: FEEDBACK_PORT (default 4717).
 """
 
 import json
 import os
 import sys
+import urllib.parse
 
-from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, open_rail_group, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4717"))
 W, H = 1440, 900
 SHOTS = REPO / "e2e" / "shots"
 KEY = "studio.sidebar.v1"
+PROJECT = "alpha"
 
 report: dict = {"ok": False, "steps": {}}
 
@@ -45,161 +46,378 @@ def check(step: str, ok: bool, **detail) -> None:
         sys.exit(1)
 
 
-# Every heading toggle: its words and aria-expanded, and whether the list it controls is hidden.
-HEADINGS = """() => Object.fromEntries([...document.querySelectorAll('[data-testid^="rail-sec-toggle-"], [data-testid="rail-recent-toggle"]')]
-  .map((b) => [b.querySelector('span')?.textContent?.trim(), { expanded: b.getAttribute('aria-expanded'), tag: b.tagName,
-    hidden: document.getElementById(b.getAttribute('aria-controls') ?? '')?.hidden ?? null }]))"""
-LISTED = """() => [...document.querySelectorAll('[data-testid="session-rail"] .wk-rail-nav-item')].filter((e) => e.offsetParent !== null).map((e) => e.dataset.testid)"""
-STORED = f"() => localStorage.getItem({json.dumps(KEY)})"
+GONE = ["desk-rail-new-job", "nav-jobs", "nav-understand", "desk-rail-build", "rail-nav-work", "rail-nav-insight", "rail-recent-toggle",
+        "rail-recent-expand", "rail-sec-toggle-work", "rail-sec-toggle-insight", "rail-sec-home-work", "rail-sec-home-insight", "rail-sec-home-govern"]
+WANT = ["desk-rail-chat", "desk-rail-search", "nav-report", "nav-projects", "desk-rail-new-project", "nav-repos", "rail-add-repos",
+        "nav-apps", "rail-add-apps", "rail-all-jobs", "rail-recent-filter", "nav-learn", "rail-sec-toggle-govern",
+        "rail-sec-toggle-behaviors", "rail-workspace-settings", "desk-rail-nerve"]
+# The controls as the eye meets them: top to bottom, then left to right on one line.
+SEEN = """(ids) => { const rail = document.querySelector('[data-testid="session-rail"]');
+  const at = ids.map((id) => [id, rail.querySelector(`[data-testid="${id}"]`)]).filter(([, e]) => e && e.getClientRects().length > 0)
+    .map(([id, e]) => { const b = e.getBoundingClientRect(); return { id, y: b.top + b.height / 2, x: b.left, text: e.innerText.trim() }; });
+  at.sort((a, b) => Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x); return at; }"""
+PLACE = """([button, list]) => { const b = document.querySelector(`[data-testid="${button}"]`), l = document.querySelector(list);
+  const r = document.querySelector('[data-testid="session-rail"]').getBoundingClientRect(), bb = b.getBoundingClientRect(), lb = l.getBoundingClientRect();
+  const first = l.querySelector('.wk-rail-filter-head, a')?.getBoundingClientRect() ?? null;  // its first line
+  const top = document.elementFromPoint(lb.left + lb.width / 2, lb.top + Math.min(20, lb.height / 2));
+  return { expanded: b.getAttribute('aria-expanded'), controls: !!document.getElementById(b.getAttribute('aria-controls') ?? '')?.isSameNode(l),
+    gap: Math.round(lb.left - r.right), left: lb.left, top: lb.top, bottom: lb.bottom, right: lb.right, button: bb.top + bb.height / 2,
+    first: first ? first.top + first.height / 2 : null, onTop: l.contains(top), h: innerHeight, w: innerWidth }; }"""
+FOCUS = "() => document.activeElement?.dataset?.testid ?? null"
+STORED = f"() => JSON.parse(localStorage.getItem({json.dumps(KEY)}) ?? 'null')"
+CURRENT = """() => ({ pages: [...document.querySelectorAll('[data-testid="session-rail"] [aria-current="page"]')].map((e) => e.dataset.testid),
+  groups: [...document.querySelectorAll('[data-testid="session-rail"] [aria-current="true"]')].map((e) => e.dataset.testid) })"""
 
 dist = ensure_build(lambda step, why: check(step, False, error=why))
 origin = start_server(PORT, dist)
 
-from playwright.sync_api import sync_playwright  # noqa: E402
+from playwright.sync_api import expect, sync_playwright  # noqa: E402
 
 SHOTS.mkdir(parents=True, exist_ok=True)
 errors: list[str] = []
-with sync_playwright() as p:
-    browser = p.chromium.launch()
-    ctx = browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=1)
+sent: list[str] = []
+
+
+def new_page(browser, w: int, h: int, **extra):
+    ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=1, **extra)
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("request", lambda r: sent.append(f"{r.method} {r.url}") if r.method == "POST" and "/chats" in r.url else None)
     page.add_init_script(
         "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
         f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
-    set_fixture(origin, wave1=True, wave2b=True)
-    page.goto(f"{origin}/jobs", wait_until="networkidle")
+    page.route(f"**/api/v1/projects/{PROJECT}", lambda r: r.fulfill(status=200, json={
+        "project": {"id": PROJECT, "name": PROJECT, "description": None, "status": "active", "scope": f"project:{PROJECT}",
+                    "created_at": 1, "updated_at": 1}, "members": []}) if r.request.method == "GET" else r.fallback())
+    return page
+
+
+def query(page) -> dict:
+    return dict(urllib.parse.parse_qsl(urllib.parse.urlparse(page.url).query))
+
+
+def path(page) -> str:
+    return urllib.parse.urlparse(page.url).path
+
+
+def shot(page, name: str, size: str = "1440x900") -> None:
+    page.screenshot(path=str(SHOTS / f"desk-sidebar-{name}-{size}.png"))
+
+
+def opens_right(page, button: str, box: str) -> dict:
+    page.locator(box).wait_for(state="visible", timeout=5000)
+    page.wait_for_timeout(200)
+    m = page.evaluate(PLACE, [button, box])
+    m["ok"] = (m["expanded"] == "true" and m["controls"] and 0 <= m["gap"] <= 12 and m["onTop"]
+               and m["top"] >= 0 and m["bottom"] <= m["h"] and m["right"] <= m["w"])
+    return m
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    page = new_page(browser, W, H)
+    set_fixture(origin, wave1=True, wave2b=True, chat_workspace=True, run_chat_id=True, project_dto=True, reset_chat_posts=True,
+                chat_workspace_caps={"apps": {"uploads": True}})
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.evaluate("() => localStorage.clear()")
     page.reload(wait_until="networkidle")
     page.get_by_test_id("session-rail").wait_for(state="visible", timeout=15000)
-    page.get_by_test_id("rail-recent-toggle").wait_for(state="visible", timeout=15000)
+    page.get_by_test_id("rail-session").first.wait_for(state="visible", timeout=15000)
 
-    # ── 1. Learn above Build & settings ─────────────────────────────────────────────────
-    foot = page.evaluate("""() => ({ foot: [...document.querySelectorAll('[data-testid="session-rail"] .wk-rail-foot a')].map((a) => a.dataset.testid),
-      inGroup: !!document.querySelector('[data-testid="rail-nav"] [data-testid="nav-learn"]'),
-      text: document.querySelector('[data-testid="session-rail"]').innerText,
-      nerveLast: !!document.querySelector('[data-testid="session-rail"]').lastElementChild.querySelector('[data-testid="desk-rail-nerve"]') })""")
-    check("1-learn-above-build", foot["foot"] == ["nav-learn", "desk-rail-build"] and not foot["inGroup"] and foot["nerveLast"]
-          and "Start here" not in foot["text"], foot=foot["foot"], inGroup=foot["inGroup"])
+    # ── 1. the order, as seen ────────────────────────────────────────────────────────────
+    seen = page.evaluate(SEEN, WANT)
+    text = page.get_by_test_id("session-rail").inner_text()
+    lines = [x.strip() for x in text.split("\n")]
+    words = {s["id"]: s["text"].split("\n")[0] for s in seen}
+    shot(page, "full")
+    check("1-order", [s["id"] for s in seen] == WANT
+          and words["desk-rail-chat"] == "New" and words["desk-rail-search"].startswith("Search") and words["nav-report"] == "Insights"
+          and words["nav-projects"] == "Projects" and words["nav-repos"] == "Repositories" and words["nav-apps"] == "Apps"
+          and words["rail-all-jobs"] == "Recents" and words["nav-learn"] == "Learn" and words["rail-sec-toggle-govern"] == "Governance"
+          and words["rail-sec-toggle-behaviors"] == "Behaviors" and words["rail-workspace-settings"] == "Settings"
+          and not [g for g in GONE if page.locator(f'[data-testid="session-rail"] [data-testid="{g}"]').count()]
+          and not [x for x in lines if x in ("Work", "Insight", "Govern", "Build & settings", "Recent", "All jobs")], seen=seen, lines=lines[:40])
+    # Recents: a link to Jobs, no plus of its own.
+    recents = page.get_by_test_id("rail-all-jobs")
+    plus = page.locator('[data-testid="rail-recent"] button').evaluate_all("(b) => b.map((e) => e.getAttribute('aria-label') ?? e.innerText)")
+    check("1b-recents-is-a-link", recents.evaluate("(e) => e.tagName") == "A" and recents.get_attribute("href") == "/jobs"
+          and not [x for x in plus if x and x.lower().startswith(("new", "add", "create", "+"))], buttons=plus)
 
-    # ── 2. fresh storage: only Work open ────────────────────────────────────────────────
-    heads = page.evaluate(HEADINGS)
-    listed = page.evaluate(LISTED)
-    page.screenshot(path=str(SHOTS / "desk-sidebar-fresh-1440x900.png"))
-    check("2-fresh-work-only", {k: v["expanded"] for k, v in heads.items()} == {"Work": "true", "Insight": "false", "Govern": "false", "Recent": "false"}
-          and all(v["tag"] == "BUTTON" for v in heads.values())
-          and {k: v["hidden"] for k, v in heads.items()} == {"Work": False, "Insight": True, "Govern": True, "Recent": True}
-          # Work's pages (however many the nav model lists), then the foot; nothing from a shut heading.
-          and listed[0] == "nav-projects" and listed[-2:] == ["nav-learn", "desk-rail-build"]
-          and not set(listed) & {"nav-report", "nav-understand", "nav-evaluate", "nav-steering", "nav-memory", "nav-agents"}
-          and page.evaluate(STORED) is None, heads=heads, listed=listed)
+    # ── 2. New: a chat in the project on screen, unsent ─────────────────────────────────────
+    page.goto(f"{origin}/projects/{PROJECT}", wait_until="networkidle")
+    new = page.get_by_test_id("desk-rail-chat")
+    expect(new).to_have_accessible_name(f"New chat in {PROJECT}", timeout=10000)
+    new.click()
+    page.get_by_test_id("session-composer-input").wait_for(state="visible", timeout=10000)
+    inside = query(page)
+    chosen = page.get_by_test_id("chatws-project-button").inner_text()
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+    expect(new).to_have_accessible_name("New chat", timeout=10000)
+    new.click()
+    page.wait_for_function("(d) => { const q = new URLSearchParams(location.search).get('draft'); return q && q !== d; }", arg=inside.get("draft"), timeout=10000)
+    outside = query(page)
+    check("2-new-chat-in-project", "draft" in inside and PROJECT in chosen and "project" not in outside
+          and page.get_by_test_id("session-composer-input").input_value() == "" and sent == [], inside=inside, chosen=chosen, outside=outside, sent=sent)
 
-    # ── 3. keyboard: Enter and Space toggle; saved; restored; junk falls back ───────────
-    page.get_by_test_id("rail-sec-toggle-insight").focus()
-    page.keyboard.press("Enter")
-    after_enter = page.get_by_test_id("rail-sec-toggle-insight").get_attribute("aria-expanded")
-    page.get_by_test_id("nav-report").wait_for(state="visible", timeout=3000)
-    page.keyboard.press("Space")
-    after_space = page.get_by_test_id("rail-sec-toggle-insight").get_attribute("aria-expanded")
-    page.keyboard.press("Enter")
-    saved = json.loads(page.evaluate(STORED) or "null")
-    page.reload(wait_until="networkidle")
-    page.get_by_test_id("rail-sec-toggle-insight").wait_for(state="visible", timeout=15000)
-    restored = page.evaluate(HEADINGS)
-    page.evaluate(f"() => localStorage.setItem({json.dumps(KEY)}, '{{not json')")
-    page.reload(wait_until="networkidle")
-    page.get_by_test_id("rail-sec-toggle-work").wait_for(state="visible", timeout=15000)
-    junk = page.evaluate(HEADINGS)
-    check("3-keyboard-saved-restored", after_enter == "true" and after_space == "false"
-          and saved == {"open": ["work", "insight"], "icons": False}
-          and restored["Insight"]["expanded"] == "true" and restored["Govern"]["expanded"] == "false"
-          and {k: v["expanded"] for k, v in junk.items()} == {"Work": "true", "Insight": "false", "Govern": "false", "Recent": "false"},
-          after_enter=after_enter, after_space=after_space, saved=saved, restored=restored, junk=junk)
+    # ── 3. the three plus buttons ───────────────────────────────────────────────────────
+    page.goto(f"{origin}/projects/{PROJECT}", wait_until="networkidle")
+    expect(new).to_have_accessible_name(f"New chat in {PROJECT}", timeout=10000)
+    page.get_by_test_id("desk-rail-new-project").click()
+    page.get_by_test_id("new-project-modal").wait_for(state="visible", timeout=5000)
+    page.keyboard.press("Escape")
+    page.get_by_test_id("new-project-modal").wait_for(state="detached", timeout=5000)
+    pluses = {}
+    for tid, name, to, asks in (("rail-add-repos", "Add a repository", "/repos/new", {"project": PROJECT}),
+                                ("rail-add-apps", "Create an app", "/apps", {"new": "1", "project": PROJECT})):
+        page.goto(f"{origin}/projects/{PROJECT}", wait_until="networkidle")
+        expect(new).to_have_accessible_name(f"New chat in {PROJECT}", timeout=10000)
+        btn = page.get_by_test_id(tid)
+        expect(btn).to_have_accessible_name(name)
+        with page.expect_navigation(url=lambda u, to=to: urllib.parse.urlparse(u).path == to, wait_until="commit", timeout=8000) as nav:
+            btn.click()
+        del nav
+        pluses[tid] = {"path": path(page), "query": query(page), "want": asks}
+    check("3-plus-buttons", all(v["want"].items() <= v["query"].items() for v in pluses.values()), **pluses)
 
-    # ── 4. the page on screen is findable under a shut heading (not saved) ──────────────
-    page.evaluate("() => localStorage.clear()")
-    page.goto(f"{origin}/memory", wait_until="networkidle")
-    page.get_by_test_id("nav-memory").wait_for(state="visible", timeout=15000)
-    here = page.evaluate("""() => ({ govern: document.querySelector('[data-testid="rail-sec-toggle-govern"]').getAttribute('aria-expanded'),
-      memory: document.querySelector('[data-testid="nav-memory"]').getAttribute('aria-current'),
-      home: document.querySelector('[data-testid="rail-sec-home-govern"]').getAttribute('aria-current'),
-      others: [...document.querySelectorAll('[data-testid^="rail-sec-home-"][aria-current]')].map((e) => e.dataset.testid) })""")
-    page.screenshot(path=str(SHOTS / "desk-sidebar-memory-1440x900.png"))
-    check("4-active-page-findable", here == {"govern": "true", "memory": "page", "home": "true", "others": ["rail-sec-home-govern"]}
-          and page.evaluate(STORED) is None, **here)
+    # ── 4. the three lists open to the right ───────────────────────────────────────────────
+    page.goto(f"{origin}/projects", wait_until="networkidle")
+    FILTER = "#rail-recent-options"
+    lists = {"rail-sec-toggle-govern": '#rail-sec-list-govern', "rail-sec-toggle-behaviors": '#rail-sec-list-behaviors',
+             "rail-recent-filter": FILTER}
+    placed = {}
+    for button, box in lists.items():
+        b = page.get_by_test_id(button)
+        rest = page.locator(box).is_visible()
+        b.click()
+        m = opens_right(page, button, box)
+        shot(page, {"rail-sec-toggle-govern": "govern", "rail-sec-toggle-behaviors": "behaviors", "rail-recent-filter": "filter"}[button])
+        # Level with its button, unless the window's bottom edge pushed it up (then it sits on that edge).
+        level = m["first"] is not None and abs(m["first"] - m["button"]) <= 24 or m["bottom"] >= m["h"] - 16
+        page.keyboard.press("Escape")
+        page.locator(box).wait_for(state="hidden", timeout=3000)
+        back = page.evaluate(FOCUS)
+        # The keyboard: Enter opens, Tab goes into the list, Escape inside closes it and gives the button focus back.
+        b.focus()
+        page.keyboard.press("Enter")
+        page.locator(box).wait_for(state="visible", timeout=3000)
+        if not page.evaluate("(s) => document.querySelector(s).contains(document.activeElement)", box):
+            page.keyboard.press("Tab")
+        into = page.evaluate("(s) => document.querySelector(s).contains(document.activeElement)", box)
+        page.keyboard.press("Escape")
+        page.locator(box).wait_for(state="hidden", timeout=3000)
+        # A press elsewhere closes it.
+        b.click()
+        page.locator(box).wait_for(state="visible", timeout=3000)
+        page.mouse.click(W - 40, H - 40)
+        page.locator(box).wait_for(state="hidden", timeout=3000)
+        placed[button] = {**m, "level": bool(level), "restHidden": not rest, "focusBack": back, "tabEnters": into, "focusBack2": page.evaluate(FOCUS)}
+    check("4a-open-right", all(v["ok"] and v["level"] and v["restHidden"] and v["focusBack"] == k and v["tabEnters"] for k, v in placed.items()), **placed)
+    shown = {}
+    names = list(lists)
+    for button in [*names, names[0]]:
+        page.get_by_test_id(button).click()
+        page.locator(lists[button]).wait_for(state="visible", timeout=3000)
+        shown[button] = [k for k, box in lists.items() if page.locator(box).is_visible()]
+    page.keyboard.press("Escape")
+    check("4b-one-at-a-time", all(v == [k] for k, v in shown.items()), shown=shown)
+    page.set_viewport_size({"width": W, "height": 560})
+    page.wait_for_timeout(200)
+    page.get_by_test_id("rail-sec-toggle-behaviors").click()
+    short = opens_right(page, "rail-sec-toggle-behaviors", lists["rail-sec-toggle-behaviors"])
+    last = page.evaluate("(s) => { const a = [...document.querySelectorAll(s + ' a')].at(-1).getBoundingClientRect(); return a.bottom <= innerHeight && a.top >= 0; }", lists["rail-sec-toggle-behaviors"])
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": W, "height": H})
+    check("4c-short-window", short["ok"] and last, lastOnScreen=last, **{k: v for k, v in short.items() if k != "ok"})
 
-    # ── 5. the icon rail ────────────────────────────────────────────────────────────────
+    # ── 5. every page of the old sidebar, by pressing ─────────────────────────────────────
+    went = {}
+
+    def press(tid: str, to: str, group: str | None = None, at: str | None = None) -> None:
+        if group is not None:
+            open_rail_group(page, group)
+        page.get_by_test_id(tid).click()
+        page.wait_for_function("(p) => window.location.pathname === p", arg=to, timeout=8000)
+        page.wait_for_timeout(150)
+        cur = page.evaluate(CURRENT)
+        if group is None:
+            ok = cur["pages"] == ([at or tid]) and cur["groups"] == []
+        else:
+            closed = not page.locator(f"#rail-sec-list-{group}").is_visible()
+            marked = cur["groups"] == [f"rail-sec-toggle-{group}"]
+            open_rail_group(page, group)
+            ok = closed and marked and page.get_by_test_id(tid).get_attribute("aria-current") == "page"
+            page.keyboard.press("Escape")
+        went[tid] = {"path": path(page), "current": cur, "ok": ok}
+
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+    for tid, to in (("nav-report", "/report"), ("nav-projects", "/projects"), ("nav-repos", "/repos"), ("nav-apps", "/apps"),
+                    ("rail-all-jobs", "/jobs"), ("nav-learn", "/learn"), ("rail-workspace-settings", "/system")):
+        press(tid, to)
+    for tid, to in (("nav-steering", "/rules"), ("nav-memory", "/memory"), ("nav-evaluate", "/testing/evals"), ("nav-agents", "/agents")):
+        press(tid, to, "govern")
+    for tid, to in (("nav-skills", "/skills"), ("nav-sources", "/sources"), ("nav-mcp", "/mcp"), ("nav-plugins", "/plugins"), ("nav-workflows", "/workflows")):
+        press(tid, to, "behaviors")
+    check("5a-every-page", all(v["ok"] for v in went.values()), **went)
+    # Understand: from the pair on top of Insights, and back. Insights stays the current page of the sidebar.
+    page.get_by_test_id("nav-report").click()
+    page.get_by_test_id("nav-understand").click()
+    page.wait_for_function("() => window.location.pathname === '/understand'", timeout=8000)
+    here = page.evaluate(CURRENT)
+    understand = page.get_by_test_id("nav-understand").get_attribute("aria-current")
+    in_rail = page.locator('[data-testid="session-rail"] [data-testid="nav-understand"]').count()
+    check("5b-understand", here["pages"] == ["nav-report"] and understand == "page" and in_rail == 0, here=here, understand=understand)
+    # Build & settings, with the schedules, from Settings.
+    page.get_by_test_id("rail-workspace-settings").click()
+    page.wait_for_function("() => window.location.pathname === '/system'", timeout=8000)
+    page.get_by_test_id("build-page-link").click()
+    page.get_by_test_id("build-page").wait_for(state="visible", timeout=8000)
+    check("5c-build-from-settings", path(page) == "/build" and page.evaluate(CURRENT)["pages"] == ["rail-workspace-settings"], here=page.evaluate(CURRENT))
+    page.get_by_test_id("desk-rail-wordmark").click()
+    page.wait_for_function("() => location.pathname === '/' && new URLSearchParams(location.search).get('workspace') === 'desk'", timeout=8000)
+
+    # ── 6. Nerve Center: one line, its overview on hover and focus, a number only when it is needed ────────
+    page.wait_for_function("() => document.querySelector('[data-testid=\"desk-rail-nerve\"]')?.dataset.read === 'fresh'", timeout=15000)
+    tile, over, badge = page.get_by_test_id("desk-rail-nerve"), page.get_by_test_id("nerve-center-overview"), page.get_by_test_id("nerve-center-badge")
+    page.mouse.move(W // 2, H // 2)
+    expect(over).to_be_hidden(timeout=3000)
+    one = tile.evaluate("""(e) => { const n = e.querySelector('.wk-nc-name'); const l = parseFloat(getComputedStyle(n).lineHeight) || parseFloat(getComputedStyle(n).fontSize) * 1.5;
+      return { lines: Math.round(n.getBoundingClientRect().height / l), h: Math.round(e.getBoundingClientRect().height), tone: e.dataset.tone, name: e.getAttribute('aria-label') }; }""")
+    busy = {"tone": one["tone"], "badge": badge.inner_text().strip() if badge.count() and badge.is_visible() else None}
+    tile.hover()
+    expect(over).to_be_visible(timeout=3000)
+    overview = over.evaluate("""(e) => { const b = e.getBoundingClientRect(); return { text: e.innerText.trim(), inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight }; }""")
+    shot(page, "nerve")
+    page.mouse.move(W // 2, H // 2)
+    expect(over).to_be_hidden(timeout=3000)
+    page.get_by_test_id("rail-workspace-settings").focus()
+    page.keyboard.press("Tab")
+    focused = page.evaluate(FOCUS)
+    expect(over).to_be_visible(timeout=3000)
+    page.evaluate("() => document.activeElement.blur()")
+    expect(over).to_be_hidden(timeout=3000)
+    check("6a-nerve-one-line", one["lines"] == 1 and one["h"] <= 48 and focused == "desk-rail-nerve" and overview["inside"]
+          and page.get_by_test_id("nerve-center-words").count() == 1 and overview["text"] != "" and one["name"].startswith("Nerve Center: "),
+          tile=one, overview=overview, focused=focused)
+    check("6b-badge-when-needed", busy["tone"] in ("yellow", "red") and (busy["badge"] or "").isdigit() and int(busy["badge"]) >= 1, **busy)
+
+    # ── 7. the start of the sidebar and its foot stay; the rest scrolls ──────────────────────────────
+    page.set_viewport_size({"width": W, "height": 620})
+    page.wait_for_timeout(200)
+    fixed = ["desk-rail-chat", "desk-rail-search", "nav-report", "nav-projects", "nav-learn", "rail-sec-toggle-govern", "rail-sec-toggle-behaviors",
+             "rail-workspace-settings", "desk-rail-nerve"]
+    TOPS = "(ids) => Object.fromEntries(ids.map((i) => { const b = document.querySelector(`[data-testid=\"${i}\"]`).getBoundingClientRect(); return [i, [Math.round(b.top), b.top >= 0 && b.bottom <= innerHeight]]; }))"
+    a = page.evaluate(TOPS, fixed + ["nav-repos"])
+    page.locator(".wk-rail-groups").evaluate("(e) => { e.scrollTop = e.scrollHeight; }")
+    page.wait_for_timeout(200)
+    b = page.evaluate(TOPS, fixed + ["nav-repos"])
+    check("7-start-and-foot-stay", all(a[i] == b[i] and a[i][1] for i in fixed) and b["nav-repos"][0] < a["nav-repos"][0], before=a, after=b)
+    page.set_viewport_size({"width": W, "height": H})
+
+    # ── 8. the icon rail ─────────────────────────────────────────────────────────────────
     page.get_by_test_id("rail-fold").click()
-    page.wait_for_function("() => document.querySelector('[data-testid=\"session-rail\"]').dataset.rail === 'icons'", timeout=5000)
+    RAIL_IS = "(m) => document.querySelector('[data-testid=\"session-rail\"]')?.dataset.rail === m"
+    page.wait_for_function(RAIL_IS, arg="icons", timeout=5000)
     folded = page.evaluate("""() => ({ width: document.querySelector('[data-testid="session-rail"]').getBoundingClientRect().width,
       focus: document.activeElement?.dataset.testid ?? null, focusName: document.activeElement?.getAttribute('aria-label') ?? null })""")
+    stored = page.evaluate(STORED)
     page.reload(wait_until="networkidle")
-    page.wait_for_function("() => document.querySelector('[data-testid=\"session-rail\"]')?.dataset.rail === 'icons'", timeout=15000)
+    page.wait_for_function(RAIL_IS, arg="icons", timeout=15000)
     page.locator('[data-rail-heading="recent"]').wait_for(state="visible", timeout=15000)
-    icons = page.evaluate("""() => [...document.querySelectorAll('[data-rail-heading]')].map((e) => { const b = e.getBoundingClientRect();
-      return { id: e.dataset.railHeading, name: e.getAttribute('aria-label'), title: e.getAttribute('title'), words: e.innerText.trim(), svg: !!e.querySelector('svg'),
-               shown: b.width > 0 && b.height > 0 && b.right <= 57 && b.bottom <= innerHeight }; })""")
-    page.screenshot(path=str(SHOTS / "desk-sidebar-icons-1440x900.png"))
-    names = {i["id"]: i["name"] for i in icons}
-    check("5a-icon-rail", abs(folded["width"] - 56) < 1 and folded["focus"] == "rail-fold" and folded["focusName"] == "Expand the sidebar"
-          and [i["id"] for i in icons] == ["work", "insight", "govern", "recent", "learn", "build", "watch"]
-          and all(i["svg"] and i["shown"] and i["title"] and i["words"] == "" for i in icons)
-          and names["work"] == "Work: Projects" and names["insight"] == "Insight: Report" and names["govern"] == "Govern: Steering"
-          and names["recent"] == "Recent: expand the sidebar" and names["learn"] == "Learn" and names["build"] == "Build & settings"
-          and (names["watch"] or "").startswith("Nerve Center: "), folded=folded, icons=icons)
-
-    went = {}
-    for heading, path in (("work", "/projects"), ("insight", "/report"), ("govern", "/rules"), ("learn", "/learn"), ("build", "/build"), ("watch", "/watch")):
-        page.locator(f'[data-rail-heading="{heading}"]').click()
-        page.wait_for_function(f"() => location.pathname === {json.dumps(path)}", timeout=8000)
-        went[heading] = {"path": page.evaluate("() => location.pathname"), "rail": page.evaluate("() => document.querySelector('[data-testid=\"session-rail\"]').dataset.rail")}
-    check("5b-icons-go-home", all(v["rail"] == "icons" for v in went.values()), **went)
-
-    # ── 6. Nerve Center at icon size keeps the full tile's fill: its background is the one a full tile in the same
-    #       state has (a full-size probe with its tone and read, in the same dock), not the rail's ground ──
-    NERVE = """() => { const t = document.querySelector('[data-testid="desk-rail-nerve"]'); const rail = document.querySelector('[data-testid="session-rail"]');
-      const probe = document.createElement('a'); probe.className = 'wk-nc-tile'; probe.dataset.tone = t.dataset.tone; probe.dataset.read = t.dataset.read;
-      t.parentElement.appendChild(probe); const full = getComputedStyle(probe).backgroundColor; const edge = getComputedStyle(probe).borderTopColor; probe.remove();
-      return { tone: t.dataset.tone, read: t.dataset.read, bg: getComputedStyle(t).backgroundColor, edge: getComputedStyle(t).borderTopColor, full, fullEdge: edge,
-               railBg: getComputedStyle(rail).backgroundColor, name: t.getAttribute('aria-label'), cls: t.className }; }"""
-    page.wait_for_function("() => document.querySelector('[data-testid=\"desk-rail-nerve\"]')?.dataset.read !== 'checking'", timeout=15000)
     page.mouse.move(W // 2, H // 2)
-    # studio#1346: the tile's colours ease in (rail.css: a 140 ms background/border transition), and a loaded runner can
-    # read them mid-way after a tone change. Wait for the settled colours (the full-size probe's), then read them; a tile
-    # that never settles is still read below and fails the check with its values.
-    try:
-        page.wait_for_function(f"() => {{ const n = ({NERVE})(); return n.bg === n.full && n.edge === n.fullEdge; }}", timeout=5000)
-    except Exception:  # noqa: BLE001 - the check below reports what was read
-        pass
-    nerve = page.evaluate(NERVE)
-    words = {"green": "nothing needs you", "yellow": "needs a look", "red": "work is blocked"}
-    check("6-nerve-colour", nerve["tone"] in words and nerve["bg"] == nerve["full"] and nerve["edge"] == nerve["fullEdge"] and nerve["bg"] != nerve["railBg"]
-          and "wk-nc-tile--icon" in nerve["cls"] and nerve["name"].startswith("Nerve Center: ") and nerve["name"].endswith(words[nerve["tone"]]), **nerve)
-
-    # Recent has no home page: it unfolds the rail with Recent open. The brand unfolds it too.
-    page.locator('[data-rail-heading="recent"]').click()
-    page.wait_for_function("() => document.querySelector('[data-testid=\"session-rail\"]').dataset.rail === 'full'", timeout=5000)
-    recent = {"expanded": page.get_by_test_id("rail-recent-toggle").get_attribute("aria-expanded"),
-              "focus": page.evaluate("() => document.activeElement?.dataset.testid ?? null"), "path": page.evaluate("() => location.pathname")}
-    page.get_by_test_id("rail-fold").click()
-    page.get_by_test_id("desk-rail-brand-expand").click()
-    page.wait_for_function("() => document.querySelector('[data-testid=\"session-rail\"]').dataset.rail === 'full'", timeout=5000)
-    check("5c-recent-and-brand-unfold", recent == {"expanded": "true", "focus": "rail-recent-toggle", "path": "/watch"}
-          and json.loads(page.evaluate(STORED))["icons"] is False, recent=recent)
-
-    # ── 7. a phone keeps its full drawer ───────────────────────────────────────────────
-    page.evaluate(f"() => localStorage.setItem({json.dumps(KEY)}, JSON.stringify({{ open: ['work'], icons: true }}))")
-    page.set_viewport_size({"width": 390, "height": 844})
-    page.goto(f"{origin}/", wait_until="networkidle")
-    page.get_by_test_id("rail-drawer-toggle").click()
-    page.get_by_test_id("rail-drawer").wait_for(state="visible", timeout=5000)
+    ICON = """(e) => { const b = e.getBoundingClientRect(); return { id: e.dataset.railHeading ?? e.dataset.testid, name: e.getAttribute('aria-label'), title: e.getAttribute('title'),
+      words: e.innerText.trim(), svg: !!e.querySelector('svg, img, [data-testid="desk-rail-mark"]'), y: b.top, shown: b.width > 0 && b.height > 0 && b.right <= 57 && b.bottom <= innerHeight }; }"""
+    icons = page.evaluate(f"""() => [...document.querySelectorAll('[data-testid="session-rail"] :is([data-testid="desk-rail-wordmark"], [data-testid="rail-fold"], [data-testid="desk-rail-chat"], [data-testid="desk-rail-search"], [data-rail-heading])')].map({ICON}).sort((a, b) => a.y - b.y)""")
+    shot(page, "icons")
+    order = ["desk-rail-wordmark", "rail-fold", "desk-rail-chat", "desk-rail-search", "report", "projects", "repos", "apps", "recent", "learn", "govern", "behaviors", "settings", "watch"]
+    check("8a-icon-rail", abs(folded["width"] - 56) < 1 and folded["focus"] == "rail-fold" and folded["focusName"] == "Expand the sidebar" and stored == {"icons": True}
+          and [i["id"] for i in icons] == order and all(i["svg"] and i["shown"] and i["name"] and (i["title"] or i["id"] == "watch") for i in icons)
+          # The needs-you count and Nerve Center's number are the only words.
+          and all(i["words"] == "" or i["words"].isdigit() for i in icons), folded=folded, stored=stored, icons=icons)
+    # Nerve Center's icon says its state in the overview, in place of a tooltip.
+    page.locator('[data-rail-heading="watch"]').hover()
+    expect(page.get_by_test_id("nerve-center-overview")).to_be_visible(timeout=3000)
+    page.mouse.move(W // 2, H // 2)
+    expect(page.get_by_test_id("nerve-center-overview")).to_be_hidden(timeout=3000)
+    gone = {}
+    for heading, to in (("report", "/report"), ("projects", "/projects"), ("repos", "/repos"), ("apps", "/apps"), ("recent", "/jobs"), ("learn", "/learn"),
+                        ("settings", "/system"), ("watch", "/watch")):
+        page.locator(f'[data-rail-heading="{heading}"]').click()
+        page.wait_for_function("(p) => location.pathname === p", arg=to, timeout=8000)
+        gone[heading] = page.evaluate("() => document.querySelector('[data-testid=\"session-rail\"]').dataset.rail")
+    page.locator('[data-rail-heading="govern"]').click()
+    beside = opens_right(page, "rail-sec-toggle-govern", lists["rail-sec-toggle-govern"])
+    listed = page.locator(lists["rail-sec-toggle-govern"] + " a").all_inner_texts()
+    shot(page, "icons-menu")
+    page.get_by_test_id("nav-memory").click()
+    page.wait_for_function("() => location.pathname === '/memory'", timeout=8000)
+    check("8b-icons-go", all(v == "icons" for v in gone.values()) and beside["ok"] and [x.strip() for x in listed] and len(listed) == 4
+          and all(x.strip() for x in listed), went=gone, beside=beside, listed=listed)
+    # Nerve Center keeps its state's colour at icon size: what a full tile in the same state has, not the rail's ground.
+    NERVE = """() => { const t = document.querySelector('[data-testid="desk-rail-nerve"]'); const rail = document.querySelector('[data-testid="session-rail"]');
+      const l = t.querySelector('[data-testid="nerve-center-light"]'); return { tone: t.dataset.tone, read: t.dataset.read, name: t.getAttribute('aria-label'),
+        light: getComputedStyle(l).backgroundColor, tile: getComputedStyle(t).backgroundColor, rail: getComputedStyle(rail).backgroundColor }; }"""
+    page.wait_for_function("() => document.querySelector('[data-testid=\"desk-rail-nerve\"]')?.dataset.read === 'fresh'", timeout=15000)
+    page.mouse.move(W // 2, H // 2)
     page.wait_for_timeout(400)
-    drawer = page.evaluate("""() => ({ rail: document.querySelector('[data-testid="session-rail"]').dataset.rail,
-      fold: !!document.querySelector('[data-testid="rail-fold"]') })""")
-    page.screenshot(path=str(SHOTS / "desk-sidebar-drawer-390x844.png"))
-    check("7-phone-drawer-full", drawer == {"rail": "full", "fold": False}, **drawer)
+    small = page.evaluate(NERVE)
+    # A press on an empty part of the folded rail unfolds it.
+    empty = page.evaluate("""() => { const r = document.querySelector('[data-testid="session-rail"]').getBoundingClientRect();
+      for (let y = r.bottom - 1; y > r.top; y -= 3) for (const x of [r.left + 3, r.left + 28]) { const e = document.elementFromPoint(x, y);
+        if (e && e.closest('[data-testid="session-rail"]') && !e.closest('a, button')) return [x, y]; } return null; }""")
+    check("8c-an-empty-part-exists", empty is not None, empty=empty)
+    page.mouse.click(*empty)
+    page.wait_for_function(RAIL_IS, arg="full", timeout=5000)
+    unfolded = path(page)
+    page.mouse.move(W // 2, H // 2)
+    page.wait_for_timeout(400)
+    full = page.evaluate(NERVE)
+    words8 = {"green": "nothing needs you", "yellow": "needs a look", "red": "work is blocked"}
+    check("8d-nerve-colour", small["tone"] == full["tone"] and small["light"] == full["light"] and small["tile"] == full["tile"]
+          and (small["light"] != small["rail"] or small["tile"] != small["rail"]) and words8[small["tone"]] in small["name"], small=small, full=full)
+    # What the old sidebar saved: its icon choice counts, its open headings are dropped at the next change.
+    page.evaluate(f"() => localStorage.setItem({json.dumps(KEY)}, JSON.stringify({{ open: ['work', 'recent'], icons: true }}))")
+    page.reload(wait_until="networkidle")
+    page.wait_for_function(RAIL_IS, arg="icons", timeout=15000)
+    page.get_by_test_id("rail-fold").click()
+    page.wait_for_function(RAIL_IS, arg="full", timeout=5000)
+    after = page.evaluate(STORED)
+    page.evaluate(f"() => localStorage.setItem({json.dumps(KEY)}, '{{not json')")
+    page.reload(wait_until="networkidle")
+    page.get_by_test_id("nav-projects").wait_for(state="visible", timeout=15000)
+    check("8e-saved-values", after == {"icons": False} and page.evaluate(RAIL_IS, "full") and unfolded == "/memory", after=after, unfolded=unfolded)
 
-    check("8-no-errors", not errors, errors=errors[:5])
+    # ── 9. a phone: the full drawer, groups in place ──────────────────────────────────────────
+    phone = new_page(browser, 390, 844, is_mobile=True, has_touch=True)
+    phone.add_init_script(f"localStorage.setItem({json.dumps(KEY)}, JSON.stringify({{ icons: true }}))")
+    phone.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+    top = {t: phone.get_by_test_id(t).count() for t in ("topbar-new-chat", "topbar-new-job")}
+    phone.get_by_test_id("rail-drawer-toggle").click()
+    phone.get_by_test_id("rail-drawer").wait_for(state="visible", timeout=5000)
+    phone.wait_for_timeout(400)
+    drawer = phone.evaluate("""() => ({ rail: document.querySelector('[data-testid="session-rail"]').dataset.rail, fold: !!document.querySelector('[data-testid="rail-fold"]') })""")
+    steps = {}
+    for g in ("govern", "behaviors"):
+        phone.get_by_test_id(f"rail-sec-toggle-{g}").tap()
+        phone.locator(f"#rail-sec-list-{g}").wait_for(state="visible", timeout=3000)
+        phone.wait_for_timeout(300)
+        steps[g] = phone.evaluate("""(g) => { const b = document.querySelector(`[data-testid="rail-sec-toggle-${g}"]`).getBoundingClientRect(), l = document.getElementById(`rail-sec-list-${g}`);
+          const lb = l.getBoundingClientRect(), a = [...l.querySelectorAll('a')].map((e) => e.getBoundingClientRect());
+          return { under: lb.top >= b.bottom - 2, inside: lb.left >= 0 && lb.right <= innerWidth, last: a.at(-1).bottom <= innerHeight, links: a.length }; }""", g)
+        if g == "govern":
+            phone.screenshot(path=str(SHOTS / "desk-sidebar-drawer-390x844.png"))
+        phone.keyboard.press("Escape")
+        phone.locator(f"#rail-sec-list-{g}").wait_for(state="hidden", timeout=3000)
+        steps[g]["drawerStays"] = phone.get_by_test_id("rail-drawer").is_visible()
+    phone.get_by_test_id("rail-sec-toggle-govern").tap()
+    phone.get_by_test_id("nav-memory").tap()
+    phone.wait_for_function("() => location.pathname === '/memory'", timeout=8000)
+    phone.get_by_test_id("rail-drawer-scrim").wait_for(state="hidden", timeout=5000)
+    wide = phone.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+    check("9-phone-drawer", drawer == {"rail": "full", "fold": False} and top == {"topbar-new-chat": 1, "topbar-new-job": 0} and wide <= 0
+          and all(s["under"] and s["inside"] and s["last"] and s["drawerStays"] for s in steps.values())
+          and steps["govern"]["links"] == 4 and steps["behaviors"]["links"] == 5, drawer=drawer, top=top, steps=steps, wide=wide)
+
+    check("10-no-errors", not errors and sent == [], errors=errors[:5], sent=sent)
     browser.close()
 
 report["ok"] = all(s.get("ok") for s in report["steps"].values())

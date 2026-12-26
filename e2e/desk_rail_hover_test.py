@@ -8,14 +8,15 @@ wicked-light, dark, light; each chosen the way the app stores it, with the accen
 and again in each theme with a CUSTOM accent picked to sit close to that theme's rail (the accent
 picker takes any hue, saturation and lightness, so the hover cannot rest on the accent alone).
 
-For every interactive rail item type — the wordmark, an icon button (New job), a group icon, a group
-header, a session row, "All jobs", a sidebar page item (Jobs), Build & settings and the Nerve Center tile, and
+For every interactive rail item type — the wordmark, New, a plus button (Add a repository), a group icon, a
+group header, a session row, the Recents heading, a sidebar page item (Repositories), a foot group (Governance), a page in its
+open list, Settings and the Nerve Center tile, and
 the ui-v2 pages' own tiles and cards (a Nerve Center tile on /watch, a project card on /projects), each over
 its page's ground:
 
   1. VISIBLE: the hover fill, composited over the rail's own background by the browser (a 1x1 canvas),
      sits dE_OK >= 0.08 (OKLab distance) from the rest fill. The current page's hover (the wordmark on
-     Home on the Desk, Build & settings on /build) moves >= 0.06 from its wash.
+     Home on the Desk, Settings on /system) moves >= 0.06 from its wash.
   2. READABLE: every visible word in the item (each element with its own text, its colour composited
      over the fill; badges and the move button carry their own fill and are skipped) keeps >= 4.5:1 on
      the hover fill; every item but the Nerve Center tile (its own ink) goes to full ink (--ink-high).
@@ -23,7 +24,7 @@ its page's ground:
      sits dE_OK >= 0.10 from the rail.
   4. PRESSED (a sidebar page item and Home, held down) is a stronger fill than hover (further from
      the rail), with its words still >= 4.5:1.
-  5. REDUCED MOTION: a hovered icon button does not move (transform none); with motion it lifts.
+  5. REDUCED MOTION: New, hovered, does not move (transform none); with motion it lifts.
   6. 0 page errors.
 
 Captures: e2e/shots/rail-hover-<theme>.png (the rail with a session row hovered; preset accents) and
@@ -36,7 +37,7 @@ import math
 import os
 import sys
 
-from uxfix_fixture import OPEN_RAIL_SECTIONS, DEFAULT_APPEARANCE, HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import DEFAULT_APPEARANCE, HIDE_GATE_TOASTS, REPO, ensure_build, open_rail_group, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4391"))
 W, H = 1440, 700
@@ -100,16 +101,17 @@ ITEMS = [
     # The wordmark is the link Home (operator 2026-10-27): current on the Desk, but quiet at rest, so its
     # hover is a full rest -> hover step.
     ("wordmark", '[data-testid="desk-rail-wordmark"]', "row"),
-    ("icon-button", '[data-testid="desk-rail-new-job"]', "button"),
+    ("new", '[data-testid="desk-rail-chat"]', "row"),
+    ("icon-button", '[data-testid="rail-add-repos"]', "ring"),
     ("group-icon", '[data-testid="rail-group-new"], [data-testid="rail-group-view-unfiled"]', "ring"),
     ("group-header", '[data-testid="rail-group-toggle"]', "row"),
     ("session", '[data-testid="rail-session"]:not([aria-current="page"])', "row"),
-    ("all-jobs", '[data-testid="rail-all-jobs"]', "row"),
-    # The ui-v2 sidebar: a page item (Jobs) and Build & settings replace the Workspace links and General.
-    ("page-item", '[data-testid="nav-jobs"]', "row"),
-    # WORK's primary entry (Projects): stronger words, the same hover as every page item.
-    ("page-primary", '[data-testid="nav-projects"]', "row"),
-    ("build", '[data-testid="desk-rail-build"]', "row"),
+    ("recents", '[data-testid="rail-all-jobs"]', "row"),
+    # The new sidebar: a page item, a foot group and Settings.
+    ("page-item", '[data-testid="nav-repos"]', "row"),
+    ("page-projects", '[data-testid="nav-projects"]', "row"),
+    ("foot-group", '[data-testid="rail-sec-toggle-govern"]', "row"),
+    ("settings", '[data-testid="rail-workspace-settings"]', "row"),
     ("nerve-center", '[data-testid="desk-rail-nerve"]', "nc"),
 ]
 
@@ -180,7 +182,6 @@ with sync_playwright() as p:
     for case, want, appearance in CASES:
         ctx = browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=1)
         page = ctx.new_page()
-        page.add_init_script(OPEN_RAIL_SECTIONS)  # every rail item is measured, Recent's rows among them
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.add_init_script(
             "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
@@ -229,7 +230,7 @@ with sync_playwright() as p:
             rows[name] = row
         # Pressed (held down, released off the rail so nothing navigates): a stronger fill than hover,
         # its words still AA — a sidebar page item, and Home (current on the Desk).
-        for name, sel in (("pressed-link", '[data-testid="nav-jobs"]'), ("pressed-wordmark", '[data-testid="desk-rail-wordmark"]')):
+        for name, sel in (("pressed-link", '[data-testid="nav-repos"]'), ("pressed-wordmark", '[data-testid="desk-rail-wordmark"]')):
             el = page.locator(sel).first
             settle(page, el)
             hov_rgb = page.evaluate(PAINT, [rail_bg, [el.evaluate(STYLE)["bg"]]])[0]
@@ -242,10 +243,22 @@ with sync_playwright() as p:
             press = {"hover_dE": de(base, hov_rgb), "press_dE": de(base, press_rgb), "words": words, "weakest": weakest}
             press["ok"] = press["press_dE"] > press["hover_dE"] + 0.02 and words >= MIN_TEXT
             rows[name] = press
-        # Build & settings while it is the current page: hovering its wash still shows.
-        page.get_by_test_id("desk-rail-build").click()
-        page.wait_for_function("() => window.location.pathname === '/build'", timeout=5000)
-        gen = page.get_by_test_id("desk-rail-build")
+        # A page in an open group's list, over that list's own ground.
+        open_rail_group(page, "govern")
+        el = page.get_by_test_id("nav-memory")
+        settle(page)
+        rest, under = el.evaluate(STYLE), el.evaluate(GROUND)
+        settle(page, el)
+        hov = el.evaluate(STYLE)
+        rest_rgb, hov_rgb = page.evaluate(PAINT, [under, [rest["bg"], hov["bg"]]])
+        words, weakest = el.evaluate(WORDS, opaque(hov_rgb))
+        rows["menu-item"] = {"ground": under, "rest": rest["bg"], "hover": hov["bg"], "dE": de(rest_rgb, hov_rgb), "words": words, "weakest": weakest,
+                             "ok": de(rest_rgb, hov_rgb) >= MIN_DE and words >= MIN_TEXT}
+        page.keyboard.press("Escape")
+        # Settings while it is the current page: hovering its wash still shows.
+        page.get_by_test_id("rail-workspace-settings").click()
+        page.wait_for_function("() => window.location.pathname === '/system'", timeout=5000)
+        gen = page.get_by_test_id("rail-workspace-settings")
         settle(page)
         rest = gen.evaluate(STYLE)
         settle(page, gen)
@@ -254,7 +267,7 @@ with sync_playwright() as p:
         words, weakest = gen.evaluate(WORDS, opaque(h_rgb))
         cur = {"dE": de(r_rgb, h_rgb), "words": words}
         cur["ok"] = cur["dE"] >= MIN_DE_CURRENT and words >= MIN_TEXT
-        rows["build-current"] = cur
+        rows["settings-current"] = cur
         # The ui-v2 pages' tiles and cards, over their own page's ground.
         for pname, path, sel in PAGE_ITEMS:
             page.goto(f"{origin}{path}", wait_until="networkidle")
@@ -294,11 +307,10 @@ with sync_playwright() as p:
     for motion in ("reduce", "no-preference"):
         ctx = browser.new_context(viewport={"width": W, "height": H}, reduced_motion=motion)
         page = ctx.new_page()
-        page.add_init_script(OPEN_RAIL_SECTIONS)  # every rail item is measured, Recent's rows among them
         page.on("pageerror", lambda e: errors.append(str(e)))
         set_fixture(origin, appearance=None)
         page.goto(f"{origin}/", wait_until="networkidle")
-        btn = page.get_by_test_id("desk-rail-new-job")
+        btn = page.get_by_test_id("desk-rail-chat")
         btn.wait_for(state="visible", timeout=15000)
         settle(page, btn)
         lifts[motion] = btn.evaluate("e => getComputedStyle(e).transform")

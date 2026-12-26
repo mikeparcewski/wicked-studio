@@ -1,24 +1,21 @@
 #!/usr/bin/env python3
 """
-desk_rail_test.py — THE DESK RAIL after the sidebar regroup (ui-v2, operator 2026-10-26; mockup
-desk-home-redesign; before it the IA change of 2026-10-13) at 1440x700 on the Desk.
+desk_rail_test.py — THE DESK RAIL after the new sidebar (operator 2026-12-21; before it the regroup of 2026-10-26)
+at 1440x700 on the Desk, on a crew without the chat.
 
 Against the in-process fixture (wave-1 + wave-2b corpus):
 
-  1. ORDER: top to bottom — the wordmark (a label, not a link) · the four icon buttons (New job · New
-     project · Chat · Search) · the pages in three groups under small-caps labels — WORK (Home, Jobs,
-     Apps, Repositories), INSIGHT (Report, Understand, Evaluate), GOVERN (Steering, Memory, Agents) · RECENT
-     (the sessions by project, at most five, then All jobs) · Build & settings · the Nerve Center tile
-     pinned last. Home carries the needs-you badge and its name says it. No Workspace group, no More,
-     no "General settings"; no Notifications entry (no bell, no "notifications" nav-dest).
-  1b. MEASURED: the section labels are caption size (<= 12px, the type scale's caption), the pages 14px
-     (body) at >= 4.5:1, and Nerve Center larger than every other item; HOVER on a page is a visible accent
-     tint (dE_OK >= 0.08 from its rest fill, words still >= 4.5:1).
+  1. ORDER: top to bottom — the wordmark · New · Search · Insights · Projects + · Repositories + · Apps + · Recents
+     (its heading is the link to Jobs; this crew's sessions by project, at most five) · Learn · Governance · Behaviors ·
+     Settings · the Nerve Center tile pinned last. Home carries the needs-you badge and its name says it. No old
+     heading, no "General settings"; no Notifications entry (no bell, no "notifications" nav-dest).
+  1b. MEASURED: the pages are 14px (body) at >= 4.5:1, Recents no larger than they are, and Nerve Center larger than
+     every other item; HOVER on a page is a visible tint (dE_OK >= 0.08 from its rest fill, words still >= 4.5:1).
   2. NEW PROJECT: the button opens the New project modal; Escape closes it.
   3. RETIRED /settings: the address REPLACES itself with /system, the Settings page on its General
-     tab; /theme REPLACES itself with /system?tab=theme. Build & settings is current on both.
-  4. NAVIGATES: every page opens its address and is marked current; Build & settings opens its page,
-     whose links open Skills, MCP, Plugins, Workflows and Settings (Build & settings current on each);
+     tab; /theme REPLACES itself with /system?tab=theme. Settings is current on both.
+  4. NAVIGATES: every page opens its address and is marked current; /build still lists and opens Skills, MCP, Plugins,
+     Workflows and Settings, each with its own mark in the sidebar;
      the old Desk addresses (`/?tab=…`) replace themselves with their pages; Nerve Center opens /watch.
   5. NERVE CENTER: /health REPLACES itself with /watch (the dashboard), and the tile is marked current.
   6. 0 page errors.
@@ -32,7 +29,7 @@ import json
 import os
 import sys
 
-from uxfix_fixture import OPEN_RAIL_SECTIONS, HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, open_rail_group, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4366"))
 W, H = 1440, 700
@@ -55,14 +52,15 @@ def check(step: str, ok: bool, **detail) -> None:
 
 
 
-PAGES = ["nav-projects", "nav-jobs", "nav-apps", "nav-repos", "nav-report", "nav-understand", "nav-evaluate",
-         "nav-steering", "nav-memory", "nav-agents"]
+PAGES = ["nav-report", "nav-projects", "desk-rail-new-project", "nav-repos", "rail-add-repos", "nav-apps", "rail-add-apps"]
+FOOT = ["nav-learn", "rail-sec-toggle-govern", "rail-sec-toggle-behaviors", "rail-workspace-settings"]
 
 RAIL = """() => {
   const rail = document.querySelector('[data-testid="session-rail"]');
-  const ids = ['desk-rail-wordmark', 'desk-rail-new-job', 'desk-rail-new-project', 'nav-projects', 'nav-jobs', 'nav-apps', 'nav-repos',
-               'nav-report', 'nav-understand', 'nav-evaluate', 'nav-steering', 'nav-memory', 'nav-agents', 'rail-recent-toggle',
-               'rail-group', 'rail-all-jobs', 'nav-learn', 'desk-rail-build', 'desk-rail-nerve',
+  const ids = ['desk-rail-wordmark', 'desk-rail-chat', 'desk-rail-search', 'desk-rail-new-job', 'desk-rail-new-project', 'nav-projects', 'nav-jobs',
+               'nav-apps', 'nav-repos', 'rail-add-apps', 'rail-add-repos', 'nav-report', 'nav-understand', 'nav-evaluate', 'nav-steering', 'nav-memory',
+               'nav-agents', 'rail-recent-toggle', 'rail-group', 'rail-all-jobs', 'nav-learn', 'rail-sec-toggle-govern', 'rail-sec-toggle-behaviors',
+               'rail-workspace-settings', 'desk-rail-build', 'desk-rail-nerve',
                'desk-rail-skills', 'desk-rail-general', 'rail-foot-label', 'desk-tabs-more', 'desk-rail-more'];
   const seen = [];
   for (const el of rail.querySelectorAll('[data-testid]')) {
@@ -73,7 +71,7 @@ RAIL = """() => {
   const home = rail.querySelector('[data-testid="desk-rail-wordmark"]');
   const descId = home?.getAttribute('aria-describedby');
   const primary = rail.querySelector('[data-testid="nav-projects"]');
-  const jobs = rail.querySelector('[data-testid="nav-jobs"]');
+  const repos = rail.querySelector('[data-testid="nav-repos"]');
   const badge = rail.querySelector('[data-testid="desk-rail-badge"]');
   return {
     order: seen,
@@ -86,14 +84,15 @@ RAIL = """() => {
     homeDesc: descId ? (document.getElementById(descId)?.textContent ?? null) : null,
     primaries: [...rail.querySelectorAll('[data-primary="true"]')].map(e => e.dataset.testid),
     primaryWeight: primary ? parseInt(getComputedStyle(primary).fontWeight, 10) : null,
-    jobsWeight: jobs ? parseInt(getComputedStyle(jobs).fontWeight, 10) : null,
+    reposWeight: repos ? parseInt(getComputedStyle(repos).fontWeight, 10) : null,
     primaryMark: !!primary?.querySelector('.wk-rail-nav-mark'),
+    recents: rail.querySelector('[data-testid="rail-all-jobs"]')?.innerText.trim() ?? null,
     badge: badge && home?.contains(badge) ? badge.innerText.trim() : null,
     nerveLast: !!rail.lastElementChild?.querySelector('[data-testid="desk-rail-nerve"]'),
     secs: [...rail.querySelectorAll('.wk-rail-sec')].map(e => e.innerText.trim()),
     sessions: rail.querySelectorAll('[data-testid="rail-session"]').length,
     allJobs: rail.querySelector('[data-testid="rail-all-jobs"]')?.getAttribute('href') ?? null,
-    nerveWords: rail.querySelector('[data-testid="nerve-center-words"]')?.innerText ?? null,
+    nerveWords: document.querySelector('[data-testid="nerve-center-words"]')?.textContent ?? null,
     nerveTone: rail.querySelector('[data-testid="desk-rail-nerve"]')?.dataset.tone ?? null,
     actions: [...rail.querySelectorAll('[data-testid="desk-rail-actions"] button')].map(b => b.dataset.testid),
   };
@@ -109,7 +108,6 @@ errors: list[str] = []
 with sync_playwright() as p:
     browser = p.chromium.launch()
     page = browser.new_page(viewport={"width": W, "height": H}, device_scale_factor=1)
-    page.add_init_script(OPEN_RAIL_SECTIONS)  # these checks read rows and pages under every heading
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script(
         "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
@@ -126,32 +124,27 @@ with sync_playwright() as p:
     # The badge is said once the needs-you count has settled (useSettledNeeds).
     page.get_by_test_id("desk-rail-badge").wait_for(state="visible", timeout=15000)
     r = page.evaluate(RAIL)
-    want = ['desk-rail-wordmark', 'desk-rail-new-job', 'desk-rail-new-project', *PAGES, 'rail-recent-toggle',
-            'rail-group', 'rail-all-jobs', 'nav-learn', 'desk-rail-build', 'desk-rail-nerve']
+    want = ['desk-rail-wordmark', 'desk-rail-chat', 'desk-rail-search', *PAGES, 'rail-all-jobs', 'rail-group', *FOOT, 'desk-rail-nerve']
     badge = r["badge"]
     check("order",
           r["order"] == want
-          # Learn sits at the foot above Build & settings, always (operator 2026-11-04; it led Work before).
-          and r["dests"] == ["page:home", "page:projects", "page:jobs", "page:apps", "page:repos", "page:report", "page:understand", "page:evaluate",
-                             "page:steering", "page:memory", "page:agents", "page:learn", "page:build", "watch"]
+          # Governance's and Behaviors' pages are listed once their group is open (desk_sidebar).
+          and r["dests"] == ["page:home", "page:report", "page:projects", "page:repos", "page:apps", "page:jobs", "page:learn", "page:settings", "watch"]
           and not r["bell"] and r["homeLinks"] == 1 and r["nerveLast"]
           # The wordmark is the link Home; its description says the badge (the fixture has gates waiting).
           and r["homeTag"] == "A" and r["homeName"] == "Home"
           and badge is not None and r["homeDesc"] in (f"{badge} things need a look", f"{badge} thing needs a look")
-          # Projects is WORK's one primary entry: a stronger weight than its siblings and an accent mark.
-          and r["primaries"] == ["nav-projects"] and r["primaryMark"]
-          and (r["primaryWeight"] or 0) > (r["jobsWeight"] or 0)
-          # The section labels' case is the theme's (the Wicked synthesis sets them in sentence case).
-          and [x.upper() for x in r["secs"]] == ["WORK", "INSIGHT", "GOVERN", "RECENT"]
+          # No page is louder than its siblings now, and none of the old headings is left.
+          and r["primaries"] == [] and not r["primaryMark"] and r["primaryWeight"] == r["reposWeight"]
+          and r["secs"] == [] and r["recents"] == "Recents"
           and 1 <= r["sessions"] <= 5 and r["allJobs"] == "/jobs"
           and all(w not in r["text"] for w in ("Everything else", "Product", "Workspace", "General settings", "Configuration", "MCP tools", "Skills"))
-          # DES-SYSTEM-CHAT §1: four equal icon buttons (no words), New job · New project · Chat · Search.
-          and r["actions"] == ["desk-rail-new-job", "desk-rail-new-project", "desk-rail-chat", "desk-rail-search"]
+          and r["actions"] == ["desk-rail-chat", "desk-rail-search"]
           and (r["nerveWords"] or "").strip() != "" and r["nerveTone"] in ("green", "yellow", "red"),
           **{k: v for k, v in r.items() if k != "text"})
 
-    # ── 1b. the sidebar MEASURED in the browser: caption labels, 14px pages at AA, Nerve Center the
-    #        largest item (the type scale: pages body 14, labels caption 12, Nerve Center lead 16); and hover on a page is a visible ACCENT tint (operator 2026-10-26).
+    # ── 1b. the sidebar MEASURED in the browser: 14px pages at AA, Recents no larger, Nerve Center the
+    #        largest item (the type scale: pages body 14, Nerve Center lead 16); and hover on a page is a visible ACCENT tint (operator 2026-10-26).
     MEASURE = """(hovered) => {
       const px = (el) => el ? parseFloat(getComputedStyle(el).fontSize) : null;
       // Any CSS colour (oklch, color-mix…) to sRGB through a 1×1 canvas; alpha < 0.5 counts as transparent.
@@ -169,7 +162,7 @@ with sync_playwright() as p:
       const dE = (a, b) => { const [x, y] = [oklab(a), oklab(b)]; return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
       const rail = document.querySelector('[data-testid="session-rail"]');
       const pages = [...rail.querySelectorAll('.wk-rail-nav-item')].filter((e) => e.getAttribute('aria-current') !== 'page');
-      const label = rail.querySelector('.wk-rail-sec');
+      const label = rail.querySelector('[data-testid="rail-all-jobs"]');
       const el = document.querySelector(`[data-testid="${hovered}"]`);
       return { page: Math.max(...pages.map(px)), contrast: Math.min(...pages.map(contrast)),
                nerve: px(document.querySelector('[data-testid="desk-rail-nerve"] .wk-nc-name')),
@@ -186,8 +179,7 @@ with sync_playwright() as p:
     page.screenshot(path=str(SHOTS / "desk-rail-hover.png"))
     page.mouse.move(W // 2, 20)
     check("sidebar-measured", rest["page"] == 14 and rest["contrast"] >= 4.5
-          # Section labels stay small; their case and tracking are the theme's (the Wicked synthesis: sentence case).
-          and rest["label"] is not None and rest["label"] <= 12
+          and rest["label"] is not None and rest["label"] <= rest["page"]
           # DES-SYSTEM-VIEW: Nerve Center is larger than every other rail item.
           and rest["nerve"] is not None and rest["nerve"] > max(rest["session"] or 0, rest["page"])
           # Hover: the page's fill moves off the rail by a visible step (a monochrome step in the synthesis), AA words.
@@ -213,7 +205,7 @@ with sync_playwright() as p:
     cfg = page.evaluate("""() => ({ testing: !!document.querySelector('[data-testid="settings-testing-link"]'),
       developer: !!document.querySelector('[data-testid="developer-settings"]'),
       overview: !!document.querySelector('[data-testid="settings-overview"]'),
-      current: document.querySelector('[data-testid="desk-rail-build"]')?.getAttribute('aria-current') ?? null })""")
+      current: document.querySelector('[data-testid="rail-workspace-settings"]')?.getAttribute('aria-current') ?? null })""")
     check("general", not cfg["testing"] and not cfg["developer"] and not cfg["overview"] and cfg["current"] == "page"
           and general_tab == "true", general_tab=general_tab, **cfg)
 
@@ -223,36 +215,41 @@ with sync_playwright() as p:
     page.get_by_role("radiogroup", name="Theme").wait_for(state="visible", timeout=8000)
     tabs = page.evaluate("""() => ({ selected: [...document.querySelectorAll('[data-testid="settings-tab"]')].map(t => [t.dataset.tab, t.getAttribute('aria-selected')]),
       panel: document.querySelector('[data-testid="settings-panel"]')?.dataset.tab ?? null,
-      current: document.querySelector('[data-testid="desk-rail-build"]')?.getAttribute('aria-current') ?? null,
+      current: document.querySelector('[data-testid="rail-workspace-settings"]')?.getAttribute('aria-current') ?? null,
       themeLink: !!document.querySelector('[data-testid="desk-rail-theme"]') })""")
     page.screenshot(path=str(SHOTS / "desk-rail-theme-tab.png"))
     check("theme-tab", tabs["selected"] == [["general", "false"], ["theme", "true"], ["advanced", "false"], ["local", "false"]] and tabs["panel"] == "theme"
           and tabs["current"] == "page" and not tabs["themeLink"], **tabs)
 
-    # ── 3. the pages navigate and mark the current one; Build & settings lists the rest ──
+    # ── 3. the pages navigate and mark the current one; /build still lists the rest ──
     went = {}
     page.goto(f"{origin}/", wait_until="networkidle")
-    for tid, path in (("nav-projects", "/projects"), ("nav-jobs", "/jobs"), ("nav-apps", "/apps"), ("nav-repos", "/repos"), ("nav-report", "/report"),
-                      ("nav-understand", "/understand"),
-                      ("nav-evaluate", "/testing/evals"), ("nav-steering", "/rules"), ("nav-memory", "/memory"),
-                      ("nav-agents", "/agents"), ("nav-learn", "/learn"), ("desk-rail-wordmark", "/"), ("desk-rail-build", "/build")):
+    CURRENT = """() => [...document.querySelectorAll('[data-testid="session-rail"] :is([aria-current="page"], [aria-current="true"])')].map(e => e.dataset.testid)"""
+    for tid, path, group in (("nav-projects", "/projects", None), ("rail-all-jobs", "/jobs", None), ("nav-apps", "/apps", None), ("nav-repos", "/repos", None),
+                             ("nav-report", "/report", None), ("nav-evaluate", "/testing/evals", "govern"), ("nav-steering", "/rules", "govern"),
+                             ("nav-memory", "/memory", "govern"), ("nav-agents", "/agents", "govern"), ("nav-learn", "/learn", None),
+                             ("desk-rail-wordmark", "/", None), ("rail-workspace-settings", "/system", None)):
+        if group is not None:
+            open_rail_group(page, group)
         page.get_by_test_id(tid).click()
         page.wait_for_function(f"() => window.location.pathname === '{path}'", timeout=5000)
         page.wait_for_timeout(150)
-        went[tid] = {"path": page.evaluate("() => window.location.pathname"),
-                     "current": page.evaluate("""() => [...document.querySelectorAll('[data-testid="session-rail"] [aria-current="page"]')].map(e => e.dataset.testid)""")}
+        went[tid] = {"path": page.evaluate("() => window.location.pathname"), "current": page.evaluate(CURRENT),
+                     "want": [f"rail-sec-toggle-{group}" if group else tid]}
+    page.goto(f"{origin}/build", wait_until="networkidle")
     page.screenshot(path=str(SHOTS / "desk-rail-build.png"))
-    for tid, path in (("build-link-skills", "/skills"), ("build-link-mcp", "/mcp"), ("build-link-plugins", "/plugins"),
-                      ("build-link-workflows", "/workflows"), ("build-link-settings", "/system")):
+    for tid, path, mark in (("build-link-skills", "/skills", "rail-sec-toggle-behaviors"), ("build-link-mcp", "/mcp", "rail-sec-toggle-behaviors"),
+                            ("build-link-plugins", "/plugins", "rail-sec-toggle-behaviors"), ("build-link-workflows", "/workflows", "rail-sec-toggle-behaviors"),
+                            ("build-link-settings", "/system", "rail-workspace-settings")):
         page.goto(f"{origin}/build", wait_until="networkidle")
         page.get_by_test_id(tid).click()
         page.wait_for_function(f"() => window.location.pathname === '{path}'", timeout=5000)
-        went[tid] = {"path": page.evaluate("() => window.location.pathname"),
-                     "current": page.evaluate("""() => [...document.querySelectorAll('[data-testid="session-rail"] [aria-current="page"]')].map(e => e.dataset.testid)""")}
+        page.wait_for_timeout(150)
+        went[tid] = {"path": page.evaluate("() => window.location.pathname"), "current": page.evaluate(CURRENT), "want": [mark]}
     page.get_by_test_id("desk-rail-nerve").click()
     page.wait_for_function("() => window.location.pathname === '/watch'", timeout=5000)
     went["watch"] = page.evaluate("() => window.location.pathname")
-    check("navigates", all(v["current"] == [k if not k.startswith("build-link-") else "desk-rail-build"] for k, v in went.items() if k != "watch")
+    check("navigates", all(v["current"] == v["want"] for k, v in went.items() if k != "watch")
           and went["watch"] == "/watch", **went)
 
     # ── 3a'. the old Desk addresses REPLACE themselves with their pages (Back skips them) ──
@@ -306,12 +303,11 @@ with sync_playwright() as p:
 
     page.get_by_test_id("desk-rail-wordmark").click()
     page.wait_for_function("() => window.location.pathname === '/'", timeout=5000)
-    page.get_by_test_id("desk-rail-build").wait_for(state="visible", timeout=5000)
+    page.get_by_test_id("rail-workspace-settings").wait_for(state="visible", timeout=5000)
     shots("rail")
 
-    # r3: the same matrix on the Settings page (through Build & settings).
-    page.get_by_test_id("desk-rail-build").click()
-    page.get_by_test_id("build-link-settings").click()
+    # r3: the same matrix on the Settings page.
+    page.get_by_test_id("rail-workspace-settings").click()
     page.wait_for_function("() => window.location.pathname === '/system'", timeout=5000)
     shots("general")
 

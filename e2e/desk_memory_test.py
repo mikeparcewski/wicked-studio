@@ -30,7 +30,7 @@ import os
 import sys
 import time
 
-from uxfix_fixture import OPEN_RAIL_SECTIONS, DEFAULT_APPEARANCE, HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import DEFAULT_APPEARANCE, HIDE_GATE_TOASTS, REPO, ensure_build, open_rail_group, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4531"))
 W, H = 1440, 700
@@ -75,9 +75,15 @@ origin = start_server(PORT, dist)
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-# Where the page is: the sidebar's current page (ui-v2 nav regroup: Memory and Steering are pages) and the address.
-ADDR = """(() => ({ tab: document.querySelector('[data-testid="session-rail"] .wk-rail-nav-item[aria-current="page"]')?.dataset.navDest?.replace('page:', '') ?? null,
-  at: location.pathname + location.search }))()"""
+# Where the page is: the page Governance marks as current in the sidebar (the group is marked, its list says which one),
+# and the address.
+def where(page) -> dict:
+    marked = page.get_by_test_id("rail-sec-toggle-govern").get_attribute("aria-current") == "true"
+    open_rail_group(page, "govern")
+    tab = page.evaluate("""() => document.querySelector('#rail-sec-list-govern a[aria-current="page"]')?.dataset.navDest?.replace('page:', '') ?? null""")
+    page.keyboard.press("Escape")
+    page.locator("#rail-sec-list-govern").wait_for(state="hidden", timeout=3000)
+    return {"tab": tab if marked else None, "at": page.evaluate("() => location.pathname + location.search")}
 SHOTS.mkdir(parents=True, exist_ok=True)
 errors: list[str] = []
 
@@ -99,7 +105,6 @@ def no_hscroll(page) -> bool:
 with sync_playwright() as p:
     browser = p.chromium.launch()
     page = browser.new_page(viewport={"width": W, "height": H}, device_scale_factor=1)
-    page.add_init_script(OPEN_RAIL_SECTIONS)  # these checks read rows and pages under every heading
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script(
         "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
@@ -108,7 +113,8 @@ with sync_playwright() as p:
 
     # ── 1. Desk → Memory tab: totals, the list, a kind card, a search ─────────────────
     page.goto(f"{origin}/", wait_until="networkidle")
-    # The ui-v2 nav regroup: Memory is a page in the sidebar's GOVERN group (Steering · Memory · Agents).
+    # The new sidebar: Memory is a page of Governance, which opens beside the sidebar.
+    open_rail_group(page, "govern")
     tab = page.get_by_test_id("nav-memory")
     try:
         tab.wait_for(state="visible", timeout=15000)
@@ -134,7 +140,7 @@ with sync_playwright() as p:
           and [r["id"] for r in first] == ["mem-ops", "mem-mac"]
           and "remember 2 things" in total and "1 proposal is waiting" in total and review == "Proposed (1)"
           and pills == ["Active", "Proposed (1)", "Not accepted"] and head_buttons == 0
-          and page.evaluate(ADDR)["tab"] == "memory" and no_hscroll(page),
+          and where(page)["tab"] == "memory" and no_hscroll(page),
           tabs=tabs, rows=first, total=total, review=review, pills=pills, head_buttons=head_buttons)
     # The kind and tag filters sit with the quiet search.
     page.get_by_test_id("memories-search-open").click()
@@ -154,7 +160,7 @@ with sync_playwright() as p:
     cards = page.locator('[data-testid="proposal-card"]')
     cards.first.wait_for(state="visible", timeout=10000)
     ids = [cards.nth(i).get_attribute("data-proposal-id") for i in range(cards.count())]
-    at = page.evaluate(ADDR)
+    at = where(page)
     card = page.locator('[data-testid="proposal-card"][data-proposal-id="pm-1"]')
     card.get_by_test_id("proposal-edit").click()
     card.get_by_test_id("proposal-edit-text").fill(EDITED)
@@ -169,7 +175,7 @@ with sync_playwright() as p:
     page.locator('[data-testid="not-accepted-row"]').first.wait_for(state="visible", timeout=10000)
     na_rows = page.locator('[data-testid="not-accepted-row"]').evaluate_all(
         "els => els.map(e => [e.dataset.proposalId, e.querySelector('[data-testid=not-accepted-line]').textContent])")
-    not_accepted_at = page.evaluate(ADDR)["at"]
+    not_accepted_at = where(page)["at"]
     page.wait_for_timeout(300)
     page.screenshot(path=str(SHOTS / "desk-memory-not-accepted.png"))
     check("not-accepted-memory", [r[0] for r in na_rows] == ["pm-1"] and "named as the original of an accepted edit" in na_rows[0][1]
@@ -210,6 +216,7 @@ with sync_playwright() as p:
     check("retire", retired_note.startswith("Retired: ") and added["id"] not in left and len(left) == 3, note=retired_note, left=left)
 
     # ── 4. Steer: rules and policy proposals only ─────────────────────────────────────
+    open_rail_group(page, "govern")
     page.get_by_test_id("nav-steering").click()
     page.get_by_test_id("steer-surface").wait_for(state="visible", timeout=15000)
     page.wait_for_function("() => /\\d/.test(document.querySelector('[data-testid=\"steer-view-proposals\"]')?.textContent ?? '')", timeout=10000)
@@ -249,7 +256,7 @@ with sync_playwright() as p:
                                      ("/steering/dashboard", "steering", "steer-surface")):
         page.goto(f"{origin}{old}", wait_until="networkidle")
         page.get_by_test_id(want_test).wait_for(state="visible", timeout=15000)
-        landed[old] = page.evaluate(ADDR)
+        landed[old] = where(page)
         landed[old]["ok"] = landed[old]["tab"] == want_tab
     page.locator('[data-testid="proposals-section"][data-kind="policy"]').wait_for(state="visible", timeout=10000)
     dash_view = page.locator('[data-testid="steer-view-proposals"]').get_attribute("aria-checked") or page.locator('[data-testid="steer-view-proposals"]').get_attribute("aria-pressed")
@@ -269,7 +276,7 @@ with sync_playwright() as p:
         fail("cmdk", f"no ⌘K row for /memory: {e}")
     row.first.click()
     page.get_by_test_id("memory-page").wait_for(state="visible", timeout=15000)
-    check("cmdk", page.evaluate(ADDR)["tab"] == "memory")
+    check("cmdk", where(page)["tab"] == "memory")
 
     # ── 7. Dark: the same page and Steer ──────────────────────────────────────────────
     set_fixture(origin, appearance=DARK)

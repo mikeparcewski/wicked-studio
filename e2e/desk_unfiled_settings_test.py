@@ -20,7 +20,7 @@ import json
 import os
 import sys
 
-from uxfix_fixture import OPEN_RAIL_SECTIONS, HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4604"))
 SHOTS = REPO / "e2e" / "shots"
@@ -83,16 +83,14 @@ with sync_playwright() as p:
     browser = p.chromium.launch()
     ctx = browser.new_context(viewport={"width": 1440, "height": 700}, device_scale_factor=1)
     page = ctx.new_page()
-    page.add_init_script(OPEN_RAIL_SECTIONS)  # the unfiled group is under Recent
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script(
         "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
         f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
     page.goto(f"{origin}/", wait_until="networkidle")
 
-    # 1. General has no agents block (Settings is on the Build & settings page).
-    page.get_by_test_id("desk-rail-build").click()
-    page.get_by_test_id("build-link-settings").click()
+    # 1. General has no agents block (Settings is in the sidebar's foot).
+    page.get_by_test_id("rail-workspace-settings").click()
     page.get_by_test_id("view-settings").wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(400)
     general = page.evaluate("""() => ({ sections: [...document.querySelectorAll('.wk-section-title')].map((h) => h.innerText),
@@ -182,7 +180,6 @@ with sync_playwright() as p:
     # Phone: the unfiled dashboard and General.
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1, is_mobile=True, has_touch=True)
     page = ctx.new_page()
-    page.add_init_script(OPEN_RAIL_SECTIONS)  # the unfiled group is under Recent
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(f"{origin}/projects/default", wait_until="networkidle")
     page.get_by_test_id("project-desk").wait_for(state="visible", timeout=8000)

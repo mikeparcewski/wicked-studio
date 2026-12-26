@@ -207,7 +207,7 @@ with sync_playwright() as p:
       working: document.querySelectorAll('[data-testid=session-working]').length,
       eyebrow: document.querySelector('[data-testid=decision-dock-eyebrow]')?.innerText ?? null,
       nerve: document.querySelector('[data-testid=desk-rail-nerve]')?.dataset.tone ?? null,
-      nerveWords: document.querySelector('[data-testid=nerve-center-words]')?.innerText ?? null,
+      nerveWords: document.querySelector('[data-testid=nerve-center-words]')?.textContent ?? null,
       panel: document.querySelector('[data-testid=run-tab-status]')?.innerText ?? null,
     })""")
     check("pause-dock", lead.get_attribute("data-choice") == "split" and lead.get_attribute("aria-checked") == "true"

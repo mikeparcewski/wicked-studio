@@ -40,7 +40,7 @@ import os
 import sys
 import urllib.parse
 
-from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, open_rail_group, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4512"))
 W, H = 1440, 700
@@ -284,16 +284,16 @@ with sync_playwright() as p:
         .map(e => e.getAttribute('data-nav-dest'))""")
     nav = {"dests": dests}
     order = dests
-    # The ui-v2 nav regroup: MCP is on Build & settings, right after Skills, with Plugins after it.
-    want = ["page:build", "watch"]
+    # The new sidebar: MCP is in Behaviors, after Skills (Data sources between them when crew serves them), then Plugins.
+    want = ["page:settings", "watch"]
     rail_ok = order[-2:] == want
-    page.get_by_test_id("desk-rail-build").click()
-    page.get_by_test_id("build-page").wait_for(state="visible", timeout=8000)
-    links = page.evaluate("""() => [...document.querySelectorAll('[data-testid^="build-link-"]')].map(e => e.dataset.testid)""")
-    nav["build"] = links
-    idx = [links.index(x) if x in links else -1 for x in ("build-link-skills", "build-link-mcp", "build-link-plugins")]
+    open_rail_group(page, "behaviors")
+    links = page.evaluate("""() => [...document.querySelectorAll('#rail-sec-list-behaviors a')].map(e => e.dataset.testid)""")
+    nav["behaviors"] = links
+    links = [x for x in links if x != "nav-sources"]
+    idx = [links.index(x) if x in links else -1 for x in ("nav-skills", "nav-mcp", "nav-plugins")]
     check("nav-after-skills", rail_ok and -1 not in idx and idx[1] == idx[0] + 1 and idx[2] == idx[1] + 1, nav=nav)
-    page.get_by_test_id("build-link-mcp").click()
+    page.get_by_test_id("nav-mcp").click()
     page.get_by_test_id("mcp-tools-page").wait_for(state="visible", timeout=8000)
 
     # ── 1. paste → preview ────────────────────────────────────────────────────────
