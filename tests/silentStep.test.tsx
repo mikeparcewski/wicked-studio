@@ -67,6 +67,50 @@ describe('a running step silent past crew\'s quiet mark', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restart with OpenCode' }));
     await waitFor(() => expect(reassign).toHaveBeenCalledWith('r1', 'opencode', undefined, 1));
   });
+
+  // A step under review: claude built it, and `review` says what the wire holds on the review that went quiet.
+  const reviewing = (review: Record<string, unknown>, clis = ['claude']) => makeView({ id: 'r1', clis }, [
+    makeUnit({ id: 'r1:build', session_id: 'r1', ord: 1, assigned_cli: 'claude', status: 'done' }),
+    makeUnit({ id: 'r1:review', session_id: 'r1', ord: 2, stage: 'review', status: 'distributed', ...review }),
+  ]);
+
+  it.each([
+    ['a stand-in\'s review in a one-helper job', reviewing({ assigned_cli: 'claude~1' })],
+    ['a review whose sole helper crew says is refused', reviewing({ assigned_cli: 'claude', reassign_refused: ['claude'] })],
+    ['a chosen reviewer crew says is refused', reviewing({ assigned_cli: 'codex', reviewer_seat: 'claude', reassign_refused: ['claude'] }, ['claude', 'codex'])],
+    ['a chosen reviewer outside the pool', reviewing({ assigned_cli: 'codex', reviewer_seat: 'pi' }, ['claude', 'codex'])],
+  ])('names no helper the engine would refuse: %s', async (_what, run) => {
+    const reassign = vi.spyOn(api, 'reassignRun').mockResolvedValue({ status: 'ok', ord: 2 });
+    render(<SilentStepCard view={run} silent={{ minutes: 21, ord: 2, cli: 'claude' }} name={(c) => c} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry the step' }));
+    await waitFor(() => expect(reassign).toHaveBeenCalledWith('r1', undefined, undefined, 2));
+  });
+
+  it('restarts a review on its chosen reviewer when the engine takes it', async () => {
+    const reassign = vi.spyOn(api, 'reassignRun').mockResolvedValue({ status: 'ok', ord: 2, cli: 'codex' });
+    render(<SilentStepCard view={reviewing({ assigned_cli: 'codex', reviewer_seat: 'codex', reassign_refused: ['claude'] }, ['claude', 'codex'])} silent={{ minutes: 21, ord: 2, cli: 'codex' }} name={(c) => c} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Restart with codex' }));
+    await waitFor(() => expect(reassign).toHaveBeenCalledWith('r1', 'codex', undefined, 2));
+  });
+
+  it.each([
+    ['a stand-in', { assigned_cli: 'claude~1' }, false],
+    ['a lead\'s review of a member\'s step', { assigned_cli: 'claude', member_step: { reviewing: 1 } }, false],
+    ['a re-run of the checks alone', { assigned_cli: 'claude', repo_checks: { requested_rerun: { mode: 'extend', output: '' } } }, false],
+    ['a tool step', { assigned_cli: null, tool_cmd: ['deliver'] }, false],
+    ['a member\'s own step', { assigned_cli: 'claude', member_step: { reviewing: null } }, true],
+    ['a step with no helper yet', { assigned_cli: null }, true],
+  ])('offers a check-in only when a later step reads it: %s', (_what, later, offered) => {
+    const run = view();
+    run.units.push(makeUnit({ id: 'r1:last', session_id: 'r1', ord: 3, ...(later as object) }));
+    render(<SilentStepCard view={run} silent={{ minutes: 21, ord: 2, cli: 'codex' }} name={(c) => c} />);
+    expect(screen.queryByTestId('silent-step-nudge') !== null).toBe(offered);
+  });
+
+  it('says what happens if the person does nothing', () => {
+    render(<SilentStepCard view={view()} silent={{ minutes: 21, ord: 2, cli: 'codex' }} name={(c) => c} />);
+    expect(screen.getByTestId('silent-step-why').textContent).toBe('A slow turn can be this quiet. If it stays silent, the job’s watchdog may restart the step on its own, with another helper if it can, or ask you, depending on your settings.');
+  });
 });
 
 describe('pr-xreview on #924: a helper streaming output is not silent', () => {

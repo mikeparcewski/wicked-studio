@@ -1,5 +1,5 @@
-import { useSystemStore } from '../store/systemSnapshot.js';
-import { STALE_MS } from '../board/nerveCenter.js';
+import { useEffect, useState } from 'react';
+import { api } from '../api/client.js';
 import { useConnectionStore } from '../store/connection.js';
 import { useAuthGate } from '../api/authToken.js';
 
@@ -14,14 +14,33 @@ import { useAuthGate } from '../api/authToken.js';
 export const START_DAEMON_COMMAND = 'wicked-crew serve';
 export const INSTALL_SERVICE_COMMAND = 'wicked-crew serve --install-service';
 
+/** How often the banner asks `/health` while the socket is down (the socket's own retry pace); no answer by then is none. */
+const HEALTH_CHECK_MS = 3000;
+
 export function ConnectionStatus(): React.ReactElement | null {
   const status = useConnectionStore((s) => s.status);
   // Team mode: while the token screen is up the daemon IS answering (it asked for a token), so "start the daemon" is wrong.
   const needsToken = useAuthGate((s) => s.needsToken);
-  const healthAt = useSystemStore(s => s.healthAt);
-  const failed = useSystemStore(s => s.healthError !== null);
+  const lost = status === 'disconnected' && !needsToken;
+  // Only an answer asked for after the socket dropped says the daemon is up; until one lands the banner names the fix.
+  const [answering, setAnswering] = useState(false);
+  useEffect(() => {
+    if (!lost) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async (): Promise<void> => {
+      const ok = await Promise.race([
+        Promise.resolve().then(() => api.getHealth()).then(() => true, () => false),
+        new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), HEALTH_CHECK_MS); }),
+      ]);
+      if (!live) return;
+      setAnswering(ok);
+      timer = setTimeout(() => void ask(), HEALTH_CHECK_MS);
+    };
+    void ask();
+    return () => { live = false; clearTimeout(timer); setAnswering(false); };
+  }, [lost]);
   if (status !== 'disconnected' || needsToken) return null;
-  const answering = !failed && healthAt !== null && Date.now() - healthAt < STALE_MS;
 
   return (
     <div

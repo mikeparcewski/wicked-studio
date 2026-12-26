@@ -2,12 +2,21 @@ import { useState } from 'react';
 import { api } from '../../api/client.js';
 import type { SessionView, WorkUnit } from '../../api/types.js';
 import { gatewayBlockedWords, reconnectWords, silentWords, type SilentStep } from '../../board/silentStep.js';
-import { phaseLabel } from '../gateVerdictModel.js';
+import { standInBase } from '../../board/seatNames.js';
+import { phaseLabel, reassignRefusedOf } from '../gateVerdictModel.js';
 import { stepWord } from '../../board/runConversation.js';
 
 /** The nudge the worker gets: the same words as the needs-you card's (the stall watchdog's hand-off). */
 export const SILENT_NUDGE =
   'The operator is checking in: you have been silent for a long time. Continue the task, or say what is blocking you.';
+
+/** Whether a step still to come takes a check-in, as far as the wire says (the engine's `hears_operator_messages`): not a
+ *  tool step, a stand-in, a lead's review of a member's step, or a re-run of the checks alone. */
+function hearsCheckIn(unit: WorkUnit): boolean {
+  const { member_step: member } = unit as WorkUnit & { member_step?: { reviewing?: unknown } | null };
+  return unit.tool_cmd == null && standInBase(unit.assigned_cli ?? '') === null
+    && member?.reviewing == null && unit.repo_checks?.requested_rerun == null;
+}
 
 /**
  * (J4 0.16.6) A running step that has said nothing for 5 min or more: said on the run page in plain words, with the
@@ -26,10 +35,11 @@ export function SilentStepCard({ view, silent, name }: { view: SessionView; sile
   const held = silent.gatewayBlocked === true;
   const pool = view.session.clis ?? [];
   const unit = view.units.find((candidate) => candidate.ord === ord) as (WorkUnit & { reviewer_seat?: string | null }) | undefined;
-  const chosenReviewer = unit?.reviewer_seat;
-  const retryCli = chosenReviewer ?? (pool.length === 1 ? pool[0] : undefined);
+  // A named seat can be refused (the work's author on its review, a seat outside the pool); with none named the engine picks.
+  const seat = unit?.reviewer_seat ?? (pool.length === 1 ? unit?.assigned_cli : undefined);
+  const retryCli = seat != null && pool.includes(seat) && !reassignRefusedOf(view.units, ord).includes(seat) ? seat : undefined;
   const plannerCanHear = view.session.power?.on === true && view.session.power.orchestrator.ord === ord;
-  const canQueueCheckIn = ord === null || plannerCanHear || view.units.some((unit) => unit.ord > ord && unit.tool_cmd == null);
+  const canQueueCheckIn = ord === null || plannerCanHear || view.units.some((unit) => unit.ord > ord && hearsCheckIn(unit));
   const act = async (kind: 'nudge' | 'move'): Promise<void> => {
     setBusy(kind);
     setNote(null);
@@ -57,8 +67,8 @@ export function SilentStepCard({ view, silent, name }: { view: SessionView; sile
         {held
           ? `${who ?? 'The helper'} cannot reach its model, so this is not a slow turn. Nerve Center shows the gateway. If it stays down the job fails and says so.`
           : why !== null
-          ? `It keeps retrying, so this is not a slow turn.${silent.gatewayDown === true ? ' The model gateway is down: Nerve Center shows it.' : ''}`
-          : 'A slow turn can be this quiet.'}
+          ? `It keeps retrying, so this is not a slow turn.${silent.gatewayDown === true ? ' The model gateway is down: Nerve Center shows it.' : ''} If it stays silent, the job’s watchdog may restart the step on its own, with another helper if it can, or ask you, depending on your settings.`
+          : 'A slow turn can be this quiet. If it stays silent, the job’s watchdog may restart the step on its own, with another helper if it can, or ask you, depending on your settings.'}
       </p>
       {!held && <div className="wk-silent-btns">
         {canQueueCheckIn && <button type="button" data-testid="silent-step-nudge" disabled={busy !== null} onClick={() => void act('nudge')} className="wk-btn wk-btn--secondary wk-btn--sm">
