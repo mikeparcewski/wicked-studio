@@ -143,6 +143,22 @@ describe('launch wizard', () => {
     expect(useLaunchWizard.getState().draft).toMatchObject({ composerKey: 'chat-b', intent: '' });
   });
 
+  it('studio#1667: reopened from the same project page, the draft keeps its words and the project chosen in it', () => {
+    const { openWith, update, close } = useLaunchWizard.getState();
+    const open = (projectId: string): void => openWith({ workflowId: 'mcp-server', projectId });
+    for (const chosen of ['b', null]) {
+      useLaunchWizard.setState({ open: false, draft: null });
+      open('a');
+      update({ intent: 'keep me', projectId: chosen });
+      close();
+      open('a');
+      expect(useLaunchWizard.getState().draft).toMatchObject({ intent: 'keep me', projectId: chosen });
+      close();
+      open('c'); // another project's page
+      expect(useLaunchWizard.getState().draft).toMatchObject({ intent: '', projectId: 'c' });
+    }
+  });
+
   it('operator ruling 2026-10-11: opencode is UNTICKED in the wizard with "opt-in: known to stall", and is sent only once ticked', async () => {
     const withOpencode = [...ROSTER, seat('opencode')];
     setCachedRoster(withOpencode);
