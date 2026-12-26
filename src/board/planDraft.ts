@@ -1,6 +1,6 @@
 import type { LaunchPlan } from '../api/teamPlan.js';
 import { stepLabelOf } from './chainModel.js';
-import { DELIVER_STEP, planFromSelection } from './planModel.js';
+import { DELIVER_STEP, PA_SCOPE_STEP, planFromSelection, type PlanGateView } from './planModel.js';
 
 /**
  * PLAN DRAFTS (DES-STUDIO-REBUILD-001 §5.7, slice S7): every plan edit a `/` command makes is a
@@ -214,6 +214,59 @@ export function gateDraftPlan(
   // editor set — keyed by step id, so it follows the step through moves.
   const steps = held !== undefined || d.pools !== undefined ? draftSteps({ ...d, pools: { ...held, ...d.pools } }) : draftSteps(d);
   return planFromSelection(steps.map(({ catalog, pool }) => (pool !== undefined ? { catalog, pool } : { catalog })), []);
+}
+
+/** Core matches an amendment by the held id, or the first row of that catalog
+ * when no id is supplied. Bind the editor's stable keys before applying moves.
+ * Reserve every existing id (including fixed steps) before naming additions. */
+export function amendHeldPlan(
+  draft: Pick<GateDraft, 'seed' | 'added' | 'order' | 'pools'>,
+  view: Pick<PlanGateView, 'planSteps' | 'editPools'> | null,
+): LaunchPlan | null {
+  if (view === null) {
+    // Older servers can omit plan details. Never guess repeated identities.
+    const catalogs = [...draft.seed, ...draft.added];
+    return new Set(catalogs).size === catalogs.length ? gateDraftPlan(draft) : null;
+  }
+  const reserved = new Set<string>();
+  const counts = new Map<string, number>();
+  const bound = new Map<string, { id: string; catalog: string; added: boolean }>();
+  const seed = withIds(draft.seed, false);
+  for (const { id, catalog } of view.planSteps) {
+    if (!id || !catalog || reserved.has(id)) return null;
+    reserved.add(id);
+    counts.set(catalog, (counts.get(catalog) ?? 0) + 1);
+    if (id === PA_SCOPE_STEP || catalog === DELIVER_STEP) continue;
+    const row = seed[bound.size];
+    if (!row || row.catalog !== catalog) return null;
+    bound.set(row.id, { id, catalog, added: false });
+  }
+  if (bound.size !== seed.length) return null;
+  for (const row of withIds(draft.added, true)) {
+    const { catalog } = row;
+    let n = (counts.get(catalog) ?? 0) + 1;
+    let id = n === 1 ? catalog : catalog + '-' + n;
+    while (reserved.has(id)) {
+      n += 1;
+      id = catalog + '-' + n;
+    }
+    counts.set(catalog, n);
+    reserved.add(id);
+    bound.set(row.id, { id, catalog, added: true });
+  }
+  const pools = { ...heldPoolsOf(draft.seed, view.editPools), ...draft.pools };
+  const steps: LaunchPlan['steps'] = [];
+  for (const row of draftSteps({ ...draft, pools })) {
+    const named = bound.get(row.id);
+    if (!named || named.catalog !== row.catalog || named.added !== row.added) return null;
+    bound.delete(row.id);
+    const { id } = named;
+    const step: LaunchPlan['steps'][number] = { catalog: row.catalog };
+    if (id !== row.catalog || counts.get(row.catalog) !== 1) step.id = id;
+    if (row.pool !== undefined) step.pool = row.pool;
+    steps.push(step);
+  }
+  return bound.size === 0 ? { steps } : null;
 }
 
 /** The plan a mid-run edit POSTs: the added steps only (the engine appends them). */

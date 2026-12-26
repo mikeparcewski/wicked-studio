@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
-  draftLine, draftTarget, dropToken, gateDraftPlan, menuToken, midRunPlan, slashItems, type DraftRunState,
+  amendHeldPlan, draftLine, draftTarget, dropToken, gateDraftPlan, menuToken, midRunPlan, slashItems, type DraftRunState,
 } from '../src/board/planDraft.js';
 import { addChip, backspaceChips, chipText, messageWithAbout, quoteLabel, type AboutChip } from '../src/board/aboutChips.js';
 import { composerSendRefusal, launchNeedsRepo, launchSubmit, NO_REPO_REASON, readyLead, workflowLaunchState } from '../src/board/launchModel.js';
@@ -51,6 +51,36 @@ describe('the / menu', () => {
 });
 
 describe('the plans a draft sends', () => {
+  it('keeps the held identity and pool when two rows of a catalog change places', () => {
+    const view = { planSteps: [
+      { id: 'pa-scope', catalog: 'understand' },
+      { id: 'left', catalog: 'build' }, { id: 'build', catalog: 'build' },
+      { id: 'build-3', catalog: 'review' }, { id: 'deliver', catalog: 'deliver' },
+    ], editPools: [2, 3, null] };
+    expect(amendHeldPlan({
+      seed: ['build', 'build', 'review'], added: ['build'], pools: { 'build#2': 1 },
+      order: [
+        { catalog: 'build', id: '+build#1', added: true },
+        { catalog: 'build', id: 'build#2', added: false },
+        { catalog: 'build', id: 'build#1', added: false },
+        { catalog: 'review', id: 'review#1', added: false },
+      ],
+    }, view)?.steps).toStrictEqual([
+      { catalog: 'build', id: 'build-4' },
+      { catalog: 'build', id: 'build', pool: 1 },
+      { catalog: 'build', id: 'left', pool: 2 },
+      { catalog: 'review', id: 'build-3' },
+    ]);
+  });
+
+  it('does not guess at repeated rows when the held identities cannot be matched', () => {
+    const draft = { seed: ['understand', 'understand'], added: ['review'], order: null };
+    const row = { catalog: 'understand', id: 'answer-1' };
+    expect(amendHeldPlan(draft, null)).toBeNull();
+    expect(amendHeldPlan(draft, { planSteps: [row] })).toBeNull();
+    expect(amendHeldPlan(draft, { planSteps: [row, row] })).toBeNull();
+  });
+
   it('a gate amend sends the held plan plus the added steps; mid-run sends the added step only', () => {
     expect(gateDraftPlan({ seed: ['understand', 'build'], added: ['test'], order: null })).toStrictEqual({ steps: [{ catalog: 'understand' }, { catalog: 'build' }, { catalog: 'test' }] });
     expect(gateDraftPlan({ seed: ['test'], added: ['test'], order: null }).steps[1]).toStrictEqual({ catalog: 'test', id: 'test-2' });

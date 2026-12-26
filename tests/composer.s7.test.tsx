@@ -148,6 +148,32 @@ describe('/ with a plan gate open: a draft on the gate card, never a POST from t
     } });
   });
 
+  it('adds only Review when the held plan contains two distinct Research steps', async () => {
+    const team = structuredClone(TEAM_AT_PLAN_GATE);
+    const original = [
+      { id: 'answer-1', catalog: 'understand' }, { id: 'answer-2', catalog: 'understand' },
+      { id: 'docs', catalog: 'produce' },
+    ];
+    team.rows[0]!.payload.steps = original;
+    Object.assign(team.units[0]!.rows[0]!.payload, { diff: { added: ['critique'] } });
+    stubWire(team);
+    const run = makeView({ id: 'r1', status: 'awaiting_human', problem: 'Compare two answers', run_identity: PLANNED } as never);
+    const prompt = 'Approve plan rev 1 before unit 2 runs: answer-1 → answer-2 → docs → critique (floor). Floor added: critique.';
+    useGateStore.setState({ gates: { r1: { runId: 'r1', ord: 2, prompt, lifecycle: 'open', receivedAt: 5, gateKind: 'plan_approval', gateSeq: 6, planRev: 1, actionsRead: true } } });
+    render(<><Harness runs={[run]} onSend={() => {}} /><ProposalCard view={run} chain={EMPTY} /></>);
+    await waitFor(() => expect(usePlanGateStore.getState().byRun.r1?.gateId).toBe('g1'));
+    type('/review');
+    await screen.findByTestId('composer-menu');
+    key('Enter');
+    expect(screen.getByTestId('session-proposal-draft')).toHaveTextContent('The steps change: + Review.');
+    fireEvent.click(screen.getByTestId('session-proposal-go'));
+    expect(posts).toEqual([]);
+    await act(async () => { await flushDecisionsForTest(); });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ path: '/runs/r1/gate', body: { approve: true, ord: 2, gateSeq: 6 } });
+    expect(posts[0]!.body['plan']).toStrictEqual({ steps: [...original, { catalog: 'critique' }, { catalog: 'review' }] });
+  });
+
   it('shows "Approve with these changes" and sends the edited plan only on that approve', async () => {
     const run = makeView({ id: 'r1', status: 'awaiting_human', problem: 'Fix the double charge', run_identity: PLANNED } as never);
     useGateStore.setState({ gates: { r1: { runId: 'r1', ord: 2, prompt: 'Approve plan rev 1 before unit 2 runs: understand → build → deliver', lifecycle: 'open', receivedAt: 5, gateKind: 'plan_approval' } } });

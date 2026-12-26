@@ -26,10 +26,10 @@ import { useCapabilities } from '../../store/capabilities.js';
 import { useOfferReply } from './DecisionDock.js';
 import { useRunEvents } from '../../hooks/useRunEvents.js';
 import { Tech } from '../Tech.js';
-import { draftLine, heldPoolsOf } from '../../board/planDraft.js';
+import { amendHeldPlan, draftLine } from '../../board/planDraft.js';
 import { planStepWords, plannedRun } from '../../board/planOrder.js';
 import { loadPlanGate, usePlanGate } from '../../store/planGates.js';
-import { dropGateDraft, gateDraftFor, gateDraftPlan, usePlanDrafts } from '../../store/planDrafts.js';
+import { dropGateDraft, gateDraftFor, usePlanDrafts } from '../../store/planDrafts.js';
 import { gateVerdictFor, checkOutcome } from '../gateVerdictModel.js';
 import { deliverIdentityOf, diffstatOf, unitAmendmentsOf } from '../gateMoveModel.js';
 import { PlanGateSummary } from '../PlanGateSummary.js';
@@ -177,7 +177,6 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
     && (served || gate.gateSeq !== undefined || gate.planRev !== undefined || listed?.some((a) => a.needsPlanRev === true) === true);
   const waiting = needsPlan && (listPending || planGate.pending || planGate.reading);
   const planUnavailable = needsPlan && (!planGate.fresh || !planGate.view?.planSteps.length);
-  const planHold = waiting ? 'Loading the full plan…' : planUnavailable ? 'Reload the plan before approving.' : null;
   const asked = card !== null && gate !== undefined ? card.kind : null;
   useEffect(() => { if (asked !== null) lastKinds.set(runId, asked); }, [runId, asked]);
   // The one "Are you sure?" takes focus when it opens; Cancel gives it back to Deliver (Copilot).
@@ -201,6 +200,13 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   // S7 (§5.7): a `/` command made while the plan question is open is a DRAFT on this card. Only
   // "Approve with these changes" sends it — as the gate's answer, through the one decision path.
   const drafts = usePlanDrafts((s) => s.gate);
+  const instance = gateInstance(gate);
+  // A refused approval that can be tried again keeps the plan's draft too (codex r2 #2: an Edit made after the
+  // refusal must ride the retry).
+  const draft = card?.kind === 'plan' && (card.state === 'ask' || (card.state === 'fail' && card.canRetry)) ? gateDraftFor(drafts, runId, instance) : null;
+  const amendment = draft === null ? null : amendHeldPlan(draft, planGate.fresh ? planGate.view : null);
+  const planHold = waiting ? 'Loading the full plan…' : planUnavailable || (draft !== null && amendment === null)
+    ? 'Reload the plan before approving.' : null;
   // (guided asks, mockup learn-and-panels h) The card's ways on are option cards; the one you are on names the primary.
   // A refused hand-over's "Run QE again" is the run's own rewind (the engine re-runs from its last creator step, so QE
   // checks the new result), through the gate's undo window.
@@ -223,10 +229,6 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   if (card === null) return null;
   const afterDelivery = afterDeliveryChecks(gate?.prompt ?? '');
   const chat = variant === 'chat';
-  const instance = gateInstance(gate);
-  // A refused approval that can be tried again keeps the plan's draft too (codex r2 #2: an Edit made after the
-  // refusal must ride the retry).
-  const draft = card.kind === 'plan' && (card.state === 'ask' || (card.state === 'fail' && card.canRetry)) ? gateDraftFor(drafts, runId, instance) : null;
   // studio#574: the draft's order line names each step as the editor's rows do — from the SAME
   // plan-gate view the draft was seeded from (`planGate.view.planSteps`), never the chain's steps,
   // whose floor insertions can shift the `<catalog>#<n>` keys (codex r1) — so the card and the
@@ -247,10 +249,7 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
     // A draft answers only the gate it was made on: if the gate moved under it, nothing is sent
     // and the card re-renders for the new gate (codex on S7).
     if (draft !== null && gateInstance(useGateStore.getState().gates[runId]) !== draft.gateKey) { sending.current = false; return; }
-    // studio#617: the held plan's pools ride the amended plan (a draft that only adds or moves a step
-    // must not reset a pool the plan lowered).
-    const held = planGate.view !== null ? heldPoolsOf(planGate.view.editSeed, planGate.view.editPools) : undefined;
-    const base: GateAnswer = draft !== null ? { approve: true, plan: gateDraftPlan(draft, held) } : { approve: true };
+    const base: GateAnswer = amendment !== null ? { approve: true, plan: amendment } : { approve: true };
     // studio#992: the note rides only a plan approval on an engine that lands it (a blank one is no note). A retry of a
     // refused send on the same gate carries the note that send had (xreview r1).
     const typed = noteChoice ? (note ?? '').trim() : '';
