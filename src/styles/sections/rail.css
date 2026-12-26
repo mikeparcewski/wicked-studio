@@ -133,7 +133,6 @@
 .wk-rail :is(.wk-rail-home, .wk-rail-session, .wk-rail-link)[aria-current="page"] { background: var(--accent-wash); color: var(--ink-high); box-shadow: none; }
 .wk-rail :is(.wk-rail-session, .wk-rail-link)[aria-current="page"] { box-shadow: inset 3px 0 0 var(--accent); }
 .wk-rail :is(.wk-rail-home, .wk-rail-session, .wk-rail-link)[aria-current="page"]:hover { background: var(--rail-hover-current-bg); }
-.wk-rail .wk-rail-action[data-chat-mode="minimized"]:hover { color: var(--accent); border-color: var(--accent); }
 .wk-rail :is(.wk-rail-home, .wk-rail-session, .wk-rail-link)[aria-current="page"]:active { background: var(--rail-press-bg); }
 /* The Nerve Center tile keeps its state fill: hover moves it toward its own ink (--nc-hover, AA for
    its words in every tone and theme: tests/nerveCenterContrast.test.ts) and rings it in a halo of its
@@ -297,3 +296,29 @@
   .wk-rail :is(.wk-rail-icon-link, .wk-rail-brand-btn) { transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
 }
 .wk-rail .wk-rail-brand-btn:hover { background: var(--rail-hover-bg); }
+/* The phone bar's brand is the link Home, drawn as the brand, never as link text. */
+a.wk-topbar-brand { color: inherit; text-decoration: none; }
+
+/* A page's shortcut beside its link, and the filter over recent activity. */
+.wk-rail-page { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.wk-rail-page .wk-rail-link { flex: 1; min-width: 0; }
+.wk-rail-recent .wk-rail-icon-btn:is([data-filtered=true],[aria-expanded=true]) {
+  color: var(--ink-high); background: color-mix(in oklab,var(--accent) 20%,var(--surface-rail));
+}
+.wk-rail-results {
+  color: var(--ink-muted); display: flex; align-items: center; justify-content: space-between; padding: 4px 10px 6px;
+  font-size: var(--text-xs);
+}
+.wk-rail-results button { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; color: var(--accent); }
+.wk-rail-filters:not([hidden]) { display: grid; gap: 8px; padding: 4px 2px 9px; }
+.wk-rail-filter-label { padding: 0 6px; font-size: var(--text-xs); color: var(--ink-muted); }
+.wk-rail-filters .wk-input { min-width: 0; width: 100%; font-size: var(--text-xs); padding: 7px 9px; }
+.wk-rail-filters .wk-segmented { display: flex; width: 100%; min-width: 0; }
+.wk-rail-filters .wk-segmented-option { flex: 1 1 auto; padding: 5px 4px; min-width: 0; font-size: var(--text-xs); }
+.wk-rail-filter-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--text-sm); font-weight: var(--weight-semi); }
+.wk-rail-filter-head button { color: var(--accent); cursor: pointer; border: 0; background: none; font-size: var(--text-xs); }
+.wk-rail-no-results { padding: 6px 10px; }
+@media (max-width: 767px) {
+  .wk-rail-drawer :is(.wk-rail-page button, .wk-rail-recent .wk-rail-icon-btn, .wk-rail-filters button) { min-height: var(--tap-min); min-width: var(--tap-min); }
+  .wk-rail-drawer .wk-rail-filters .wk-input { min-height: 44px; font-size: var(--text-body); }
+}

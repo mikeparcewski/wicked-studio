@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import type { CoreEvent, SessionView } from '../../api/types.js';
 import { rulesHoldAt } from '../../board/assuranceModel.js';
+import { useOwnGateRead } from '../../hooks/useOwnGateRead.js';
 import { useRunEventStore } from '../../store/events.js';
 import { useGateStore, type OpenGate } from '../../store/gates.js';
 
@@ -40,7 +41,7 @@ export function resetTurnHoldReads(): void {
 function readTrail(key: string, runId: string): Promise<void> {
   const open = reads.get(key);
   if (open !== undefined) return open;
-  const p = api.getRunEvents(runId).then(
+  const p = api.getRunEvents(runId, undefined, { fresh: true }).then(
     ({ events }) => { useRunEventStore.getState().hydrate(runId, events); },
   ).finally(() => { reads.delete(key); });
   reads.set(key, p);
@@ -49,6 +50,8 @@ function readTrail(key: string, runId: string): Promise<void> {
 
 export function useTurnRulesHold(runId: string | null, view: SessionView | null, opts: { running: boolean; framed: boolean }): TurnHold {
   const gate = useGateStore((s) => (runId === null ? undefined : s.gates[runId]));
+  // Not among the first eight waiting jobs a reload reads: this page asks for its own decision (studio#1663).
+  useOwnGateRead(opts.running && !opts.framed ? runId : null, view?.session.status);
   const events = useRunEventStore((s) => (runId === null ? undefined : s.byRun[runId])) ?? null;
   const live = runId !== null && opts.running && gate !== undefined;
   // The gate instance AND the polled record of its step: a gate record kept across a reconnect (same receivedAt) whose

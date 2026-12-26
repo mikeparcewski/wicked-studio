@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { ApiError, apiWire } from '../api/errors.js';
-import { listAllDocs, listDocs, type DocSummary } from '../api/interactive.js';
+import { listDocs, listDocsIndex, type DocSummary } from '../api/interactive.js';
+import type { InteractiveDocsIndexRow } from '../api/wave6-wire.js';
 
 /**
  * The session doc-list cache (DES-FEEDBACK-003 §4.2.2, slice O; amended for F-A45-008 and the
@@ -44,18 +45,74 @@ interface DocsCacheStore {
   fanoutDone: boolean;
   /** Fan-out progress while running: projects landed / projects to ask, and the one being asked. */
   fanoutProgress: { done: number; total: number; current: string | null } | null;
-  /** Deposit an already-fetched doc list (a store write, never a request). */
-  deposit: (projectId: string, docs: DocSummary[]) => void;
+  /** Deposit an already-fetched doc list (a store write, never a request). `asked`: when it was asked for
+   *  ({@link askDocs}), so a slow answer never replaces a newer list or brings back a deleted document. */
+  deposit: (projectId: string, docs: DocSummary[], asked?: number) => void;
   /** Drop one doc from a project's deposit after a confirmed delete (studio#119) —
    *  a store write, so every cache reader agrees with the wire without a refetch.
    *  A project with no deposit stays UNKNOWN (no empty list is invented for it). */
   remove: (projectId: string, name: string) => void;
   /** The cheap daemon-wide census (no bridge spawn), once per session; a no-op after it was tried. */
   loadIndex: () => Promise<void>;
+  /** The same one read again, after a document changed or the connection came back (never a bridge spawn): how to show the
+   *  answer, or `false` when it could not be read (what is held stays, as for a project crew could not read). Only the
+   *  newest answer is ever shown, whichever read it came from. */
+  refreshIndex: () => Promise<(() => void) | false>;
   /** The explicit fan-out gesture: one GET per given project id, SEQUENTIAL, cancellable. */
   loadAll: (projectIds: string[]) => Promise<void>;
   /** Stop a running fan-out after the project currently being asked answers. */
   cancelFanout: () => void;
+}
+
+/** One order over every read of documents (the index and each project's own list) and every delete here. */
+let indexTurn = 0;
+/** Take a place in that order, before asking. */
+export const askDocs = (): number => (indexTurn += 1);
+/** The newest index answer shown, and for each project the newest answer its list came from. */
+let indexShown = 0;
+const listShown = new Map<string, number>();
+/** Whether an answer asked for at `asked` is the newest for this project; its place is then taken. */
+function newestList(projectId: string, asked: number): boolean {
+  if (asked < (listShown.get(projectId) ?? 0)) return false;
+  listShown.set(projectId, asked);
+  return true;
+}
+/** Without the documents deleted here after the answer was asked for. */
+const kept = (projectId: string, docs: DocSummary[], asked: number): DocSummary[] => docs.filter((d) => (removedAt.get(docKey(projectId, d.name)) ?? 0) < asked);
+/** Documents deleted here, by the read turn they were deleted at: an answer asked for before that still lists them. */
+const removedAt = new Map<string, number>();
+const docKey = (projectId: string, name: string): string => `${projectId}/${name}`;
+
+/** Projects whose held list came from the index: one the index no longer names holds nothing any more. */
+const fromIndex = new Set<string>();
+
+function groupIndex(rows: readonly InteractiveDocsIndexRow[]): Record<string, DocSummary[]> {
+  const grouped: Record<string, DocSummary[]> = {};
+  for (const r of rows) {
+    // crew#896: the index carries the style and the grounding record too (the Made chip reads it).
+    (grouped[r.project_id] ??= []).push({
+      name: r.name, kind: r.kind as DocSummary['kind'], head: r.head, versions: r.versions, updated_at: r.updated_at,
+      ...(r.style !== undefined ? { style: r.style } : {}),
+      ...(r.artifact_kind !== undefined ? { artifact_kind: r.artifact_kind } : {}),
+      ...(r.grounding !== undefined ? { grounding: r.grounding } : {}),
+      // studio#765 (codex r1): an index row that named no head keeps saying so (never "no version").
+      ...((r as { head_unknown?: boolean }).head_unknown === true ? { head_unknown: true } : {}),
+    } as DocSummary);
+  }
+  return grouped;
+}
+
+/** The held lists with one index answer over them: a project it lists nothing for holds nothing, unless crew could not
+ *  read it or its list never came from the index (a shared root is listed under its first project only). */
+function merged(held: Record<string, DocSummary[]>, read: { rows: readonly InteractiveDocsIndexRow[]; unreachable: readonly string[] }, asked: number): Record<string, DocSummary[]> {
+  const grouped = groupIndex(read.rows);
+  const byProject = { ...held };
+  for (const pid of fromIndex) if (grouped[pid] === undefined && !read.unreachable.includes(pid) && newestList(pid, asked)) byProject[pid] = [];
+  for (const [pid, docs] of Object.entries(grouped)) {
+    fromIndex.add(pid);
+    if (newestList(pid, asked)) byProject[pid] = kept(pid, docs, asked);
+  }
+  return byProject;
 }
 
 /** Cancellation flag for the one running fan-out (module state — one fan-out at a time). */
@@ -69,51 +126,51 @@ export const useDocsCache = create<DocsCacheStore>((set, get) => ({
   fanoutDone: false,
   fanoutProgress: null,
 
-  deposit: (projectId, docs) =>
+  deposit: (projectId, docs, asked = askDocs()) => {
+    if (!newestList(projectId, asked)) return;
     set((s) => {
       const unavailable = { ...s.unavailable };
       delete unavailable[projectId];
-      return { byProject: { ...s.byProject, [projectId]: docs }, unavailable };
-    }),
+      return { byProject: { ...s.byProject, [projectId]: kept(projectId, docs, asked) }, unavailable };
+    });
+  },
 
-  remove: (projectId, name) =>
+  remove: (projectId, name) => {
+    removedAt.set(docKey(projectId, name), askDocs());
     set((s) => {
       const docs = s.byProject[projectId];
       if (docs === undefined) return s;
       return { byProject: { ...s.byProject, [projectId]: docs.filter((d) => d.name !== name) } };
-    }),
+    });
+  },
 
   loadIndex: async () => {
     if (get().index !== 'untried') return;
     set({ index: 'present' }); // optimistic guard: one attempt per session
+    const mine = askDocs();
     try {
-      const rows = await listAllDocs();
-      if (rows === null) {
-        set({ index: 'absent' });
-        return;
-      }
-      const grouped: Record<string, DocSummary[]> = {};
-      for (const r of rows) {
-        // crew#896: the index carries the style and the grounding record too (the Made chip reads it).
-        (grouped[r.project_id] ??= []).push({
-          name: r.name, kind: r.kind as DocSummary['kind'], head: r.head, versions: r.versions, updated_at: r.updated_at,
-          ...(r.style !== undefined ? { style: r.style } : {}),
-          ...(r.artifact_kind !== undefined ? { artifact_kind: r.artifact_kind } : {}),
-          ...(r.grounding !== undefined ? { grounding: r.grounding } : {}),
-          // studio#765 (codex r1): an index row that named no head keeps saying so (never "no version").
-          ...((r as { head_unknown?: boolean }).head_unknown === true ? { head_unknown: true } : {}),
-        } as DocSummary);
-      }
-      set((s) => ({
-        // The index is the daemon's word for EVERY project: a project it lists nothing for holds nothing.
-        byProject: { ...s.byProject, ...grouped },
-        unavailable: {},
-        index: 'present',
-        census: 'daemon',
-      }));
+      const read = await listDocsIndex();
+      // A read asked for later already answered: this one is older.
+      if (mine < indexShown) return;
+      if (read === null) { set({ index: 'absent' }); return; }
+      indexShown = mine;
+      set({ byProject: merged(get().byProject, read, mine), unavailable: {}, index: 'present', census: 'daemon' });
     } catch {
-      set({ index: 'failed' });
+      if (mine > indexShown) set({ index: 'failed' });
     }
+  },
+
+  refreshIndex: async () => {
+    const mine = askDocs();
+    let read: Awaited<ReturnType<typeof listDocsIndex>>;
+    try { read = await listDocsIndex(); } catch { return false; }
+    if (read === null) return () => { if (get().census === 'opened' && mine > indexShown) set({ index: 'absent' }); };
+    const got = read;
+    return () => {
+      if (mine < indexShown) return;
+      indexShown = mine;
+      set({ byProject: merged(get().byProject, got, mine), unavailable: {}, index: 'present', census: 'daemon' });
+    };
   },
 
   loadAll: async (projectIds) => {
@@ -124,22 +181,17 @@ export const useDocsCache = create<DocsCacheStore>((set, get) => ({
       const pid = projectIds[i]!;
       if (cancelRequested) break;
       set((s) => ({ fanoutProgress: s.fanoutProgress === null ? null : { ...s.fanoutProgress, current: pid } }));
+      const asked = askDocs();
       try {
         const docs = await listDocs(pid);
-        set((s) => {
-          const unavailable = { ...s.unavailable };
-          delete unavailable[pid];
-          return {
-            byProject: { ...s.byProject, [pid]: docs },
-            unavailable,
-            fanoutProgress: s.fanoutProgress === null ? null : { ...s.fanoutProgress, done: s.fanoutProgress.done + 1 },
-          };
-        });
+        get().deposit(pid, docs, asked);
+        set((s) => ({ fanoutProgress: s.fanoutProgress === null ? null : { ...s.fanoutProgress, done: s.fanoutProgress.done + 1 } }));
       } catch (e) {
         // F-2: a bridge that cannot answer is UNREACHABLE, not empty — recorded with the daemon's sentence.
         const why = e instanceof ApiError ? (apiWire(e) ?? e.message) : e instanceof Error ? e.message : String(e);
         set((s) => ({
-          unavailable: { ...s.unavailable, [pid]: why },
+          // A newer answer than this failure says the project can be read.
+          unavailable: asked < (listShown.get(pid) ?? 0) ? s.unavailable : { ...s.unavailable, [pid]: why },
           fanoutProgress: s.fanoutProgress === null ? null : { ...s.fanoutProgress, done: s.fanoutProgress.done + 1 },
         }));
       }

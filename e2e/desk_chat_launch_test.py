@@ -6,7 +6,7 @@ desk_chat_launch_test.py — studio#446: a run launched from a chat lands in tha
 Drives the built UI against the fixture's sessions corpus (`sessions` + `run_chat_id`; crew's
 `capabilities.chatIdOnLaunch` is on) and proves:
 
-  1. PROMOTE: /chat/chat-pay lands on the chat's session (S16a-4e); "Continue in Build" opens the
+  1. PROMOTE: /s/chat-pay?size=pane keeps the chat and its jobs on their own page; "Continue in Build" there opens the
      composer prefilled, and nothing is launched until Send.
   2. LAUNCH: Send posts ONE `POST /runs` whose body carries `chatId: "chat-pay"`.
   3. SESSION: /s/chat-pay now lists the new run beside the chat's other runs, and the rail's
@@ -71,8 +71,8 @@ with sync_playwright() as p:
                 extra_frames=[], reset_gate_posts=True)
 
     # ── 1. promote from the chat ──────────────────────────────────────────────────
-    # S16a-4e: a chat is its session (/s/chat-pay); "Continue in Build" is its door.
-    page.goto(f"{origin}/s/chat-pay", wait_until="domcontentloaded")
+    # An address with a target of its own keeps the record of the chat and its jobs; "Continue in Build" is its door.
+    page.goto(f"{origin}/s/chat-pay?size=pane", wait_until="domcontentloaded")
     try:
         page.wait_for_function("() => location.pathname === '/s/chat-pay'", timeout=10000)
         page.get_by_test_id("session-chat-promote").wait_for(state="visible", timeout=15000)
@@ -113,7 +113,7 @@ with sync_playwright() as p:
           posts=[{k: (v if k != "problem" else v[:60]) for k, v in b.items() if k != "clisJson"} for b in posted])
 
     # ── 3. the run is in the chat's session ───────────────────────────────────────
-    page.goto(f"{origin}/s/chat-pay", wait_until="domcontentloaded")
+    page.goto(f"{origin}/s/chat-pay?size=pane", wait_until="domcontentloaded")
     try:
         page.wait_for_selector('[data-testid="session-run"][data-run-id="r-chat-launch-1"]', timeout=15000)
     except Exception as e:  # noqa: BLE001

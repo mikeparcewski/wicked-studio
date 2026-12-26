@@ -3,7 +3,7 @@
 desk_voice_test.py — voice mode, phase 1 (program DES-VOICE §2a; mockup learn-and-panels state g), with a FAKE AUDIO
 STREAM and a STUB speech-to-text:
 
-  - Chromium's fake capture device plays a WAV this journey writes (a 1 s tone, then 1.6 s of quiet, looped), so the
+  - Chromium's fake capture device plays a WAV this journey writes (a 1 s tone, then 2.6 s of quiet, looped: longer than the 2 s that end a spoken "confirm", studio#1659), so the
     real `getUserMedia` → AnalyserNode → recorder → pause detector path runs and real 16 kHz WAVs are POSTed.
   - `POST /api/v1/voice/transcribe` is answered here: it checks the body is a RIFF/WAVE 16 kHz mono 16-bit file and
     answers the scripted phrase until its effect shows (or "" while nothing is scripted, which voice ignores).
@@ -54,11 +54,11 @@ def check(step: str, ok: bool, **detail) -> None:
 
 
 def fake_audio() -> str:
-    """A 48 kHz mono WAV: 1.0 s of a 300 Hz tone, then 1.6 s of quiet (Chromium loops it)."""
+    """A 48 kHz mono WAV: 1.0 s of a 300 Hz tone, then 2.6 s of quiet (Chromium loops it; a spoken "confirm" ends after 2 s, studio#1659)."""
     path = os.path.join(tempfile.mkdtemp(prefix="voice-fake-"), "speech.wav")
     rate = 48000
     frames = bytearray()
-    for i in range(int(rate * 2.6)):
+    for i in range(int(rate * 3.6)):
         v = 0.45 * math.sin(2 * math.pi * 300 * i / rate) if i < rate else 0.0
         frames += struct.pack("<h", int(v * 32767))
     with wave.open(path, "wb") as w:

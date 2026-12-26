@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import type { Project, SessionView } from '../../api/types.js';
 import { needsByRun, needTextByRun, railGroups } from '../../board/deskModel.js';
@@ -6,6 +6,8 @@ import { everythingPath, type EverythingQuery } from '../../board/everythingMode
 import { filterProjectRows, projectRows, type ProjectRow } from '../../board/projectsModel.js';
 import type { NeedRow } from '../../board/needsYou.js';
 import { useBoardModel } from '../../hooks/useBoardModel.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { projectDetailPath, type Navigate } from '../../hooks/useRoute.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { useDeliveredNow } from '../../store/postHocDeliver.js';
@@ -26,18 +28,18 @@ const COUNT_WORDS = [
   { state: 'done', label: 'finished' },
 ] as const;
 
-export function useProjectRows(runs: SessionView[], needRows: NeedRow[]): { rows: ProjectRow[]; unfiled: number; unfiledRunIds: string[] } {
+export function useProjectRows(runs: SessionView[], needRows: NeedRow[]): { rows: ProjectRow[]; unfiled: number; unfiledRunIds: string[]; stale: ReadonlySet<string> } {
   const projects = useProjectsStore((s) => s.projects);
-  const { items, unfiled } = useBoardModel(runs);
+  const { items, unfiled, stale } = useBoardModel(runs);
   const runChatId = useCapabilities((s) => s.runChatId);
   const deliveredNow = useDeliveredNow();
   const groups = useMemo(() => railGroups(items, unfiled, needsByRun(needRows), Infinity, needTextByRun(needRows), runChatId, deliveredNow), [items, unfiled, needRows, runChatId, deliveredNow]);
   const loose = groups.find((g) => g.projectId === null);
   const unfiledRunIds = useMemo(() => (loose?.sessions ?? []).flatMap((s) => s.runIds), [loose]);
-  return { rows: projectRows(projects.filter((p) => p.status === 'active'), items, groups, runs), unfiled: loose?.sessions.length ?? 0, unfiledRunIds };
+  return { rows: projectRows(projects.filter((p) => p.status === 'active'), items, groups, runs), unfiled: loose?.sessions.length ?? 0, unfiledRunIds, stale };
 }
 
-export type ProjectPatch = { name: string; description: string } | { status: 'active' | 'archived' };
+export type ProjectPatch = { name?: string; description?: string } | { status: 'active' | 'archived' };
 
 /** Each project's last write, so the next one waits for it (codex review): crew answers them in order, and a slower
  *  answer can never land after a newer one, even when the form that sent it was closed and opened again meanwhile. */
@@ -106,22 +108,26 @@ export function useArchivedProjects(archivedLens: boolean): { archived: Project[
   // The Archived lens's own read: 'empty' is said only after it answered (never while pending or failed).
   const [archivedRead, setArchivedRead] = useState<'pending' | 'ok' | 'failed'>('pending');
   const [archivedRepos, setArchivedRepos] = useState<Record<string, string[]>>({});
+  const [rev, setRev] = useState(0);
+  useSharedRefresh(sharedKinds('project', 'member'), () => setRev((n) => n + 1), { enabled: archivedLens });
+  const answered = useRef(false);
   useEffect(() => {
-    if (!archivedLens) return;
+    if (!archivedLens) { answered.current = false; return; }
     let live = true;
-    setArchivedRead('pending');
+    // Read again after a teammate's change: the rows stay until the new ones land, and when the read fails.
+    if (!answered.current) setArchivedRead('pending');
     void api.listProjects('archived').then(async ({ projects }) => {
       const found = projects.filter((p) => p.status === 'archived');
-      if (live) { setArchived(found); setArchivedRead('ok'); }
+      if (live) { answered.current = true; setArchived(found); setArchivedRead('ok'); }
       const pairs = await Promise.all(found.map(async (project) => {
         const members = await api.listProjectMembers(project.id).then((r) => r.members).catch(() => []);
         const repos = useNeedsSources.getState().repos;
         return [project.id, members.filter((m) => m.member_kind === 'crew.repo').map((m) => repos?.find((r) => r.id === m.member_ref)?.name ?? m.member_ref)] as const;
       }));
       if (live) setArchivedRepos(Object.fromEntries(pairs));
-    }).catch(() => { if (live) setArchivedRead('failed'); });
+    }).catch(() => { if (live && !answered.current) setArchivedRead('failed'); });
     return () => { live = false; };
-  }, [archivedLens]);
+  }, [archivedLens, rev]);
   return { archived, archivedRead, archivedRepos };
 }
 
@@ -132,7 +138,7 @@ export function ProjectsTab({ q, runs, runsLoaded = true, runsError = null, onRe
 }): React.ReactElement {
   const read = deskReadState(runsLoaded, runsError);
   const countsKnown = read === 'known' || read === 'stale';
-  const { rows, unfiled } = useProjectRows(runs, needRows);
+  const { rows, unfiled, stale } = useProjectRows(runs, needRows);
   const archivedLens = q.filter === 'archived';
   const { archived, archivedRead, archivedRepos } = useArchivedProjects(archivedLens);
   const [name, setName] = useState('');
@@ -142,6 +148,7 @@ export function ProjectsTab({ q, runs, runsLoaded = true, runsError = null, onRe
   const listed = filterProjectRows(shown, name);
   return <div data-testid="projects-tab" className="wk-projects-tab">
     {read === 'failed' && <StateBanner data-testid="projects-failed" kind={readErrorKind(runsError)} what="your work" error={runsError} {...(onRetryRuns !== undefined ? { onRetry: onRetryRuns } : {})} />}
+    {!archivedLens && stale.size > 0 && <p role="status" data-testid="projects-members-stale" data-count={stale.size} className="wk-everything-note">Couldn’t update what {stale.size === 1 ? 'one project holds' : `${stale.size} projects hold`}. This shows what was last read.</p>}
     {/* studio#687 row 37: the filters sit left, in one row with the button; no control floats mid-row. */}
     <div className="wk-everything-bar wk-projects-bar">
       <button type="button" className="wk-btn wk-btn--sm wk-btn--primary" data-testid="projects-new" onClick={() => setNewOpen(true)}>New project</button>

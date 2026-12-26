@@ -1,5 +1,6 @@
 import type { Project, SessionView } from '../api/types.js';
-import { sessionIdOf, sessionPath } from '../board/sessionModel.js';
+import { conversationPath, readingPath, sessionIdOf } from '../board/sessionModel.js';
+import { WORKSPACE_OVERVIEW } from '../board/navModel.js';
 import { humanTitle } from '../components/runIdentity.js';
 import { everythingPath } from '../board/everythingModel.js';
 import { projectDetailPath, projectRequirementsPath, runEventsPath, runFilesPath, type Route } from '../hooks/useRoute.js';
@@ -83,7 +84,8 @@ export const NOT_A_DESTINATION = 'not-found';
 /** The parameterless destinations, in the words the palette shows. */
 const DESTINATIONS: ReadonlyArray<{ shape: string; label: string; href: string }> = [
   // The sidebar's pages, in its order (ui-v2 nav regroup), each named as the sidebar names it.
-  { shape: 'home', label: `${PAGE_NAMES.home} — what needs you, what is running`, href: '/' },
+  { shape: 'home', label: `${PAGE_NAMES.home} — what needs you, what is running`, href: WORKSPACE_OVERVIEW },
+  { shape: 'home', label: 'Chat — ask, or say what you want done', href: conversationPath() },
   { shape: 'needs', label: `${PAGE_NAMES.needs} — what you need to decide`, href: '/needs' },
   { shape: 'projects', label: `${PAGE_NAMES.projects} — all your projects`, href: '/projects' },
   { shape: 'jobs', label: `${PAGE_NAMES.jobs} — every job, running and finished`, href: '/jobs' },
@@ -134,7 +136,7 @@ export interface RouteTargetData {
   runs: readonly SessionView[];
   /** Run → its project (the membership mirror). */
   projectIdByRun: Readonly<Record<string, string | undefined>>;
-  /** Live chats this tab knows (each opens as its session, `/s/:id`). */
+  /** Live chats this tab knows (each opens in Chat). */
   chats: ReadonlyArray<{ id: string; title: string }>;
   campaigns: ReadonlyArray<{ id: string; label: string }>;
   /** `capabilities.runChatId`: a run's session is its chat's. */
@@ -152,7 +154,7 @@ export function routeTargets(d: RouteTargetData): RouteTarget[] {
     const sid = sessionIdOf(v, d.runChatId);
     if (!seenSessions.has(sid)) {
       seenSessions.add(sid);
-      out.push({ shape: 'session', label: `${title} · session`, href: sessionPath(sid) });
+      out.push({ shape: 'session', label: `${title} · session`, href: readingPath(sid) });
     }
     out.push({ shape: 'run-events', label: `${title} · raw events`, href: runEventsPath(id) });
     out.push({ shape: 'run-files', label: `${title} · files and diff`, href: runFilesPath(id) });
@@ -168,7 +170,7 @@ export function routeTargets(d: RouteTargetData): RouteTarget[] {
       { shape: 'project-requirements', label: `${p.name} · requirements`, href: projectRequirementsPath(p.id) },
     );
   }
-  for (const c of d.chats) out.push({ shape: 'session', label: `${c.title} · chat`, href: sessionPath(c.id) });
+  for (const c of d.chats) out.push({ shape: 'session', label: `${c.title} · chat`, href: readingPath(c.id) });
   for (const c of d.campaigns) {
     out.push({ shape: 'testing-campaign', label: `${c.label} · campaign`, href: `/testing/campaigns/${encodeURIComponent(c.id)}` });
   }

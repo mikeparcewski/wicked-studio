@@ -60,19 +60,21 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('the agent modal carries what General settings did', () => {
   it('Use <agent> for new work: off PUTs server defaults without it, on adds it back without browser storage', async () => {
+    // OpenCode is opt-in, as crew marks it: nobody picked it, so the first change does not save it.
+    getRoster.mockResolvedValue({ roster: [codex, { ...codex, key: 'claude', display_name: 'Claude Code', binary: 'claude' }, { ...opencode, optIn: true }] });
     render(<AgentsPage search="?fix=codex" navigate={vi.fn()} />);
     const dialog = await screen.findByRole('dialog', { name: 'Codex' });
     const toggle = within(dialog).getByTestId('agents-new-work-toggle');
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     const write = vi.spyOn(Storage.prototype, 'setItem');
     fireEvent.click(toggle);
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ newWorkSeats: ['opencode'] }));
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ newWorkSeats: ['claude'] }));
     expect(write).not.toHaveBeenCalled();
     write.mockRestore();
     await waitFor(() => expect(within(dialog).getByTestId('agents-new-work-toggle')).toHaveAttribute('aria-checked', 'false'));
     await waitFor(() => expect(within(dialog).getByTestId('agents-new-work-toggle')).toBeEnabled());
     fireEvent.click(within(dialog).getByTestId('agents-new-work-toggle'));
-    await waitFor(() => expect(updateSettings).toHaveBeenLastCalledWith({ newWorkSeats: ['opencode', 'codex'] }));
+    await waitFor(() => expect(updateSettings).toHaveBeenLastCalledWith({ newWorkSeats: ['claude', 'codex'] }));
   });
 
   it('a failed PUT restores the toggle and says the choice was not saved', async () => {

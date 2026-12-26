@@ -7,6 +7,8 @@ import { sessionPath } from '../board/sessionModel.js';
 import { shortDate } from '../board/calmMemory.js';
 import { severityWord, shortContent } from './ProposalChips.js';
 import { StateBanner, TechDetails } from './ui/index.js';
+import { sharedKinds } from '../api/shared-wire.js';
+import { useSharedRefresh } from '../hooks/useSharedRefresh.js';
 import { CalmEmpty, CalmFacts, CalmLoading, CalmNote, CalmRow, CalmRows } from './calm/Calm.js';
 
 type Read = { kind: 'loading' } | { kind: 'ok'; all: Proposal[] } | { kind: 'unsupported' } | { kind: 'failed'; error: unknown };
@@ -48,6 +50,7 @@ export function NotAcceptedList({ kind, revision = 0, projectName }: {
     load();
     return () => { gen.current += 1; };
   }, [load, revision]);
+  useSharedRefresh(sharedKinds('proposal'), load);
   const folded = useMemo(() => (read.kind === 'ok' ? notAccepted(read.all, kind) : null), [read, kind]);
   const noun = kind === 'memory' ? 'memory' : 'rule';
 

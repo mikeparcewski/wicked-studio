@@ -1,0 +1,2 @@
+category: fixed
+Voice now deals with one job at a time. While a question about one job is open, or a job is pinned, a decision on another job is not read out, so "confirm" cannot go to a different job than the one you heard. You are told about the other job once the first is settled, including its time to undo, or when you unpin it. Going to another job closes an open question. "Confirm" with no question open sends nothing and asks which job you mean.

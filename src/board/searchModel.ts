@@ -4,7 +4,24 @@ import { rulePath } from '../api/decisions.js';
 import { MEMORY_PATH } from '../api/memory.js';
 import { projectDetailPath } from '../hooks/useRoute.js';
 import { madeOpenAddress } from './madeMoves.js';
-import { sessionPath } from './sessionModel.js';
+import { conversationPath, readingPath } from './sessionModel.js';
+
+/** Chat is a Studio filter over authorized transcript and job hits, not an extra wire search type.
+ * Prefer a conversation's own transcript to a match in one of its jobs. Never group by title. */
+export function chatSearchMatches(transcripts: readonly SearchHit[], jobs: readonly SearchHit[], runChatId: boolean): Map<string, SearchHit> {
+  const matches = new Map<string, SearchHit>();
+  for (const hit of transcripts) {
+    const t = hit.target;
+    if (t.kind === 'chat' && t.chat_id && !matches.has(t.chat_id)) matches.set(t.chat_id, hit);
+  }
+  if (runChatId) {
+    for (const hit of [...transcripts, ...jobs]) {
+      const t = hit.target;
+      if ((t.kind === 'run' || t.kind === 'unit') && t.chat_id && !matches.has(t.chat_id)) matches.set(t.chat_id, hit);
+    }
+  }
+  return matches;
+}
 
 /**
  * Where a search hit opens (the search modal, `GET /search`). Each target kind maps onto the
@@ -19,9 +36,10 @@ export function searchHitHref(hit: SearchHit, ctx: { runChatId: boolean; runs: r
   switch (t.kind) {
     case 'run':
     case 'unit':
-      return sessionPath(ctx.runChatId && t.chat_id !== null ? t.chat_id : `run:${t.run_id}`);
+      if (ctx.runChatId && t.chat_id) return conversationPath({ conversation: t.chat_id, job: t.run_id });
+      return readingPath('run:' + t.run_id);
     case 'chat':
-      return sessionPath(t.chat_id);
+      return readingPath(t.chat_id);
     case 'project':
       return projectDetailPath(t.project_id);
     case 'repo':

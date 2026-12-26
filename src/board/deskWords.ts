@@ -5,6 +5,7 @@ import { humanTitle, onboardTitle } from '../components/runIdentity.js';
 import { refusalOffers } from './gateOffers.js';
 import { repeatQuestion } from './repeatProgress.js';
 import { JUDGES_DOWN_PROMPT } from './assuranceModel.js';
+import { cliLabel } from './seatNames.js';
 
 /**
  * THE DESK'S WORDS (DES-STUDIO-REBUILD-001 §3; DESIGN-simple §3), from the live reel take of
@@ -34,7 +35,7 @@ export function stepNoun(id: string): string {
 const ENGINE_TEXT = /\b(?:unit|rev|band|ord)\s*\d|\b(?:manual|auto) mode\b|→|\bgate_?kind\b|\|\|\|/i;
 
 /** The engine appends its unit prompt's scaffold after ` ||| ` (` ||| PHASE SCOPE: …`): never words. */
-function withoutScaffold(text: string): string {
+export function withoutScaffold(text: string): string {
   const at = text.indexOf('|||');
   return (at === -1 ? text : text.slice(0, at)).trim();
 }
@@ -157,6 +158,10 @@ function pausedStepQuestion(p: string, gateKind: string | undefined): string | n
   if (/^\s*Team dispute on unit\s+\d+/i.test(p) || gateKind === 'team_dispute') return 'The team disagreed — send it back, approve or reject?';
   if (gateKind === 'team_transport') return 'The team lost a seat — approve or reject the work?';
   if (/^\s*Unit\s+\d+\s+failed and triage escalated\b/i.test(p)) return 'The step failed — send it back, reassign or stop?';
+  const timedOutSeat = /^Unit \d+ \(([\w.#~-]+)\) ran out of time on attempt \d+:/i.exec(p)?.[1];
+  if ((gateKind === 'failure' || gateKind === undefined) && timedOutSeat !== undefined) {
+    return `${cliLabel(timedOutSeat)} ran out of time on this step.`;
+  }
   if (/^\s*Unit\s+\d+\s+\([^)]*\)\s+refused its environment\b/i.test(p) || /^\s*Unit\s+\d+\s+failed again on attempt\s+\d+/i.test(p)) {
     return 'The step could not start — retry or stop?';
   }
@@ -255,6 +260,17 @@ export const DELIVERED_LINE = 'Finished · delivered';
 
 // ── studio#444: what a hand-over sends, in one plain sentence ───────────────────────────────
 
+// Anchor at the engine's own lead so text in a path, project name or Git identity
+// cannot turn an ordinary push into a recommendation to defer.
+const pushes = (rest: string): RegExp => new RegExp(String.raw`^Pushes (?:branch \S+|the run branch) ` + rest);
+
+export function deliveryTargetIssue(card: string | null | undefined): 'missing' | 'refused' | null {
+  const c = (card ?? '').trim();
+  if (pushes('to origin — but this repository has no `origin` remote').test(c)) return 'missing';
+  if (/^Pushes nothing: /.test(c) || pushes(String.raw`to origin on [\w.-]+(?: \(declared a Git(?:Hub|Lab) host in forgeHosts\))?, but its URL names no `).test(c)) return 'refused';
+  return null;
+}
+
 /**
  * The deliver gate's target in one plain sentence, built from the parts of the engine's card
  * (crew `newPrTargetSentence` / the revise-PR line). Never the card itself: that carries the
@@ -269,19 +285,19 @@ export function plainDeliverSentence(card: string | null | undefined, repo: stri
   // name, an Azure DevOps project name, a local origin path) is never read as the target. A new push is
   // `Pushes branch <ref> ` or `Pushes the run branch `; a revision `Pushes <ref> onto …` (deliver.ts
   // newPrTargetSentence / deliverGateInstructions).
-  const pushes = (rest: string): RegExp => new RegExp(String.raw`^Pushes (?:branch \S+|the run branch) ` + rest);
   const revision = (rest: string): RegExp => new RegExp(String.raw`^Pushes (?:\S+|the run branch) onto ` + rest);
   const pr = revision(String.raw`pull request #(\d+) `).exec(c)?.[1];
   if (pr !== undefined) return `Adds your changes to pull request #${pr}.`;
   // studio#1543: crew's GitLab revision card (`onto merge request !N of <project> on <host>`).
   const mr = revision(String.raw`merge request !(\d+) of `).exec(c)?.[1];
   if (mr !== undefined) return `Adds your changes to merge request !${mr}.`;
-  if (pushes('to origin — but this repository has no `origin` remote').test(c)) {
+  const issue = deliveryTargetIssue(c);
+  if (issue === 'missing') {
     return `${repo !== null && repo !== '' ? repo : 'This repository'} has no origin to push to, so nothing would be delivered. Add the remote first.`;
   }
   // studio#1543: crew's cards that refuse before anything is staged: an origin naming no project or repository on its
   // forge host, or a host whose forge status the daemon cannot tell. Nothing goes out.
-  if (/^Pushes nothing: /.test(c) || pushes(String.raw`to origin on [\w.-]+(?: \(declared a Git(?:Hub|Lab) host in forgeHosts\))?, but its URL names no `).test(c)) {
+  if (issue === 'refused') {
     return `Nothing would be delivered: the delivery refuses ${whose} as it is set up. Show technical details to see what to fix.`;
   }
   if (pushes(String.raw`to origin \(`).test(c) && /\) — a local path, so no pull request/.test(c)) {

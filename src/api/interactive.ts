@@ -132,6 +132,9 @@ export interface ExportResult {
   layout_source?: string;
   page_size?: string;
   pages?: number;
+  /** The dependency receipt. A PDF prints without the document's remote content unless `allow_remote` is sent; each
+   *  item it did without carries `blocked: true`. Read through `exportGapOf`; an older bridge marks none. */
+  dependencies?: { remote?: { ref: string; kind: string; blocked?: boolean }[] };
 }
 
 /**
@@ -318,9 +321,18 @@ export function listDocs(projectId: string, init?: { signal?: AbortSignal }): Pr
  * served"); a named refusal surfaces. PROVISIONAL row spelling — see `wave6-wire.ts`.
  */
 export async function listAllDocs(): Promise<InteractiveDocsIndexRow[] | null> {
+  const read = await listDocsIndex();
+  return read === null ? null : read.rows;
+}
+
+/** The same listing with the projects crew could not read (their documents are unknown, not gone). */
+export async function listDocsIndex(): Promise<{ rows: InteractiveDocsIndexRow[]; unreachable: string[] } | null> {
   try {
     const body = await apiFetch<unknown>('/interactive/docs');
-    return docsIndexOf(body);
+    const named = (body as { unreachable?: unknown } | null)?.unreachable;
+    const unreachable = (Array.isArray(named) ? named : []).map((u: { projectId?: unknown } | null) => u?.projectId).filter((p): p is string => typeof p === 'string');
+    const rows = docsIndexOf(body);
+    return rows === null ? null : { rows, unreachable };
   } catch (e) {
     if (isRouteAbsent(e)) return null;
     throw e;
@@ -492,10 +504,12 @@ export function postExport(
   docId: string,
   version: number,
   format: ExportFormat,
+  /** Load remote content while the PDF is printed (`allow_remote`): sent only when the person asked for it. */
+  opts: { allowRemote?: boolean } = {},
 ): Promise<ExportResult> {
   return iFetch<ExportResult>(
     `${docBase(projectId, docId)}/api/export`,
-    jsonPost({ version, format }),
+    jsonPost({ version, format, ...(opts.allowRemote === true ? { allow_remote: true } : {}) }),
   );
 }
 

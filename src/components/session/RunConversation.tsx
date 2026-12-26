@@ -1,3 +1,5 @@
+import { claimState, confidenceLabel, confidenceNotes, type AnswerCheck } from '../../board/runConversation.js';
+import { answerLine, type AnswerLine } from '../../board/answerContext.js';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client.js';
 import { drainRefusal } from '../../api/errors.js';
@@ -10,7 +12,7 @@ import { useUndoQueue } from '../../board/undoQueue.js';
 import { finishedDeliveryArm, proposalKindOf, statusSentence } from '../../board/proposalCard.js';
 import type { Responder } from '../../board/responder.js';
 import { builderResponder, gateResponder, isReviewUnit, seatResponder } from '../../board/responder.js';
-import { approvingReviewers, conciseOutput, evaluatorFace, decisionMessages, finalWords, planSteps, stepMessages, testCountOf, type DecisionMessage, type StepMessage } from '../../board/runConversation.js';
+import { approvingReviewers, conciseAnswer, conciseOutput, sourcedReportText, evaluatorFace, reportedRuleIssues, reviewConclusion, decisionMessages, finalWords, planSteps, stepMessages, testCountOf, type DecisionMessage, type StepMessage } from '../../board/runConversation.js';
 import { isCliSeat, seatKeyName, seatLabel, standInBase } from '../../board/seatNames.js';
 import { askedAt, endedAt, stepTimes, type MessageTime } from '../../board/messageTimes.js';
 import { jobTitle } from '../../board/deskWords.js';
@@ -91,7 +93,7 @@ function listWords(items: readonly string[]): string {
 }
 
 // ── a step's captured output, read once per step (an old run's messages come from here) ───────────────────
-type OutputRead = { state: 'loading' } | { state: 'text'; text: string } | { state: 'none'; why: string };
+type OutputRead = { state: 'loading' } | { state: 'text'; text: string; attempt?: number } | { state: 'none'; why: string };
 const outputs = new Map<string, Promise<OutputRead>>();
 
 /** Test seam. */
@@ -103,8 +105,8 @@ function readOutput(runId: string, key: string, version: string): Promise<Output
   const hit = outputs.get(k);
   if (hit !== undefined) return hit;
   const p = api.getUnitOutput(runId, key).then(
-    ({ output, outputUnavailable }): OutputRead => (typeof output === 'string' && output.trim() !== ''
-      ? { state: 'text', text: output } : { state: 'none', why: outputUnavailable ?? 'no notes were kept for this step' }),
+    ({ output, outputUnavailable, attempt }): OutputRead => (typeof output === 'string' && output.trim() !== ''
+      ? { state: 'text', text: output, ...(attempt !== undefined ? { attempt } : {}) } : { state: 'none', why: outputUnavailable ?? 'no notes were kept for this step' }),
     (): OutputRead => { outputs.delete(k); return { state: 'none', why: 'its notes could not be read' }; },
   );
   outputs.set(k, p);
@@ -116,6 +118,7 @@ function useStepOutput(runId: string, key: string, version: string): OutputRead 
   const k = `${runId}:${key}:${version}`;
   useEffect(() => {
     let cancelled = false;
+    if (!key) return;
     void readOutput(runId, key, version).then((r) => { if (!cancelled) setRead({ k, r }); });
     return () => { cancelled = true; };
   }, [runId, key, version, k]);
@@ -196,22 +199,51 @@ export function estateStepSummary(cli: string | null, label: string | null, raw:
   return annotate ? 'Annotated the code map' : 'Mapped the code';
 }
 
-function StepMessageView({ runId, step, who, checkWord, onOpen, at, evaluator = null }: {
+export function StepMessageView({ runId, step, who, checkWord, onOpen, at, evaluator = null, answer = false, offerAnswer, onUseAnswer, check, openCheck, inputSource }: {
+  check?: AnswerCheck | undefined;
+  openCheck?: ((ord: number) => void) | undefined;
+  inputSource?: { quote: string; open: () => void; reviewed: boolean } | undefined;
+  answer?: boolean;
+  offerAnswer?: ((run: string, version: string, item: AnswerLine | null) => void) | undefined;
+  onUseAnswer?: ((run: string, quote: string) => void) | undefined;
   runId: string; step: StepMessage; who: Responder; checkWord: string | null; onOpen: () => void; at: MessageTime | null;
   /** An evaluator's step (review, security, QE): its face is one sentence and one verdict line ("QE: 2 of 2 items
    *  pass"), the report behind Show all / What it did. The label the verdict line leads with. */
   evaluator?: string | null;
 }): React.ReactElement {
   const raw = useStepOutput(runId, step.key, step.version);
+  // Reuse the per-attempt output cache shared with the review below.
+  const review = useStepOutput(runId, check?.review?.key ?? '', check?.review?.version ?? '');
+  const confidence = check && raw.state === 'text'
+    ? claimState(check, review.state === 'text' ? review.text : review.state === 'loading' ? undefined : null, raw.text, {
+      answer: raw.attempt, review: review.state === 'text' ? review.attempt : undefined,
+    })
+    : null;
   // studio#479: paths under the home directory read `~/…` in the default layer (the transcript's rule).
   const showText = useDisplayText();
   const read = useMemo<OutputRead>(() => (raw.state === 'text' ? { state: 'text', text: showText(raw.text) } : raw.state === 'none' ? { state: 'none', why: showText(raw.why) } : raw), [raw, showText]);
   const [all, setAll] = useState(false);
-  const concise = useMemo(() => (read.state === 'text' ? conciseOutput(read.text) : null), [read]);
+  const report = useMemo(() => answer && step.sourcedReport && read.state === 'text'
+    ? sourcedReportText(read.text) : null, [answer, read, step.sourcedReport]);
+  const concise = useMemo(() => (read.state === 'text'
+    ? report !== null ? conciseOutput(report) : (answer ? conciseAnswer : conciseOutput)(read.text)
+    : null), [answer, read, report]);
   // B-P7: an estate index / annotate step shows a plain summary; its raw output opens under Show all.
   const estateSummary = useMemo(() => (read.state === 'text' ? estateStepSummary(who.cli, step.label, read.text, step.state) : null), [read, who.cli, step.label, step.state]);
   const face = useMemo(() => (evaluator !== null && read.state === 'text' ? evaluatorFace(read.text, evaluator) : null), [evaluator, read]);
+  const conclusion = face?.tone === 'pass' && read.state === 'text' && 'review' in step && step.review === true
+    ? reviewConclusion(read.text) : null;
+  const issues = useMemo(() => face && read.state === 'text' ? reportedRuleIssues(read.text) : [], [face, read]);
   const verdict = face === null ? concise?.verdict ?? null : null;
+  const offer = useMemo(() => offerAnswer && answer && read.state === 'text' && concise
+    ? answerLine(read.text, concise.text) : null, [offerAnswer, answer, read, concise]);
+  const quote = offer?.quote;
+  const explicit = offer?.explicit;
+  useEffect(() => {
+    if (!offerAnswer || !quote || explicit === undefined || !confidence || confidence === 'held' || confidence === 'checking') return;
+    offerAnswer(runId, step.version, { quote, explicit, confidence });
+    return () => offerAnswer(runId, step.version, null);
+  }, [quote, explicit, confidence, offerAnswer, runId, step.version]);
   return (
     <AssistantMessage who={who} runId={runId} suffix={step.label} at={at} testId="chat-step" extra={{ 'data-ord': String(step.ord), 'data-step': step.key, 'data-state': step.state }}>
       {verdict !== null && (
@@ -225,17 +257,36 @@ function StepMessageView({ runId, step, who, checkWord, onOpen, at, evaluator = 
         <>
           <p data-testid="chat-step-verdict" data-verdict={face.tone ?? ''} className={`wk-chat-verdict wk-chat-verdict--${face.tone ?? 'pass'}`}>{face.verdictLine}</p>
           {face.sentence !== null && <div data-testid="chat-step-face" className="wk-chat-md"><Markdown>{face.sentence}</Markdown></div>}
+          {conclusion && <div className="wk-chat-md"><Markdown>{conclusion}</Markdown></div>}
+          {issues.length > 0 && <p className="wk-chat-quiet">
+            Reviewer flagged {issues[0]}{issues.length > 1 ? ' (+' + (issues.length - 1) + ' more)' : ''}
+          </p>}
         </>
       )}
+      {confidence && check && (
+        <details className="wk-answer-evidence" data-studio-part="AnswerConfidence" data-confidence={confidence}>
+          <summary>Confidence · {confidenceLabel[confidence]}</summary>
+          <div>
+            <p>{confidenceNotes(confidence, !!check.review)}</p>
+            {inputSource && <p>Earlier input · {inputSource.reviewed ? 'independent review passed' : 'saved answer'}{' '}
+              <button type="button" data-studio-part="EarlierAnswerSource" className="wk-chat-link" onClick={inputSource.open}>“{inputSource.quote}”</button>
+            </p>}
+            <button type="button" className="wk-chat-link" onClick={onOpen}>Answer source</button>
+            {check.review && openCheck && <button type="button" className="wk-chat-link" onClick={() => openCheck(check.review!.ord)}>Review evidence</button>}
+          </div>
+        </details>
+      )}
       {read.state === 'text' && concise !== null && (face === null || all) && (
-        <div className="wk-chat-md"><Markdown>{all ? read.text : estateSummary ?? concise.text}</Markdown></div>
+        <div className="wk-chat-md"><Markdown>{all ? (report ?? read.text) : estateSummary ?? concise.text}</Markdown></div>
       )}
       <p className="wk-chat-actions">
         {(face !== null || concise?.more === true || estateSummary !== null) && (
-          <button type="button" data-testid="chat-step-more" onClick={() => setAll((a) => !a)} className="wk-chat-link">{all ? 'Show less' : 'Show all'}</button>
+          <button type="button" data-testid="chat-step-more" aria-expanded={all} onClick={() => setAll((a) => !a)} className="wk-chat-link">{all ? 'Show less' : 'Show all'}</button>
         )}
         {checkWord !== null && <span data-testid="chat-step-check" className="wk-chat-chip wk-chat-chip--quiet">{checkWord}</span>}
         <button type="button" data-testid="chat-step-open" onClick={onOpen} className="wk-chat-link">What it did</button>
+        {offer && onUseAnswer && confidence && confidence !== 'checking' && confidence !== 'held' && <button type="button" data-studio-part="UsePreviousAnswer"
+          className="wk-chat-link" onClick={() => onUseAnswer(runId, offer.quote)}>Use this answer</button>}
       </p>
       <ActivitySummaryLine runId={runId} ord={step.ord} />
     </AssistantMessage>

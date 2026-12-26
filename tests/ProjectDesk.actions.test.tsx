@@ -77,7 +77,7 @@ describe('ProjectDesk — Settings edits the name and description', () => {
     await renderSettings();
     fireEvent.change(screen.getByTestId('project-settings-name'), { target: { value: 'renamed' } });
     fireEvent.click(screen.getByTestId('project-settings-save'));
-    await waitFor(() => expect(updateProject).toHaveBeenCalledWith('proj-1', { name: 'renamed', description: '' }));
+    await waitFor(() => expect(updateProject).toHaveBeenCalledWith('proj-1', { name: 'renamed' }));
     expect(await screen.findByTestId('project-settings-saved')).toBeInTheDocument();
   });
 

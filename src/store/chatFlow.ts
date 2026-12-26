@@ -1,23 +1,31 @@
 import { create } from 'zustand';
+import type { QuestionChip } from '../board/aboutChips.js';
+import { chatComposerKey } from '../board/sessionModel.js';
+import { addAboutChip } from './composerChips.js';
 import { useSessionDrafts } from './sessionDrafts.js';
 
 /**
  * THE CHAT FLOW (operator 2026-10-16: "it should bring to chat flow"; "No option in new job modal for
- * just starting with chat"). A chat lives on its own session page, `/s/<chatId>` — the same page every
- * chat has once it is going — so starting one goes THERE, not to the Ask side dock.
+ * just starting with chat"). Every way to start a chat goes to the one chat, at `/?workspace=chat`: an unsent
+ * draft by its id (`draft`), a saved conversation by its own (`conversation`).
  *
  * `openChatFlow` is the one way in: New job's "Start with chat" card, the "Don't show this again —
  * start in chat" box, and a New job while that choice is saved. It mints the chat's id up front and
- * marks it FRESH (no message yet, nothing opened on the daemon); App navigates to its page. The
- * session page shows a fresh chat as "New chat" with its composer; the first Send opens the chat on
- * the daemon under that same id (AskDock's send, `sendOpenChatId`), so the address never changes, and
- * `chatOpened` retires the mark. Words the opener brings wait in the composer, unsent.
+ * marks it FRESH (no message yet, nothing opened on the daemon); App navigates to it. The first Send
+ * opens the conversation on the daemon and `chatOpened` retires the mark. Words the opener brings wait
+ * in the composer, unsent, unless the person already pressed Send elsewhere (`send`).
  *
  * Fresh marks live in sessionStorage too, so a reload of the empty page is still a new chat.
  */
 export interface FreshChat {
   /** The project the chat starts in; null = not in a project. */
   projectId: string | null;
+  /** The repositories (ids) the opener names; absent = the project's own. */
+  repos?: string[];
+  /** The helper the opener asks to answer. */
+  primary?: string;
+  /** The jobs (run ids) the first message is about. */
+  jobs?: string[];
 }
 
 export interface ChatFlowRequest {
@@ -36,14 +44,29 @@ interface ChatFlowStore {
 
 const FRESH_KEY = 'studio.chat.fresh';
 
+const ID_MAX = 256;
+const isId = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= ID_MAX;
+const idsOf = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter(isId))].slice(0, 50) : []);
+
+/** The scope an opener gave, with only what it named: absent keys stay absent. */
+function freshOf(v: { projectId?: unknown; repos?: unknown; primary?: unknown; jobs?: unknown } | null): FreshChat {
+  const repos = idsOf(v?.repos);
+  const jobs = idsOf(v?.jobs);
+  return {
+    projectId: isId(v?.projectId) && v.projectId !== 'default' ? v.projectId : null,
+    ...(repos.length > 0 ? { repos } : {}),
+    ...(isId(v?.primary) ? { primary: v.primary } : {}),
+    ...(jobs.length > 0 ? { jobs } : {}),
+  };
+}
+
 function readFresh(): Record<string, FreshChat> {
   try {
     const v: unknown = JSON.parse(sessionStorage.getItem(FRESH_KEY) ?? '{}');
     if (v === null || typeof v !== 'object' || Array.isArray(v)) return {};
     const out: Record<string, FreshChat> = {};
     for (const [id, f] of Object.entries(v as Record<string, unknown>)) {
-      const p = (f as { projectId?: unknown } | null)?.projectId;
-      out[id] = { projectId: typeof p === 'string' && p !== '' ? p : null };
+      out[id] = freshOf(typeof f === 'object' && !Array.isArray(f) ? f as FreshChat | null : null);
     }
     return out;
   } catch { return {}; }
@@ -61,16 +84,58 @@ function newChatId(): string {
     : `chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/** Start a chat on its own page: a new chat id, marked fresh, and App goes to `/s/<id>`. */
-export function openChatFlow(opts: { projectId?: string | null; seedText?: string } = {}): string {
+export interface ChatDraftOptions {
+  projectId?: string | null;
+  seedText?: string;
+  repos?: readonly string[];
+  primary?: string;
+  jobs?: readonly string[];
+}
+
+/** Prepare an unsent local draft. Redirects can replace a bookmark with this
+ * address without creating a daemon chat or adding another history entry. */
+export function prepareChatDraft(opts: ChatDraftOptions = {}): string {
   const chatId = newChatId();
-  const projectId = opts.projectId !== undefined && opts.projectId !== null && opts.projectId !== '' && opts.projectId !== 'default' ? opts.projectId : null;
-  const fresh = { ...useChatFlow.getState().fresh, [chatId]: { projectId } };
+  const fresh = { ...useChatFlow.getState().fresh, [chatId]: freshOf(opts) };
   writeFresh(fresh);
   const seed = opts.seedText ?? '';
   if (seed.trim() !== '') useSessionDrafts.getState().setDraft(chatId, seed);
-  useChatFlow.setState((s) => ({ fresh, request: { nonce: (s.request?.nonce ?? 0) + 1, chatId } }));
+  useChatFlow.setState({ fresh });
   return chatId;
+}
+
+/** Drafts whose words the person already sent on another page, with those exact words. In memory only: a reload shows
+ *  the draft, unsent. Any edit of the draft takes the press back: only the person's own Send sends changed words. */
+const pendingSends = new Map<string, string>();
+useSessionDrafts.subscribe(({ drafts }) => {
+  for (const [id, words] of pendingSends) if (drafts[id] !== words) pendingSends.delete(id);
+});
+
+/** The person left the draft before it went: it waits in the box for their own Send. */
+export function dropPendingSend(chatId: string): void {
+  pendingSends.delete(chatId);
+}
+
+/** Whether this draft's words are to be sent as it opens. True once, so a remount or a reload never sends again. */
+export function takePendingSend(chatId: string): boolean {
+  return pendingSends.delete(chatId);
+}
+
+/** Open a new conversation in the chat. `send`: the person already pressed Send, so its composer sends the words once. */
+export function openChatFlow(opts: ChatDraftOptions & { send?: boolean; question?: QuestionChip } = {}): string {
+  const chatId = prepareChatDraft(opts);
+  if (opts.question !== undefined) addAboutChip(chatId, opts.question);
+  if (opts.send === true && (opts.seedText ?? '').trim() !== '') pendingSends.set(chatId, opts.seedText ?? '');
+  openChat(chatId);
+  return chatId;
+}
+
+/** Attach only to the chosen composer. Keep the subject in memory and out of URLs,
+ * persisted draft words and unrelated page chats. */
+export function openArtifactQuestion(chatId: string | null, chip: QuestionChip): void {
+  const id = chatId ?? prepareChatDraft({ projectId: chip.origin.projectId });
+  addAboutChip(chatId === null ? id : chatComposerKey(id), chip);
+  openChat(id);
 }
 
 /**
@@ -129,6 +194,7 @@ export function pageSendFailed(chatId: string, reason: string | null): void {
 
 /** Test hook. */
 export function resetChatFlow(): void {
+  pendingSends.clear();
   writeFresh({});
   useChatFlow.setState({ request: null, fresh: {}, opening: {} });
 }

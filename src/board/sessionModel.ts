@@ -53,6 +53,30 @@ export function parseSessionId(id: string): SessionRef {
   return id.startsWith('run:') ? { kind: 'run', runId: id.slice(4) } : { kind: 'chat', chatId: id };
 }
 
+/** A draft only lives in this tab. Its text and attachments never go in the URL. */
+export function conversationPath(args: {
+  conversation?: string; draft?: string; job?: string | null; project?: string | null; knowledge?: boolean;
+} = {}): string {
+  const q = new URLSearchParams({ workspace: 'chat' });
+  if (args.conversation) q.set('conversation', args.conversation);
+  else if (args.draft) q.set('draft', args.draft);
+  if (args.project && args.project !== 'default') q.set('project', args.project);
+  if (args.conversation && args.job) q.set('job', args.job);
+  if (args.knowledge) q.set('view', 'knowledge');
+  return '/?' + q.toString();
+}
+
+/** The composer of a conversation that is already open. An unsent draft's composer is keyed by the draft id itself. */
+export function chatComposerKey(conversationId: string): string {
+  return 'chatws:' + conversationId;
+}
+
+// Where a conversation is read. Keep sessionPath for editor, gate, version and
+// source links, which have a specific destination. A run opens its job page.
+export function readingPath(id: string, job?: string): string {
+  return parseSessionId(id).kind === 'chat' ? conversationPath({ conversation: id, job: job ?? null }) : sessionPath(id);
+}
+
 export function sessionPath(id: string): string {
   return `/s/${encodeURIComponent(id)}`;
 }

@@ -194,7 +194,9 @@ def run(p, proto: int) -> None:
     except Exception:
         page.screenshot(path=str(SHOTS / f"desk-editor-grant-p{proto}-no-open-with.png"))
         fail(f"p{proto}-open-with", "no Open with choice on the run's page card")
-    page.get_by_test_id("plugin-card-open-with-select").first.select_option(EDITOR)
+    picker = page.get_by_test_id("plugin-card-open-with-select").first
+    picker.get_by_role("button").click()
+    picker.locator(f'[role="menuitemradio"][data-item="{EDITOR}"]').click()
     page.locator(CARD).wait_for(state="visible", timeout=15000)
     s1 = wait_mode(page, "Read-only here.", "asks")
     original = s1["headline"]

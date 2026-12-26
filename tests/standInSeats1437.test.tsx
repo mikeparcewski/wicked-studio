@@ -212,6 +212,24 @@ describe('studio#1437: a seated stand-in is named as one (run b0ade71f)', () => 
     expect(skipReasonWord('stand_in')).toBe('a stand-in checked instead');
   });
 
+  it('shows the reserved reviewer without claiming it answered when a plan stopped before launch', async () => {
+    const assurance = {
+      standInLabel: REVIEW,
+      standIns: [{ key: 'claude~1', display: 'Claude Code', role: 'evaluator' }],
+      roles: [],
+    };
+    const stopped = {
+      session: { ...RUN.session, status: 'cancelled', assurance },
+      units: RUN.units.map((unit) => ({ ...unit, status: 'distributed', assurance: { roles: [] } })),
+    } as unknown as SessionView;
+    await act(async () => { render(<RunTab runs={[stopped]} sessionId="chat-1" title="Stopped job" />); });
+    expect(screen.getByTestId('run-tab-glance-standins').textContent).toContain('Set up:');
+    const toggle = screen.getAllByTestId('run-panel-toggle').find((t) => t.dataset['section'] === 'agents')!;
+    if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
+    expect(screen.getByTestId('run-tab-glance-standins-used').textContent).toBe('Used: none recorded');
+    expect(screen.getByTestId('run-tab-agents').textContent).not.toContain(REVIEW);
+  });
+
   it('the run panel names the stand-in and shows the engine\'s words for the review and the judge', async () => {
     let result!: ReturnType<typeof render>;
     await act(async () => { result = render(<RunTab runs={[RUN]} sessionId="chat-1" title="Stand-in job" />); });
@@ -221,6 +239,11 @@ describe('studio#1437: a seated stand-in is named as one (run b0ade71f)', () => 
     const standIns = screen.getByTestId('run-tab-glance-standins').textContent ?? '';
     expect(standIns).toContain(REVIEW);
     expect(standIns).toContain(JUDGE);
+    // the row says what was recorded as used, in its own span, and never "none" for a run that used two.
+    const used = screen.getByTestId('run-tab-glance-standins-used').textContent ?? '';
+    expect(used).toMatch(/^Used: /u);
+    expect(used).toContain(REVIEW);
+    expect(used).not.toMatch(/none/u);
     const toggle = screen.getAllByTestId('run-panel-toggle').find((t) => t.dataset['section'] === 'agents')!;
     if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
     const agent = screen.getAllByTestId('run-tab-agent').find((li) => li.dataset['cli'] === 'claude~1')!;

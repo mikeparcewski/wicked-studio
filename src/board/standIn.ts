@@ -17,6 +17,7 @@
 import { ApiError } from '../api/errors.js';
 import { api } from '../api/client.js';
 import type { LaunchBodyWithDeliver } from '../api/types.js';
+import { seatsLeftOut, type SeatLeftOut } from './leftOut.js';
 import { cliLabel, seatKeyName, standInBase, type SeatNameInput } from './seatNames.js';
 
 /** (wicked-core#1843 P3) The workflows that take no stand-ins: crew's one classifier (`api/stand-in-scope.ts`
@@ -72,6 +73,8 @@ export interface StandInChoiceRefusal {
   preflight: IndependencePreflight;
   choices: Array<{ id: StandInChoiceId; label: string }>;
   retryWith: { standIns: true };
+  /** Helpers this launch named that crew left out: never ones to pick. */
+  leftOut?: SeatLeftOut[];
 }
 
 /** The launch body a "this job" answer sends: §5.2 `LaunchRunBody += standIns?: boolean` (local until K1). */
@@ -122,6 +125,7 @@ export function standInChoiceOf(e: unknown): StandInChoiceRefusal | null {
     choices.push({ id: id as StandInChoiceId, label: typeof label === 'string' ? label : '' });
   }
   if (choices.length === 0) return null;
+  const leftOut = seatsLeftOut(b);
   return {
     code: STAND_IN_CHOICE_CODE,
     error: typeof b['error'] === 'string' ? b['error'] : '',
@@ -135,6 +139,7 @@ export function standInChoiceOf(e: unknown): StandInChoiceRefusal | null {
     },
     choices,
     retryWith: { standIns: true },
+    ...(leftOut.length > 0 ? { leftOut } : {}),
   };
 }
 
@@ -198,6 +203,8 @@ export interface StandInChoiceWords {
   title: string;
   /** Who is signed in, and what the job needs that they can't give. */
   why: string;
+  /** Why crew left a named helper out, one sentence each. */
+  leftOut: string[];
   /** What a stand-in is (the same tool, in a separate session). */
   meaning: string;
   /** What the record says. */
@@ -225,11 +232,13 @@ const PICK_WORDS: readonly [string, string] = ['Pick another helper', 'Opens thi
  * nothing more: the card says who is signed in, as before.
  */
 export function standInChoiceWords(r: StandInChoiceRefusal, name: (cli: string) => string, signedInNow?: readonly string[] | undefined): StandInChoiceWords {
-  // A helper the preflight benched is out of work for now: not one to pick.
-  const launchKeys = new Set([...r.preflight.signedIn, ...r.preflight.benched.map((b) => b.seat)]);
+  // A helper the preflight benched is out of work for now, and one crew left out does not count: not ones to pick.
+  const launchKeys = new Set([...r.preflight.signedIn, ...r.preflight.benched.map((b) => b.seat), ...(r.leftOut ?? []).map((s) => s.seat)]);
   const signedIn = uniq(r.preflight.signedIn.map(name));
   const unpicked = uniq((signedInNow ?? []).filter((k) => !launchKeys.has(k)).map(name));
   const picked = unpicked.length > 0;
+  // Crew left a helper out, so the one it kept is neither the only one signed in nor the only one picked.
+  const dropped = (r.leftOut ?? []).length > 0;
   // (wicked-crew#1932, coord N5) The card names the short roles a stand-in fills, and only those: a short council,
   // monitor or rules check is met by the run as it would be with no stand-ins. A crew that asks for those alone (before
   // wicked-crew#1936) is told so, and no stand-in is promised.
@@ -240,10 +249,10 @@ export function standInChoiceWords(r: StandInChoiceRefusal, name: (cli: string) 
   const councils = short.filter((x) => x.role === 'council');
   const council = councils.length > 0 ? `a council of ${Math.max(...councils.map((c) => Math.max(c.needed, 1)))} if a disagreement comes up` : null;
 
-  const title = signedIn.length === 1 ? (picked ? 'Only one helper is picked for this job' : 'Only one helper can check this job')
+  const title = signedIn.length === 1 ? (picked && !dropped ? 'Only one helper is picked for this job' : 'Only one helper can check this job')
     : picked ? 'Not enough helpers are picked for this job' : 'Not enough helpers can check this job';
 
-  const who = picked
+  const who = dropped && signedIn.length === 1 ? `Only ${signedIn[0]!} can take this job.` : picked
     ? signedIn.length === 0 ? 'No helper picked for this job can take work now.'
       : signedIn.length === 1 ? `Only ${signedIn[0]!} is picked for this job.` : `${listWords(signedIn)} are picked for this job.`
     : signedIn.length === 0 ? 'No other helper is signed in.'
@@ -273,6 +282,7 @@ export function standInChoiceWords(r: StandInChoiceRefusal, name: (cli: string) 
   return {
     title,
     why: `${who} ${needs}${enough}${pick}`,
+    leftOut: uniq((r.leftOut ?? []).map((s) => s.why)),
     meaning,
     record,
     choices: r.choices.map((c) => (c.id === 'sign_in' && picked
@@ -376,4 +386,74 @@ export function standInLine(s: SeatedStandIn): string {
   if (s.label !== null) return s.label;
   const role = s.role !== null ? (STOOD_FOR[s.role] ?? s.role.replace(/_/g, ' ')) : null;
   return role !== null ? `${s.name} stood in for ${role}` : s.name;
+}
+
+// ── Set up versus used ───────────────────────────────────────────────────────────────────────────────────
+
+export interface StandInUse {
+  /** The person allowed stand-ins for this job (`session.assurance.standIn`, the consent the launch recorded). */
+  allowed: { scope: string | null } | null;
+  /** Stand-in seats the run reserved (`session.assurance.standIns[]`): what the consent set up. */
+  configured: SeatedStandIn[];
+  /** Stand-in seats the record shows as having answered a role or taken a step. */
+  used: SeatedStandIn[];
+  /** The run has not ended: "none used" may still change. */
+  live: boolean;
+}
+
+const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
+
+/**
+ * Which stand-ins were SET UP and which are RECORDED as used. A consent names seats the job MAY use; saying the set-up as
+ * if it were the use overstates the stand-ins, and saying "none used" says only what the record holds. Used = the wire's
+ * `standIns[]` binding with `state: 'answered'`, a session or unit `roles[]` entry `filled: 'stand_in'` + `state: 'answered'`,
+ * or a completed unit assigned to a stand-in seat. Pure; absence stays absent (no consent, no reserved seat and no use: no row).
+ */
+export function standInUse(view: { session: unknown; units: readonly unknown[] } | null | undefined, roster?: readonly SeatNameInput[] | null): StandInUse {
+  const seats = seatedStandIns(view, roster);
+  const session = rec(view?.session);
+  const assurance = rec(session?.['assurance']);
+  const consent = rec(assurance?.['standIn']);
+  const configured: SeatedStandIn[] = [];
+  const usedKeys = new Set<string>();
+  for (const s of list(assurance?.['standIns'])) {
+    const r = rec(s);
+    const key = text(r?.['key']);
+    if (key === null || r?.['abandoned'] === true || !seats.has(key)) continue;
+    if (!configured.some((c) => c.key === key)) configured.push(seats.get(key)!);
+    if (r?.['state'] === 'answered') usedKeys.add(key);
+  }
+  const fromRoles = (roles: unknown): void => {
+    for (const role of list(roles)) {
+      const r = rec(role);
+      if (r === null || r['filled'] !== 'stand_in' || r['state'] !== 'answered') continue;
+      const key = text(rec(r['standIn'])?.['cli']) ?? text(r['seat']);
+      if (key !== null && seats.has(key)) usedKeys.add(key);
+    }
+  };
+  fromRoles(assurance?.['roles']);
+  for (const u of view?.units ?? []) {
+    const unit = rec(u);
+    fromRoles(rec(unit?.['assurance'])?.['roles']);
+    const assigned = text(unit?.['assigned_cli']);
+    // Crew distributes all assignments before preflight. A blocked or rejected step may never have dispatched.
+    if (assigned !== null && seats.has(assigned) && unit?.['status'] === 'done') usedKeys.add(assigned);
+  }
+  const used = [...usedKeys].map((k) => seats.get(k)!);
+  const status = text(session?.['status']);
+  return { allowed: consent === null ? null : { scope: text(consent['scope']) }, configured, used, live: status === null || !ENDED.has(status) };
+}
+
+/** The run panel's Stand-ins row: what was set up, and what is recorded as used (never one for the other). `null` when neither. */
+export function standInUseWords(u: StandInUse): { setUp: string | null; used: string } | null {
+  if (u.allowed === null && u.configured.length === 0 && u.used.length === 0) return null;
+  // One entry per seat (three reservations on one base are three), each with the role it was reserved for when known.
+  const seatWords = (s: SeatedStandIn): string => (s.role !== null ? `${s.name} for ${STOOD_FOR[s.role] ?? s.role.replace(/_/g, ' ')}` : s.name);
+  const scope = u.allowed?.scope ?? null;
+  const setUp = u.configured.length > 0
+    ? `Set up: ${u.configured.length} ${u.configured.length === 1 ? 'stand-in' : 'stand-ins'} (${u.configured.map(seatWords).join('; ')})`
+    : u.allowed !== null ? (scope === 'job' ? 'Allowed for this job' : scope === 'always' ? 'Allowed for every job' : 'Allowed') : null;
+  const used = u.used.length > 0 ? `Used: ${[...new Set(u.used.map(standInLine))].join(' · ')}`
+    : u.live ? 'Used: none so far' : 'Used: none recorded';
+  return { setUp, used };
 }

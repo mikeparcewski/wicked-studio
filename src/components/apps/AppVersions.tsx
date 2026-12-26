@@ -13,12 +13,13 @@ import type { AppVersionView } from '../../editors/apps/appStore.js';
  * in the list. Drawn by studio, outside the app's frame; never on a phone (view + chat there).
  */
 
-const ACCEPTED = new Set(['you', 'reviewed', 'restored']);
+const ACCEPTED = new Set(['you', 'reviewed', 'restored', 'accepted']);
 
 function receiptLine(v: AppVersion): string {
   const r = v.receipt;
   if (r == null) return 'not accepted';
   if (r.kind === 'restored') return `restored from v${r.restoredFrom?.version ?? '?'}`;
+  if (String(r.kind) === 'accepted') return 'accepted by a person';
   return r.kind === 'you' ? 'by hand' : 'reviewed';
 }
 

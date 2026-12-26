@@ -1081,6 +1081,9 @@
     "settings-min-coverage-unsupported": "view-settings",
     "desk-card-failure": "need-group-failure",
     "desk-card-failure-detail": "need-group-failure-detail",
-    "desk-card-failure-qe": "need-group-failure-qe"
+    "desk-card-failure-qe": "need-group-failure-qe",
+    "session-fresh": "session-composer-input",
+    "session-fresh-status": "chatws-project",
+    "session-send-failed": "chat-recovery"
   }
 }

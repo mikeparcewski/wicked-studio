@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { proposalRun, proposalView, reviewRows, reviewSummary, adaptItems } from '../src/board/deckReview.js';
 import { deckOf } from '../src/board/deck.js';
@@ -48,7 +48,8 @@ vi.mock('../src/api/interactive.js', () => {
 });
 
 import { DeckReview } from '../src/components/session/DeckReview.js';
-import { noteRunsKnown, resetHydrationScopeForTest } from '../src/board/hydrationScope.js';
+import { noteRunsKnown, noteRunsRead, resetHydrationScopeForTest } from '../src/board/hydrationScope.js';
+import { useConnectionStore } from '../src/store/connection.js';
 
 const decision = (d: string, version: number, current: boolean, note: string | null = null) => ({ decision: d, version, note, at: 't', current });
 const review = (head: number, extra: Record<string, unknown> = {}) => ({
@@ -218,6 +219,45 @@ describe('DeckReview', () => {
       await vi.advanceTimersByTimeAsync(5_200);
       await waitFor(() => expect(screen.getByTestId('deck-proposal').getAttribute('data-state')).toBe('stopped'));
     } finally { vi.useRealTimers(); resetHydrationScopeForTest(); }
+  });
+
+  it.each(['the live connection is down', 'the last read of the job list failed'])('studio#1665: while %s, it does not say that a helper is working', async (why) => {
+    const at = '2026-12-23T10:00:00Z';
+    api.review = review(3, { proposal: { base: 3, preset: 'exec', label: null, at } });
+    noteRunsKnown([{ session: { id: 'edit-run', status: 'executing', workflow_id: 'interactive-edit', project_id: 'notes', created_at: Date.parse(at) / 1000 + 2, problem: 'x document "q3" (editing version 3) y' }, units: [] } as never]);
+    const old = (on: boolean): void => act(() => {
+      if (why.startsWith('the live')) useConnectionStore.setState({ status: on ? 'disconnected' : 'connected' });
+      else noteRunsRead(on);
+    });
+    try {
+      mount(3);
+      expect((await screen.findByTestId('deck-proposal')).textContent).toContain('a helper is working on it');
+      old(true);
+      expect(screen.getByTestId('deck-proposal').textContent).toContain('it is not known if the rewrite is still running');
+      expect(screen.getByTestId('deck-proposal').textContent).not.toContain('a helper is working on it');
+      old(false);
+      expect(screen.getByTestId('deck-proposal').textContent).toContain('a helper is working on it');
+    } finally { useConnectionStore.setState({ status: 'connecting' }); act(() => noteRunsRead(false)); resetHydrationScopeForTest(); }
+  });
+
+  it.each(['the live connection drops', 'its run is cancelled'])('studio#1665: after "Rewrite it for them", nothing in the review still says that a helper is rewriting once %s', async (why) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const at = '2026-12-23T10:00:00Z';
+      const runOf = (status: string) => ({ session: { id: 'edit-run', status, workflow_id: 'interactive-edit', project_id: 'notes', created_at: Date.parse(at) / 1000 + 2, problem: 'x document "q3" (editing version 3) y' }, units: [] }) as never;
+      noteRunsKnown([runOf('executing')]);
+      mount(3);
+      fireEvent.click(await screen.findByTestId('deck-audience-change'));
+      api.review = review(3, { proposal: { base: 3, preset: 'exec', label: null, at } });
+      fireEvent.click(screen.getByTestId('deck-audience-adapt'));
+      expect((await screen.findByTestId('deck-proposal')).textContent).toContain('a helper is working on it');
+      expect(screen.getByTestId('deck-review-line').textContent).toBe('Asked a helper to rewrite 3 slides for Executives.');
+      if (why === 'its run is cancelled') noteRunsKnown([runOf('cancelled')]);
+      else act(() => useConnectionStore.setState({ status: 'disconnected' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_200); });
+      expect(screen.getByTestId('deck-proposal').textContent).toContain(why === 'its run is cancelled' ? 'The rewrite for Executives stopped' : 'it is not known if the rewrite is still running');
+      expect(screen.getByTestId('deck-review').textContent).not.toMatch(/helper is/);
+    } finally { vi.useRealTimers(); useConnectionStore.setState({ status: 'connecting' }); resetHydrationScopeForTest(); }
   });
 
   it('codex r1: Drop while waiting still forks the base with expect_head; a rewrite that landed meanwhile refuses it', async () => {

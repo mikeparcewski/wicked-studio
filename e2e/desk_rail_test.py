@@ -80,7 +80,7 @@ RAIL = """() => {
     dests: [...rail.querySelectorAll('[data-nav-dest]')].map(e => e.dataset.navDest),
     text: rail.innerText,
     bell: !!rail.querySelector('[data-nav-dest="notifications"], [aria-label^="Notifications"], [aria-label$="notifications"]'),
-    homeLinks: rail.querySelectorAll('a[href="/"]').length,
+    homeLinks: rail.querySelectorAll('a[href="/?workspace=desk"]').length,
     homeName: home?.getAttribute('aria-label') ?? null,
     homeTag: home?.tagName ?? null,
     homeDesc: descId ? (document.getElementById(descId)?.textContent ?? null) : null,

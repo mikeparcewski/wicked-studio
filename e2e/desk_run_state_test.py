@@ -88,11 +88,12 @@ with sync_playwright() as p:
     check("retry-reads-again", page.get_by_test_id("desk-runs-failed").count() == 0)
     set_fixture(origin, repo=False)
 
-    # ── 2. #473: ⌘K from a text field (concept A: the Desk has no composer — the Chat dock's box) ──
-    page.goto(f"{origin}/", wait_until="networkidle")
+    # ── 2. #473: ⌘K from a text field (the Desk has no composer — a new chat's box) ──
+    set_fixture(origin, chat_workspace=True, reset_chat_posts=True)
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").click()
-    page.get_by_test_id("assist-input").wait_for(state="visible", timeout=10000)
-    page.get_by_test_id("assist-input").focus()
+    page.get_by_test_id("session-composer-input").wait_for(state="visible", timeout=10000)
+    page.get_by_test_id("session-composer-input").focus()
     focused = page.evaluate("() => document.activeElement.tagName.toLowerCase()")
     page.keyboard.press("ControlOrMeta+k")
     try:
@@ -107,7 +108,7 @@ with sync_playwright() as p:
     check("cmdk-closes-from-the-palette-input", page.get_by_test_id("palette-input").count() == 0)
 
     # ── 3. #478: the cancelled run's banner keeps the note; the link finds the run ──
-    set_fixture(origin, reject_note=True)
+    set_fixture(origin, chat_workspace=False, reject_note=True)
     # S16a-1c: the stop story is said in the run's session thread, under its status sentence.
     page.goto(f"{origin}/s/run%3Ar-rejected", wait_until="networkidle")
     banner = page.locator('[data-testid="session-run"] [data-testid="failure-banner"][data-kind="cancelled"]').first

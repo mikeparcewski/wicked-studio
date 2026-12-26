@@ -75,7 +75,9 @@ function AppGroup({ children }: { children: React.ReactNode }): React.ReactEleme
   );
 }
 
-export function AppProperties({ spec, selected, editable, readOnlyWhy, onOps, app = null }: {
+export function AppProperties({ spec, selected, editable, readOnlyWhy, onOps, app = null, phonePreview = null }: {
+  /** On phones the preview can be inspected without exposing any edit controls. */
+  phonePreview?: 'saved' | 'draft' | null;
   spec: AppSpec | null;
   /** The component selected in Edit (its id), or null. */
   selected: string | null;
@@ -91,6 +93,32 @@ export function AppProperties({ spec, selected, editable, readOnlyWhy, onOps, ap
   const [note, setNote] = useState<string | null>(null);
   const c: Comp | undefined = selected === null ? undefined : spec?.pages.flatMap((p) => p.components).find((x) => x.id === selected);
   useEffect(() => { setNote(null); }, [selected]);
+  if (phonePreview !== null && spec !== null) {
+    // Only the page titles and component kinds already visible to the viewer.
+    // No row values, queries, action arguments or hidden components.
+    return (
+      <section className="wk-appprops wk-appprops-preview" data-testid="app-properties" aria-label="App overview">
+        <h3>{phonePreview === 'draft' ? 'Checked draft' : 'Saved app'} · {spec.pages.length} {spec.pages.length === 1 ? 'page' : 'pages'}</h3>
+        <p>Expand a page to see what appears on this phone.</p>
+        {spec.pages.map(page => {
+          const types = new Map<string, number>();
+          for (const item of page.components) {
+            if (item.hideOnPhone) continue;
+            const label = TYPE_WORD[item.type] ?? 'component';
+            types.set(label, (types.get(label) ?? 0) + 1);
+          }
+          return (
+            <details key={page.id}>
+              <summary>{page.title}</summary>
+              {types.size === 0 ? <p>No visible components</p> : (
+                <dl>{Array.from(types, ([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
+              )}
+            </details>
+          );
+        })}
+      </section>
+    );
+  }
   const group = app !== null && c === undefined ? <AppGroup>{app}</AppGroup> : null;
   if (!editable) {
     return (

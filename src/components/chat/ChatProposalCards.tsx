@@ -30,7 +30,10 @@ const RUN_LANDING_GRACE_MS = 2 * 60_000;
  * replayed), and after a card recorded an answer. A read that fails keeps what the cards showed. A started refine's run
  * is read so its card can say what became of it.
  */
-export function ChatProposalCards({ chatId, onOpenFull }: { chatId: string; onOpenFull?: (() => void) | undefined }): React.ReactElement | null {
+export function ChatProposalCards({ chatId, onOpenFull, compact = false, inlineJobs, onReviewJob }: {
+  onReviewJob?: (lineage: string) => void;
+  chatId: string; onOpenFull?: (() => void) | undefined; compact?: boolean; inlineJobs?: ReadonlySet<string>;
+}): React.ReactElement | null {
   const proposalsOn = useCapabilities((s) => s.chatProposals);
   const historyOn = useCapabilities((s) => s.chatList);
   const jobsOn = useCapabilities((s) => s.chatJobProposals);
@@ -83,16 +86,16 @@ export function ChatProposalCards({ chatId, onOpenFull }: { chatId: string; onOp
     // Only the passage's fold owns pointers: one per lineage that is not settled, at its newest head. The transcript is
     // append-only and each read replaces the last (an answered read's effect is cancelled when a newer one starts), and
     // a pointer only opens the full chat, where the passage answers it, so no memory across reads is kept here.
-    const pointers = lineages.filter((l) => l.state !== 'decided' && l.state !== 'superseded');
+    const pointers = lineages.filter((l) => l.state !== 'decided' && l.state !== 'superseded' && !inlineJobs?.has(l.lineage));
     return { entries, pointers };
-  }, [proposalsOn, jobsOn, records, chatId]);
+  }, [proposalsOn, jobsOn, records, chatId, inlineJobs]);
 
   const runs = useStartedRuns(entries, tick + replySeq);
   if (entries.length === 0 && pointers.length === 0) return null;
   // The proposing seat's one name (the roster's, else its key title-cased), as the full view names it.
   const seatName = (key: string): string => seatLabel(getCachedRoster()?.find((r) => r.key === key) ?? { key });
   return (
-    <div data-testid="chat-proposal-cards" className="wk-dock-proposals">
+    <div data-testid="chat-proposal-cards" className={`wk-dock-proposals${compact ? ' wk-chatws-proposals' : ''}`}>
       {pointers.map((l) => {
         const p = l.head;
         const seat = seatName(p.proposal.seat);
@@ -101,6 +104,17 @@ export function ChatProposalCards({ chatId, onOpenFull }: { chatId: string; onOp
           : l.state === 'revising'
             ? 'being updated from your message · Open the full chat to follow it.'
             : 'starting, or stopped before it started · Open the full chat to see it.';
+        if (compact) return (
+          <section key={p.pid} data-testid="chat-job-pointer" data-pid={p.pid} className="wk-ask wk-proposal wk-proposal-pointer" aria-label={`Proposal from ${seat}: ${p.proposal.what.label}`}>
+            <div>
+              <p className="wk-ask-who">Proposal from {seat}</p>
+              <p className="wk-ask-q">{p.proposal.what.label}</p>
+              {l.state !== 'open' && <small role="status">{l.state === 'revising' ? 'Updating proposal' : 'Launch requested'}</small>}
+            </div>
+            {(onOpenFull || onReviewJob) && <button type="button" data-testid="chat-job-pointer-open" className="wk-btn wk-btn--quiet wk-btn--sm"
+              onClick={() => onReviewJob ? onReviewJob(l.lineage) : onOpenFull?.()}>Review proposal</button>}
+          </section>
+        );
         return (
           <section key={p.pid} data-testid="chat-job-pointer" data-pid={p.pid} className="wk-ask wk-proposal" aria-label={`Proposal from ${seat}: ${p.proposal.what.label}`}>
             <p className="wk-ask-q">{p.proposal.what.label}</p>
@@ -121,6 +135,7 @@ export function ChatProposalCards({ chatId, onOpenFull }: { chatId: string; onOp
           chatId={chatId}
           entry={e}
           seatName={seatName(e.proposal.seat)}
+          compact={compact}
           stub={proposalIsStub(stub, stubOps, e.proposal.kind)}
           onChanged={() => setTick((n) => n + 1)}
           run={e.result?.runId !== undefined ? runs[e.result.runId] ?? null : null}

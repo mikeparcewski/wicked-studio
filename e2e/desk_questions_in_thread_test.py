@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 desk_questions_in_thread_test.py — S16a-4g: every question a run or a chat asks the operator is
-answered in its session thread; the docks and panels point there ("Answer in its thread ›") and
-carry no gate card. At 1440x700 on the Desk, against the in-process fixture (wave1 + wave2b).
+answered where its work is read; a dock or panel elsewhere points there ("Answer in its thread ›") and
+carries no gate card. At 1440x700 on the Desk, against the in-process fixture (wave1 + wave2b).
 
   1. MCP QUESTION: the Desk's question row ("Answer ›") opens /s/run%3Ae1#gate with the question
      focused in the decision dock (e1's thread keeps its marker under e1's card); the answer is ONE POST
@@ -11,9 +11,8 @@ carry no gate card. At 1440x700 on the Desk, against the in-process fixture (wav
   3. STEERING DOCK: "add with chat" launches the authoring run (routed to g1, a run at a simple gate);
      the dock shows the line and no card; its link lands on /s/run%3Ag1#gate with the gate row
      focused in the decision dock; Approve sends ONE POST /runs/g1/gate after the undo window.
-  4. ASK DOCK + CHAT GATE: the Ask dock opens a chat; a chat-keyed gate shows the line in the dock
-     (no card); its link lands on /s/<chat>#gate, where the gate is answered in the decision dock — ONE POST
-     after undo.
+  4. CHAT GATE: a chat-keyed gate is asked in the chat itself, in its decision dock, with no second place to
+     answer it; its exact address (/s/<chat>#gate) keeps the same dock — ONE POST after undo.
   5. 0 page errors.
 
 Captures: e2e/shots/desk-questions-*.png. Env: FEEDBACK_PORT (default 4485). JSON report; exit 0/1.
@@ -171,40 +170,40 @@ with sync_playwright() as p:
     page.screenshot(path=str(SHOTS / "desk-questions-steer-answered.png"))
     check("steering-gate-in-thread", len(gate_posts) == 1 and gate_posts[0][0] == "/api/v1/runs/g1/gate", posts=list(gate_posts))
 
-    # ── 4. the Ask dock + a chat-keyed gate answered on the chat's thread ─────────────
+    # ── 4. a chat-keyed gate, answered in the chat itself ─────────────
+    set_fixture(origin, chat_workspace=True, reset_chat_posts=True)
     page.goto(f"{origin}/watch", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").click()
-    ask_in = page.get_by_test_id("assist-input")
+    ask_in = page.get_by_test_id("session-composer-input")
     ask_in.wait_for(timeout=10000)
     ask_in.fill("which checks guard the deploy?")
-    page.get_by_test_id("assist-send").click()
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled", timeout=15000)
+    page.get_by_test_id("session-composer-send").click()
     try:
-        page.wait_for_function("() => !!JSON.parse(sessionStorage.getItem('wicked.ask.session') || '{}').chatId", timeout=15000)
+        page.get_by_text("Answer 1: which checks guard the deploy?").wait_for(timeout=15000)
     except Exception as e:  # noqa: BLE001
         page.screenshot(path=str(SHOTS / "desk-questions-ask-nochat.png"))
-        fail("ask-dock-line", str(e))
-    chat_id = page.evaluate("() => JSON.parse(sessionStorage.getItem('wicked.ask.session') || '{}').chatId || ''")
+        fail("chat-opened", str(e))
+    chat_id = page.evaluate("() => new URLSearchParams(location.search).get('conversation')")
     page.route(f"**/api/v1/runs/{chat_id}/gate", lambda r: r.fulfill(
         status=200, content_type="application/json", body='{"status":"ok"}') if r.request.method == "POST" else r.continue_())
-    # The daemon fans a chat's frames out to every socket (the Ask dock holds its own); `chat_frames`
+    # The daemon fans a chat's frames out to every socket; `chat_frames`
     # is the fixture's fan-out — `extra_frames` reach only the newest socket.
     set_fixture(origin, chat_frames=[{"type": "awaitingHuman", "session": chat_id, "ord": 1,
                                       "prompt": "Share the deploy checklist with the team?"}])
-    cline = page.locator(f'[data-testid="answer-in-thread"][data-subject="{chat_id}"]')
+    asked = page.locator(f'[data-testid="decision-dock"][data-key="{chat_id}"] [data-testid="session-gate-row"]')
     try:
-        cline.wait_for(timeout=10000)
+        asked.wait_for(timeout=10000)
     except Exception as e:  # noqa: BLE001
         page.screenshot(path=str(SHOTS / "desk-questions-ask-noline.png"))
-        fail("ask-dock-line", f"{e}; lines={page.locator('[data-testid=answer-in-thread]').evaluate_all('els => els.map(e => e.dataset.subject)')}; "
-             f"chats={page.locator('[data-testid=assist-chat]').evaluate_all('els => els.map(e => e.outerHTML.slice(0, 200))')}")
+        fail("chat-asks-in-place", str(e))
     page.screenshot(path=str(SHOTS / "desk-questions-ask-dock.png"))
-    check("ask-dock-line", page.get_by_test_id("session-gate-row").count() == 0, chat=chat_id, text=cline.inner_text())
+    check("chat-asks-in-place", asked.count() == 1 and page.get_by_test_id("session-gate-row").count() == 1
+          and page.locator(f'[data-testid="answer-in-thread"][data-subject="{chat_id}"]').count() == 0, chat=chat_id, text=asked.inner_text()[:200])
     gate_posts.clear()
-    cline.get_by_test_id("answer-in-thread-open").click()
-    want = f"/s/{urllib.parse.quote(chat_id)}"
+    # The decision's own address, reached inside the app (the question lives in this tab), shows the same dock.
+    page.evaluate("(p) => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); }", f"/s/{urllib.parse.quote(chat_id)}#gate")
     try:
-        page.wait_for_function(f"() => location.pathname === {json.dumps(want)} && location.hash === '#gate'", timeout=10000)
-        # ui-v2 gate: the chat's gate is in the decision dock; the chat's thread keeps the marker.
         page.locator(f'[data-testid="session-chat-questions"][data-chat-id="{chat_id}"] [data-testid="decision-marker"]').wait_for(timeout=10000)
         page.locator(f'[data-testid="decision-dock"][data-key="{chat_id}"] [data-testid="session-gate-row"]').wait_for(timeout=10000)
     except Exception as e:  # noqa: BLE001

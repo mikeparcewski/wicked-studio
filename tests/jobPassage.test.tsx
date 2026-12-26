@@ -21,7 +21,7 @@ const { useCapabilities } = await import('../src/store/capabilities.js');
 const { useAskThreadStore } = await import('../src/store/askThread.js');
 const { useTeamPlanStore } = await import('../src/store/teamPlan.js');
 const { useGateStore } = await import('../src/store/gates.js');
-const { useGateReadStore } = await import('../src/board/gateActions.js');
+const { useGateReadStore, useGateActionStore } = await import('../src/board/gateActions.js');
 const { usePlanGateStore } = await import('../src/store/planGates.js');
 const { useSheets } = await import('../src/store/sheets.js');
 const { useJobBinding } = await import('../src/store/jobBinding.js');
@@ -34,6 +34,9 @@ const { flushDecisionsForTest, resetDecisionsForTest, setUndoWindowForTest } = a
 const { makeUnit, makeView } = await import('./factories.js');
 const { setCachedRoster } = await import('../src/store/rosterCache.js');
 const { jobProposal } = await import('./jobFixtures.js');
+const { JOB_VISIBILITY_LINE } = await import('../src/board/jobVisibility.js');
+const { setAuthToken, clearAuthToken } = await import('../src/api/authToken.js');
+afterEach(() => { clearAuthToken(); });
 const { foldJobLineages } = await import('../src/board/jobStream.js');
 
 const CHAT = 'chat-j';
@@ -69,7 +72,7 @@ beforeEach(() => {
   useHandOff.setState({ intent: null });
   useElicitationStore.setState({ elicitations: {}, generations: {} });
   useSessionDrafts.setState({ drafts: {}, scroll: {} });
-  useCapabilities.setState({ loaded: true, gateActions: false, runChatId: true, askPath: false, chatProposals: true, chatList: true, chatJobProposals: true, reshapeRun: true });
+  useCapabilities.setState({ loaded: true, gateActions: false, runChatId: true, askPath: false, chatProposals: true, chatList: true, chatJobProposals: true, reshapeRun: true, chatHelperGates: false });
   useAskThreadStore.setState({ turns: {}, runByChat: {}, runs: new Set(), creatorAccepted: {}, chatClosed: {}, turnGates: {}, replySeq: {}, paByChat: {}, retiredByChat: {}, answerOrds: {} });
   useTeamPlanStore.setState({ byRun: {}, refs: {} });
   useGateStore.setState({ gates: {}, approaching: {} });
@@ -106,6 +109,50 @@ async function frame(...more: unknown[]): Promise<void> {
 }
 
 describe('wicked’s passage (proposal half)', () => {
+  it('starts with the explicit signed-in gate reviewers chosen on the card', async () => {
+    useCapabilities.setState({ chatHelperGates: true });
+    messages = [USER, SEAT, { ...P1, proposal: jobProposal({ helperGateChoice: true }) }];
+    setCachedRoster([
+      { key: 'codex', display_name: 'Codex', binary: 'codex', enabled_for_council: true, auth: 'signed_in' },
+      { key: 'claude', display_name: 'Claude Code', binary: 'claude', enabled_for_council: true, auth: 'signed_in' },
+      { key: 'claude#studio_0123456789abcdef0123456789abcdef', display_name: 'Claude reviewer', binary: 'claude', enabled_for_council: true, auth: 'signed_in', seat_defaults: { name: 'Claude reviewer', provider: { kind: 'cli', key: 'claude' }, model: null, effort: 'high' } },
+      { key: 'claude#studio_fedcba9876543210fedcba9876543210', display_name: 'Claude fast', binary: 'claude', enabled_for_council: true, auth: 'signed_in', seat_defaults: { name: 'Claude fast', provider: { kind: 'cli', key: 'claude' }, model: null, effort: 'low' } },
+      { key: 'pi', display_name: 'Pi', binary: 'pi', enabled_for_council: true, auth: 'signed_in' },
+      { key: 'agy', display_name: 'Antigravity', binary: 'agy', enabled_for_council: true, auth: 'signed_out' },
+    ]);
+    page();
+    const group = await screen.findByRole('radiogroup', { name: 'Gate mode' });
+    expect(within(group).getByRole('radio', { name: 'Workflow gates' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(within(group).getByRole('radio', { name: 'Helpers as gates' }));
+    expect(reply('start').disabled).toBe(true);
+    const choices = within(screen.getByRole('group', { name: 'Reviewers' }));
+    expect(choices.queryByRole('checkbox', { name: 'Codex' })).toBeNull();
+    expect(choices.queryByRole('checkbox', { name: 'Antigravity' })).toBeNull();
+    // The helper a named profile runs on is offered beside it, under its own name (it used to be hidden here).
+    const base = choices.getByRole<HTMLInputElement>('checkbox', { name: 'Claude Code' });
+    expect(base.disabled).toBe(false);
+    const claude = choices.getByRole<HTMLInputElement>('checkbox', { name: 'Claude reviewer' });
+    const alternate = choices.getByRole<HTMLInputElement>('checkbox', { name: 'Claude fast' });
+    expect(alternate.disabled).toBe(false);
+    fireEvent.click(claude);
+    // Two helpers of one tool cannot both review: the others wait, with the reason below.
+    expect(alternate.disabled).toBe(true);
+    expect(base.disabled).toBe(true);
+    expect(choices.getByText('Choose one reviewer per CLI.')).toBeVisible();
+    fireEvent.click(claude);
+    expect(alternate.disabled).toBe(false);
+    fireEvent.click(base);
+    expect(claude.disabled).toBe(true);
+    fireEvent.click(base);
+    fireEvent.click(claude);
+    fireEvent.click(choices.getByRole('checkbox', { name: 'Pi' }));
+    fireEvent.click(reply('start'));
+    await waitFor(() => expect(posts).toContainEqual({
+      path: `/chats/${CHAT}/proposals/${encodeURIComponent(`${CHAT}:t1`)}`,
+      body: { decision: 'go', helperGateSeats: ['claude#studio_0123456789abcdef0123456789abcdef', 'pi'] },
+    }));
+  });
+
   it('draws crew’s sentence under wicked’s mark, as a region, with Start naming the version; no proposal card', async () => {
     page();
     const passage = await screen.findByTestId('job-passage');
@@ -116,6 +163,65 @@ describe('wicked’s passage (proposal half)', () => {
     expect(reply('start').textContent).toBe('Start v1 →');
     expect(within(passage).getByTestId('job-passage-sketch').textContent).toContain('Deliver (asks you)');
     expect(screen.queryByTestId('artifact-proposal')).toBeNull();
+  });
+
+  describe('a helper the start left off the job', () => {
+    const WHY = 'Codex sits this one out: Codex for docs runs the same tool.';
+    const NAMED = 'codex#studio_0123456789abcdef0123456789abcdef';
+    const pid = `${CHAT}:t1`;
+    /** Crew's own records: what Start took, then what it launched. The accepted plan can carry the sentence already. */
+    const started = (run: string, over: { notes?: string[]; leftOut?: unknown; pid?: string; at?: number } = {}) => {
+      const p = jobProposal({ pid: over.pid ?? pid, lineage: over.pid ?? pid });
+      const at = over.at ?? T0 + 3;
+      return [
+        { at, turnId: 't1', kind: 'proposal_accepting', pid: p.pid, actor: 'local', edits: null, identity: { runId: run },
+          resolution: { ...p, seats: { lead: 'claude', keys: ['claude', NAMED], label: 'Claude and Codex for docs' }, sentence: { ...p.sentence!, notes: over.notes ?? [] } } },
+        { at: at + 1, turnId: 't1', kind: 'proposal_decided', pid: p.pid, actor: 'local', decision: 'go',
+          result: { runId: run, artifactRef: null, adopted: false, stub: false, ...(over.leftOut === undefined ? {} : { leftOut: over.leftOut }) } },
+      ];
+    };
+    const notes = () => screen.queryAllByTestId('job-passage-note').map((n) => n.textContent);
+    const said = () => notes().filter((n) => n?.includes(WHY)).length;
+
+    it.each([['the start says it', []], ['the accepted plan says it too', [WHY]]])('is said once, and again after a reload, when %s', async (_name, already) => {
+      messages = [USER, SEAT, P1, ...started('run-1', { notes: already, leftOut: [{ seat: 'codex', why: WHY }] })];
+      const view = page();
+      await waitFor(() => expect(said()).toBe(1));
+      view.unmount();
+      page();
+      await waitFor(() => expect(said()).toBe(1));
+    });
+
+    it('is said on that job only, and nothing is said when Crew left nobody out', async () => {
+      const other = `${CHAT}:t9`;
+      messages = [USER, SEAT, P1, ...started('run-1', { leftOut: [{ seat: 'codex', why: WHY }] }),
+        { at: T0 + 20, turnId: 't9', kind: 'proposal', proposal: jobProposal({ pid: other, turnId: 't9', lineage: other }) }, ...started('run-9', { pid: other, at: T0 + 21 })];
+      page();
+      await waitFor(() => expect(screen.getAllByTestId('job-passage')).toHaveLength(2));
+      const [first, second] = screen.getAllByTestId('job-passage');
+      expect(first).toHaveTextContent(WHY);
+      expect(second).not.toHaveTextContent(WHY);
+      expect(said()).toBe(1);
+      expect(within(second!).queryAllByTestId('job-passage-note')).toEqual([]);
+    });
+  });
+
+  it('keeps the local passage free of team sharing controls', async () => {
+    page();
+    const passage = await screen.findByTestId('job-passage');
+    expect(within(passage).queryByTestId('job-passage-visibility')).toBeNull();
+  });
+
+  it('explains what a shared job includes without accepting it', async () => {
+    setAuthToken('test-team');
+    page();
+    const notice = await screen.findByTestId('job-passage-visibility');
+    expect(notice).not.toHaveAttribute('open');
+    fireEvent.click(within(notice).getByText(JOB_VISIBILITY_LINE));
+    expect(notice).toHaveAttribute('open');
+    expect(notice).toHaveTextContent('People with job access can read your request and results.');
+    expect(notice).toHaveTextContent('linked issue text, the rules brief, learnings');
+    expect(posts).toHaveLength(0);
   });
 
   it('an older daemon draws no passage', async () => {
@@ -241,6 +347,228 @@ describe('wicked’s passage (the held plan)', () => {
     expect(posts).toEqual([]);
     await act(async () => { await flushDecisionsForTest(); });
     expect(posts).toEqual([{ path: `/runs/${RUN}/gate`, body: { approve: true, planRev: 2, ord: 1 } }]);
+  });
+
+  it('waits for the open gate before showing the plan, including checks added for risk at the same revision', async () => {
+    const ids = ['pa-scope', 'research', 'plan', 'transform', 'parity', 'cutover', 'cleanup', 'final-parity'];
+    team = { teamed: true, units: [], planRev: 2, rows: [
+      { event_id: 1, event_type: 'wicked.team.plan.proposed', payload: { steps: ids.map((id) => ({ id, catalog: id })) } },
+      { event_id: 2, event_type: 'wicked.team.gate.opened', payload: { kind: 'plan_approval', gate_id: 'g2', ord: 1, plan_rev: 2, diff: { added: ['test_plan', 'review'] } } },
+    ] };
+    useGateStore.setState({ gates: {} });
+    const [lineage] = foldJobLineages([P1, decided]);
+    render(<JobPassage inline chatId={CHAT} lineage={lineage!} runs={[run()]} sessionId={CHAT} say={() => {}} onChanged={() => {}} />);
+    await waitFor(() => expect(usePlanGateStore.getState().byRun[RUN]?.planSteps).toHaveLength(8));
+    expect(screen.queryByTestId('job-passage-plan-head')).toBeNull();
+    expect(screen.queryByTestId('job-passage-plan')).toBeNull();
+    expect(screen.getByText('Loading the full plan…')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Approve plan/ })).toBeNull();
+    expect(posts).toEqual([]);
+
+    const prompt = 'Approve plan rev 2 before unit 1 runs (manual mode): pa-scope → research → test_plan (floor) → plan → transform → parity → cutover → cleanup → review (floor) → final-parity. Floor added: test_plan, review.';
+    act(() => useGateStore.setState({ gates: { [RUN]: { runId: RUN, ord: 1, prompt, lifecycle: 'open', receivedAt: 7, gateKind: 'plan_approval', planRev: 2 } } }));
+    await waitFor(() => expect(reply('approve')).toBeEnabled());
+    expect(screen.queryByText('Loading the full plan…')).toBeNull();
+    expect(screen.getByTestId('job-passage-plan-head')).toHaveTextContent('version 2, 10 steps');
+    const rows = screen.getAllByTestId('job-passage-plan-step');
+    expect(rows).toHaveLength(10);
+    expect(rows[2]).toHaveTextContent('Test plan added for this risk');
+    expect(rows[8]).toHaveTextContent('Review added for this risk');
+    expect(posts).toEqual([]);
+    fireEvent.click(reply('approve'));
+    await act(async () => { await flushDecisionsForTest(); });
+    expect(posts).toEqual([{ path: `/runs/${RUN}/gate`, body: { approve: true, planRev: 2, ord: 1 } }]);
+  });
+
+  it('shows the added review when Refactor already uses the name review for a critique', async () => {
+    const steps = [
+      { id: 'pa-scope', catalog: 'understand' }, { id: 'survey', catalog: 'understand' },
+      { id: 'refactor', catalog: 'build' }, { id: 'parity', catalog: 'test' }, { id: 'review', catalog: 'critique', instructions: 'Judge behavioral parity.' },
+    ];
+    team = { teamed: true, units: [], planRev: 2, rows: [
+      { event_id: 1, event_type: 'wicked.team.plan.proposed', payload: { steps } },
+      { event_id: 2, event_type: 'wicked.team.gate.opened', payload: { kind: 'plan_approval', gate_id: 'g2', ord: 2, plan_rev: 2, diff: { added: ['test_plan', 'design', 'architecture', 'review', 'security_review'] } } },
+    ] };
+    const prompt = 'Approve plan rev 2 before unit 2 runs (manual mode; band 70-100, high risk; manual mode): pa-scope → survey → test_plan (floor) → design (floor) → architecture (floor) → refactor → review-floor (floor) → parity → review → security_review (floor). Floor added: test_plan, design, architecture, review, security_review. Approve, approve with an edited plan, or reject.';
+    useGateStore.setState({ gates: { [RUN]: { runId: RUN, ord: 2, prompt, lifecycle: 'open', receivedAt: 7, gateKind: 'plan_approval', planRev: 2, gateSeq: 1 } } });
+    const [lineage] = foldJobLineages([P1, decided]);
+    render(<JobPassage inline chatId={CHAT} lineage={lineage!} runs={[run()]} sessionId={CHAT} say={() => {}} onChanged={() => {}} />);
+    await waitFor(() => expect(reply('approve')).toBeEnabled());
+    const rows = screen.getAllByTestId('job-passage-plan-step');
+    expect(screen.getByTestId('job-passage-plan-head')).toHaveTextContent('version 2, 10 steps');
+    expect(rows.map((row) => row.querySelector('b')?.textContent)).toEqual([
+      'Scope', 'Research', 'Test plan', 'Design', 'Architecture', 'Build', 'Review', 'Test', 'Critique', 'Security check',
+    ]);
+    expect(rows.flatMap((row, i) => row.textContent?.includes('added for this risk') ? [i + 1] : [])).toEqual([3, 4, 5, 7, 10]);
+    expect(rows[6]).not.toHaveTextContent('Judge behavioral parity.');
+    expect(rows[8]).toHaveTextContent('Judge behavioral parity.');
+    const held = usePlanGateStore.getState().byRun[RUN]!;
+    expect(held.planSteps.map((r) => r.id)).toEqual([
+      'pa-scope', 'survey', 'test_plan', 'design', 'architecture', 'refactor', 'review-floor', 'parity', 'review', 'security_review',
+    ]);
+    const { gateRows } = await import('../src/board/planOrder.js');
+    const { gateDraftPlan } = await import('../src/board/planDraft.js');
+    const editor = gateRows(held, null);
+    expect(editor.map((r) => r.label)).toEqual(rows.map((r) => r.querySelector('b')?.textContent));
+    expect(editor.flatMap((r, i) => r.fixed === 'floor' ? [i + 1] : [])).toEqual([3, 4, 5, 7, 10]);
+    const draft = gateDraftPlan({ seed: held.editSeed, added: [], order: null });
+    expect(draft.steps.map((s) => s.catalog)).toEqual([
+      'understand', 'test_plan', 'design', 'architecture', 'build', 'review', 'test', 'critique', 'security_review',
+    ]);
+    fireEvent.click(reply('change'));
+    expect(reply('change')).toHaveTextContent('answering');
+    expect(screen.getAllByTestId('job-passage-plan-step')).toHaveLength(10);
+    act(() => useJobBinding.getState().clear());
+    expect(reply('change')).not.toHaveTextContent('answering');
+    expect(posts).toEqual([]);
+    fireEvent.click(reply('approve'));
+    await act(async () => { await flushDecisionsForTest(); });
+    expect(posts).toEqual([{ path: `/runs/${RUN}/gate`, body: { approve: true, planRev: 2, ord: 2, gateSeq: 1 } }]);
+  });
+
+  it.each([
+    'Approve plan rev 2 before unit 1 runs (manual mode): build → mystery (floor) → review.',
+    'Approve plan rev 2 before unit 1 runs (manual mode): build → review → review.',
+    'Approve plan rev 2 before unit 1 runs (manual mode): build.',
+    'Approve plan rev 3 before unit 1 runs (manual mode): build → review.',
+    'Approve plan rev 2 before unit 2 runs (manual mode): build → review.',
+  ])('holds approval for a conflicting gate: %s', async (prompt) => {
+    const gate = useGateStore.getState().gates[RUN]!;
+    useGateStore.setState({ gates: { [RUN]: { ...gate, prompt, planRev: 2 } } });
+    page([run()]);
+    await screen.findByTestId('job-passage-plan-retry');
+    expect(screen.getByTestId('job-passage-plan-unread')).toHaveTextContent('nothing can be approved yet');
+    expect(screen.queryByText(/reading the plan/i)).toBeNull();
+    expect(screen.queryByTestId('job-passage-plan')).toBeNull();
+    expect(reply('approve')).toBeDisabled();
+    fireEvent.click(reply('approve'));
+    await act(async () => { await flushDecisionsForTest(); });
+    expect(posts).toEqual([]);
+  });
+
+  it.each(['removed a check', 'changed catalogs and pool'])('reopens the original plan after an edit %s', async (edit) => {
+    const steps = [{ id: 'build', catalog: 'build', pool: 2, instructions: 'Build the original.' }, { id: 'review', catalog: 'review' }];
+    const declined = [{ id: 'build', catalog: 'build', pool: 7, instructions: 'Build the declined edit.' }];
+    const row = (event_id: number, type: string, payload: Record<string, unknown>) => ({ event_id, event_type: 'wicked.team.' + type, payload });
+    const opening = { kind: 'plan_approval', ord: 1, plan_rev: 2 };
+    team = { teamed: true, runId: RUN, planRev: 2, units: [], rows: [
+      row(1, 'plan.proposed', { proposal_id: 'p1', steps }),
+      row(2, 'path.scored', { score_source: 'intent:p1', score: 20, reasons: ['original'] }),
+      row(3, 'gate.opened', { ...opening, gate_id: 'first' }),
+      row(4, 'gate.decided', { kind: opening.kind, gate_id: 'first', decision: 'human_amended' }),
+      row(5, 'plan.proposed', { proposal_id: 'p2', kind: 'edit', steps: edit === 'removed a check'
+        ? declined : [...declined, { id: 'review', catalog: 'understand' }] }),
+      row(6, 'path.scored', { score_source: 'intent:p2', score: 90, reasons: ['declined'] }),
+      row(7, 'plan.refused', { proposal_id: 'p2', reason: 'must keep checks' }),
+      row(8, 'gate.opened', { ...opening, gate_id: 'reopened' }),
+    ] };
+    const prompt = 'Approve plan rev 2 before unit 1 runs (manual mode): build → review. The previous edit was refused: must keep checks. Approve, approve with an edited plan, or reject.';
+    const gate = useGateStore.getState().gates[RUN]!;
+    useGateStore.setState({ gates: { [RUN]: { ...gate, prompt, gateSeq: 3, planRev: 2 } } });
+    page([run()]);
+    await waitFor(() => expect(reply('approve')).toBeEnabled());
+    expect(usePlanGateStore.getState().byRun[RUN]).toMatchObject({
+      gateId: 'reopened', editSeed: ['build', 'review'], editPools: [2, null], score: 20, reasons: ['original'],
+    });
+    const shown = screen.getAllByTestId('job-passage-plan-step');
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toHaveTextContent('Build the original.');
+    expect(shown[0]).not.toHaveTextContent('declined');
+    expect(posts).toEqual([]);
+  });
+
+  it.each([
+    { gateKind: 'deliver', prompt: 'Approve delivery?' },
+    { gateKind: 'consent', prompt: 'Install this tool?' },
+    { lifecycle: 'closed' },
+    { runId: 'different-run' },
+    { planRev: 3 },
+  ])('retires a cached plan immediately on a conflicting same-ordinal gate %o', async (change) => {
+    const gate = useGateStore.getState().gates[RUN]!;
+    page([run()]);
+    await waitFor(() => expect(reply('approve')).toBeEnabled());
+    act(() => useGateStore.setState({ gates: { [RUN]: { ...gate, ...change } } }));
+    expect(screen.queryByRole('button', { name: 'Approve plan v2' })).toBeNull();
+    await waitFor(() => expect(usePlanGateStore.getState().byRun[RUN]).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Approve plan v2' })).toBeNull();
+    await act(async () => { await flushDecisionsForTest(); });
+    expect(posts).toEqual([]);
+  });
+
+  it.each([
+    { gateKind: 'deliver', prompt: 'Approve delivery?', gateSeq: 6, receivedAt: 12 },
+    { gateSeq: 6 },
+    { prompt: 'Approve plan rev 2 before unit 1 runs (manual mode): build → test.' },
+    { planRev: 3 },
+    { lifecycle: 'closed' },
+  ])('sends nothing when the gate changes between rendering Approve and handling the click %o', async (change) => {
+    const gate = { ...useGateStore.getState().gates[RUN]!, planRev: 2, gateSeq: 5 };
+    useGateStore.setState({ gates: { [RUN]: gate } });
+    page([run()]);
+    await waitFor(() => expect(reply('approve')).toBeEnabled());
+    const button = reply('approve');
+    act(() => {
+      useGateStore.setState({ gates: { [RUN]: { ...gate, ...change } } });
+      fireEvent.click(button);
+    });
+    await act(async () => { await flushDecisionsForTest(); });
+    expect(posts).toEqual([]);
+  });
+
+  it('holds the existing decision while a changed prompt at the same opening is being reconciled', async () => {
+    const gate = { ...useGateStore.getState().gates[RUN]!, planRev: 2, gateSeq: 5 };
+    useGateStore.setState({ gates: { [RUN]: gate } });
+    page([run()]);
+    await waitFor(() => expect(reply('approve')).toBeEnabled());
+    const prompt = 'Approve plan rev 2 before unit 1 runs (manual mode): build → test.';
+    act(() => useGateStore.setState({ gates: { [RUN]: { ...gate, prompt } } }));
+    expect(screen.queryByRole('button', { name: 'Approve plan v2' })).toBeNull();
+    await waitFor(() => expect(usePlanGateStore.getState().byRun[RUN]).toBeNull());
+    expect(posts).toEqual([]);
+  });
+
+  it('never submits a bound Change against a reopened version with the same ordinal', async () => {
+    const gate = { ...useGateStore.getState().gates[RUN]!, planRev: 2, gateSeq: 5 };
+    useGateStore.setState({ gates: { [RUN]: gate } });
+    page([run()]);
+    await waitFor(() => expect(reply('change')).toBeEnabled());
+    fireEvent.click(reply('change'));
+    const binding = useJobBinding.getState().binding!;
+    act(() => useGateStore.setState({ gates: { [RUN]: { ...gate, gateSeq: 6 } } }));
+    await waitFor(() => expect(reply('change')).toBeEnabled());
+    act(() => { expect(binding.send('Keep both checks.')).toBe(false); });
+    await act(async () => { await flushDecisionsForTest(); });
+    expect(posts).toEqual([]);
+  });
+
+  it('holds a team record from a different run even if the plan version and ordinal agree', async () => {
+    team = { ...planTeam(2), runId: 'another-run' };
+    page([run()]);
+    await screen.findByTestId('job-passage-plan-retry');
+    expect(reply('approve')).toBeDisabled();
+    expect(posts).toEqual([]);
+  });
+
+  it('still recognizes the matching team plan if a legacy gate omits the kind', async () => {
+    useGateStore.setState({ gates: { [RUN]: { runId: RUN, ord: 1, prompt: 'Approve the plan', lifecycle: 'open', receivedAt: 7 } } });
+    page([run()]);
+    await waitFor(() => expect(reply('approve')).toBeEnabled());
+    expect(reply('approve')).toHaveTextContent('Approve plan v2');
+    expect(posts).toEqual([]);
+  });
+
+  it('shows why Crew refused a plan edit and keeps the held plan available', async () => {
+    const refusal = 'Couldn’t update the plan: the revised plan drops or weakens one of its checks';
+    const gate = useGateStore.getState().gates[RUN]!;
+    useGateStore.setState({ gates: {
+      [RUN]: { ...gate, planRev: 2, prompt: `Approve plan rev 2 before unit 1 runs. The previous edit was refused: ${refusal}. Approve, approve with an edited plan, or reject.` },
+    } });
+
+    page([run()]);
+
+    expect((await screen.findByTestId('job-passage-plan-refusal')).textContent).toBe(refusal);
+    expect(reply('approve').textContent).toBe('Approve plan v2');
+    expect(posts).toEqual([]);
   });
 
   it('floor-added design and architecture use distinct chain labels in rows and the version change', async () => {
@@ -578,10 +906,10 @@ describe('review round 2 folds', () => {
     fireEvent.change(box, { target: { value: 'add a rollback step' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     await screen.findByTestId('inline-undo-button');
-    fireEvent.change(screen.getByTestId('session-composer-input'), { target: { value: 'a newer thought' } });
+    act(() => { useSessionDrafts.getState().setDraft(CHAT, 'a newer thought'); });
     fireEvent.click(screen.getByTestId('inline-undo-button'));
     await act(async () => { await flushDecisionsForTest(); });
-    expect((screen.getByTestId('session-composer-input') as HTMLTextAreaElement).value).toBe('a newer thought');
+    expect(useSessionDrafts.getState().drafts[CHAT]).toBe('a newer thought');
     expect(screen.queryByTestId('job-binding-label')).toBeNull();
   });
 
@@ -597,9 +925,9 @@ describe('review round 2 folds', () => {
     }));
     page([run()]);
     await waitFor(() => expect(screen.getByTestId('job-passage').dataset['phase']).toBe('planHeld'));
-    expect(reply('approve').disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Approve plan' })).toBeNull();
     expect(screen.queryByTestId('job-passage-gate')).toBeNull();
-    expect(await screen.findByTestId('job-passage-plan-unread')).toBeTruthy();
+    expect((await screen.findByTestId('job-passage-plan-unread')).textContent).toMatch(/decision couldn’t be read/);
   });
 
   it('studio#1197: the plan is known from the team record but the gate read has not landed: Approve is held and the card says so, with Retry', async () => {
@@ -615,6 +943,34 @@ describe('review round 2 folds', () => {
     await waitFor(() => expect(gateRead).toHaveBeenCalled());
     await waitFor(() => expect(useGateStore.getState().gates[RUN]).toBeDefined());
     await waitFor(() => expect(screen.queryByTestId('job-passage-plan-unread')).toBeNull());
+  });
+
+  it('a send-back, then a revised plan whose gate read failed, keeps its Retry and is not stuck "being sent"', async () => {
+    useGateStore.setState({ gates: {}, approaching: {} });
+    useGateReadStore.setState({ failed: { [RUN]: 1 } });
+    const row = (event_id: number, type: string, payload: Record<string, unknown>) => ({ event_id, event_type: 'wicked.team.' + type, payload });
+    team = { teamed: true, runId: RUN, planRev: 3, units: [], rows: [
+      row(1, 'gate.opened', { kind: 'plan_approval', ord: 1, plan_rev: 2, gate_id: 'g2' }),
+      row(2, 'gate.decided', { kind: 'plan_approval', gate_id: 'g2', decision: 'human_amended' }),
+      row(3, 'gate.opened', { kind: 'plan_approval', ord: 1, plan_rev: 3, gate_id: 'g3' }),
+    ] };
+    // What the send-back of plan v2 left behind: answered 'rejected', for revision 2, with no new gate instance to clear it.
+    useGateActionStore.setState({ byGate: { [RUN]: { queued: false, busy: false, answered: 'rejected', answeredPlanRev: 2, error: null, receipt: null } } });
+    page([run()]);
+    await waitFor(() => expect(screen.getByTestId('job-passage').dataset['phase']).toBe('planHeld'));
+    expect(await screen.findByTestId('job-passage-plan-retry')).toBeTruthy();
+    await waitFor(() => expect(useGateActionStore.getState().byGate[RUN]).toBeUndefined());
+    expect(screen.queryAllByTestId('job-passage-held').map((e) => e.textContent ?? '').join(' ')).not.toMatch(/being sent/u);
+  });
+
+  it('an answer for the CURRENT plan revision still holds the replies and hides the alert', async () => {
+    useGateStore.setState({ gates: {}, approaching: {} });
+    useGateReadStore.setState({ failed: { [RUN]: 1 } });
+    useGateActionStore.setState({ byGate: { [RUN]: { queued: false, busy: false, answered: 'approved', answeredPlanRev: 2, error: null, receipt: null } } });
+    page([run()]);
+    await waitFor(() => expect(screen.getByTestId('job-passage').dataset['phase']).toBe('planHeld'));
+    expect(screen.queryByTestId('job-passage-plan-retry')).toBeNull();
+    expect(useGateActionStore.getState().byGate[RUN]?.answered).toBe('approved');
   });
 
   it('a gate on a step whose last attempt was refused still unfolds under its step', async () => {
@@ -922,7 +1278,7 @@ describe('review round 4 folds', () => {
     fireEvent.change(box, { target: { value: 'add a rollback step' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     await act(async () => { await flushDecisionsForTest(); });
-    await waitFor(() => expect((screen.getByTestId('session-composer-input') as HTMLTextAreaElement).value).toBe('add a rollback step'));
+    await waitFor(() => expect(screen.getByTestId('session-continue-kept').textContent).toBe('Not sent: “add a rollback step”'));
     expect(screen.getByTestId('job-passage-error')).toBeTruthy();
   });
 
@@ -1011,7 +1367,7 @@ describe('review round 5 folds', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(posts[0]?.body).toMatchObject({ edits: { skipQe: { reason: 'a prototype nobody uses' }, confirmLoss: true }, source: 'question' }));
     await screen.findByTestId('job-passage-error');
-    await waitFor(() => expect((screen.getByTestId('session-composer-input') as HTMLTextAreaElement).value).toBe('a prototype nobody uses'));
+    await waitFor(() => expect(screen.getByTestId('session-continue-kept').textContent).toBe('Not sent: “a prototype nobody uses”'));
   });
 });
 
@@ -1144,10 +1500,10 @@ describe('review round 6 fold', () => {
     const { answers } = deferred();
     page();
     await answerTyped('a prototype nobody uses');
-    fireEvent.change(screen.getByTestId('session-composer-input'), { target: { value: 'something newer' } });
+    act(() => { useSessionDrafts.getState().setDraft(CHAT, 'something newer'); });
     await act(async () => { answers[0]!.res(ok({ error: 'replaced', code: 'proposal_stale' }, 409)); await Promise.resolve(); });
     expect((await screen.findByTestId('job-passage-unsent')).textContent).toContain('a prototype nobody uses');
-    expect((screen.getByTestId('session-composer-input') as HTMLTextAreaElement).value).toBe('something newer');
+    expect(useSessionDrafts.getState().drafts[CHAT]).toBe('something newer');
   });
 
   it('a lost answer retried and then refused still gives the words back', async () => {
@@ -1159,7 +1515,7 @@ describe('review round 6 fold', () => {
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]!.body['requestId']).toBe(posts[0]!.body['requestId']);
     await act(async () => { answers[1]!.res(ok({ error: 'replaced', code: 'proposal_stale' }, 409)); await Promise.resolve(); });
-    await waitFor(() => expect((screen.getByTestId('session-composer-input') as HTMLTextAreaElement).value).toBe('a prototype nobody uses'));
+    await waitFor(() => expect(screen.getByTestId('session-continue-kept').textContent).toBe('Not sent: “a prototype nobody uses”'));
   });
 });
 
@@ -1642,10 +1998,12 @@ describe('Power mode for new jobs on (operator ruling 2026-11-06)', () => {
   });
 
   it('an interrupted Start’s Go again carries the choice too', async () => {
+    setAuthToken('test-team');
     messages = [USER, SEAT, P1, { at: T0 + 3, turnId: 't1', kind: 'proposal_accepting', pid: `${CHAT}:t1`, actor: 'me', edits: null, resolution: jobProposal(), identity: { runId: 'run-x', artifactRef: null } }];
     powerDaemon();
     page();
     await screen.findByTestId('job-passage-review-plan-toggle');
+    expect(screen.getByTestId('job-passage-visibility')).toHaveTextContent(JOB_VISIBILITY_LINE);
     fireEvent.click(reply('go_again'));
     await waitFor(() => expect(decisions()).toHaveLength(1));
     expect(decisions()[0]!.body).toEqual({ decision: 'go', power: true });
@@ -1832,5 +2190,376 @@ describe('studio#1474: a Start crew refused after its accepting record', () => {
     expect(screen.queryByTestId('job-passage-run-unread')).toBeNull();
     expect(screen.queryByText('Starting the job…')).toBeNull();
     expect(posts.filter((p) => p.path === `/chats/${CHAT}/proposals/${CHAT}%3At1`)).toHaveLength(1);
+  });
+});
+
+it('keeps a second plan reviewable without a dead Start while the first job is active', async () => {
+  const original = jobProposal();
+  delete original.powerChoice;
+  const [lineage] = foldJobLineages([{ ...P1, proposal: { ...original, kind: 'job', launch: 'run' } }]);
+  const inspect = vi.fn();
+  const say = vi.fn();
+  const job = (busy: boolean) => <JobPassage inline chatId={CHAT} lineage={lineage!} runs={[]} sessionId={CHAT}
+    pendingJob={busy ? { reason: 'The previous job needs a decision.', inspect } : undefined}
+    say={say} onChanged={() => {}} />;
+  const ui = render(job(true));
+  await screen.findByTestId('job-passage-replies');
+  expect(reply('start')).toBeDisabled();
+  expect(screen.getByText(/previous job needs a decision/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'View current job' }));
+  expect(inspect).toHaveBeenCalledOnce();
+  expect(say).not.toHaveBeenCalled();
+  ui.rerender(job(false));
+  expect(reply('start')).toBeEnabled();
+  expect(screen.queryByText(/previous job needs a decision/)).toBeNull();
+  expect(inspect).toHaveBeenCalledOnce();
+});
+
+it('loads a recorded document job without claiming to create it again or hiding a failed read', async () => {
+  const proposal = { ...jobProposal(), kind: 'create', launch: 'document' };
+  const [lineage] = foldJobLineages([{ ...P1, proposal }, {
+    at: T0 + 3, turnId: 't1', kind: 'proposal_decided', pid: proposal.pid, decision: 'go',
+    result: { runId: 'saved', artifactRef: 'work/notes', stub: false, adopted: false },
+  }]);
+  const say = vi.fn();
+  render(<JobPassage inline chatId={CHAT} lineage={lineage!} runs={[]} sessionId={CHAT} say={say} onChanged={() => {}} />);
+  expect(screen.getByTestId('job-passage-starting')).toHaveTextContent('Loading document status…');
+  expect(screen.queryByText('Creating your draft…')).toBeNull();
+  expect(await screen.findByTestId('job-passage-run-unread')).toBeVisible();
+  expect(screen.queryByTestId('job-passage-starting')).toBeNull();
+  expect(say).not.toHaveBeenCalled();
+  expect(posts).toHaveLength(0);
+});
+
+it('distinguishes preparing a plan from drafting a document in Chat, without starting either on mount', async () => {
+  for (const [changes, label] of [
+    [{ kind: 'job', launch: 'run' }, 'Review plan'],
+    [{ kind: 'create', launch: 'document' }, 'Create draft'],
+    [{ kind: 'job', launch: 'run', powerChoice: true }, 'Start v1'],
+    [{ kind: 'job', launch: 'compose' }, 'Start v1'],
+  ] as const) {
+    const original = jobProposal();
+    delete original.powerChoice;
+    const [lineage] = foldJobLineages([{ ...P1, proposal: { ...original, ...changes } }]);
+    const say = vi.fn();
+    const mounted = render(<JobPassage inline chatId={CHAT} lineage={lineage!} runs={[]} sessionId={CHAT} say={say} onChanged={() => {}} />);
+    await screen.findByTestId('job-passage-replies');
+    expect(reply('start')).toHaveTextContent(label);
+    expect(say).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('job-passage-plan')).toBeNull();
+    mounted.unmount();
+  }
+});
+
+it('shows one catalog notice on an updated inline plan and waits for a new decision', async () => {
+  const original = jobProposal();
+  delete original.powerChoice;
+  const next = {
+    ...original, pid: CHAT + ':t1:v2', revises: original.pid,
+    sentence: { ...original.sentence!, notes: ['The catalog changed since this was proposed: check it again before starting.'] },
+  };
+  const post = vi.fn();
+  const base = globalThis.fetch;
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    if (init?.method === 'POST' && url.endsWith('/proposals/' + CHAT + '%3At1')) {
+      post();
+      return Promise.resolve(ok({
+        code: 'catalog_changed', error: 'the catalog changed since this was proposed; check the job again and press Start',
+        view: { proposal: next, state: 'open' },
+      }, 409));
+    }
+    return base(url, init);
+  }));
+  const onChanged = vi.fn();
+  const setup = (updated: boolean) => {
+    const [lineage] = foldJobLineages([{ ...P1, proposal: original }, ...(updated ? [{ ...P1, at: T0 + 4, proposal: next }] : [])]);
+    return <JobPassage inline chatId={CHAT} lineage={lineage!} runs={[]} sessionId={CHAT} say={vi.fn()} onChanged={onChanged} />;
+  };
+  const mounted = render(setup(false));
+  await screen.findByTestId('job-passage-replies');
+  fireEvent.click(reply('start'));
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  expect(screen.getByTestId('job-passage-error')).toHaveTextContent('Reload this conversation');
+  mounted.rerender(setup(true));
+  await waitFor(() => expect(reply('start')).toHaveTextContent('Review plan (proposal v2)'));
+  expect(screen.queryByTestId('job-passage-error')).toBeNull();
+  expect(screen.getAllByText(/workflow catalog changed/)).toHaveLength(1);
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('lets the person inspect an unapplied revision, never silently truncate it and confirm the exact edit', async () => {
+  const original = jobProposal();
+  const proposal = { ...original, sentence: { ...original.sentence!, notes: ["Not changed: “change this” isn't in what you said"] } };
+  const [lineage] = foldJobLineages([{ ...P1, proposal }]);
+  const change = vi.spyOn(api, 'reviseChatProposal').mockImplementation(() => new Promise(() => {}));
+  const say = vi.fn();
+  render(<JobPassage inline chatId={CHAT} revisionText={'x'.repeat(201)} lineage={lineage!} runs={[]} sessionId={CHAT} say={say} onChanged={() => {}} />);
+  const edit = await screen.findByRole('textbox', { name: 'Wording to include in the brief' });
+  const apply = screen.getByRole('button', { name: 'Apply my wording' });
+  expect(edit).toHaveValue('x'.repeat(201));
+  expect(apply).toBeDisabled();
+  expect(reply('start')).toBeDisabled();
+  fireEvent.change(edit, { target: { value: 'Close with “Share one new word.”' } });
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(apply);
+  expect(change).toHaveBeenCalledWith(CHAT, expect.objectContaining({
+    revises: original.pid, edits: { detail: { add: ['Close with “Share one new word.”'] } }, source: 'question',
+  }));
+  expect(say).not.toHaveBeenCalled();
+  change.mockRestore();
+});
+
+describe('Chat recording plan at a live demo gate', () => {
+  const id = 'demo-job';
+  const gate = { runId: id, ord: 4, lifecycle: 'open', gateSeq: 1, gateKind: 'def', prompt: 'Approve the plan', receivedAt: 7, actions: [
+    { action: 'approve', intent: 'continue', note: 'optional' as const },
+    { action: 'amend_intent', intent: 'amend_intent', note: 'required' as const },
+    { action: 'request_changes', intent: 'send_back', note: 'optional' as const },
+    { action: 'reject', intent: 'stop', note: 'none' as const },
+  ] };
+  const response = {
+    runId: id, stage: 'plan_gate', seats: { recorder: null, reviewer: null }, video: null, markers: [], chapters: [], sheets: [],
+    script: 'Use the week view.', recording: { readOnly: true }, review: { findings: [], verdict: null, rejected: false },
+    storyline: { skin: 'wicked-labs', segments: [{ key: 'week', title: 'Week to Handoff', steps: [
+      { point: { target: { text: 'Handoff' } } }, { click: { target: { text: 'Handoff' } } },
+    ] }, { key: 'return', title: 'Return to Week', steps: [{ click: { target: { text: 'Week' } } }] }] },
+  };
+  const choice = (key: string): HTMLElement => screen.getAllByTestId('session-gate-choice').find((el) => el.dataset['choiceKey'] === key)!;
+  const onlyRecovery = (): void => {
+    expect(choice('approve')).toBeDisabled();
+    expect(choice('steer')).toBeDisabled();
+    expect(choice('stop')).toBeEnabled();
+    expect(choice('send-back')).toBeEnabled();
+    expect(screen.getByTestId('session-gate-confirm')).toBeDisabled();
+  };
+  async function show(preset: string, demo: () => Response | Promise<Response>, inline = true, saving = true) {
+    const { RunHostProvider } = await import('../src/components/editorHost/RunHostContext.js');
+    const view = makeView({ id, workflow_id: preset, status: 'awaiting_human', unit_ix: 3 },
+      ['pa-scope', 'probe', 'plan', 'critique', 'record'].map((name, i) =>
+        makeUnit({ id: id + ':' + name, session_id: id, ord: i + 1, status: i < 3 ? 'done' : 'distributed' })));
+    Object.assign(view.session, { chat_id: CHAT, from_proposal: CHAT + ':t1', created_at: (T0 + 5) / 1000, team_plan: { preset } });
+    messages = [USER, P1, { at: T0 + 5, turnId: 't1', kind: 'proposal_decided', pid: CHAT + ':t1', decision: 'go', result: { runId: id, artifactRef: null, adopted: false, stub: false } }];
+    team = { teamed: true, rows: [{ event_id: 1, event_type: 'wicked.team.plan.accepted', payload: { plan_rev: 1, steps: [{ id: 'plan' }, { id: 'critique' }, { id: 'record' }] } }], units: [] };
+    const original = globalThis.fetch;
+    const writes: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url, 'http://x').pathname.replace(/^\/api\/v1/, '');
+      if (path === '/runs/' + id + '/gate' && !init?.method) return ok(gate);
+      if (path === '/runs/' + id + '/demo') return demo();
+      if (init?.method === 'PUT') { writes.push(path); return saving ? ok({ bytes: 8 }) : ok({ error: 'Save refused' }, 409); }
+      return original(url, init);
+    }));
+    useGateStore.setState({ gates: { [id]: gate }, approaching: {} });
+    const lineage = foldJobLineages(messages)[0]!;
+    render(<RunHostProvider value={{ runId: id, chatPanel: inline }}>
+      <JobPassage inline={inline} chatId={CHAT} lineage={lineage} runs={[view]} sessionId={CHAT} say={() => {}} onChanged={() => {}} />
+    </RunHostProvider>);
+    const row = await screen.findByTestId('job-passage-gate');
+    await within(row).findByTestId('session-gate-confirm');
+    return { row, writes };
+  }
+  it.each(['demo-human-review', 'demo'])('shows one %s storyboard before the decision and keeps its presenter edit separate', async (preset) => {
+    const { row, writes } = await show(preset, () => ok(response));
+    const plan = await within(row).findByTestId('demo-storyline');
+    const confirm = screen.getByTestId('session-gate-confirm');
+    expect(plan.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(plan.textContent).toContain('Wicked Labs');
+    expect(plan).toHaveAttribute('open');
+    expect(within(plan).getByText('Week to Handoff')).toBeVisible();
+    expect(within(plan).getByText('Return to Week')).toBeVisible();
+    expect(within(row).getByRole('textbox', { name: 'Presenter notes' })).toHaveValue(response.script);
+    expect(within(row).getByRole('textbox', { name: 'Presenter notes' })).toHaveAttribute('readonly');
+    expect(confirm).toBeDisabled();
+    expect(choice('approve')).toBeEnabled();
+    expect(choice('approve')).toHaveAttribute('aria-checked', 'false');
+    expect(plan.textContent).toMatch(/Point at.*Handoff.*Click.*Handoff/);
+    expect(screen.queryByTestId('plugin-card')).toBeNull();
+    expect(screen.queryByTestId('artifact')).toBeNull();
+    fireEvent.click(within(row).getByTestId('demo-script-edit'));
+    const script = screen.getByTestId('demo-script');
+    expect(script).toHaveValue(response.script);
+    fireEvent.change(script, { target: { value: 'New line' } });
+    onlyRecovery();
+    expect(writes).toEqual([]);
+    fireEvent.click(screen.getByTestId('demo-script-save'));
+    await waitFor(() => expect(writes).toEqual(['/runs/demo-job/demo/script']));
+    expect(posts).toEqual([]);
+    expect(useGateStore.getState().gates[id]).toEqual(gate);
+    expect(screen.getAllByTestId('session-gate-confirm')).toHaveLength(1);
+  });
+  it.each([null, ''])('retains the recording plan without presenter notes (%j)', async (script) => {
+    const { row } = await show('demo', () => ok({ ...response, script }));
+    await within(row).findByTestId('demo-storyline');
+    expect(within(row).queryByRole('textbox', { name: 'Presenter notes' })).toBeNull();
+    expect(row).toHaveTextContent('No presenter notes');
+    expect(choice('approve')).toBeEnabled();
+    expect(posts).toEqual([]);
+  });
+  it('rejects a different run and retries the plan read only', async () => {
+    let valid = false;
+    const { row, writes } = await show('demo', () => ok(valid ? response : { ...response, runId: 'unrelated' }));
+    const retry = await within(row).findByRole('button', { name: 'Retry recording plan' });
+    expect(screen.queryByTestId('demo-storyline')).toBeNull();
+    expect(screen.queryByTestId('demo-script-edit')).toBeNull();
+    onlyRecovery();
+    valid = true;
+    fireEvent.click(retry);
+    await within(row).findByTestId('demo-storyline');
+    expect(writes).toEqual([]);
+    expect(posts).toEqual([]);
+  });
+  it('explains a failed plan read and recovers without answering the gate', async () => {
+    let failed = true;
+    const { row, writes } = await show('demo', () => failed ? ok({ error: 'Missing' }, 503) : ok(response));
+    const retry = await within(row).findByRole('button', { name: 'Retry recording plan' });
+    expect(row).toHaveTextContent('Couldn’t read the recording plan');
+    onlyRecovery();
+    expect(screen.queryByTestId('plugin-card')).toBeNull();
+    expect(screen.queryByTestId('artifact')).toBeNull();
+    failed = false;
+    fireEvent.click(retry);
+    await within(row).findByTestId('demo-storyline');
+    expect(posts).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+  it('keeps a playable take available and drops the plan editor after recording', async () => {
+    const { row } = await show('demo', () => ok({ ...response, stage: 'review_gate', video: { path: 'demo-video/demo.mp4', bytes: 20 } }));
+    await waitFor(() => expect(screen.getByTestId('run-artifacts')).not.toBeEmptyDOMElement());
+    expect(within(row).queryByTestId('demo-storyline')).toBeNull();
+    expect(screen.queryByTestId('demo-script-edit')).toBeNull();
+    expect(posts).toEqual([]);
+  });
+  it('withdraws the plan when the gate identity no longer matches the job', async () => {
+    const { writes } = await show('demo', () => ok(response));
+    await screen.findByTestId('demo-storyline');
+    act(() => useGateStore.setState({ gates: { [id]: { ...gate, runId: 'different-job' } } }));
+    expect(screen.queryByTestId('demo-storyline')).toBeNull();
+    expect(screen.queryByTestId('demo-script-edit')).toBeNull();
+    expect(writes).toEqual([]);
+    expect(posts).toEqual([]);
+  });
+  it('checks that the one confirmation still answers the exact reviewed gate', async () => {
+    const { row } = await show('demo-human-review', () => ok(response));
+    const plan = await within(row).findByTestId('demo-storyline');
+    expect(plan).toHaveAttribute('open');
+    expect(screen.getByTestId('session-gate-confirm')).toBeDisabled();
+    fireEvent.click(choice('approve'));
+    const confirm = within(row).getByTestId('session-gate-confirm');
+    expect(posts).toEqual([]);
+    fireEvent.click(confirm);
+    await act(async () => { await flushDecisionsForTest(); });
+    await waitFor(() => expect(posts).toEqual([{ path: '/runs/demo-job/gate', body: { approve: true, ord: 4, gateSeq: 1 } }]));
+  });
+  it('discards an unsaved presenter edit when the gate changes', async () => {
+    const { writes } = await show('demo', () => ok(response));
+    fireEvent.click(await screen.findByTestId('demo-script-edit'));
+    fireEvent.change(screen.getByTestId('demo-script'), { target: { value: 'Old text' } });
+    act(() => useGateStore.setState({ gates: { [id]: { ...gate, gateSeq: 2 } } }));
+    expect(screen.queryByTestId('demo-script')).toBeNull();
+    fireEvent.click(await screen.findByTestId('demo-script-edit'));
+    expect(screen.getByTestId('demo-script')).toHaveValue(response.script);
+    expect(writes).toEqual([]);
+    expect(posts).toEqual([]);
+  });
+  it('does not add an editor to a non-demo decision or an independent run host', async () => {
+    let first = await show('docs', () => ok(response));
+    expect(within(first.row).queryByTestId('demo-storyline')).toBeNull();
+    expect(choice('approve')).toBeEnabled();
+    expect(screen.getByTestId('session-gate-confirm')).toBeEnabled();
+    cleanup();
+    first = await show('demo', () => ok(response), false);
+    expect(within(first.row).queryByTestId('demo-storyline')).toBeNull();
+    expect(choice('approve')).toBeEnabled();
+    expect(posts).toEqual([]);
+  });
+  it.each([null, { segments: [] }, { segments: [{ key: 'first', steps: [] }] }])('keeps the presenter visible without granting consent to an empty plan (%j)', async (storyline) => {
+    const { row } = await show('demo', () => ok({ ...response, storyline }));
+    expect(await within(row).findByRole('alert')).toHaveTextContent('No recording steps');
+    expect(within(row).queryByRole('button', { name: 'Retry recording plan' })).toBeNull();
+    expect(within(row).getByRole('textbox', { name: 'Presenter notes' })).toHaveValue(response.script);
+    onlyRecovery();
+    fireEvent.click(choice('approve'));
+    fireEvent.click(screen.getByTestId('session-gate-confirm'));
+    expect(posts).toEqual([]);
+  });
+  it('keeps approval unavailable while loading, then requires a deliberate choice', async () => {
+    let finish!: (response: Response) => void;
+    const answer = new Promise<Response>((resolve) => { finish = resolve; });
+    const { row } = await show('demo', () => answer.then((reply) => reply.clone()));
+    expect(row).toHaveTextContent('Reading the recording plan');
+    onlyRecovery();
+    finish(ok(response));
+    await within(row).findByTestId('demo-storyline');
+    expect(choice('approve')).toBeEnabled();
+    expect(screen.getByTestId('session-gate-confirm')).toBeDisabled();
+    expect(posts).toEqual([]);
+  });
+  it('keeps a long multi-line script as text and recovers a failed edit before a decision', async () => {
+    const notes = 'First line\n\n' + '<b>Only notes</b>'.repeat(300);
+    const { row } = await show('demo', () => ok({ ...response, script: notes }), true, false);
+    const preview = await within(row).findByRole('textbox', { name: 'Presenter notes' });
+    expect(preview).toHaveValue(notes);
+    expect(preview).toBeVisible();
+    fireEvent.click(choice('approve'));
+    expect(screen.getByTestId('session-gate-confirm')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('demo-script-edit'));
+    const script = screen.getByTestId('demo-script');
+    fireEvent.change(script, { target: { value: 'Do not lose these notes' } });
+    onlyRecovery();
+    fireEvent.click(screen.getByTestId('demo-script-save'));
+    await within(row).findByTestId('demo-script-note');
+    expect(script).toHaveValue('Do not lose these notes');
+    onlyRecovery();
+    fireEvent.click(within(row).getByRole('button', { name: 'Discard edits' }));
+    expect(within(row).getByRole('textbox', { name: 'Presenter notes' })).toHaveValue(notes);
+    expect(choice('approve')).toBeEnabled();
+    expect(posts).toEqual([]);
+  });
+  it('never transfers the old review to a new gate while the read is pending', async () => {
+    let next = false;
+    const { row } = await show('demo', () => next ? new Promise<Response>(() => {}) : ok(response));
+    await within(row).findByTestId('demo-storyline');
+    fireEvent.click(choice('approve'));
+    next = true;
+    act(() => useGateStore.setState({ gates: { [id]: { ...gate, gateSeq: 2 } } }));
+    expect(within(row).queryByTestId('demo-storyline')).toBeNull();
+    expect(within(row).queryByRole('textbox', { name: 'Presenter notes' })).toBeNull();
+    await within(row).findByTestId('session-gate-confirm');
+    onlyRecovery();
+    expect(posts).toEqual([]);
+  });
+  it('keeps consent locked until saved presenter edits read back from this run', async () => {
+    let saved = false;
+    const { row, writes } = await show('demo', () => ok({ ...response, script: saved ? 'Revised notes' : response.script }));
+    fireEvent.click(await screen.findByTestId('demo-script-edit'));
+    const box = screen.getByTestId('demo-script');
+    fireEvent.change(box, { target: { value: 'Revised notes' } });
+    fireEvent.click(screen.getByTestId('demo-script-save'));
+    const check = await within(row).findByRole('button', { name: 'Check saved notes' });
+    expect(writes).toEqual(['/runs/demo-job/demo/script']);
+    expect(box).toHaveValue('Revised notes');
+    onlyRecovery();
+    saved = true;
+    fireEvent.click(check);
+    await waitFor(() => expect(choice('approve')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('demo-script-edit'));
+    expect(within(row).getByRole('textbox', { name: 'Presenter notes' })).toHaveValue('Revised notes');
+    expect(posts).toEqual([]);
+  });
+  it('does not accept new edits while an approval waits for Undo', async () => {
+    setUndoWindowForTest(10_000);
+    try {
+      const { row, writes } = await show('demo', () => ok(response));
+      await within(row).findByTestId('demo-storyline');
+      fireEvent.click(choice('approve'));
+      fireEvent.click(within(row).getByTestId('session-gate-confirm'));
+      const undo = await screen.findByTestId('inline-undo-button');
+      expect(screen.getByTestId('demo-script-edit')).toBeDisabled();
+      fireEvent.click(undo);
+      await act(async () => { await flushDecisionsForTest(); });
+      expect(screen.getByTestId('demo-script-edit')).toBeEnabled();
+      expect(writes).toEqual([]);
+      expect(posts).toEqual([]);
+    } finally { setUndoWindowForTest(0); }
   });
 });

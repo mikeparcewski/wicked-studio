@@ -20,6 +20,8 @@ interface ArtifactAddressValue {
   /** The artifact the address names, and the version picked to look at (S16a-4b), if any. */
   routeKey: string | null;
   routeVersion: number | null;
+  /** The size the address names (`?size=`): a pane write may only close a pane address. */
+  routeSize: 'pane' | 'full';
   /** Look at a version (`v`), or back at the working one (`null`): a lens pushes one entry; a
    *  restore drops `v` in place. */
   pickVersion: (key: string, version: number | null, how: 'push' | 'replace') => void;
@@ -98,7 +100,7 @@ export function ArtifactAddressProvider({ sessionId, routeKey, routeSize, routeV
     // A lens entry is not a grow: shrinking from it replaces (one step), Back returns to the head.
     if (how === 'push') navigate(to); else navigate(to, { replace: true });
   }, [sessionId, navigate]);
-  const value = useMemo<ArtifactAddressValue>(() => ({ write, routeKey, routeVersion, pickVersion }), [write, routeKey, routeVersion, pickVersion]);
+  const value = useMemo<ArtifactAddressValue>(() => ({ write, routeKey, routeVersion, routeSize, pickVersion }), [write, routeKey, routeVersion, routeSize, pickVersion]);
   return <ArtifactAddressContext.Provider value={value}>{children}</ArtifactAddressContext.Provider>;
 }
 

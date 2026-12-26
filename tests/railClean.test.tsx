@@ -40,13 +40,14 @@ function rail(): ReturnType<typeof render> {
 }
 const group = (): HTMLElement => screen.getByTestId('rail-group');
 const { useSearchModal } = await import('../src/store/searchModal.js');
-const { useAskDock } = await import('../src/store/askDock.js');
+const { freshChat, resetChatFlow, takePendingSend, useChatFlow } = await import('../src/store/chatFlow.js');
+const { useCapabilities } = await import('../src/store/capabilities.js');
 const { resetLaunchWizard, useLaunchWizard } = await import('../src/store/launchWizard.js');
 const { useProjectsStore } = await import('../src/store/projects.js');
 
 // Every heading open: these cases are about what Recent holds (the fold's default is sidebarSections.test.tsx's).
 beforeEach(() => { window.localStorage.clear(); openEveryHeading(); settledPhase = 'complete'; });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); resetChatFlow(); });
 
 describe('rows', () => {
   it('show the short title on one line, the full words in the hover title, and a tag on twins', () => {
@@ -134,17 +135,17 @@ describe('folding a group', () => {
 });
 
 describe('the top of the rail (operator IA 2026-10-13)', () => {
-  it('the wordmark is the one link to `/`, named "Home"; the needs-you badge rides it as its description (operator 2026-10-27)', () => {
+  it('the wordmark is the one link to the Desk, named "Home"; the needs-you badge rides it as its description (operator 2026-10-27)', () => {
     rail();
     const home = screen.getByTestId('desk-rail-wordmark');
     expect(home.tagName).toBe('A');
-    expect(home).toHaveAttribute('href', '/');
+    expect(home).toHaveAttribute('href', '/?workspace=desk');
     expect(home).toHaveAttribute('aria-current', 'page');
     expect(home).toHaveAccessibleName('Home');
     expect(home).toHaveAccessibleDescription('1 thing needs a look');
     expect(within(home).getByTestId('desk-rail-badge')).toHaveTextContent('1');
     expect(within(within(home).getByTestId('desk-rail-brand')).getByRole('img', { name: 'Wicked Studio' })).toBeInTheDocument();
-    expect(screen.getByTestId('session-rail').querySelectorAll('a[href="/"]')).toHaveLength(1);
+    expect(screen.getByTestId('session-rail').querySelectorAll('a[href="/?workspace=desk"]')).toHaveLength(1);
     // Home is no longer a WORK item.
     expect(screen.queryByTestId('desk-rail-home')).toBeNull();
   });
@@ -169,7 +170,7 @@ describe('the top of the rail (operator IA 2026-10-13)', () => {
     const home = screen.getByTestId('desk-rail-wordmark');
     expect(home).not.toHaveAttribute('aria-current');
     fireEvent.click(home);
-    expect(navigate).toHaveBeenCalledWith('/');
+    expect(navigate).toHaveBeenCalledWith('/?workspace=desk');
   });
 
   it('the action row sits under the wordmark: four equal icons, New job · New project · Chat · Search (New job first, operator 2026-10-26) — each named (DES-SYSTEM-CHAT §1)', () => {
@@ -208,26 +209,31 @@ describe('the action row works from any page, in the project on screen', () => {
     expect(useLaunchWizard.getState()).toMatchObject({ open: true, draft: { projectId: 'p-up', composerKey: 'desk' } });
     expect(screen.getByTestId('desk-rail-chat')).toHaveAccessibleName('New chat in upload-endpoint');
     fireEvent.click(screen.getByTestId('desk-rail-chat'));
-    expect(useAskDock.getState().request).toMatchObject({ projectId: 'p-up', fresh: true });
+    expect(freshChat(useChatFlow.getState().request!.chatId)).toEqual({ projectId: 'p-up' });
   });
 
-  it('Chat restores a minimized chat and leaves an open one as it is; only a closed chat starts a new one', async () => {
-    const { useChatWindow, resetChatWindow } = await import('../src/store/chatWindow.js');
-    resetChatWindow();
+  it('New chat always starts an unsent chat of its own: there is no hidden chat window to bring back', () => {
     render(<SessionRail runs={RUNS} needRows={NEED as never} navigate={() => {}} pathname="/" />);
-    const before = useAskDock.getState().request?.nonce ?? 0;
-    act(() => { useChatWindow.setState({ mode: 'minimized', restoreTo: 'full' }); });
-    expect(screen.getByTestId('desk-rail-chat')).toHaveAccessibleName('Show the chat');
+    expect(screen.getByTestId('desk-rail-chat')).toHaveAccessibleName('New chat');
     fireEvent.click(screen.getByTestId('desk-rail-chat'));
-    expect(useChatWindow.getState().mode).toBe('full');
-    expect(screen.getByTestId('desk-rail-chat')).toHaveAccessibleName('Chat');
+    const first = useChatFlow.getState().request!.chatId;
     fireEvent.click(screen.getByTestId('desk-rail-chat'));
-    expect(useChatWindow.getState().mode).toBe('full');
-    expect(useAskDock.getState().request?.nonce ?? 0).toBe(before);
-    act(() => { useChatWindow.getState().close(); });
-    fireEvent.click(screen.getByTestId('desk-rail-chat'));
-    expect(useAskDock.getState().request).toMatchObject({ nonce: before + 1, fresh: true });
-    resetChatWindow();
+    expect(useChatFlow.getState().request!.chatId).not.toBe(first);
+    expect(freshChat(first)).toEqual({ projectId: null });
+    expect(takePendingSend(first)).toBe(false);
+  });
+
+  it('marks the conversation on screen in Recent, and Home only on the Desk', () => {
+    const before = RUNS[0]!.session;
+    RUNS[0]!.session = { ...before, chat_id: 'c-here' } as never;
+    useCapabilities.setState({ runChatId: true });
+    const view = render(<SessionRail runs={RUNS} needRows={[]} navigate={() => {}} pathname="/" search="?workspace=chat&conversation=c-here" />);
+    expect(screen.getByTestId('desk-rail-wordmark')).not.toHaveAttribute('aria-current');
+    expect(view.container.querySelector('a[href*="conversation=c-here"]')).toHaveAttribute('aria-current', 'page');
+    view.rerender(<SessionRail runs={RUNS} needRows={[]} navigate={() => {}} pathname="/" search="?workspace=desk" />);
+    expect(screen.getByTestId('desk-rail-wordmark')).toHaveAttribute('aria-current', 'page');
+    RUNS[0]!.session = before;
+    useCapabilities.setState({ runChatId: false });
   });
 
   it('the Unfiled bucket is not a project to start in', () => {
@@ -248,4 +254,15 @@ it('slice C: header badge shares Nerve Center wording and withholds partial coun
   view.rerender(<SessionRail {...p} />);
   expect(screen.getByTestId('desk-rail-wordmark')).toHaveAccessibleDescription('2 things need a look');
   expect(screen.getByTestId('desk-rail-badge')).toHaveTextContent('2');
+});
+
+describe('the shortcuts beside a page', () => {
+  it('Add a repository and Create an app keep the project on screen', () => {
+    const navigate = vi.fn();
+    render(<SessionRail runs={[]} needRows={[]} navigate={navigate} pathname="/projects/p-up" ambientProject="p-up" />);
+    fireEvent.click(screen.getByTestId('rail-add-repos'));
+    expect(navigate).toHaveBeenLastCalledWith('/repos/new?project=p-up');
+    fireEvent.click(screen.getByRole('button', { name: 'Create an app' }));
+    expect(navigate).toHaveBeenLastCalledWith('/apps?new=1&project=p-up');
+  });
 });

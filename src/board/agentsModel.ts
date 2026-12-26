@@ -1,3 +1,4 @@
+import { offByDefault } from '../store/composerSeats.js';
 import type { GovernanceScopeKind, RosterSeat, SeatIssue, SeatRecentBench, SeatRecordResponse } from '../api/types.js';
 import { displayText, homeDirsIn } from './homePath.js';
 import { relTime } from './relTime.js';
@@ -518,7 +519,8 @@ function rowOf(seat: RosterSeat, alsoReviews: boolean, keys: string[], inp: Agen
   const account = accountOf(seat);
   const usable = !signedOut && (auth === 'signed_in' || auth === 'not_required') && !neither && bench === null;
   const stored = inp.defaults;
-  const picked = stored !== null ? stored.includes(seat.key) : seat.enabled_for_council && !optIn;
+  // What a new chat or job takes by itself, so the switch shows it and the first change saves nothing nobody chose.
+  const picked = !offByDefault(seat.key, stored) && (stored !== null || (seat.enabled_for_council && !optIn));
   const evidence = [str(seat.auth_evidence), str(seat.login_note)].filter((x): x is string => x !== null).map(maskIds).join('\n') || null;
 
   return {

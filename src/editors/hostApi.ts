@@ -4,7 +4,7 @@ import type { EditorView } from '../api/editors.js';
 import type { HostAdapter, HostUi, McpHostBridge } from './host.js';
 import type { VersionKind } from './model.js';
 import type { AnchorRef, PermissionId } from './protocol.js';
-import type { FullMode, Surfaces } from './surfaces.js';
+import type { FullMode, OptionsTab, Surfaces } from './surfaces.js';
 
 /**
  * THE HOST API (DES-EDITOR-PLUGIN-CONTRACT-001 §4, §7; slice H2): the seam the run page (H3), the plugin ports
@@ -56,7 +56,8 @@ export type ArtifactAttempt = { state: 'working' } | { state: 'completed' } | { 
 export type AdapterCapability = 'read' | 'write' | 'versions' | 'parts' | 'media' | 'export' | 'theme' | 'mcp' | 'review' | 'checks';
 
 export interface ExportOption { format: string; label: string }
-export type ExportOutcome = { ok: true; text: string; href: string; file: string } | { ok: false; text: string };
+/** `missing`: what the file was made without (`refs` names the items recorded, `count` how many). */
+export type ExportOutcome = { ok: true; text: string; href: string; file: string; missing?: { count: number; refs: readonly string[] } } | { ok: false; text: string };
 /** A file already exported for a version, on disk (studio#234): the host lists it on the card so a download made in an
  *  earlier session survives a reload. */
 export interface ExportedFile { format: string; label: string; name: string; href: string }
@@ -81,7 +82,8 @@ export interface SurfaceAdapter extends HostAdapter {
   /** Re-read the head; a moved head is posted to every instance as `artifact.changed`. Polled at idle (5 s). */
   refresh?(): Promise<{ head: number; kind: VersionKind } | null>;
   /** Make an export file of `version` (needs `export`): the host draws the working line and the Download link. */
-  exportFile?(format: string, version: number): Promise<ExportOutcome>;
+  /** `allowRemote`: the person asked for the export again with the artifact's remote content. */
+  exportFile?(format: string, version: number, opts?: { allowRemote?: boolean }): Promise<ExportOutcome>;
   /** The files already exported for `version` (needs `export`), read from the data plane's own listing; a failed
    *  listing rejects and the host shows nothing — never a guessed link. */
   exported?(version: number): Promise<readonly ExportedFile[]>;
@@ -155,7 +157,7 @@ export type GroupEvent =
   | { type: 'selection'; anchors: readonly AnchorRef[] }
   | { type: 'changed'; head: number; kind: VersionKind }
   | { type: 'write'; ok: true; write: Parameters<NonNullable<HostUi['written']>>[0] }
-  | { type: 'write'; ok: false; message: string }
+  | { type: 'write'; ok: false; message: string; code?: Parameters<NonNullable<HostUi['writeFailed']>>[1] }
   | { type: 'status'; text: string }
   /** The host's own chrome wrote this version (Match a website): the card instance adopts it and draws its Undo. */
   | { type: 'wrote'; version: number; base: number | null; words: string };
@@ -213,15 +215,45 @@ export interface OptionsGroup {
 }
 
 /** A panel tab, by owner, so a plugin tab id can never be mistaken for the Run tab or a host tab (codex api-r1 P1). */
-export type PanelTab = { owner: 'run' } | { owner: 'plugin'; id: string } | { owner: 'host'; id: HostTabId };
+export type PanelTab = { owner: 'run' } | { owner: 'chat' } | { owner: 'plugin'; id: string } | { owner: 'host'; id: HostTabId };
+export const CHAT_TAB: PanelTab = { owner: 'chat' };
 export const RUN_TAB: PanelTab = { owner: 'run' };
 export function sameTab(a: PanelTab, b: PanelTab): boolean {
-  return a.owner === b.owner && (a.owner === 'run' || (a as { id: string }).id === (b as { id: string }).id);
+  return a.owner === b.owner && (a.owner === 'run' || a.owner === 'chat' || (a as { id: string }).id === (b as { id: string }).id);
+}
+
+/**
+ * A conversation can reopen a pinned Slides bundle with the original tab captions.
+ * Keep the signed declaration and plugin ids intact, including the frame handshake.
+ */
+export function panelOptions(group: OptionsGroup) {
+  const tabs = group.surfaces.options?.tabs ?? [];
+  const [style, notes] = tabs;
+  if (group.editor.first_party && group.editor.id === 'wicked-deck' && tabs.length === 2 &&
+      style?.render === 'plugin' && style.id === 'style' && style.label === 'Style' &&
+      notes?.render === 'plugin' && notes.id === 'notes' && notes.label === 'Speaker notes') {
+    return [{ ...notes, label: 'Notes' }, style];
+  }
+  return tabs;
+}
+
+/**
+ * A view of the declared options for the rail. The original tab ids are still
+ * used for the pinned handshake, option changes, the selection relay and footers.
+ */
+export function panelLayout(group: OptionsGroup): { direct: OptionsTab[]; customize: OptionsTab[] } {
+  const tabs = panelOptions(group);
+  if (tabs.length < 3) return { direct: tabs, customize: [] };
+  const style = tabs.find(t => t.id === 'style') ?? tabs.find(t => t.id === 'theme');
+  return {
+    direct: style ? [{ ...style, label: 'Style' }] : [],
+    customize: tabs.filter(t => t !== style),
+  };
 }
 
 /** The tab Options focuses: the group's first plugin tab, else its first host tab (codex api-r1 P2). */
 export function firstTabOf(group: OptionsGroup): PanelTab {
-  const p = group.surfaces.options?.tabs[0];
+  const p = panelOptions(group)[0];
   if (p !== undefined) return { owner: 'plugin', id: p.id };
   const h = hostTabsFor(group.adapter)[0];
   return h !== undefined ? { owner: 'host', id: h.id } : RUN_TAB;
@@ -326,11 +358,15 @@ export function isLive(order: readonly string[], key: string, cap: number): bool
  * `useRunHost()` from `components/editorHost/RunHostContext.tsx`; absent = no drawer, no phase, no gate actions.
  */
 export interface RunHostContext {
+  /** This placement shares the workspace's existing conversation and Intelligence pane. */
+  chatPanel?: boolean;
   runId: string | null;
   /** The run's current phase, shown in the full-screen header. */
   phase?: string | null;
   /** The run's own thread and composer, compact (360 px), for the full-screen chat drawer. */
   renderChat?: () => ReactNode;
+  /** Focus an existing conversation when it already follows this artifact. */
+  askArtifact?: (binding: ArtifactBinding) => void;
   /** Host controls for the artifact's OPEN GATE (Approve, Send back, Re-record…), drawn from run state —
    *  never from the plugin. Shown in the card footer and the full-screen header. */
   gateActions?: (binding: ArtifactBinding) => ReactNode;
@@ -357,6 +393,12 @@ export interface PluginCardProps {
 }
 
 export interface HostPanelProps {
+  /** Workspace-owned chat for the active group. Never exposed to plugin content. */
+  editorChat?: ReactNode;
+  /** The workspace's label for the base details tab. */
+  detailsLabel?: string;
+  /** Compact base tab next to an editor. The landmark and the standalone heading keep their full name. */
+  tabLabel?: string;
   /** The Run tab's body (H3 owns it: workflow, repos, phases, agents, checks, spend, assurance, actions). Absent
    *  where no run is in view (a document opened on the Made list): the panel is then only the open group's tabs. */
   runTab?: ReactNode;
@@ -384,6 +426,8 @@ export interface FullShellProps {
   gateActions?: ReactNode | undefined;
   /** The drawer's body (RunHostContext.renderChat); no Chat button without it. */
   chat?: ReactNode | undefined;
+  /** This artifact is being presented to an audience (the plugin's `ui.present`): the drawer stays mounted, not displayed. */
+  presenting?: boolean | undefined;
   onExit(): void;
   /** The morphing frame: kept in the SAME tree position open or closed, so the iframe never re-parents. */
   children: ReactNode;

@@ -156,6 +156,15 @@ describe('/apps: a dashboard of the apps', () => {
     expect(document.querySelectorAll('[data-testid="apps-page"] [style]')).toHaveLength(0);
   });
 
+  it('Create an app (`?new=1`) puts the cursor in the box for a new app, once, and keeps the project in the address', async () => {
+    mockDaemon({ '/health': { status: 'ok', capabilities: { apps: { query: true, actions: true, turns: true, publish: false, uploads: false, sourceCheck: true } } }, '/apps': { apps: [] }, '/editors': EDITORS, '/projects': { projects: [] } });
+    const navigate = vi.fn();
+    render(<AppsPage navigate={navigate} search="?new=1&project=p" />);
+    const box = await waitFor(() => { const el = screen.getByTestId('apps-new-chat').querySelector('textarea'); expect(el).not.toBeNull(); return el!; });
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(navigate).toHaveBeenCalledWith('/apps?project=p', { replace: true });
+  });
+
   it('an empty store: one dashboard-shaped placeholder with what Apps are', async () => {
     mockDaemon({ '/health': { status: 'ok', capabilities: { apps: { query: false, actions: false, turns: false, publish: false, uploads: false, sourceCheck: false } } }, '/apps': { apps: [] }, '/editors': EDITORS });
     render(<AppsPage navigate={vi.fn()} />);

@@ -15,12 +15,13 @@ vi.mock('../src/api/client.js', async (orig) => {
 });
 const { api } = await import('../src/api/client.js');
 const { groupAnswerable, retryBatchOne, runBatchDecision, useBatchGateStore } = await import('../src/board/batchGates.js');
-const { decideGate, useGateActionStore } = await import('../src/board/gateActions.js');
+const { decideGate, sendGateDecision, useGateActionStore } = await import('../src/board/gateActions.js');
 const { noteRunsKnown, resetHydrationScopeForTest } = await import('../src/board/hydrationScope.js');
 const { needsYouRows } = await import('../src/board/needsYou.js');
 const { resetDecisionsForTest, undoDecision, UNDO_WINDOW_MS, setUndoWindowForTest, useUndoQueue } = await import('../src/board/undoQueue.js');
 const { NeedsQueueSurface } = await import('../src/components/NeedsYouQueue.js');
 const { ApprovalGroupActions } = await import('../src/components/desk/ApprovalGroupActions.js');
+const { QuestionRow } = await import('../src/components/desk/QuestionRow.js');
 const { useRunEventStore } = await import('../src/store/events.js');
 const { useGateStore } = await import('../src/store/gates.js');
 
@@ -209,5 +210,129 @@ describe('a mixed list: ordinary, delivery, plan and team pause', () => {
     special('retry');
     await act(async () => { await retryBatchOne('ok2'); });
     expect(sent()).toEqual(['ok2']);
+  });
+});
+
+describe('a job of the group that asks again (studio#1662)', () => {
+  const setGate = (g: Gate): void => { act(() => { useGateStore.getState().setGate(g); }); };
+  const bar = (ids: string[]): React.ReactElement => <ApprovalGroupActions runIds={ids} label={`Approve all ${ids.length}`} navigate={() => {}} />;
+  beforeEach(() => { for (const id of ['ok1', 'ok2']) useGateStore.getState().setGate(base(id)); });
+
+  it.each(['stays in the list', 'leaves the list'])('joins as a normal member once its first question is gone, when the job %s meanwhile', async (how) => {
+    const shown = render(bar(['ok1', 'ok2']));
+    act(() => { useGateStore.getState().clearGate('ok2'); });
+    if (how === 'leaves the list') shown.rerender(bar(['ok1']));
+    setGate(base('ok2', { ord: 3, prompt: 'And now?', receivedAt: NOW }));
+    shown.rerender(bar(['ok1', 'ok2']));
+    expect(screen.queryByTestId('need-group-review')).toBeNull();
+    expect(screen.getByTestId('need-group-approve-all').textContent).toBe('Approve all 2');
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent().sort()).toEqual(['ok1', 'ok2']);
+    expect(confirmGate.mock.calls.find(([id]) => id === 'ok2')?.[1]).toMatchObject({ approve: true, ord: 3 });
+  });
+
+  it.each([false, true])('replaced with no gap, it goes to separate review and is not sent (out of the list for a moment: %s)', async (out) => {
+    const shown = render(bar(['ok1', 'ok2']));
+    if (out) shown.rerender(bar(['ok1']));
+    setGate(base('ok2', { ord: 3, prompt: 'And now?', receivedAt: NOW }));
+    if (out) shown.rerender(bar(['ok1', 'ok2']));
+    expect(screen.getByTestId('need-group-review').textContent).toBe('Review separately');
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual(['ok1']);
+  });
+
+  it.each([['a delivery', DELIVER], ['a plan', PLAN], ['a kind nobody knows', { gateKind: 'merge' }]] as const)('a second question that is %s never joins', async (_name, over) => {
+    render(bar(['ok1', 'ok2']));
+    act(() => { useGateStore.getState().clearGate('ok2'); });
+    setGate(base('ok2', { ord: 3, receivedAt: NOW, ...over }));
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual(['ok1']);
+  });
+});
+
+describe('words handed back belong to the opening they were written for', () => {
+  const row = (): React.ReactElement => <QuestionRow runId="r1" units={[]} openPath="/s/r1#gate" openLabel="Open" onOpen={() => {}} />;
+  const reject = async (): Promise<HTMLInputElement> => {
+    fireEvent.click(screen.getByTestId('need-answer')); await settle();
+    fireEvent.click(screen.getAllByTestId('need-choice').find((c) => c.getAttribute('data-choice') === 'reject')!);
+    return screen.getByTestId('need-choice-reason') as HTMLInputElement;
+  };
+  const submit = (box: HTMLInputElement, words: string): void => { fireEvent.change(box, { target: { value: words } }); fireEvent.keyDown(box, { key: 'Enter' }); };
+
+  it.each(['cancelled by the replacement', 'undone, then replaced'])('a submitted reason %s never reaches the next opening', async (how) => {
+    useGateStore.getState().setGate(base('r1', { gateSeq: 8 }));
+    render(row());
+    submit(await reject(), 'wrong for opening 8');
+    if (how.startsWith('undone')) act(() => { undoDecision(useUndoQueue.getState().pending[0]!.id); });
+    act(() => { useGateStore.getState().setGate(base('r1', { gateSeq: 9 })); });
+    await settle();
+    expect((await reject()).value).toBe('');
+    fireEvent.keyDown(screen.getByTestId('need-choice-reason'), { key: 'Enter' });
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(confirmGate.mock.calls).toEqual([['r1', { approve: false, ord: 2, gateSeq: 9 }]]);
+  });
+
+  it('Undo on the same opening still gives the reason back, also after a read that only adds its number', async () => {
+    useGateStore.getState().setGate(base('r1'));
+    render(row());
+    submit(await reject(), 'needs the numbers');
+    act(() => { undoDecision(useUndoQueue.getState().pending[0]!.id); });
+    act(() => { useGateStore.getState().setGate(base('r1', { gateSeq: 8 })); });
+    await settle();
+    expect((await reject()).value).toBe('needs the numbers');
+  });
+
+  it('a group’s submitted reason is not offered to a group with another member or opening', async () => {
+    const bar = (ids: string[]): React.ReactElement => <ApprovalGroupActions runIds={ids} label="Approve all" navigate={() => {}} />;
+    for (const id of ['a', 'b', 'c']) useGateStore.getState().setGate(base(id, { gateSeq: 1 }));
+    const first = render(bar(['a', 'b']));
+    const write = (): void => {
+      fireEvent.click(screen.getByTestId('need-group-reject'));
+      submit(screen.getByTestId('need-group-reject-reason') as HTMLInputElement, 'about a and b');
+      act(() => { undoDecision(useUndoQueue.getState().pending[0]!.id); });
+    };
+    write();
+    fireEvent.click(screen.getByTestId('need-group-reject'));
+    expect((screen.getByTestId('need-group-reject-reason') as HTMLInputElement).value).toBe('about a and b');
+    fireEvent.keyDown(screen.getByTestId('need-group-reject-reason'), { key: 'Escape' });
+    write();
+    first.rerender(bar(['a', 'c']));
+    fireEvent.click(screen.getByTestId('need-group-reject'));
+    expect((screen.getByTestId('need-group-reject-reason') as HTMLInputElement).value).toBe('');
+    first.unmount();
+    render(bar(['a', 'b']));
+    write();
+    act(() => { useGateStore.getState().setGate(base('b', { gateSeq: 2 })); });
+    cleanup();
+    render(bar(['a', 'b']));
+    fireEvent.click(screen.getByTestId('need-group-reject'));
+    expect((screen.getByTestId('need-group-reject-reason') as HTMLInputElement).value).toBe('');
+  });
+});
+
+describe('an answer that lands late', () => {
+  it('leaves a replacement at the same step and time open, with no receipt of the old answer', async () => {
+    useGateStore.getState().setGate(base('r1'));
+    void decideGate('r1', { approve: true });
+    // The opening's number is learned during the window.
+    useGateStore.getState().setGate(base('r1', { gateSeq: 7 }));
+    let land: () => void = () => undefined;
+    confirmGate.mockImplementation(() => new Promise((resolve) => { land = () => resolve({ status: 'resumed' } as never); }));
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(confirmGate).toHaveBeenCalledWith('r1', { approve: true, ord: 2, gateSeq: 7 });
+    useGateStore.getState().setGate(base('r1', { gateSeq: 8 }));
+    land(); await settle();
+    expect(useGateStore.getState().gates['r1']?.gateSeq).toBe(8);
+    expect(useGateActionStore.getState().byGate['r1']).toMatchObject({ answered: null, busy: false, receipt: null });
+  });
+
+  it('the plain case still clears its own gate', async () => {
+    useGateStore.getState().setGate(base('r1', { gateSeq: 7 }));
+    expect(await sendGateDecision('r1', { approve: true, ord: 2 }, { ord: 2 })).toBeNull();
+    expect(useGateStore.getState().gates['r1']).toBeUndefined();
+    expect(useGateActionStore.getState().byGate['r1']?.answered).toBe('approved');
   });
 });

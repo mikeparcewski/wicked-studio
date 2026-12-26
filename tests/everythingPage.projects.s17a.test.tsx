@@ -8,7 +8,7 @@ vi.mock('../src/api/client.js', () => ({
   api: new Proxy({}, { get: (_target, key) => key === 'updateProject' ? updateProject : key === 'listProjects' ? listProjects : () => Promise.resolve({}) }),
   apiFetch: () => Promise.resolve({}),
 }));
-vi.mock('../src/hooks/useBoardModel.js', () => ({ useBoardModel: () => ({ items: [], unfiled: [], loading: false, error: null }) }));
+vi.mock('../src/hooks/useBoardModel.js', () => ({ useBoardModel: () => ({ items: [], unfiled: [], loading: false, error: null, stale: new Set<string>() }) }));
 
 const { EverythingPage } = await import('../src/components/everything/EverythingPage.js');
 const { useProjectsStore } = await import('../src/store/projects.js');

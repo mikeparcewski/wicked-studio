@@ -1,19 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { menuOwnsEscape } from '../../hooks/useDismissable.js';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EditorHost } from '../../editors/host.js';
 import {
-  PANEL_RIBBON_BELOW_PX, RUN_TAB, useGroupShown, hostTabsFor, joinGroup, relay, replayGroupSelection, sameTab, tabFootersFor, useHostChrome, useHostPanel,
+  PANEL_RIBBON_BELOW_PX, RUN_TAB, CHAT_TAB, useGroupShown, firstTabOf, hostTabsFor, panelLayout, joinGroup, relay, replayGroupSelection, sameTab, tabFootersFor, useHostChrome, useHostPanel,
   type HostPanelProps, type HostTabContext, type OptionsGroup, type PanelTab,
 } from '../../editors/hostApi.js';
+import {
+  Blocks, BookOpen, Brush, Captions, FileText, Files, History, Info, Layers, LayoutGrid, ListChecks,
+  ListTree, ListVideo, MessageCircle, NotebookPen, Palette, PanelTop, ShieldCheck, SlidersHorizontal, StickyNote,
+  Wrench, X, type LucideIcon,
+} from 'lucide-react';
+import { PanelRail, railBackground, type RailPanel } from '../ui/PanelRail.js';
 import { readThemeTokens } from '../../editors/theme.js';
 import { chipsToComposer, forwardedKey, typedToComposer } from './composerBridge.js';
-import { setAdvisoryNotes, useOptionsOverFull } from '../../store/editors.js';
+import { isPresenting, setAdvisoryNotes, useOptionsOverFull, usePresenting } from '../../store/editors.js';
 import { focusFullOptions } from './FullShell.js';
 import type { Control, OptionsTab } from '../../editors/surfaces.js';
 
 /**
  * THE HOST PANEL (run page option B; DES-EDITOR-PLUGIN-CONTRACT-001 §7.2; HOST-API §5): one right panel, 400 css px.
- * Run is the host's base tab; a card's Options adds that plugin's tabs (dot-marked) and the host tabs its adapter
- * earns (Review, Versions, Checks). One plugin group at a time; × removes it. Below 1200 css px it is a one-line
+ * Run is the host's base tab. Options adds the plugin's tabs and the controls its adapter earns. Multiple host
+ * controls fold inside Properties. One plugin group at a time; × removes it. Below 1200 css px it is a one-line
  * ribbon that opens the panel over the page.
  */
 
@@ -32,19 +39,48 @@ export function useNarrow(): boolean {
   return narrow;
 }
 
-export function HostPanel({ runTab, ribbon, edgeHandle, onToggle }: HostPanelProps): React.ReactElement {
+function optionLabel(label: string, group: OptionsGroup): string {
+  return ['chat', 'intelligence', 'properties', 'customize'].includes(label.toLowerCase())
+    ? `${label} · ${group.editor.title}` : label;
+}
+
+/** The native Chat, document styling and slide note controls already identify themselves. */
+function panelHeading(group: OptionsGroup | null, tab: PanelTab, details: string): string | null {
+  if (!group || tab.owner === 'chat') return null;
+  if (tab.owner === 'run') return details;
+  if (tab.owner === 'host') return hostTabsFor(group.adapter).length > 1 ? 'Properties' : null;
+  const { direct, customize } = panelLayout(group);
+  if (customize.some(t => t.id === tab.id)) return 'Customize';
+  const option = direct.find(t => t.id === tab.id);
+  if (!option) return null;
+  const { editor } = group;
+  if (editor.first_party && option.render === 'plugin' && (
+    (option.id === 'style' && ['wicked-deck', 'wicked-page', 'wicked-doc'].includes(editor.id)) ||
+    (editor.id === 'wicked-deck' && option.id === 'notes')
+  )) return null;
+  return optionLabel(option.label, group);
+}
+
+export function HostPanel({ runTab, editorChat, ribbon, edgeHandle, onToggle, tabLabel, detailsLabel = 'Details' }: HostPanelProps): React.ReactElement {
   const { group, tab, folded, setTab, closeGroup, setFolded } = useHostPanel();
+  // A closed accordion is local to that navigation. A fresh host request can reveal the same
+  // section again, even if its id matches the last one the operator closed.
+  const [closed, setClosed] = useState<Partial<Record<'host' | 'plugin', PanelTab>>>({});
+  const collapse = (target: PanelTab): void => {
+    if (target.owner === 'host' || target.owner === 'plugin') setClosed(prev => ({ ...prev, [target.owner]: target }));
+  };
+  const sectionClosed = (tab.owner === 'host' || tab.owner === 'plugin') && closed[tab.owner] === tab;
   const narrow = useNarrow();
   // The overlay (below 1200 px) is the store's, so a page's own toggle (the session's Details) reads and sets it too.
   const overlay = useHostPanel((s) => s.overlay);
   const setOverlay = useHostPanel((s) => s.setOverlay);
   // A newly opened group shows the panel, also on a narrow screen.
-  useEffect(() => { if (group !== null) setOverlay(true); }, [group, setOverlay]);
+  useEffect(() => { if (group !== null && useHostChrome.getState().full !== group.binding.artifactKey) setOverlay(true); }, [group, setOverlay]);
   // The overlay is this panel's while it is mounted: leaving the page leaves it closed for the next one.
   useEffect(() => () => setOverlay(false), [setOverlay]);
   // A card's Options on an open group reveals the panel again, also as the overlay (codex h2-r12 P3).
   const revealed = useHostPanel((s) => s.revealed);
-  useEffect(() => { if (revealed > 0) setOverlay(true); }, [revealed, setOverlay]);
+  useEffect(() => { if (revealed > 0 && useHostChrome.getState().full === null) setOverlay(true); }, [revealed, setOverlay]);
 
   // Folded or narrow, the panel is the ribbon — but its subtree stays mounted (hidden), so the group's options
   // instance and its confirmed values live as long as the group (codex h2b-r1 P2).
@@ -53,11 +89,34 @@ export function HostPanel({ runTab, ribbon, edgeHandle, onToggle }: HostPanelPro
   const fullKey = useHostChrome((s) => s.full);
   const overKey = useOptionsOverFull((s) => s.group);
   const overFull = group !== null && fullKey !== null && group.binding.artifactKey === fullKey && overKey === group.key;
-  const collapsed = overFull ? false : narrow ? !overlay : folded;
+  // While this group's artifact is presented in full screen the panel (its Notes, Style, Run, ribbon and handles) is not
+  // displayed. Only display is touched: folded, overlay, tab and open sections stay as they were, so the panel comes back
+  // exactly as it was left (also if the person folded or unfolded it meanwhile).
+  const groupPresenting = usePresenting((s) => group !== null && isPresenting(s, group.key));
+  const presenting = group !== null && fullKey !== null && group.binding.artifactKey === fullKey && groupPresenting;
+  const hasChat = group !== null && editorChat != null;
+  const heading = panelHeading(group, tab, tabLabel ?? detailsLabel);
+  const body = useRef<HTMLDivElement | null>(null);
+  // A long list scrolled in one panel must leave the next panel's title visible.
+  useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; }, [group?.key, heading, tab.owner]);
+  useEffect(() => {
+    if (tab.owner === 'chat' && !hasChat) setTab(runTab !== undefined || group === null ? RUN_TAB : firstTabOf(group));
+  }, [hasChat, group, runTab, tab, setTab]);
+  const floating = narrow && !overFull;
+  const collapsed = floating ? !overlay : folded;
+  // A full editor or a wide inline placement retains its icon strip. A narrow, inline
+  // panel returns to the existing edge handle so the conversation gets its space back.
+  const showHandle = collapsed && (group === null || floating);
   // Opened (or shown again) over the full screen, the keyboard moves into the options, so the next Esc is theirs.
   const closeRef = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => { if (overFull && !collapsed) closeRef.current?.focus(); }, [overFull, collapsed, group?.key, revealed]);
-  const close = (): void => { closeGroup(); if (overFull) queueMicrotask(focusFullOptions); };
+  useEffect(() => {
+    if (overFull && !useHostPanel.getState().folded) closeRef.current?.focus({ preventScroll: true });
+  }, [overFull, group?.key, revealed]);
+  const close = (): void => {
+    closeGroup();
+    if (overFull) queueMicrotask(focusFullOptions);
+    else if (narrow) setOverlay(false);
+  };
   // The edge handle and the panel's close hand the keyboard focus to each other, so it never drops to the page.
   const handleRef = useRef<HTMLButtonElement | null>(null);
   const foldRef = useRef<HTMLButtonElement | null>(null);
@@ -67,88 +126,220 @@ export function HostPanel({ runTab, ribbon, edgeHandle, onToggle }: HostPanelPro
     moveFocus.current = false;
     (collapsed ? handleRef.current : foldRef.current)?.focus();
   }, [collapsed]);
+  const togglePanel = (): void => {
+    moveFocus.current = edgeHandle !== undefined && (group === null || floating);
+    if (floating) setOverlay(!overlay);
+    else {
+      setFolded(!folded);
+      if (!overFull) onToggle?.(folded);
+    }
+  };
   return (
     <>
-      {collapsed && edgeHandle !== undefined && (
+      {showHandle && !presenting && edgeHandle !== undefined && (
         <button ref={handleRef} type="button" data-testid="run-details-handle" aria-label={edgeHandle} title={edgeHandle}
           aria-controls="run-details-panel" aria-expanded={false} data-narrow={narrow ? 'true' : 'false'}
           className={`wk-hpanel-handle${narrow ? ' wk-hpanel-handle--overlay' : ''}`}
           onClick={() => { moveFocus.current = true; if (narrow) setOverlay(true); else { setFolded(false); onToggle?.(true); } }}>
           <span aria-hidden className="wk-hpanel-handle-icon">⟨</span>
-          <span aria-hidden className="wk-hpanel-handle-label">Details</span>
+          <span aria-hidden className="wk-hpanel-handle-label">{detailsLabel}</span>
         </button>
       )}
-      {collapsed && edgeHandle === undefined && (
+      {showHandle && !presenting && edgeHandle === undefined && (
         <button type="button" data-testid="host-panel-ribbon" data-folded={narrow ? 'false' : 'true'}
           className={narrow ? 'wk-hpanel-ribbon' : 'wk-hpanel-ribbon wk-hpanel-ribbon--side'}
           onClick={() => { if (narrow) setOverlay(true); else setFolded(false); }} aria-label="Show the panel">
           {ribbon ?? (group !== null ? `${group.editor.title} options` : 'Options')}
         </button>
       )}
-    <aside id="run-details-panel" data-testid={collapsed ? undefined : 'host-panel'} hidden={collapsed} data-narrow={narrow ? 'true' : 'false'} data-over-full={overFull ? 'true' : undefined} aria-label="Run and options" className={`wk-hpanel${narrow ? ' wk-hpanel--overlay' : ''}${overFull ? ' wk-hpanel--overfull' : ''}`}
+    <aside id="run-details-panel" data-testid={showHandle ? undefined : 'host-panel'} hidden={showHandle || presenting} data-presenting={presenting ? 'true' : undefined}
+      data-current={tab.owner} data-narrow={narrow} data-over-full={overFull ? 'true' : undefined} data-collapsed={collapsed}
+      aria-label={detailsLabel === 'Details' ? 'Run and options' : detailsLabel}
+      className={`wk-hpanel${narrow ? ' wk-hpanel--overlay' : ''}${overFull ? ' wk-hpanel--overfull' : ''}${group ? ' wk-hpanel--rail' : ''}`}
+      onClick={event => { if (collapsed && !showHandle && railBackground(event)) togglePanel(); }}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        if (e.key !== 'Escape' || menuOwnsEscape(e.nativeEvent) || e.defaultPrevented) return;
         // Over a full screen, Esc closes these options (not the full screen under them) and gives the focus back to
         // the full screen's Options.
         if (overFull) { e.preventDefault(); close(); return; }
         // Over the page (below 1200 px), Esc closes the run page's panel back to its handle.
         if (narrow && edgeHandle !== undefined) { moveFocus.current = true; setOverlay(false); }
       }}>
-      <div className="wk-hpanel-head">
-        {/* Without a group the panel is the run's details alone: its heading says so, and there is no one-tab strip. */}
-        {group !== null ? <span className="wk-hpanel-heading">{`${group.editor.title} options`}</span>
-          : runTab !== undefined && <span data-testid="host-panel-heading" className="wk-hpanel-heading">Details</span>}
-        <span className="wk-hpanel-gap" />
-        {group !== null && (
-          <button ref={closeRef} type="button" data-testid="host-panel-close" aria-label={`Close ${group.editor.title} options`} className="wk-host-btn" onClick={close}>×</button>
-        )}
-        {/* Over a full screen there is nothing beside it to fold to: × closes. */}
-        {!overFull && <button ref={foldRef} type="button" data-testid="host-panel-fold" aria-label={edgeHandle !== undefined && group === null ? 'Close the details' : 'Hide the panel'}
-          title={edgeHandle !== undefined && group === null ? 'Close the details — the handle at the right edge opens them again' : undefined} className="wk-host-btn"
-          onClick={() => { moveFocus.current = edgeHandle !== undefined; if (narrow) setOverlay(false); else { setFolded(true); onToggle?.(false); } }}>⟩</button>}
-      </div>
-      <PanelTabs group={group} tab={tab} setTab={setTab} withRun={runTab !== undefined} />
-      <div className="wk-hpanel-body">
+      {group === null ? (
+        <div className="wk-hpanel-head">
+          {runTab !== undefined && <span data-testid="host-panel-heading" className="wk-hpanel-heading">{detailsLabel}</span>}
+          <span className="wk-hpanel-gap" />
+          <button ref={foldRef} type="button" data-testid="host-panel-fold" aria-label={edgeHandle !== undefined ? 'Close the details' : 'Hide the panel'}
+            title={edgeHandle !== undefined ? 'Close the details — the handle at the right edge opens them again' : undefined}
+            className="wk-host-btn" onClick={togglePanel}>⟩</button>
+        </div>
+      ) : (
+        <PanelTabs key={group.key} hasChat={hasChat} group={group} tab={tab} setTab={setTab} collapse={collapse}
+          detailsLabel={runTab !== undefined ? tabLabel ?? detailsLabel : undefined}
+          overFull={overFull} collapsed={collapsed} togglePanel={togglePanel} foldRef={foldRef}
+          closeButton={<button ref={closeRef} type="button" data-testid="host-panel-close" className="wk-panel-rail-button"
+            aria-label={`Close ${group.editor.title} options`} title="Close editor panel" onClick={close}><X size={17} aria-hidden /></button>} />
+      )}
+      <div ref={body} id="run-details-content" className="wk-hpanel-body" hidden={collapsed}>
+        {heading && <h2 className="wk-panel-current">{heading}</h2>}
+        {hasChat && tab.owner === 'chat' && editorChat}
         {runTab !== undefined && <div hidden={tab.owner !== 'run'} data-testid="host-panel-run">{runTab}</div>}
-        {group !== null && <GroupBody key={group.key} group={group} tab={tab} withRun={runTab !== undefined} />}
+        {group !== null && <GroupBody key={group.key} group={group} tab={tab} closed={sectionClosed} collapse={collapse} withRun={runTab !== undefined} />}
       </div>
     </aside>
     </>
   );
 }
 
-function PanelTabs({ group, tab, setTab, withRun }: { group: OptionsGroup | null; tab: PanelTab; setTab: (t: PanelTab) => void; withRun: boolean }): React.ReactElement {
-  const items: { tab: PanelTab; label: string; owner: string; id: string }[] = withRun ? [{ tab: RUN_TAB, label: 'Details', owner: 'run', id: 'run' }] : [];
-  if (group !== null) {
-    for (const t of group.surfaces.options?.tabs ?? []) items.push({ tab: { owner: 'plugin', id: t.id }, label: t.label, owner: 'plugin', id: t.id });
-    for (const h of hostTabsFor(group.adapter)) items.push({ tab: { owner: 'host', id: h.id }, label: h.label, owner: 'host', id: h.id });
+// The host supplies icons for known option ids and a distinct fallback for each
+// custom panel. No icon URLs or code from a manifest enter host chrome.
+const OPTION_ICONS = new Map<string, LucideIcon>([
+  ['notes', StickyNote], ['style', Palette], ['theme', Brush], ['chapters', ListVideo],
+  ['captions', Captions], ['sheets', Files], ['coverage', ListChecks], ['parts', ListTree],
+  ['editor', NotebookPen], ['outline', BookOpen], ['document', FileText],
+]);
+const CUSTOM_ICONS = [Blocks, Layers, PanelTop, LayoutGrid, Wrench];
+const HOST_ICONS = { review: ShieldCheck, checks: ListChecks, versions: History };
+
+function PanelTabs({ group, tab, setTab, collapse, detailsLabel, hasChat, overFull, collapsed, togglePanel, foldRef, closeButton }: {
+  hasChat: boolean;
+  group: OptionsGroup; tab: PanelTab; setTab: (t: PanelTab) => void;
+  collapse: (t: PanelTab) => void; detailsLabel: string | undefined;
+  overFull: boolean; collapsed: boolean; togglePanel: () => void;
+  foldRef: React.Ref<HTMLButtonElement>; closeButton: React.ReactNode;
+}): React.ReactElement {
+  const controls = hostTabsFor(group.adapter);
+  const { direct, customize } = panelLayout(group);
+  const previousOption = useRef<Extract<PanelTab, { owner: 'plugin' }> | null>(null);
+  const selectedOption = tab.owner === 'plugin' && customize.some(c => c.id === tab.id);
+  useEffect(() => {
+    if (tab.owner === 'plugin' && selectedOption) previousOption.current = tab;
+  }, [tab, selectedOption]);
+  const remembered = useRef<Extract<PanelTab, { owner: 'host' }> | null>(null);
+  const allowed = tab.owner === 'host' && controls.some(c => c.id === tab.id);
+  useEffect(() => {
+    if (tab.owner !== 'host') return;
+    if (allowed) remembered.current = tab;
+    else setTab(firstTabOf(group));
+  }, [tab, allowed, group, setTab]);
+
+  const panels: RailPanel[] = [];
+  function add(target: PanelTab, label: string, icon: LucideIcon, section?: 'customize' | 'properties'): void {
+    const active = sameTab(target, tab);
+    const owner = section ? 'section' : target.owner;
+    const id = section ?? ('id' in target ? target.id : target.owner);
+    panels.push({
+      key: owner + ':' + id, label, icon, active, group: owner, tab: id, testId: 'host-panel-tab',
+      select: () => {
+        const previous = section === 'customize' ? previousOption.current : remembered.current;
+        if (section && !active && target !== previous) collapse(target);
+        setTab(target);
+        if (collapsed) togglePanel();
+      },
+    });
   }
-  // One tab is no choice: the strip shows only beside a plugin's options.
-  if (items.length < 2) return <></>;
+  if (hasChat) add(CHAT_TAB, 'Chat', MessageCircle);
+  if (detailsLabel !== undefined) add(RUN_TAB, detailsLabel, Info);
+  if (customize[0]) {
+    const previous = tab.owner === 'plugin' && selectedOption ? tab : previousOption.current;
+    const target = previous && customize.some(c => c.id === previous.id)
+      ? previous : { owner: 'plugin' as const, id: customize[0].id };
+    add(target, 'Customize', Wrench, 'customize');
+  }
+  for (const [index, option] of direct.entries()) {
+    const label = optionLabel(option.label, group);
+    add({ owner: 'plugin', id: option.id }, label, OPTION_ICONS.get(option.id) ?? CUSTOM_ICONS[index]!);
+  }
+  if (controls.length > 1) {
+    const previous = tab.owner === 'host' ? tab : remembered.current;
+    const target = previous && controls.some(c => c.id === previous.id)
+      ? previous : { owner: 'host' as const, id: controls[0]!.id };
+    add(target, 'Properties', SlidersHorizontal, 'properties');
+  } else if (controls[0]) {
+    const control = controls[0];
+    add({ owner: 'host', id: control.id }, control.label, HOST_ICONS[control.id]);
+  }
   return (
-    <div role="tablist" aria-label="Panel" className="wk-hpanel-tabs">
-      {items.map((it) => {
-        const on = sameTab(it.tab, tab);
-        return (
-          <button key={`${it.owner}:${it.id}`} type="button" role="tab" aria-selected={on} data-testid="host-panel-tab" data-tab={it.id} data-group={it.owner}
-            className={`wk-hpanel-tab${on ? ' wk-hpanel-tab--on' : ''}`} onClick={() => setTab(it.tab)}>
-            {it.owner === 'plugin' && <span aria-hidden className="wk-hpanel-dot" />}{it.label}
+    <PanelRail panels={panels.length > 1 ? panels : []} name="Panel" bodyId="run-details-content"
+      sheet={overFull ? 'responsive' : false} collapsed={collapsed} toggle={togglePanel} triggerTestId="host-panel-fold"
+      toggleRef={foldRef} end={closeButton} />
+  );
+}
+
+/**
+ * One disclosure list for Customize and Properties. Keep the body in a fixed
+ * React slot between two lists of headings. Moving or keying an iframe under a
+ * different heading would give the plugin a fresh browsing context.
+ */
+function PanelSections<T extends { id: string; label: string }>({ owner, controls, open, choose, children }: {
+  owner: 'plugin' | 'host'; controls: T[]; open: T | null; choose: (control: T) => void; children: React.ReactNode;
+}): React.ReactElement {
+  const prefix = useId();
+  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+  const focusNext = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (focusNext.current !== null) buttons.current[focusNext.current]?.focus({ preventScroll: true });
+    focusNext.current = null;
+  }, [open]);
+  function move(e: React.KeyboardEvent, i: number): void {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const n = controls.length;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1
+      : e.key === 'ArrowDown' ? (i + 1) % n : e.key === 'ArrowUp' ? (i + n - 1) % n : null;
+    if (next === null) return;
+    e.preventDefault();
+    buttons.current[next]?.focus();
+  }
+  const grouped = controls.length > 0;
+  const selected = controls.findIndex(c => c.id === open?.id);
+  const split = selected < 0 ? controls.length : selected + 1;
+  const headings = controls.map((control, i) => {
+    const { id, label } = control;
+    const region = prefix + '-' + id;
+    return (
+      <section key={id} className="wk-rp-section" data-open={i === selected}>
+        <h3 className="wk-rp-heading">
+          <button type="button" className="wk-rp-toggle" id={region + '-heading'} ref={el => { buttons.current[i] = el; }}
+            aria-expanded={i === selected} aria-controls={region} data-testid="host-panel-tab" data-group={owner} data-tab={id}
+            onClick={e => { if (e.currentTarget === document.activeElement) focusNext.current = i; choose(control); }}
+            onKeyDown={e => move(e, i)}>
+            <span aria-hidden className="wk-rp-chevron" />{label}
           </button>
-        );
-      })}
+        </h3>
+        {i !== selected && <div id={region} hidden />}
+      </section>
+    );
+  });
+  const region = open ? prefix + '-' + open.id : undefined;
+  return (
+    <div className={grouped ? 'wk-hpanel-properties' : 'wk-hpanel-flat'}>
+      {headings.slice(0, split)}
+      <div className={grouped ? 'wk-rp-body wk-hpanel-section-body' : 'wk-hpanel-flat'}
+        id={region} role={region ? 'region' : undefined} aria-labelledby={region ? region + '-heading' : undefined}
+        hidden={grouped && open === null}>
+        {children}
+      </div>
+      {headings.slice(split)}
     </div>
   );
 }
 
-/** One group's body: its ONE options instance (mounted for the group's life, shown on a plugin tab), its controls
- *  tabs, and its host tabs. */
-function GroupBody({ group, tab, withRun }: { group: OptionsGroup; tab: PanelTab; withRun: boolean }): React.ReactElement {
+/** A group's one options instance stays mounted across plugin tabs and host sections. */
+function GroupBody({ group, tab, closed, collapse, withRun }: {
+  group: OptionsGroup; tab: PanelTab; closed: boolean; collapse: (t: PanelTab) => void; withRun: boolean;
+}): React.ReactElement {
   const hostRef = useRef<EditorHost | null>(null);
   const [values, setValues] = useState<Record<string, Record<string, unknown>>>({});
   const [torn, setTorn] = useState<string | null>(null);
   const v2 = group.protocol >= 2;
-  const pluginTab = tab.owner === 'plugin' ? group.surfaces.options?.tabs.find((t) => t.id === tab.id) ?? null : null;
-  const hostTab = tab.owner === 'host' ? hostTabsFor(group.adapter).find((h) => h.id === tab.id) ?? null : null;
+  const originalDemo = group.binding.source === 'demo' && !group.binding.docId &&
+    group.editor.first_party && group.editor.id === 'wicked-video';
+  const { customize } = panelLayout(group);
+  const custom = tab.owner === 'plugin' ? customize.find(t => t.id === tab.id) : undefined;
+  const pluginTab = tab.owner === 'plugin' && !(closed && custom)
+    ? group.surfaces.options?.tabs.find(t => t.id === tab.id) ?? null : null;
+  const controls = tab.owner === 'host' ? hostTabsFor(group.adapter) : [];
+  const hostTab = tab.owner === 'host' ? controls.find((h) => h.id === tab.id) ?? null : null;
   // A protocol-1 plugin with no full screen (sizes ['pane']): its pane is the Options tab's frame, the v1 mapping
   // (DES §4: pane -> a single options tab), not a dead end (codex fu r4 P2). Generic: from the declaration only.
   // Decided by the group's surfaces, not the tab shown: the frame stays mounted for the group's life (codex fu r5 P2).
@@ -161,27 +352,47 @@ function GroupBody({ group, tab, withRun }: { group: OptionsGroup; tab: PanelTab
 
   return (
     <>
-      {(v2 || v1Pane) && (
-        <OptionsInstance group={group} hostRef={hostRef} visible={showFrame} withRun={withRun} initialTab={pluginTab?.render === 'plugin' ? pluginTab.id : firstPluginTab}
-          onValues={(t, v) => setValues((s) => ({ ...s, [t]: v }))} onTorn={setTorn} onShown={() => setShownTick((n) => n + 1)} />
+      <PanelSections owner="plugin" controls={custom ? customize : []} open={closed ? null : custom ?? null}
+        choose={control => {
+          if (!closed && control.id === custom?.id) collapse(tab);
+          else useHostPanel.getState().setTab({ owner: 'plugin', id: control.id });
+        }}>
+        {(v2 || v1Pane) && (
+          <OptionsInstance group={group} hostRef={hostRef} visible={showFrame} withRun={withRun} initialTab={pluginTab?.render === 'plugin' ? pluginTab.id : firstPluginTab}
+            onValues={(t, v) => setValues((s) => ({ ...s, [t]: v }))} onTorn={setTorn} onShown={() => setShownTick((n) => n + 1)} />
+        )}
+        {showFrame && pluginTab !== null && <PluginTabSwitch hostRef={hostRef} tab={pluginTab.id} />}
+        {torn !== null && showFrame && <p data-testid="host-panel-torn" className="wk-host-note">This part didn’t start · {torn}</p>}
+        {v2 && group.surfaces.options?.tabs.filter(t => t.render === 'controls').map(t => (
+          <div key={t.id} hidden={pluginTab?.id !== t.id} className="wk-hpanel-control-slot">
+            {originalDemo
+              ? <p className="wk-host-note">This is the original recording. Once the job finishes, choose Edit the cut to change the title, captions and style.</p>
+              : <ControlsTab tab={t} adapter={group.adapter} confirmed={values[t.id] ?? {}}
+                change={(id, value) => hostRef.current?.changeOption(t.id, id, value) ?? Promise.resolve(false)} />}
+          </div>
+        ))}
+        {pluginTab !== null && !v2 && !v1Pane && (
+          <div data-testid="host-panel-v1" className="wk-hpanel-v1">
+            <p>This editor opens full screen.</p>
+            {group.surfaces.full !== null && (
+              <button type="button" className="wk-host-btn" onClick={() => useHostChrome.getState().enterFull(group.binding.artifactKey)}>⤢ Full screen</button>
+            )}
+          </div>
+        )}
+        {pluginTab !== null && tabFootersFor(pluginTab.id, group.adapter).map((f, i) => (
+          <div key={i} data-testid="host-panel-tab-footer" data-tab={pluginTab.id}>{f.render(hostCtx(group, hostRef, shown))}</div>
+        ))}
+      </PanelSections>
+      {hostTab !== null && controls.length > 1 && (
+        <PanelSections owner="host" controls={controls} open={closed ? null : hostTab}
+          choose={control => {
+            if (!closed && control.id === hostTab.id) collapse(tab);
+            else useHostPanel.getState().setTab({ owner: 'host', id: control.id });
+          }}>
+          {!closed && <div data-testid="host-panel-hosttab" data-tab={hostTab.id}>{hostTab.render(hostCtx(group, hostRef, shown))}</div>}
+        </PanelSections>
       )}
-      {showFrame && pluginTab !== null && <PluginTabSwitch hostRef={hostRef} tab={pluginTab.id} />}
-      {torn !== null && showFrame && <p data-testid="host-panel-torn" className="wk-host-note">This part didn’t start · {torn}</p>}
-      {pluginTab !== null && pluginTab.render === 'controls' && v2 && (
-        <ControlsTab key={pluginTab.id} tab={pluginTab} adapter={group.adapter} confirmed={values[pluginTab.id] ?? {}} change={(id, value) => hostRef.current?.changeOption(pluginTab.id, id, value) ?? Promise.resolve(false)} />
-      )}
-      {pluginTab !== null && !v2 && !v1Pane && (
-        <div data-testid="host-panel-v1" className="wk-hpanel-v1">
-          <p>This editor opens full screen.</p>
-          {group.surfaces.full !== null && (
-            <button type="button" className="wk-host-btn" onClick={() => useHostChrome.getState().enterFull(group.binding.artifactKey)}>⤢ Full screen</button>
-          )}
-        </div>
-      )}
-      {pluginTab !== null && tabFootersFor(pluginTab.id, group.adapter).map((f, i) => (
-        <div key={i} data-testid="host-panel-tab-footer" data-tab={pluginTab.id}>{f.render(hostCtx(group, hostRef, shown))}</div>
-      ))}
-      {hostTab !== null && (
+      {hostTab !== null && controls.length === 1 && (
         <div data-testid="host-panel-hosttab" data-tab={hostTab.id}>
           {hostTab.render(hostCtx(group, hostRef, shown))}
         </div>
@@ -280,7 +491,7 @@ function OptionsInstance({ group, hostRef, visible, withRun, initialTab, onValue
         fullscreen: async () => false,
         // The card owns the thread line and Undo, including writes from Options.
         written: (write) => relay(group.key, 'options', { type: 'write', ok: true, write }),
-        writeFailed: (message) => relay(group.key, 'options', { type: 'write', ok: false, message }),
+        writeFailed: (message, code) => relay(group.key, 'options', { type: 'write', ok: false, message, code }),
         surfaces: () => replayGroupSelection(group.key, 'options'),
         // Only a tear the frame suffered while open: this instance's own close (and React StrictMode's dev re-mount, which
         // closes it once and makes it again) is not the frame failing to start.
@@ -359,7 +570,7 @@ function ControlInput({ c, id, value, onChange }: { c: Control; id: string; valu
       return <input id={id} type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} />;
     case 'segmented':
       return (
-        <span role="radiogroup" aria-labelledby={id} className="wk-seg" id={id}>
+        <span role="radiogroup" aria-label={c.label} className="wk-seg" id={id}>
           {(c.options ?? []).map((o) => (
             <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className={`wk-seg-btn${value === o.id ? ' wk-seg-btn--on' : ''}`} onClick={() => onChange(o.id)}>{o.label}</button>
           ))}

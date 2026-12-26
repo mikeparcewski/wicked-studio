@@ -270,7 +270,9 @@ describe('the page', () => {
     render(<SteerSurface pathname={rulePath('proposal:pr-auto')} search="" runs={[]} navigate={vi.fn()} />);
     const drawer = await screen.findByTestId('steering-rule-drawer');
     fireEvent.click(drawer.querySelector('[data-testid="steering-edit-open"]') as HTMLElement);
+    fireEvent.change(screen.getByTestId('steering-form-statement'), { target: { value: 'My first edit' } });
     fireEvent.click(screen.getByTestId('steering-form-save')); // the first editor's save is in flight
+    await waitFor(() => expect(upsertConformanceRule).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByTestId('steering-form-cancel'));
     expect(screen.queryByTestId('steering-rule-form')).toBeNull();
     fireEvent.click(drawer.querySelector('[data-testid="steering-edit-open"]') as HTMLElement); // the same rule, opened again
