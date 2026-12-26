@@ -11,7 +11,7 @@
 }
 @keyframes wk-voice-fade { from { opacity: 0; } to { opacity: 1; } }
 .wk-voice-modal {
-  width: clamp(340px, 35vw, 620px); min-height: 35vh; max-height: 86vh; overflow-y: auto;
+  width: clamp(340px, 35vw, 620px); min-height: 35vh; max-height: 86vh; overflow-y: auto; scroll-padding-top: 112px;
   display: flex; flex-direction: column; gap: 12px; padding: 20px 22px; border-radius: 24px;
   background: var(--surface-card); color: var(--ink-body);
   box-shadow: inset 0 0 0 1px var(--border-strong), var(--shadow-overlay);
@@ -27,6 +27,10 @@
 .wk-voice-say[data-who="you"] { color: var(--ink-high); padding-left: 10px; border-left: 3px solid var(--accent); }
 .wk-voice-modal-thread { display: flex; flex-direction: column; gap: 8px; }
 .wk-voice-tip { margin: 0; text-align: center; color: var(--ink-dim); font-size: var(--text-xs); }
+/* The beta note stays in view: it sticks to the top of the modal, which scrolls; the full screen's column does not. */
+.wk-voice-beta { flex: 0 0 auto; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--surface-raised); color: var(--ink-body); box-shadow: inset 0 0 0 1px var(--border-strong); font-size: var(--text-sm); line-height: 1.4; }
+.wk-voice-beta strong { color: var(--ink-high); font-weight: var(--weight-semi); }
+.wk-voice-modal > .wk-voice-beta { position: sticky; top: 0; z-index: 1; }
 .wk-voice-setup { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface-raised); color: var(--ink-body); font-size: var(--text-sm); line-height: 1.5; }
 .wk-voice-setup p { margin: 0 0 6px; }
 .wk-voice-setup[data-state="error"] { color: var(--status-warn); }

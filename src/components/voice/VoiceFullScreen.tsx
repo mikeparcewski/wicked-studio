@@ -10,6 +10,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useVoiceStore, withoutWave, type VoiceLine } from '../../store/voice.js';
 import { AddWidgetButton, Widget } from './VoiceDashboard.js';
 import { JobPreview } from './JobPreview.js';
+import { VOICE_BETA_NOTE_ID, VoiceBetaNote } from './VoiceBetaNote.js';
 import { TypeInstead } from './VoiceModal.js';
 import { VoiceSetup } from './VoiceSetup.js';
 import { LiveWave } from './VoiceWave.js';
@@ -87,6 +88,7 @@ export function VoiceFullScreen(): React.ReactElement {
       role="dialog"
       aria-modal="true"
       aria-label="Voice mode"
+      aria-describedby={VOICE_BETA_NOTE_ID}
       data-testid="voice-full"
       data-preview={v.preview !== null ? 'true' : undefined}
       onKeyDown={(e) => {
@@ -117,6 +119,7 @@ export function VoiceFullScreen(): React.ReactElement {
           </button>
           <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="voice-exit" onClick={closeVoice}>Leave voice</button>
         </div>
+        <VoiceBetaNote />
         <VoiceSetup />
         <div className="wk-voice-trans-frame" data-testid="voice-trans-frame">
           <div className="wk-voice-trans" ref={trans} role="log" aria-live="polite" aria-label="Transcript" data-testid="voice-trans" tabIndex={0}>
