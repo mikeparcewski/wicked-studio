@@ -151,7 +151,7 @@ with sync_playwright() as pw:
         put = [s["body"] for s in sent if s["path"] == "/persona"]
         check(f"2c-persona-{w}", len(put) == 1 and put[0]["persona"]["dials"]["warmth"] == 2)
         if w > 1000:
-            # Learn no longer moves once used (operator 2026-11-04: it sits above Build & settings for good); the
+            # Learn no longer moves once used (operator 2026-11-04: it leads the sidebar's foot for good); the
             # use is still recorded.
             page.wait_for_function("""() => fetch('/api/v1/settings').then((r) => r.json()).then((j) => typeof ((j.settings ?? j)['studio.firstRun'] ?? {}).learnUsedAt === 'number')""", timeout=15000, polling=500)
             check(f"2d-learn-stays-{w}", page.evaluate("() => !!document.querySelector('.wk-rail-foot [data-testid=\"nav-learn\"]') && !document.querySelector('[data-testid=\"rail-nav\"] [data-testid=\"nav-learn\"]')"))

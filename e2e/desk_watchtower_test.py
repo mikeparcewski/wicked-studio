@@ -84,6 +84,8 @@ with sync_playwright() as p:
     # ── 5. the tile: the waiting work in words, and it opens /watch ────────────────
     tile = page.get_by_test_id("desk-rail-nerve")
     page.wait_for_function("() => document.querySelector('[data-testid=\"desk-rail-nerve\"]')?.dataset.read === 'fresh'", timeout=10000)
+    tile.hover()  # one line in the sidebar; the words are in the overview beside it
+    page.get_by_test_id("nerve-center-words").wait_for(state="visible", timeout=5000)
     tile_words = page.get_by_test_id("nerve-center-words").inner_text()
     tile_tone = tile.get_attribute("data-tone")
     page.screenshot(path=str(SHOTS / "desk-watchtower-tile.png"))

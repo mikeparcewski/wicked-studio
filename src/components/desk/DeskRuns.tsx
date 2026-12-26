@@ -219,7 +219,7 @@ function JobsEmpty({ group, stats, narrowed, any, win, onClear, onFinished, onNe
     return <QuietEmpty data-testid="desk-runs-empty" title="No job matches these filters."
       actions={<button type="button" className="wk-jr-btn wk-jr-btn--secondary wk-jr-btn--sm" onClick={onClear}>Clear the filters</button>} />;
   }
-  const start = onNewJob !== undefined ? <button type="button" className="wk-jr-btn wk-jr-btn--primary wk-jr-btn--sm" onClick={onNewJob}>Start a job</button> : null;
+  const start = onNewJob !== undefined ? <button type="button" className="wk-jr-btn wk-jr-btn--primary wk-jr-btn--sm" data-testid="desk-runs-new" onClick={onNewJob}>Start a job</button> : null;
   if (!any) {
     return <QuietEmpty data-testid="desk-runs-empty" title="No jobs yet." body="Start a job and you can follow it here, step by step, until it is done." actions={start ?? undefined} />;
   }

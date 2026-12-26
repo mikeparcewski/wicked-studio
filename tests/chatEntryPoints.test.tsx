@@ -20,7 +20,6 @@ import { clearCachedRoster } from '../src/store/rosterCache.js';
 import { useSessionDrafts } from '../src/store/sessionDrafts.js';
 import { makeUnit, makeView } from './factories.js';
 import { READY_CHAT_CAPS, stubChatCrew, type ChatCrew } from './fixtures/chatWorkspace.js';
-import { openEveryHeading } from './sidebarOpen.js';
 
 vi.mock('../src/hooks/useEventStream.js', () => ({ useEventStream: () => undefined }));
 const shared = vi.hoisted(() => ({ runs: [] as unknown[] }));
@@ -326,7 +325,6 @@ describe('opening a saved chat', () => {
   });
 
   it('from the sidebar’s recent list', async () => {
-    openEveryHeading();
     await open('/repos');
     const row = await waitFor(() => {
       const found = document.querySelector<HTMLAnchorElement>('[data-testid="rail-session"][href*="conversation=c1"]');

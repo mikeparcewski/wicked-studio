@@ -60,6 +60,28 @@ describe('studio#1469: the paused socket is said, never counted', () => {
     expect(nerveState(ranked([gw, job('run:a')]), 'disconnected', 0, NOW)).toMatchObject({ tone: 'red', words: '2 need a look (a service is down, 1 job) · live updates paused' });
   });
 
+  // The tile's own number (`count`) comes from the items its words are made of.
+  const five = [{ runId: 'r9' }, { runId: 'r8' }, { runId: 'r7' }, { runId: 'r6' }, { runId: 'r5' }];
+  it.each([
+    ['one job and the paused socket', ranked([job('run:a')]), 'disconnected', 1, '1 needs you · live updates paused'],
+    ['a system item, a job and the paused socket', ranked([load, job('run:a')]), 'disconnected', 2, '2 need a look (machine busy, 1 job) · live updates paused'],
+    ['only the paused socket', ranked([]), 'disconnected', 0, 'live updates paused'],
+    ['only work left to tidy up', system({ snapshot: snap({ ranked: true, unresolved: five } as never) }), 'connected', 5, '5 to tidy up'],
+    ['work left to tidy up beside a job: the words name the job', system({ snapshot: snap({ ranked: true, attention: [job('run:a')], unresolved: five } as never) }), 'connected', 1, '1 needs you'],
+    ['crew not reached', system({ healthError: 'down' }), 'disconnected', 0, "can't reach crew"],
+    ['crew slow to answer', system({ healthError: 'timed out', slow: 'timed out' }), 'connected', 0, 'crew is slow to answer'],
+    ['no answer yet', system({ healthAt: null }), 'connected', 0, 'checking crew'],
+    ['nothing at all', ranked([]), 'connected', 0, 'all clear'],
+  ] as const)('the number: %s', (_what, s, ws, count, words) => {
+    expect(nerveState(s, ws, 0, NOW)).toMatchObject({ count, words });
+  });
+
+  it('the number against an older crew: every thing that waits on you, never the paused socket', () => {
+    const older = system({ mode: 'fallback', snapshot: null, snapshotAt: null, governance: { kind: 'absent' }, governanceAt: NOW });
+    expect(nerveState(older, 'disconnected', 3, NOW)).toMatchObject({ count: 3, words: '3 things wait on you' });
+    expect(nerveState(older, 'disconnected', 0, NOW)).toMatchObject({ count: 0, tone: 'yellow' });
+  });
+
   it('connected: as before', () => {
     expect(nerveState(ranked([load, job('run:a')]), 'connected', 0, NOW).words).toBe('2 need a look (machine busy, 1 job)');
   });

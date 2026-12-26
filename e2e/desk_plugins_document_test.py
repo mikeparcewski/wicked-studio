@@ -26,7 +26,7 @@ import sys
 import urllib.parse
 import urllib.request
 
-from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, open_new_job, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4477"))
 W, H = 1440, 700
@@ -163,7 +163,7 @@ with sync_playwright() as p:
 
     # ── 5. … and New job adds no coming-soon Apps tile of its own (this daemon has no catalog: today's list) ──
     page.goto(f"{origin}/", wait_until="networkidle")
-    page.get_by_test_id("desk-rail-new-job").click()
+    open_new_job(page)
     # Wait for today's list itself (an older daemon: `launch-catalog-older`), not just the search box, which renders
     # before the list does (xreview r1): an absence checked too early proves nothing.
     page.get_by_test_id("launch-catalog-older").wait_for(state="visible", timeout=15000)

@@ -252,15 +252,24 @@ OPEN_RUN_DETAILS = (
     " new MutationObserver(open).observe(document, { childList: true, subtree: true }); })();"
 )
 
-# The sidebar's headings fold (operator 2026-11-04, studio-sidebar-1104): what is open is the viewer's own, kept in
-# localStorage `studio.sidebar.v1`, and with nothing saved only Work is open. Rigs that read Recent's rows or the pages
-# under Insight or Govern open every heading before the app boots — `page.add_init_script(OPEN_RAIL_SECTIONS)` — what
-# a viewer who left them all open last session sees. Set only when nothing is saved, so a reload keeps what the page
-# saved. The fold itself (its default, the view-only opening, the icon rail) is e2e/desk_sidebar_test.py's to prove.
-OPEN_RAIL_SECTIONS = (
-    "(() => { try { if (localStorage.getItem('studio.sidebar.v1') === null) localStorage.setItem('studio.sidebar.v1',"
-    " JSON.stringify({ open: ['work', 'insight', 'govern', 'recent'], icons: false })); } catch (e) {} })();"
-)
+# The new sidebar (operator 2026-12-21): the job picker is not in it. A person opens Jobs with the Recents heading and
+# presses New job there. Governance and Behaviors open their pages beside the sidebar (inline in the phone drawer).
+def open_new_job(page) -> None:
+    """Recents (the Jobs page), then its New job button; on a phone the sidebar is a drawer."""
+    if not page.get_by_test_id("rail-all-jobs").is_visible():
+        page.get_by_test_id("rail-drawer-toggle").click()
+    page.get_by_test_id("rail-all-jobs").click()
+    page.wait_for_function("() => window.location.pathname === '/jobs'", timeout=8000)
+    page.get_by_test_id("desk-runs-new").click()
+
+
+def open_rail_group(page, group: str) -> None:
+    """Open 'govern' or 'behaviors' unless it is open already."""
+    toggle = page.get_by_test_id(f"rail-sec-toggle-{group}")
+    if toggle.get_attribute("aria-expanded") != "true":
+        toggle.click()
+    page.locator(f"#rail-sec-list-{group}").wait_for(state="visible", timeout=5000)
+
 
 # The run page's ONE right panel (src/board/runPanelModel.ts): what the ⋯ session sheet's tabs held is a fold
 # inside one of the panel's six sections. Item id = the old sheet tab id.

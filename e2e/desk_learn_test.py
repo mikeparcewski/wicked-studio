@@ -4,7 +4,7 @@ desk_learn_test.py — Learn (program DES-LEARN §3; the operator-approved mocku
 1440x900 and 390x844, on the in-process fixture. The routes crew 0.157 adds (persona, steering draft) and the
 learning jobs are answered in the page (page.route), every write recorded, so the journey proves what is SENT:
 
-  1. The rail: Learn sits at the foot, above Build & settings, unmarked, while studio.firstRun says unused
+  1. The rail: Learn sits at the foot, above Governance, unmarked, while studio.firstRun says unused
      (operator 2026-11-04: Home does the first run, so Learn no longer leads Work).
   2. /learn has four tabs: Style, Rules, Personality, Brand.
   3. Personality: a dial re-answers the preview; Save sends PUT /persona {scope:user}; studio.firstRun.learnUsedAt
@@ -115,7 +115,7 @@ def handle(r):
 
 
 errors: list = []
-ADDR_RAIL = """(() => ({ foot: [...document.querySelectorAll('[data-testid="session-rail"] .wk-rail-foot a')].map((a) => a.dataset.testid),
+ADDR_RAIL = """(() => ({ foot: [...document.querySelectorAll('[data-testid="session-rail"] .wk-rail-foot > * > button, [data-testid="session-rail"] .wk-rail-foot > a')].map((a) => a.dataset.testid),
   inGroup: !!document.querySelector('[data-testid="rail-nav"] [data-testid="nav-learn"]'),
   text: document.querySelector('[data-testid="session-rail"]')?.textContent ?? '' }))()"""
 LEARN_USED = """() => fetch('/api/v1/settings').then((r) => r.json()).then((j) => typeof ((j.settings ?? j)['studio.firstRun'] ?? {}).learnUsedAt === 'number')"""
@@ -140,7 +140,7 @@ with sync_playwright() as pw:
         if w > 1000:
             page.get_by_test_id("nav-learn").wait_for(timeout=15000)
             rail = page.evaluate(ADDR_RAIL)
-            check("1-rail-unused", rail["foot"] == ["nav-learn", "desk-rail-build"] and not rail["inGroup"] and "Start here" not in rail["text"],
+            check("1-rail-unused", rail["foot"] == ["nav-learn", "rail-sec-toggle-govern", "rail-sec-toggle-behaviors", "rail-workspace-settings"] and not rail["inGroup"] and "Start here" not in rail["text"],
                   foot=rail["foot"], inGroup=rail["inGroup"])
         tabs = page.get_by_test_id("learn-tab").all_inner_texts()
         check(f"2-tabs-{w}", tabs == ["Style", "Rules", "Personality", "Brand"], tabs=tabs)
@@ -162,7 +162,7 @@ with sync_playwright() as pw:
         if w > 1000:
             page.wait_for_function(LEARN_USED, timeout=15000, polling=500)
             rail = page.evaluate(ADDR_RAIL)
-            check("3c-rail-used", rail["foot"] == ["nav-learn", "desk-rail-build"] and not rail["inGroup"], foot=rail["foot"], inGroup=rail["inGroup"])
+            check("3c-rail-used", rail["foot"] == ["nav-learn", "rail-sec-toggle-govern", "rail-sec-toggle-behaviors", "rail-workspace-settings"] and not rail["inGroup"], foot=rail["foot"], inGroup=rail["inGroup"])
 
         # 4. Rules
         page.get_by_test_id("learn-tab").nth(1).click()

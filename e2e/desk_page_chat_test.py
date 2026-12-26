@@ -6,7 +6,8 @@ The operator's path, through the real buttons, on the fixture's capable crew (`c
      Send: the message carries what the page shows and the tile (the fixture's chat-posts), the
      reply lands as text with the guided "What next?" outside its bubble; choosing
      "Open the jobs behind it" lands on Jobs and the ask collapses into "You chose: …".
-  2. Nerve Center → "Chat about system state" opens the same kind of chat, its own conversation.
+  2. Nerve Center → "Chat about system state" opens the same kind of chat, its own conversation. While "What next?"
+     stands there, the whole answer can be scrolled back into view and a second message can be sent.
   3. Understand → Ask: the answer comes in ON THE PAGE (no floating chat), with "What next?".
   4. Evaluate: Recommended to run explains why; Paste a transcript splits it into behaviours you mark,
      and Import sends exactly the marked ones; Past runs → Analyze this run sends the run's analysis
@@ -136,6 +137,36 @@ with sync_playwright() as pw:
     check("nerve-moves", opts == ["follow-up", "recheck", "agents", "none"], opts=opts)
     page.wait_for_timeout(700)
     page.screenshot(path=str(SHOTS / "desk-page-chat-nerve.png"))
+    # 2b. The choices stand below the answer and block nothing: the person scrolls back to the whole answer, and sends a
+    #     second message of their own while they are there. It lands in the same conversation.
+    ANSWER = """(top) => { const b = [...document.querySelectorAll('[data-testid=seat-bubble]')].at(-1);
+      let sc = b.parentElement; while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement;
+      if (sc && top) sc.scrollTop += b.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
+      const r = b.getBoundingClientRect(), v = (sc ?? document.documentElement).getBoundingClientRect(), n = document.querySelector('[data-testid=page-chat-next]').getBoundingClientRect();
+      const words = document.elementFromPoint(r.left + 24, r.top + Math.min(16, r.height / 2));
+      return { scrolls: !!sc, answer: [Math.round(r.top), Math.round(r.bottom)], view: [Math.round(v.top), Math.round(v.bottom)], card: Math.round(n.height),
+        shown: Math.round(Math.max(0, Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top))), height: Math.round(r.height),
+        whole: r.top >= v.top - 1 && (r.bottom <= v.bottom + 1 || r.height > v.height), onTop: b.contains(words) }; }"""
+    at_rest = page.evaluate(ANSWER, False)
+    page.mouse.move(1240, 400)
+    page.mouse.wheel(0, -2000)
+    page.wait_for_timeout(400)
+    wheel_up = page.evaluate(ANSWER, False)
+    back = page.evaluate(ANSWER, True)
+    page.wait_for_timeout(300)
+    page.screenshot(path=str(SHOTS / "desk-page-chat-nerve-answer.png"))
+    check("answer-is-readable-above-the-choices", back["whole"] and back["onTop"] and wheel_up["answer"][0] >= at_rest["answer"][0]
+          and wheel_up["shown"] == wheel_up["height"], at_rest=at_rest, wheel_up=wheel_up, back=back)
+    before = sends(origin)
+    tid(page, "session-composer-input").fill("And what changed since yesterday?")
+    standing = tid(page, "page-chat-next").is_visible()
+    page.screenshot(path=str(SHOTS / "desk-page-chat-nerve-second.png"))
+    tid(page, "session-composer-send").click()
+    page.wait_for_function("() => document.querySelectorAll('[data-testid=seat-bubble]').length === 2", timeout=30_000)
+    after = sends(origin)
+    check("second-message-while-choices-stand", standing and len(after) == len(before) + 1 and after[-1]["path"] == before[-1]["path"]
+          and "And what changed since yesterday?" in json.dumps(after[-1], ensure_ascii=False), standing=standing, before=len(before), after=len(after),
+          paths=[before[-1]["path"], after[-1]["path"]])
 
     # ── 3. Understand ─────────────────────────────────────────────────────────────────────────
     page.goto(f"{origin}/understand")

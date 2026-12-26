@@ -8,13 +8,11 @@ import type { ConformanceRule, SessionView } from '../src/api/types.js';
 
 /** program DES-LEARN §3-§4, the pure half: where Learn sits, the first run's blob, the persona preview, starters, Style. */
 
-describe('Learn in the sidebar (§3.0; operator 2026-11-04: at the foot, above Build & settings, for good)', () => {
+describe('Learn in the sidebar (§3.0; operator 2026-11-04: at the foot, for good)', () => {
   it('is in no group, whatever the first run says (the rail places it in its foot: sidebarSections.test.tsx)', () => {
     for (const groups of [NAV_GROUPS, navGroups(), navGroups({ sources: true })]) {
       expect(groups.flatMap((g) => g.items).some((i) => i.id === 'learn')).toBe(false);
     }
-    expect(navGroups().find((g) => g.id === 'work')!.items.map((i) => i.id)).toEqual(['projects', 'jobs', 'apps', 'repos']);
-    expect(navGroups().find((g) => g.id === 'insight')!.items.map((i) => i.id)).toEqual(['report', 'understand', 'evaluate']);
   });
 
   it('is the current page under /learn', () => {

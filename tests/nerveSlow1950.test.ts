@@ -122,7 +122,7 @@ describe('crew#1950: a read that only ran out of studio\'s time while crew answe
   });
 
   it('the Nerve Center page headline says slow, not unreachable', () => {
-    expect(headline({ tone: 'yellow', read: 'slow', words: 'crew is slow to answer', attention: [] })).toBe('Crew is slow to answer — what you see below may be out of date.');
+    expect(headline({ tone: 'yellow', read: 'slow', words: 'crew is slow to answer', attention: [], count: 0 })).toBe('Crew is slow to answer — what you see below may be out of date.');
   });
 
   it('the overview sentence says crew is slow, not that it cannot be reached', () => {

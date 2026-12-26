@@ -1,3 +1,4 @@
+import type { Navigate } from '../hooks/useRoute.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getSkillUsage, isUsageUnavailable, usageByName, type SkillUsageResponse, type SkillUsageUnavailable } from '../api/skillUsage.js';
 import { getDiagnostics } from '../api/diagnostics.js';
@@ -104,7 +105,7 @@ const PAGE_VERB_LABEL: Record<PageVerb, string> = {
 const PUBLISHING_POLL_MS = 4_000;
 
 export function SkillsPage({ navigate, search = '' }: {
-  navigate: (path: string) => void;
+  navigate: Navigate;
   /** The URL search string — `?skill=<name>` addresses one skill's drawer. */
   search?: string;
 }): React.ReactElement {
@@ -122,6 +123,12 @@ export function SkillsPage({ navigate, search = '' }: {
   const [pageError, setPageError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  // `?new=1` (Add a skill beside the sidebar's Skills) opens the form once; the address drops it.
+  useEffect(() => {
+    if (new URLSearchParams(search).get('new') !== '1') return;
+    setAddOpen(true);
+    navigate(skillsPath(), { replace: true });
+  }, [search, navigate]);
   /** A 409 — the catalog changed under this page. The daemon's sentence, for the prompt. */
   const [conflict, setConflict] = useState<string | null>(null);
   /** A catalog RE-READ failed after a successful load — the rows on screen may be behind the
@@ -609,7 +616,7 @@ export function SkillsPage({ navigate, search = '' }: {
         />
       )}
 
-      {addOpen && (
+      {addOpen && state.kind === 'loaded' && (
         <SkillFilesMapModal
           mode="add"
           name={null}

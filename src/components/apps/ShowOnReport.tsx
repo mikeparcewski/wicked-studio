@@ -12,7 +12,7 @@ import { ADMIN_WHY, FRAMED_WHY, framing, REPORT_MAX, shownName, UNREAD_WHY, useR
  * 4 that are, with Manage shown dashboards.
  */
 
-/** Insight → Report, at its dashboards: where the 4 shown can be turned off, from every project. */
+/** Insights, at its dashboards: where the 4 shown can be turned off, from every project. */
 export const MANAGE_PATH = '/report?focus=dashboards';
 
 /** "Mikes’ Report", "Support’s Report". */
@@ -102,7 +102,7 @@ export function ShowOnReport({ slug, name, projectId, variant, navigate, framed 
   useEffect(() => { const p = useProjectsStore.getState(); if (p.projects.length === 0 && !p.loading) void p.load(); }, []);
   const id = useId();
   const projectName = projectId === null ? null : projects.find((p) => p.id === projectId)?.name ?? null;
-  const where = `${projectName !== null ? reportOf(projectName) : 'its project’s Report'} and on Insight → Report`;
+  const where = `${projectName !== null ? reportOf(projectName) : 'its project’s Report'} and on Insights`;
   const help = `${variant === 'properties' ? 'Shows this dashboard’s live numbers on' : 'Shows it on'} ${where}.${sw.readOnlyWhy === null ? ` ${sw.shownCount} of ${REPORT_MAX} shown.` : ''}${sw.shared ? ' Shared: everyone signed in to this crew sees the same Report.' : ''}`;
   const disabledWhy = sw.readOnlyWhy ?? (sw.fullNames !== null ? `Report shows ${REPORT_MAX} dashboards; turn one off first: ${sw.fullNames.join(', ')}.` : null);
   const state = sw.busy ? 'pending' : sw.readOnlyWhy !== null ? 'readonly' : sw.fullNames !== null ? 'full' : sw.on ? 'on' : 'off';

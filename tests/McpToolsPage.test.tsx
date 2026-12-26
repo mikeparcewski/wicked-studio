@@ -951,3 +951,13 @@ describe('crew#1295: a local stdio server\'s reads are accepted here (the Source
     await waitFor(() => expect(calls.filter((c) => c.path === '/mcp/servers' && c.method === 'GET').length).toBeGreaterThan(lists));
   });
 });
+
+it('?new=1 (the plus beside the sidebar’s MCP) opens the add form once, and the address drops it, keeping the project', async () => {
+  wire();
+  const view = render(<McpToolsPage navigate={navigate} search="?new=1&project=p-1" />);
+  expect(await screen.findByTestId('mcp-add-panel')).toBeInTheDocument();
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/mcp?project=p-1', { replace: true });
+  view.rerender(<McpToolsPage navigate={navigate} search="?project=p-1" />);
+  fireEvent.click(screen.getByTestId('mcp-add-cancel'));
+  expect(screen.queryByTestId('mcp-add-panel')).toBeNull();
+});

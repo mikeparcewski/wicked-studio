@@ -21,7 +21,7 @@ import os
 import sys
 from pathlib import Path
 
-from uxfix_fixture import OPEN_RAIL_SECTIONS, HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4371"))
 SHOTS = REPO / "e2e" / "shots"
@@ -70,7 +70,6 @@ with sync_playwright() as p:
     for (w, h) in ((1440, 700), (390, 844)):
         for theme in ("dark", "light"):
             page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=1)
-            page.add_init_script(OPEN_RAIL_SECTIONS)
             page.add_init_script(
                 "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
                 f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")

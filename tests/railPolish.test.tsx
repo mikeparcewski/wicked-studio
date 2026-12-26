@@ -7,15 +7,12 @@ import { clearCachedRoster } from '../src/store/rosterCache.js';
 import { resetSystemStore } from '../src/store/systemSnapshot.js';
 import { ROSTER, WEEK } from './fixtures/seatWeek.js';
 import { makeView } from './factories.js';
-import { openEveryHeading } from './sidebarOpen.js';
 
 /**
  * THE SLICK-DESIGN RAIL POLISH (studio's left-nav redesign): (1) the "+ Start something" row is
- * gone — the composer is the start; (2) "Additional settings" is a real control with a lucide
- * chevron (text first); (3) Nerve Center (DES-SYSTEM-VIEW) is ONE tile pinned last in the rail,
+ * gone — the composer is the start; (3) Nerve Center (DES-SYSTEM-VIEW) is ONE tile pinned last in the rail,
  * filled by its state, replacing the Health link and the Watchtower pill — its dashboard carries the
- * old `/health` cards; (4) the foot's own top border is the separator above Product, not a
- * spacer element; (5) projects get quick icons — new-session and open-project — on their rail
+ * old `/health` cards; (5) projects get quick icons — new-session and open-project — on their rail
  * groups and Desk cards; (6) the tile names its state — visible words AND for screen
  * readers; (7) the "Additional settings" menu is navigation only (the
  * orders/freeze controls are the Desk sheet's); (8) the foot carries a "Workspace" group label.
@@ -99,8 +96,6 @@ function cleanModel(): void {
 
 beforeEach(() => {
   cleanModel();
-  // Every heading open: these cases read Recent's groups (the fold's default is sidebarSections.test.tsx's).
-  openEveryHeading();
   resetSystemStore();
   getHealth.mockClear();
   getRoster.mockClear();
@@ -117,33 +112,19 @@ describe('the rail redesign', () => {
     expect(screen.getByTestId('session-rail').textContent).not.toContain('Start something');
   });
 
-  it('"General settings" is gone: the foot holds one Build & settings link (to its page) — no dropdown, no overview', () => {
+  it('the foot order: Learn, Governance, Behaviors, Settings, then the Nerve Center tile last', () => {
     const navigate = vi.fn();
     render(<SessionRail runs={[]} needRows={[]} navigate={navigate} pathname="/" />);
-    expect(screen.queryByTestId('desk-rail-more')).toBeNull();
-    expect(screen.getByTestId('session-rail').textContent).not.toContain('General settings');
-    expect(screen.queryByTestId('desk-rail-general')).toBeNull();
-    const build = screen.getByTestId('desk-rail-build');
-    expect(build.tagName).toBe('A');
-    expect(build).toHaveAttribute('href', '/build');
-    expect(build.textContent?.trim()).toBe('Build & settings');
-    fireEvent.click(build);
-    expect(navigate).toHaveBeenCalledWith('/build');
-    expect(screen.queryByTestId('desk-rail-additional')).toBeNull();
-  });
-
-  it('the foot order: Build & settings, then the Nerve Center tile last', () => {
-    render(<SessionRail runs={[]} needRows={[]} navigate={() => {}} pathname="/" />);
     const rail = screen.getByTestId('session-rail');
-    const ids = [...rail.querySelectorAll('.wk-rail-foot [data-testid], .wk-nc-dock [data-testid]')].map((e) => e.getAttribute('data-testid') ?? '').filter((id) => id.startsWith('desk-rail-'));
-    expect(ids).toEqual(['desk-rail-build', 'desk-rail-nerve']);
-    expect(screen.getByTestId('desk-rail-build')).toHaveClass('wk-rail-nav-item');
-    // Its own tier: the one large tile, not a page item (DES-SYSTEM-VIEW).
+    expect(Array.from(rail.querySelector('.wk-rail-foot')!.children, (e) => e.textContent)).toEqual(['Learn', 'Governance', 'Behaviors', 'Settings']);
+    fireEvent.click(screen.getByTestId('rail-workspace-settings'));
+    expect(navigate).toHaveBeenCalledWith('/system');
+    for (const gone of ['desk-rail-more', 'desk-rail-general', 'desk-rail-additional', 'watch-pill', 'desk-rail-health']) expect(screen.queryByTestId(gone)).toBeNull();
+    // Its own tier: the tile, not a page item (DES-SYSTEM-VIEW), pinned last in its own dock (sticky in the phone drawer).
     expect(screen.getByTestId('desk-rail-nerve')).toHaveClass('wk-nc-tile');
     expect(screen.getByTestId('desk-rail-nerve')).not.toHaveClass('wk-rail-nav-item');
-    // The separate Watchtower pill and Health link are gone: the tile replaced both.
-    expect(screen.queryByTestId('watch-pill')).toBeNull();
-    expect(screen.queryByTestId('desk-rail-health')).toBeNull();
+    expect(rail.lastElementChild).toBe(screen.getByTestId('rail-nerve-dock'));
+    expect(screen.getByTestId('rail-nerve-dock')).toContainElement(screen.getByTestId('desk-rail-nerve'));
   });
 
   it('Nerve Center is ONE tile to /watch, green and "all clear" only after a fresh successful read', async () => {
@@ -159,7 +140,8 @@ describe('the rail redesign', () => {
     expect(tile).toHaveAttribute('data-read', 'fresh');
     // Colour is never the only signal: the words and the accessible name say it.
     expect(screen.getByTestId('nerve-center-words')).toHaveTextContent('all clear');
-    expect(tile.textContent).toBe('Nerve Center · all clear');
+    expect(tile.querySelector('.wk-nc-name')).toHaveTextContent(/^Nerve Center$/);
+    expect(screen.queryByTestId('nerve-center-badge')).toBeNull();
     expect(tile).toHaveAttribute('aria-label', 'Nerve Center: all clear — nothing needs you');
   });
 
@@ -192,22 +174,6 @@ describe('the rail redesign', () => {
     unmount();
     render(<SessionRail runs={[]} needRows={[]} navigate={navigate} pathname="/health" />);
     expect(screen.getByTestId('desk-rail-nerve')).toHaveAttribute('aria-current', 'page');
-  });
-
-  it("the separator above Learn and Build & settings is the foot's own top border — no spacer element", () => {
-    render(<SessionRail runs={[]} needRows={[]} navigate={() => {}} pathname="/" />);
-    const rail = screen.getByTestId('session-rail');
-    expect(rail.querySelector('.wk-rail-spacer')).toBeNull();
-    const build = screen.getByTestId('desk-rail-build');
-    // They sit in the foot — the foot's border-top (components.css) is the separator; no Workspace label.
-    // Learn is first in it, above Build & settings (operator 2026-11-04).
-    expect(build.closest('.wk-rail-foot')).not.toBeNull();
-    expect(build.previousElementSibling).toBe(screen.getByTestId('nav-learn'));
-    expect(screen.getByTestId('nav-learn').previousElementSibling).toBeNull();
-    expect(screen.queryByTestId('rail-foot-label')).toBeNull();
-    // Nerve Center is pinned last: its own dock, the rail's last child (sticky in the phone drawer).
-    expect(rail.lastElementChild).toBe(screen.getByTestId('rail-nerve-dock'));
-    expect(screen.getByTestId('rail-nerve-dock')).toContainElement(screen.getByTestId('desk-rail-nerve'));
   });
 });
 

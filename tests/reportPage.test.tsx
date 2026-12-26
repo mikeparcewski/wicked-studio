@@ -61,7 +61,7 @@ afterEach(() => { cleanup(); useSystemStore.setState({ mode: 'unknown', snapshot
 describe('Report page (ui-v2)', () => {
   it('leads with a title, one sentence and the period as the one control', () => {
     page(runs());
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Report');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Insights');
     expect(screen.getByTestId('report-lede')).toHaveTextContent('Last 7 days: 3 jobs finished, 1 delivered, at least $4.00 spent.');
     expect(within(screen.getByTestId('report-period')).getAllByRole('radio').map((r) => r.textContent)).toEqual(['7 days', '30 days', 'Custom']);
     expect(screen.queryByTestId('desk-refine')).not.toBeInTheDocument();

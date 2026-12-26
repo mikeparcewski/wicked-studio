@@ -1,3 +1,4 @@
+import type { Navigate } from '../hooks/useRoute.js';
 import { PAGE_NAMES } from '../board/pageNames.js';
 import { mcpInspectPath } from '../api/mcpInspect.js';
 import { ambientProjectId, withProject } from '../hooks/ambientProject.js';
@@ -952,7 +953,7 @@ function AddServerPanel({ onSaved, onClose, mode, navigate, saved, rotate = null
   );
 }
 
-export function McpToolsPage({ navigate, search }: { navigate: (p: string) => void; search: string }): React.ReactElement {
+export function McpToolsPage({ navigate, search }: { navigate: Navigate; search: string }): React.ReactElement {
   const [state, setState] = useState<Load>({ kind: 'loading' });
   const [mode, setMode] = useState<McpRunMode>('balanced');
   const [adding, setAdding] = useState(false);
@@ -972,6 +973,13 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
   const deepLinked = readMcpServerDeepLink(search);
   const view: McpView = readMcpView(search);
   const project = ambientProjectId('', search);
+  // `?new=1` (Add an MCP server beside the sidebar's MCP) opens the form once; the address drops it.
+  useEffect(() => {
+    if (new URLSearchParams(search).get('new') !== '1') return;
+    setRotating(null);
+    setAdding(true);
+    navigate(withProject(mcpPath(), project), { replace: true });
+  }, [search, navigate, project]);
   const inspector = withProject(mcpInspectPath(), project);
   const [usageFilter, setUsageFilter] = useState<McpUsageFilter>(DEFAULT_USAGE_FILTER);
   const [usageRefresh, setUsageRefresh] = useState(0);

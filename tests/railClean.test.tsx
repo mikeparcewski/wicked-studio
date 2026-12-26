@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { SessionView } from '../src/api/types.js';
-import { openEveryHeading } from './sidebarOpen.js';
 
 /**
  * The calm rail (studio-rail-clean): one-line titles with the full words in the hover title, a fold
  * per group that this viewer's browser remembers (and that survives storage failing), the folded
- * group's needs-you count. The sidebar regroup (ui-v2, 2026-10-26): the groups sit under RECENT, which
- * folds as one and shows at most five sessions between them, then "All jobs" (the Jobs page).
+ * group's needs-you count. On a crew that cannot serve the chat the groups sit under RECENTS, at most five sessions
+ * between them, then how many more are on the Jobs page; on one that can, Recents is the workspace's own activity.
  */
 
 const RUNS: SessionView[] = Array.from({ length: 8 }, (_, i) => ({
@@ -31,7 +30,6 @@ vi.mock('../src/api/client.js', () => ({
 
 const { SessionRail } = await import('../src/components/desk/SessionRail.js');
 const { RAIL_COLLAPSED_KEY, readRailCollapsed } = await import('../src/hooks/useRailCollapsed.js');
-const { SIDEBAR_KEY, resetSidebar } = await import('../src/store/sidebar.js');
 
 const NEED = [{ key: 'fail:u0', kind: 'failed-run', severity: 100, stakes: 1, subject: 'x', text: 'Run failed', tone: 'fail', at: 1, subjectPath: '/', action: { kind: 'open', path: '/', label: 'Open' } }];
 
@@ -42,11 +40,9 @@ const group = (): HTMLElement => screen.getByTestId('rail-group');
 const { useSearchModal } = await import('../src/store/searchModal.js');
 const { freshChat, resetChatFlow, takePendingSend, useChatFlow } = await import('../src/store/chatFlow.js');
 const { useCapabilities } = await import('../src/store/capabilities.js');
-const { resetLaunchWizard, useLaunchWizard } = await import('../src/store/launchWizard.js');
 const { useProjectsStore } = await import('../src/store/projects.js');
 
-// Every heading open: these cases are about what Recent holds (the fold's default is sidebarSections.test.tsx's).
-beforeEach(() => { window.localStorage.clear(); openEveryHeading(); settledPhase = 'complete'; });
+beforeEach(() => { window.localStorage.clear(); settledPhase = 'complete'; });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); resetChatFlow(); });
 
 describe('rows', () => {
@@ -66,36 +62,62 @@ describe('rows', () => {
   });
 });
 
-describe('Recent: at most five, then All jobs', () => {
-  it('shows five of the eight, the one that needs you among them, then All jobs with how many more', () => {
+describe('Recents: at most five, then how many more', () => {
+  it('shows five of the eight, the one that needs you among them, then how many more are on the Jobs page', () => {
     rail();
     const rows = within(group()).getAllByTestId('rail-session');
     expect(rows).toHaveLength(5);
     expect(rows.some((r) => r.dataset.runId === 'u0')).toBe(true);
-    const all = screen.getByTestId('rail-all-jobs');
-    expect(all).toHaveAttribute('href', '/jobs');
-    expect(all).toHaveTextContent('All jobs · 3 more');
+    const more = screen.getByTestId('rail-recent-hidden');
+    expect(more).toHaveAttribute('href', '/jobs');
+    expect(more).toHaveTextContent(/^3 more in Jobs$/);
     expect(screen.queryByTestId('rail-group-more')).toBeNull();
   });
 
-  it('Recent folds as one (under the page groups), remembered for this viewer', () => {
-    const { unmount } = rail();
-    const toggle = screen.getByTestId('rail-recent-toggle');
-    expect(toggle).toHaveTextContent('Recent');
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    // Below the three page groups.
-    expect(screen.getByTestId('rail-nav').compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByTestId('rail-group')).toBeNull();
-    expect(screen.queryByTestId('rail-all-jobs')).toBeNull();
-    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_KEY)!)).toEqual({ open: ['work', 'insight', 'govern'], icons: false });
-    unmount();
-    resetSidebar();
+  it('its heading opens the Jobs page, below the links; without the chat there is no filter', () => {
+    const navigate = vi.fn();
+    render(<SessionRail runs={RUNS} needRows={[]} navigate={navigate} pathname="/" />);
+    const jobs = within(screen.getByTestId('rail-recent')).getByRole('link', { name: 'Recents' });
+    expect(jobs).toHaveAttribute('href', '/jobs');
+    expect(screen.getByTestId('rail-nav').compareDocumentPosition(jobs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(jobs);
+    expect(navigate).toHaveBeenLastCalledWith('/jobs');
+    expect(screen.queryByTestId('rail-recent-filter')).toBeNull();
+  });
+});
+
+describe('Recents on a crew that serves the chat', () => {
+  const caps = useCapabilities.getState();
+  beforeEach(() => { useCapabilities.setState({ loaded: true, chatList: true, chatJobProposals: true, workflowCatalogV2: true }); });
+  afterEach(() => { cleanup(); useCapabilities.setState(caps, true); });
+
+  it('shows the past week, then combines keyword, state and time, apart from Search', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_789_000_300_000);
     rail();
-    expect(screen.getByTestId('rail-recent-toggle')).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(screen.getByTestId('rail-recent-toggle'));
-    expect(within(group()).getAllByTestId('rail-session')).toHaveLength(5);
+    expect(screen.getAllByTestId('rail-session')).toHaveLength(7);
+    expect(within(screen.getByTestId('rail-recent')).getByRole('status')).toHaveTextContent('Last 7 days');
+    fireEvent.click(screen.getByRole('button', { name: 'Filter recents' }));
+    expect(screen.getByRole('radio', { name: '7 days' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
+    expect(screen.getAllByTestId('rail-session')).toHaveLength(8);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by keyword' }), { target: { value: 'tWiN' } });
+    expect(screen.getAllByTestId('rail-session')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('radio', { name: 'Active' }));
+    expect(screen.queryAllByTestId('rail-session')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('radio', { name: 'Finished' }));
+    expect(screen.getAllByTestId('rail-session')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(screen.getAllByTestId('rail-session')).toHaveLength(7);
+  });
+
+  it('the filter and a menu are never open together', () => {
+    rail();
+    const filter = screen.getByTestId('rail-recent-filter');
+    fireEvent.click(filter);
+    expect(screen.getByRole('searchbox', { name: 'Filter by keyword' })).toHaveFocus();
+    fireEvent.click(screen.getByTestId('rail-sec-toggle-govern'));
+    expect(filter).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('rail-sec-toggle-govern')).toHaveAttribute('aria-expanded', 'true');
   });
 });
 
@@ -146,7 +168,6 @@ describe('the top of the rail (operator IA 2026-10-13)', () => {
     expect(within(home).getByTestId('desk-rail-badge')).toHaveTextContent('1');
     expect(within(within(home).getByTestId('desk-rail-brand')).getByRole('img', { name: 'Wicked Studio' })).toBeInTheDocument();
     expect(screen.getByTestId('session-rail').querySelectorAll('a[href="/?workspace=desk"]')).toHaveLength(1);
-    // Home is no longer a WORK item.
     expect(screen.queryByTestId('desk-rail-home')).toBeNull();
   });
 
@@ -173,18 +194,14 @@ describe('the top of the rail (operator IA 2026-10-13)', () => {
     expect(navigate).toHaveBeenCalledWith('/?workspace=desk');
   });
 
-  it('the action row sits under the wordmark: four equal icons, New job · New project · Chat · Search (New job first, operator 2026-10-26) — each named (DES-SYSTEM-CHAT §1)', () => {
+  it('New and Search sit under the wordmark, in words; the plus beside Projects opens New project outside the rail', () => {
     rail();
     const row = screen.getByTestId('desk-rail-actions');
-    // Right under the wordmark's row (the wordmark and the fold control).
     expect(row.previousElementSibling).toContainElement(screen.getByTestId('desk-rail-wordmark'));
-    const buttons = [...row.querySelectorAll('button')];
-    expect(buttons.map((b) => b.dataset.testid)).toEqual(['desk-rail-new-job', 'desk-rail-new-project', 'desk-rail-chat', 'desk-rail-search']);
-    // Icons only: no visible words, every one the same class (equal width), each with a tooltip.
-    expect(buttons.every((b) => b.className === 'wk-rail-action' && (b.textContent ?? '').trim() === '' && b.title !== '')).toBe(true);
-    expect(screen.getByTestId('desk-rail-new-job')).toHaveAccessibleName('New job');
+    expect(within(row).getAllByRole('button').map((b) => [b.dataset.testid, b.textContent])).toEqual([['desk-rail-chat', 'New'], ['desk-rail-search', 'Search']]);
     expect(screen.getByTestId('desk-rail-search')).toHaveAccessibleName('Search');
     expect(screen.getByTestId('desk-rail-search').title).toMatch(/K\)$/);
+    expect(screen.getByTestId('desk-rail-search')).toHaveAttribute('aria-keyshortcuts', 'Meta+K Control+K');
     expect(screen.getByTestId('desk-rail-chat')).toHaveAccessibleName('New chat');
     const btn = screen.getByTestId('desk-rail-new-project');
     expect(btn).toHaveAccessibleName('New project');
@@ -196,17 +213,13 @@ describe('the top of the rail (operator IA 2026-10-13)', () => {
   });
 });
 
-describe('the action row works from any page, in the project on screen', () => {
-  it('Search opens the one search modal; New job and Chat start in the project on screen and say so', () => {
+describe('New and Search work from any page, in the project on screen', () => {
+  it('Search opens the one search modal; New starts in the project on screen and says so', () => {
     useProjectsStore.setState({ projects: [{ id: 'p-up', name: 'upload-endpoint', description: null, status: 'active', scope: 'project:p-up', created_at: 1, updated_at: 1 }] });
-    resetLaunchWizard();
     render(<SessionRail runs={RUNS} needRows={NEED as never} navigate={() => {}} pathname="/projects/p-up" ambientProject="p-up" />);
     const before = useSearchModal.getState().request?.nonce ?? 0;
     fireEvent.click(screen.getByTestId('desk-rail-search'));
     expect(useSearchModal.getState().request).toEqual({ nonce: before + 1, seed: '' });
-    expect(screen.getByTestId('desk-rail-new-job')).toHaveAccessibleName('New job in upload-endpoint');
-    fireEvent.click(screen.getByTestId('desk-rail-new-job'));
-    expect(useLaunchWizard.getState()).toMatchObject({ open: true, draft: { projectId: 'p-up', composerKey: 'desk' } });
     expect(screen.getByTestId('desk-rail-chat')).toHaveAccessibleName('New chat in upload-endpoint');
     fireEvent.click(screen.getByTestId('desk-rail-chat'));
     expect(freshChat(useChatFlow.getState().request!.chatId)).toEqual({ projectId: 'p-up' });
@@ -237,11 +250,10 @@ describe('the action row works from any page, in the project on screen', () => {
   });
 
   it('the Unfiled bucket is not a project to start in', () => {
-    resetLaunchWizard();
     render(<SessionRail runs={RUNS} needRows={NEED as never} navigate={() => {}} pathname="/projects/default" ambientProject="default" />);
-    expect(screen.getByTestId('desk-rail-new-job')).toHaveAccessibleName('New job');
-    fireEvent.click(screen.getByTestId('desk-rail-new-job'));
-    expect(useLaunchWizard.getState()).toMatchObject({ open: true, draft: { projectId: null } });
+    expect(screen.getByTestId('desk-rail-chat')).toHaveAccessibleName('New chat');
+    fireEvent.click(screen.getByTestId('desk-rail-chat'));
+    expect(freshChat(useChatFlow.getState().request!.chatId)).toEqual({ projectId: null });
   });
 });
 

@@ -19,7 +19,7 @@ import json
 import os
 import sys
 
-from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, open_rail_group, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4601"))
 SHOTS = REPO / "e2e" / "shots"
@@ -56,16 +56,16 @@ BOX = """([sel, ref]) => {
 }"""
 
 # (rail test id or path, the page's content element, the column it is centred in, its measure)
-# The ui-v2 nav regroup: Skills, MCP, Plugins, Workflows and Settings are links on Build & settings
-# (`build-link-*`, reached through the rail's `desk-rail-build`), which is itself a narrow page.
+# The new sidebar: Skills, MCP, Plugins and Workflows are in Behaviors (`nav-*`), Settings is at the foot. Build & settings
+# keeps its address (`/build`).
 PAGES = [
     # Build & settings is a calm page (the column the Steering/Memory/Agents pages use, 840 px).
-    ("desk-rail-build", "[data-testid='build-page'] .wk-calm-col", "#main", 840),
-    ("build-link-skills", ".wk-page", "#main", 1120),
-    ("build-link-mcp", ".wk-page", "#main", 1120),
-    ("build-link-plugins", ".wk-page", "#main", 1120),
-    ("build-link-workflows", ".wk-page", "#main", 1120),
-    ("build-link-settings", ".wk-page", "#main", 832),
+    ("/build", "[data-testid='build-page'] .wk-calm-col", "#main", 840),
+    ("nav-skills", ".wk-page", "#main", 1120),
+    ("nav-mcp", ".wk-page", "#main", 1120),
+    ("nav-plugins", ".wk-page", "#main", 1120),
+    ("nav-workflows", ".wk-page", "#main", 1120),
+    ("rail-workspace-settings", ".wk-page", "#main", 832),
     # studio-settings-tabs: the Theme tab of the same Settings page (picked from its tab row).
     ("settings-tab-theme", ".wk-page", "#main", 832),
     # Nerve Center (the approved ui-v2-nerve mockup): the calm overview on /watch, the calm page's column.
@@ -87,8 +87,10 @@ with sync_playwright() as p:
             if rail == "settings-tab-theme":
                 page.locator('[data-testid="settings-tab"][data-tab="theme"]').click()
                 page.wait_for_function("() => window.location.search === '?tab=theme'", timeout=5000)
-            elif rail.startswith("build-link-"):
-                page.get_by_test_id("desk-rail-build").click()
+            elif rail.startswith("/"):
+                page.goto(f"{origin}{rail}", wait_until="networkidle")
+            elif rail.startswith("nav-"):
+                open_rail_group(page, "behaviors")
                 page.get_by_test_id(rail).click()
             else:
                 page.get_by_test_id(rail).click()
@@ -101,7 +103,7 @@ with sync_playwright() as p:
                 box = page.evaluate("""([sel, ref]) => { const r = document.querySelector(sel).getBoundingClientRect();
                   const host = document.querySelector(ref); const h = host.getBoundingClientRect();
                   return { left: Math.round(r.left - h.left), right: Math.round(h.left + host.clientLeft + host.clientWidth - r.right), width: Math.round(r.width) }; }""", [sel, ref])
-            page.screenshot(path=str(SHOTS / f"desk-page-measure-{rail.replace('desk-rail-', '')}-{w}.png"))
+            page.screenshot(path=str(SHOTS / f"desk-page-measure-{rail.replace('desk-rail-', '').replace('/', '')}-{w}.png"))
             check(f"{rail}-{w}-centred", box is not None and abs(box["left"] - box["right"]) <= 2, box=box)
             check(f"{rail}-{w}-constrained", box["width"] <= measure and (w < 1900 or box["left"] >= 100), box=box, measure=measure)
         for path, name in SESSION:

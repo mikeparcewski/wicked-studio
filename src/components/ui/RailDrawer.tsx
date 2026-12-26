@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { menuOwnsEscape } from '../../hooks/useDismissable.js';
 import { usePhone } from '../../hooks/usePhone.js';
 import { isTopModal, useLayerStore } from '../../store/layers.js';
 import { TopBar } from './TopBar.js';
@@ -38,7 +39,7 @@ export function RailDrawer({ pathname, search = '', badge, children, ambientProj
   /** The address's query: a destination that differs only in it (Settings' General tab after its
    *  Theme tab, `/system?tab=theme` → `/system`) is a route change too, and closes the drawer. */
   search?: string;
-  /** The project on screen (the top bar's New job starts there). */
+  /** The project on screen (the top bar's New starts there). */
   ambientProject?: string | null;
 }): React.ReactElement {
   const phone = usePhone();
@@ -75,7 +76,13 @@ export function RailDrawer({ pathname, search = '', badge, children, ambientProj
     const first = drawer.current?.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus();
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && isTopModal(id)) { e.stopPropagation(); closeTo('toggle'); return; }
+      if (e.key === 'Escape' && isTopModal(id)) {
+        // The first Escape belongs to an open sidebar menu; touch may leave the event on the drawer or the body.
+        if (menuOwnsEscape(e) || drawer.current?.querySelector('.wk-rail-disclosure[data-open="true"], .wk-rail-recent[data-filter-open="true"]')) return;
+        e.stopPropagation();
+        closeTo('toggle');
+        return;
+      }
       if (e.key !== 'Tab' || drawer.current === null) return;
       const els = [...drawer.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement);
       if (els.length === 0) return;

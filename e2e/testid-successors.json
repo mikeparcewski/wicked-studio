@@ -892,8 +892,8 @@
     "steer-memories": "desk-tab-*",
     "desk-chat": "desk-rail-chat",
     "desk-command": "desk-rail-search",
-    "desk-new-job": "desk-rail-new-job",
-    "project-new-job": "desk-rail-new-job",
+    "desk-new-job": "desk-runs-new",
+    "project-new-job": "desk-runs-new",
     "project-chat": "desk-rail-chat",
     "search-corpus-label": "search-status",
     "search-why": "search-status",
@@ -927,7 +927,7 @@
     "desk-tabs-more": "rail-nav",
     "desk-tabs-more-panel": "rail-nav",
     "desk-more-tab-*": "rail-nav",
-    "rail-foot-label": "desk-rail-build",
+    "rail-foot-label": "rail-workspace-settings",
     "rail-group-more": "rail-all-jobs",
     "desk-runs-progress": "desk-runs-line",
     "desk-runs-stat-failed": "desk-runs-sentence",
@@ -1084,6 +1084,16 @@
     "desk-card-failure-qe": "need-group-failure-qe",
     "session-fresh": "session-composer-input",
     "session-fresh-status": "chatws-project",
-    "session-send-failed": "chat-recovery"
+    "session-send-failed": "chat-recovery",
+    "desk-rail-new-job": "desk-runs-new",
+    "topbar-new-job": "topbar-new-chat",
+    "nav-jobs": "rail-all-jobs",
+    "desk-rail-build": "rail-workspace-settings",
+    "desk-rail-brand-expand": "desk-rail-wordmark",
+    "rail-recent-toggle": "rail-all-jobs",
+    "rail-recent-needs": "rail-all-jobs",
+    "rail-recent-expand": "rail-all-jobs",
+    "rail-add-*": "rail-add-repos",
+    "rail-sec-home-*": "rail-sec-toggle-*"
   }
 }

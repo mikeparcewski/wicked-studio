@@ -5,14 +5,14 @@ and chat on every page"; one search modal, used from the rail and ⌘K alike).
 
 Against the in-process fixture (its `GET /api/v1/search` stands in for crew's), at 1440x700:
 
-  1. The rail's action row (New job · Search · Chat · New project) is on the Desk, a project page, a
+  1. The rail's action row (New · Search) is on the Desk, a project page, a
      run page and General; no page header carries its own search bar, Chat or New job.
   2. The rail's Search opens THE search modal; "upload" answers tabbed by entity — runs, projects,
      transcripts, rules, memories, docs — each match marked; a tab narrows to its type.
   3. Enter on a hit opens it where studio shows it (a run opens its session).
   4. ⌘K opens the same modal from another page; the last search is offered as a recent search.
   5. A query nothing matches says so.
-  6. New job and Chat from the rail on General open the wizard and the chat panel.
+  6. New job (the Jobs page) and New from General open the wizard and the chat panel.
   7. At 390x844 the phone top bar's Search opens the same modal.
   8. 0 page errors.
 
@@ -23,7 +23,7 @@ import json
 import os
 import sys
 
-from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, open_new_job, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4391"))
 W, H = 1440, 700
@@ -57,7 +57,7 @@ CHROME = """() => ({
   headerChat: !!document.querySelector('[data-testid="desk-chat"], [data-testid="project-chat"]'),
   headerNewJob: !!document.querySelector('[data-testid="desk-new-job"], [data-testid="project-new-job"]'),
 })"""
-RAIL = ["desk-rail-new-job", "desk-rail-new-project", "desk-rail-chat", "desk-rail-search"]
+RAIL = ["desk-rail-chat", "desk-rail-search"]
 
 dist = ensure_build(fail)
 origin = start_server(PORT, dist)
@@ -147,10 +147,10 @@ with sync_playwright() as p:
     page.keyboard.press("Escape")
     check("no-match", "Nothing matches “zzqx nothing”." in empty, empty=empty)
 
-    # ── 6. New job and Chat from the rail, on General ────────────────────────────────────
+    # ── 6. New job (Recents, then the Jobs page) and New, from General ────────────────────────────────────
     set_fixture(origin, chat_workspace=True, reset_chat_posts=True)
     page.goto(f"{origin}/system", wait_until="networkidle")
-    page.get_by_test_id("desk-rail-new-job").click()
+    open_new_job(page)
     page.get_by_test_id("composer-menu-item").first.wait_for(state="visible", timeout=8000)
     page.goto(f"{origin}/system", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").click()

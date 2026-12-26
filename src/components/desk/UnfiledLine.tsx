@@ -6,7 +6,7 @@ import { useCapabilities } from '../../store/capabilities.js';
 import { useDeliveredNow } from '../../store/postHocDeliver.js';
 import { MoveProjectStatus, MoveToProject, useMovableBoardModel } from './MoveToProject.js';
 
-/** The list shows this many of the newest unfiled jobs; the sidebar's "Not in a project" has every one. */
+/** The list shows this many of the newest unfiled jobs; the sidebar's Recents has the rest. */
 const SHOWN = 12;
 
 /**
@@ -38,7 +38,7 @@ export function UnfiledLine({ runs, needRows }: { runs: SessionView[]; needRows:
               <MoveToProject session={s} projectId={null} runs={runs} />
             </li>
           ))}
-          {sessions.length > SHOWN && <li className="wk-calm-foot wk-pj-move-more">{sessions.length - SHOWN} more are in the sidebar, under Not in a project.</li>}
+          {sessions.length > SHOWN && <li className="wk-calm-foot wk-pj-move-more">{sessions.length - SHOWN} more are in the sidebar’s Recents. Its filter shows older ones.</li>}
         </ul>
       )}
       <MoveProjectStatus />

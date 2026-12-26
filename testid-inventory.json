@@ -3327,6 +3327,12 @@
       ]
     },
     {
+      "testId": "build-page-link",
+      "files": [
+        "src/components/SystemSettings.tsx"
+      ]
+    },
+    {
       "testId": "builder-save-blocker",
       "files": [
         "src/components/WorkflowViewer.tsx"
@@ -6409,18 +6415,6 @@
       ]
     },
     {
-      "testId": "desk-rail-brand-expand",
-      "files": [
-        "src/components/desk/SessionRail.tsx"
-      ]
-    },
-    {
-      "testId": "desk-rail-build",
-      "files": [
-        "src/board/navModel.ts"
-      ]
-    },
-    {
       "testId": "desk-rail-chat",
       "files": [
         "src/components/desk/SessionRail.tsx"
@@ -6454,12 +6448,6 @@
       "testId": "desk-rail-nerve",
       "files": [
         "src/components/desk/NerveCenterTile.tsx"
-      ]
-    },
-    {
-      "testId": "desk-rail-new-job",
-      "files": [
-        "src/components/desk/SessionRail.tsx"
       ]
     },
     {
@@ -9433,6 +9421,12 @@
       ]
     },
     {
+      "testId": "insight-pages",
+      "files": [
+        "src/components/ui/InsightPages.tsx"
+      ]
+    },
+    {
       "testId": "insights-accept",
       "files": [
         "src/components/insights/InsightsDecide.tsx"
@@ -9520,6 +9514,12 @@
       "testId": "insights-history-row",
       "files": [
         "src/plugins/wicked-insights/plugin.ts"
+      ]
+    },
+    {
+      "testId": "insights-link-report",
+      "files": [
+        "src/board/navModel.ts"
       ]
     },
     {
@@ -13875,19 +13875,25 @@
       ]
     },
     {
-      "testId": "nav-jobs",
-      "files": [
-        "src/board/navModel.ts"
-      ]
-    },
-    {
       "testId": "nav-learn",
       "files": [
         "src/board/navModel.ts"
       ]
     },
     {
+      "testId": "nav-mcp",
+      "files": [
+        "src/board/navModel.ts"
+      ]
+    },
+    {
       "testId": "nav-memory",
+      "files": [
+        "src/board/navModel.ts"
+      ]
+    },
+    {
+      "testId": "nav-plugins",
       "files": [
         "src/board/navModel.ts"
       ]
@@ -13911,6 +13917,12 @@
       ]
     },
     {
+      "testId": "nav-skills",
+      "files": [
+        "src/board/navModel.ts"
+      ]
+    },
+    {
       "testId": "nav-sources",
       "files": [
         "src/board/navModel.ts"
@@ -13924,6 +13936,12 @@
     },
     {
       "testId": "nav-understand",
+      "files": [
+        "src/board/navModel.ts"
+      ]
+    },
+    {
+      "testId": "nav-workflows",
       "files": [
         "src/board/navModel.ts"
       ]
@@ -15003,7 +15021,19 @@
       ]
     },
     {
+      "testId": "nerve-center-badge",
+      "files": [
+        "src/components/desk/NerveCenterTile.tsx"
+      ]
+    },
+    {
       "testId": "nerve-center-light",
+      "files": [
+        "src/components/desk/NerveCenterTile.tsx"
+      ]
+    },
+    {
+      "testId": "nerve-center-overview",
       "files": [
         "src/components/desk/NerveCenterTile.tsx"
       ]
@@ -18653,9 +18683,51 @@
       ]
     },
     {
-      "testId": "rail-all-jobs",
+      "testId": "rail-add-apps",
       "files": [
         "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
+      "testId": "rail-add-mcp",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
+      "testId": "rail-add-plugins",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
+      "testId": "rail-add-repos",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
+      "testId": "rail-add-skills",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
+      "testId": "rail-add-sources",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
+      "testId": "rail-add-workflows",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
+      "testId": "rail-all-jobs",
+      "files": [
+        "src/board/navModel.ts"
       ]
     },
     {
@@ -18803,13 +18875,13 @@
       ]
     },
     {
-      "testId": "rail-recent-expand",
+      "testId": "rail-recent-filter",
       "files": [
         "src/components/desk/SessionRail.tsx"
       ]
     },
     {
-      "testId": "rail-recent-filter",
+      "testId": "rail-recent-hidden",
       "files": [
         "src/components/desk/SessionRail.tsx"
       ]
@@ -18822,18 +18894,6 @@
     },
     {
       "testId": "rail-recent-more",
-      "files": [
-        "src/components/desk/SessionRail.tsx"
-      ]
-    },
-    {
-      "testId": "rail-recent-needs",
-      "files": [
-        "src/components/desk/SessionRail.tsx"
-      ]
-    },
-    {
-      "testId": "rail-recent-toggle",
       "files": [
         "src/components/desk/SessionRail.tsx"
       ]
@@ -18968,6 +19028,12 @@
       "testId": "rail-week-seat-name",
       "files": [
         "src/components/HealthRailSection.tsx"
+      ]
+    },
+    {
+      "testId": "rail-workspace-settings",
+      "files": [
+        "src/board/navModel.ts"
       ]
     },
     {
@@ -27922,7 +27988,7 @@
       ]
     },
     {
-      "testId": "topbar-new-job",
+      "testId": "topbar-new-chat",
       "files": [
         "src/components/ui/TopBar.tsx"
       ]
@@ -30738,19 +30804,7 @@
       ]
     },
     {
-      "pattern": "rail-add-*",
-      "files": [
-        "src/components/desk/SessionRail.tsx"
-      ]
-    },
-    {
       "pattern": "rail-nav-*",
-      "files": [
-        "src/components/desk/SessionRail.tsx"
-      ]
-    },
-    {
-      "pattern": "rail-sec-home-*",
       "files": [
         "src/components/desk/SessionRail.tsx"
       ]
@@ -30890,9 +30944,21 @@
       ]
     },
     {
+      "expression": "JOBS_ITEM.testId",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
       "expression": "action.testId",
       "files": [
         "src/components/HealthRailSection.tsx"
+      ]
+    },
+    {
+      "expression": "add.testId",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
       ]
     },
     {
@@ -30955,6 +31021,12 @@
       "expression": "openTestId",
       "files": [
         "src/components/calm/Calm.tsx"
+      ]
+    },
+    {
+      "expression": "p.testId",
+      "files": [
+        "src/components/ui/InsightPages.tsx"
       ]
     },
     {

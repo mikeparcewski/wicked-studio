@@ -13,7 +13,7 @@ import json
 import os
 import sys
 
-from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, start_server
+from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, open_new_job, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4526"))
 SHOTS = REPO / "e2e" / "shots"
@@ -73,7 +73,7 @@ with sync_playwright() as p:
 
     # 1. the picker offers it
     page.goto(f"{origin}/", wait_until="networkidle")
-    page.get_by_test_id("desk-rail-new-job").click()
+    open_new_job(page)
     page.get_by_test_id("launch-catalog-results").wait_for(state="visible", timeout=8000)
     skip = page.get_by_test_id("launch-wizard-skip")
     text = skip.inner_text()
@@ -93,7 +93,7 @@ with sync_playwright() as p:
 
     # 3. after a reload, New job is a chat
     page.goto(f"{origin}/", wait_until="networkidle")
-    page.get_by_test_id("desk-rail-new-job").click()
+    open_new_job(page)
     try:
         landed(page)
     except Exception:
@@ -113,7 +113,7 @@ with sync_playwright() as p:
     check("settings-saved-off", isinstance(stored, dict) and stored.get("startInChat") is False
           and stored.get("deliverPr") is False, stored=stored)
     page.goto(f"{origin}/", wait_until="networkidle")
-    page.get_by_test_id("desk-rail-new-job").click()
+    open_new_job(page)
     page.get_by_test_id("launch-catalog-results").wait_for(state="visible", timeout=8000)
     page.screenshot(path=str(SHOTS / "desk-newjob-chat-restored.png"))
     check("settings-restores-picker", True)

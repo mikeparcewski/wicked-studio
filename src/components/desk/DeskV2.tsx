@@ -59,6 +59,7 @@ import { FocusLockToggle } from '../NeedsYouQueue.js';
 import { useNeedsSources } from '../../store/needsSources.js';
 import { DeskUnderstand } from './DeskUnderstand.js';
 import { UnderstandPage } from './UnderstandPage.js';
+import { InsightPages } from '../ui/InsightPages.js';
 import { DeskHome } from './DeskHome.js';
 import { FirstRun } from './FirstRun.js';
 import { firstRunOpen } from '../../board/learnHub.js';
@@ -476,6 +477,7 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
 
   const report = (
     <div {...panelOf('report')} data-testid="desk-report" className="wk-desk2-report">
+      {projectId === undefined && <InsightPages here="report" navigate={navigate} />}
       <ReportPage runs={runs} runsShown={runsShown} now={now} navigate={navigate} agentName={agentName} pathOfRun={pathOfRun} work={workPrint}
         {...(projectId !== undefined ? { projectId } : {})} />
     </div>
@@ -504,6 +506,7 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
 
   const understand = (
     <div {...panelOf('understand')} data-testid="desk-understand" className="wk-understand">
+      {projectId === undefined && <InsightPages here="understand" navigate={navigate} />}
       {/* The calm page: one question box and Recent answers; the comparison is folded away under it. */}
       <UnderstandPage project={projectId ?? null} navigate={navigate} now={now} runs={runs} search={search} compare={comparison} />
     </div>

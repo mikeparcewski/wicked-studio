@@ -141,7 +141,7 @@ describe('Desk views after the sidebar regroup (ui-v2, 2026-10-26): pages on the
     const { rerender } = render(<DeskV2 {...props(navigate)} projectId="p1" search="" />);
     const names = (): (string | null)[] => within(screen.getByTestId('desk-tabs')).getAllByRole('tab').map((t) => t.textContent);
     // A page with no settings to show (work in no project) has no Settings tab.
-    expect(names()).toEqual(['Work', 'Jobs', 'Repositories', 'Report', 'Understand', 'Steering', 'Memory', 'Helpers', 'Evaluate']);
+    expect(names()).toEqual(['Work', 'Jobs', 'Repositories', 'Insights', 'Understand', 'Steering', 'Memory', 'Helpers', 'Evaluate']);
     expect(screen.queryByTestId('desk-tabs-more')).toBeNull();
     fireEvent.click(screen.getByTestId('desk-tab-steer'));
     expect(navigate).toHaveBeenLastCalledWith('/projects/p1?tab=steer');
@@ -162,7 +162,7 @@ describe('Desk views after the sidebar regroup (ui-v2, 2026-10-26): pages on the
     expect(screen.getByTestId('desk-tab-work')).toHaveAttribute('aria-selected', 'true');
   });
 
-  it.each([['work', null], ['runs', 'Jobs'], ['report', 'Report'], ['understand', 'Understand']] as const)('the global %s view is a page: no tabs, titled %s', (view, title) => {
+  it.each([['work', null], ['runs', 'Jobs'], ['report', 'Insights'], ['understand', 'Understand']] as const)('the global %s view is a page: no tabs, titled %s', (view, title) => {
     render(<DeskV2 {...props()} view={view} search="?tab=memory" />);
     expect(screen.queryByTestId('desk-tabs')).toBeNull();
     // No tab names a Desk view (a page's own tabs, like the inbox's folders, are its business).

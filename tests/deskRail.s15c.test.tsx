@@ -1,14 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 /**
- * THE DESK RAIL after the sidebar regroup (ui-v2, operator 2026-10-26; before it the IA change of
- * 2026-10-13 and S15c): top to bottom — the wordmark (the link Home, operator 2026-10-27) · New job ·
- * New project · Chat · Search · the pages in three groups (WORK: Projects, Jobs, Repositories · INSIGHT:
- * Report, Understand, Evaluate · GOVERN: Steering, Memory, Agents) · Recent · Learn · Build & settings · the
- * Nerve Center tile (Learn at the foot since 2026-11-04). The headings fold; these cases open them all
- * (`openEveryHeading`): the fold itself is sidebarSections.test.tsx's. The wordmark carries the needs-you badge; Projects is WORK's primary entry; Skills, MCP, Plugins, Workflows and Settings are on the Build & settings page. No
- * Notifications entry (the Desk is the notification surface), no "General settings" overview, no More.
+ * THE SIDEBAR, TOP TO BOTTOM (operator 2026-12-21): the wordmark (the link Home) · New · Search · Insights ·
+ * Projects + · Repositories + · Apps + · Recents (its heading opens the Jobs page) · Learn · Governance · Behaviors ·
+ * Settings · the Nerve Center tile. How the two menus open and the icon rail are sidebarSections.test.tsx's.
  */
 
 vi.mock('../src/hooks/useBoardModel.js', () => ({
@@ -20,91 +16,91 @@ vi.mock('../src/api/client.js', () => ({
 }));
 
 const { SessionRail } = await import('../src/components/desk/SessionRail.js');
-const { BUILD_ITEM, NAV_GROUPS, navGroups } = await import('../src/board/navModel.js');
-const { openEveryHeading } = await import('./sidebarOpen.js');
+const { INSIGHT_PAGES, JOBS_ITEM, LEARN_ITEM, NAV_GROUPS, SETTINGS_ITEM, SIDEBAR_LINKS } = await import('../src/board/navModel.js');
+const { useCapabilities } = await import('../src/store/capabilities.js');
 
-beforeEach(() => { window.localStorage.clear(); openEveryHeading(); });
-afterEach(cleanup);
+const caps = useCapabilities.getState();
+beforeEach(() => { window.localStorage.clear(); useCapabilities.setState({ loaded: true, dataSources: true }); });
+afterEach(() => { cleanup(); useCapabilities.setState(caps, true); });
 
-function rail(pathname = '/'): ReturnType<typeof render> {
-  return render(<SessionRail runs={[]} needRows={[]} navigate={() => {}} pathname={pathname} />);
-}
+const rail = (pathname = '/') => render(<SessionRail runs={[]} needRows={[]} navigate={() => {}} pathname={pathname} />);
+const nav = () => screen.getByTestId('session-rail');
 
-describe('the rail, top to bottom', () => {
-  it('wordmark · New job · New project · the ten pages in three groups · Learn · Build & settings · Nerve Center', () => {
+describe('the sidebar, top to bottom', () => {
+  it('holds the entries in the operator’s order, by his names', () => {
     rail();
-    const nav = screen.getByTestId('session-rail');
-    const pages = ['nav-projects', 'nav-jobs', 'nav-apps', 'nav-repos', 'nav-report', 'nav-understand', 'nav-evaluate', 'nav-steering', 'nav-memory', 'nav-agents'];
-    const ids = ['desk-rail-wordmark', 'desk-rail-new-job', 'desk-rail-new-project', ...pages, 'nav-learn', 'desk-rail-build', 'desk-rail-nerve'];
-    const order = [...nav.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid') ?? '').filter((id) => ids.includes(id));
+    const ids = ['desk-rail-wordmark', 'desk-rail-chat', 'desk-rail-search', 'nav-report', 'nav-projects', 'desk-rail-new-project', 'nav-repos', 'rail-add-repos',
+      'nav-apps', 'rail-add-apps', 'rail-all-jobs', 'nav-learn', 'rail-sec-toggle-govern', 'rail-sec-toggle-behaviors', 'rail-workspace-settings', 'desk-rail-nerve'];
+    const order = [...nav().querySelectorAll<HTMLElement>('[data-testid]')].map((e) => e.dataset.testid!).filter((id) => ids.includes(id));
     expect(order).toEqual(ids);
-    // The groups, their small-caps labels and their pages, in the mockup's words.
+    const words = ['desk-rail-chat', 'desk-rail-search', 'nav-report', 'nav-projects', 'nav-repos', 'nav-apps', 'rail-all-jobs', 'nav-learn', 'rail-sec-toggle-govern', 'rail-sec-toggle-behaviors', 'rail-workspace-settings'];
+    expect(words.map((id) => screen.getByTestId(id).textContent)).toEqual(['New', 'Search', 'Insights', 'Projects', 'Repositories', 'Apps', 'Recents', 'Learn', 'Governance', 'Behaviors', 'Settings']);
     expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-      ['Work', ['Projects', 'Jobs', 'Apps', 'Repositories']], ['Insight', ['Report', 'Understand', 'Evaluate']], ['Govern', ['Steering', 'Memory', 'Helpers']],
+      ['Governance', ['Steering', 'Memory', 'Evaluate', 'Helpers']], ['Behaviors', ['Skills', 'Data sources', 'MCP', 'Plugins', 'Workflows']],
     ]);
-    for (const g of navGroups()) {
-      const group = screen.getByRole('group', { name: g.label });
-      expect(group.querySelector('.wk-rail-sec')).toHaveTextContent(g.label);
-      expect([...group.querySelectorAll('.wk-rail-nav-item')].map((a) => a.textContent)).toEqual(g.items.map((i) => i.label));
-    }
-    expect(nav.querySelector('[data-nav-dest="notifications"]')).toBeNull();
-    // The Workspace links moved to Build & settings; the More menu is gone.
-    for (const gone of ['desk-rail-skills', 'desk-rail-mcp', 'desk-rail-plugins', 'desk-rail-workflows', 'desk-rail-general', 'desk-rail-theme', 'rail-foot-label', 'desk-tabs-more', 'desk-rail-more']) {
-      expect(nav.querySelector(`[data-testid="${gone}"]`)).toBeNull();
-    }
-    for (const word of ['Everything else', 'General settings', 'Workspace', 'More']) expect(nav.textContent).not.toContain(word);
-    // The wordmark is the link Home (no Home item under WORK), and Nerve Center sits last.
-    expect(screen.getByTestId('desk-rail-wordmark').tagName).toBe('A');
-    expect(screen.getByTestId('desk-rail-wordmark')).toHaveAttribute('href', '/?workspace=desk');
-    expect(screen.getByTestId('desk-rail-wordmark')).toHaveAccessibleName('Home');
-    expect(screen.getByTestId('desk-rail-wordmark')).toContainElement(screen.getByTestId('desk-rail-brand'));
-    expect(screen.queryByTestId('desk-rail-home')).toBeNull();
-    // Projects is the primary WORK entry: marked, and only it.
-    expect(screen.getByTestId('nav-projects')).toHaveAttribute('href', '/projects');
-    expect([...nav.querySelectorAll('[data-primary="true"]')].map((e) => e.getAttribute('data-testid'))).toEqual(['nav-projects']);
-    expect(screen.getByTestId('nav-projects')).toHaveClass('wk-rail-nav-item--primary');
-    expect(screen.getByTestId('session-rail').lastElementChild).toContainElement(screen.getByTestId('desk-rail-nerve'));
-    expect(screen.getByTestId('desk-rail-build')).toHaveAttribute('href', '/build');
-    expect(screen.getByTestId('desk-rail-build')).toHaveTextContent(/^Build & settings$/);
-    for (const g of NAV_GROUPS) for (const i of g.items) expect(screen.getByTestId(i.testId)).toHaveAttribute('href', i.path);
+    expect(nav().lastElementChild).toContainElement(screen.getByTestId('desk-rail-nerve'));
   });
 
-  it('the rail entries carry the skin contract\'s nav-dest marks', () => {
+  it('has one way to start: no New job beside New, and Recents carries no plus', () => {
     rail();
-    const dests = [...screen.getByTestId('session-rail').querySelectorAll('[data-nav-dest]')].map((e) => e.getAttribute('data-nav-dest'));
-    expect(dests).toEqual(['page:home', 'page:projects', 'page:jobs', 'page:apps', 'page:repos', 'page:report', 'page:understand', 'page:evaluate', 'page:steering', 'page:memory', 'page:agents', 'page:learn', 'page:build', 'watch']);
+    expect(screen.queryByRole('button', { name: /New job/ })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Start or find work' }).querySelectorAll('button')).toHaveLength(2);
+    expect(screen.getByTestId('rail-recent').querySelector('[data-testid^="rail-add"], [data-testid="rail-group-new"]')).toBeNull();
+  });
+
+  it('the wordmark is the link Home', () => {
+    rail();
+    const home = screen.getByTestId('desk-rail-wordmark');
+    expect(home).toHaveAttribute('href', '/?workspace=desk');
+    expect(home).toHaveAccessibleName('Home');
+    expect(home).toContainElement(screen.getByTestId('desk-rail-brand'));
+  });
+
+  it('every entry links to its page', () => {
+    rail();
+    for (const i of [...SIDEBAR_LINKS, JOBS_ITEM, LEARN_ITEM, SETTINGS_ITEM]) expect(screen.getByTestId(i.testId)).toHaveAttribute('href', i.path);
+    for (const g of NAV_GROUPS) {
+      fireEvent.click(screen.getByTestId(`rail-sec-toggle-${g.id}`));
+      for (const i of g.items) expect(screen.getByTestId(i.testId)).toHaveAttribute('href', i.path);
+    }
+    expect(JOBS_ITEM.path).toBe('/jobs');
+    expect(SETTINGS_ITEM.path).toBe('/system');
+  });
+
+  it('the entries carry the skin contract’s nav-dest marks', () => {
+    rail();
+    expect([...nav().querySelectorAll('[data-nav-dest]')].map((e) => e.getAttribute('data-nav-dest'))).toEqual(
+      ['page:home', 'page:report', 'page:projects', 'page:repos', 'page:apps', 'page:jobs', 'page:learn', 'page:settings', 'watch']);
   });
 
   it.each([
-    ['/', 'desk-rail-wordmark'], ['/needs', 'desk-rail-wordmark'], ['/projects', 'nav-projects'], ['/projects/p1', 'nav-projects'], ['/jobs', 'nav-jobs'], ['/apps', 'nav-apps'], ['/apps/escalations', 'nav-apps'], ['/repos', 'nav-repos'], ['/repo-detail/r1', 'nav-repos'], ['/report', 'nav-report'],
-    ['/understand', 'nav-understand'], ['/testing/evals', 'nav-evaluate'], ['/rules/R1', 'nav-steering'], ['/steering/proposals', 'nav-steering'],
-    ['/memory', 'nav-memory'], ['/agents', 'nav-agents'], ['/build', 'desk-rail-build'], ['/system', 'desk-rail-build'], ['/skills', 'desk-rail-build'],
-    ['/mcp/inspect', 'desk-rail-build'], ['/plugins', 'desk-rail-build'], ['/workflows', 'desk-rail-build'],
+    ['/', 'desk-rail-wordmark'], ['/needs', 'desk-rail-wordmark'], ['/projects', 'nav-projects'], ['/projects/p1', 'nav-projects'], ['/jobs', 'rail-all-jobs'],
+    ['/apps', 'nav-apps'], ['/apps/escalations', 'nav-apps'], ['/repos', 'nav-repos'], ['/repo-detail/r1', 'nav-repos'], ['/report', 'nav-report'], ['/understand', 'nav-report'],
+    ['/learn', 'nav-learn'], ['/system', 'rail-workspace-settings'], ['/theme', 'rail-workspace-settings'], ['/build', 'rail-workspace-settings'],
   ])('on %s the current page is %s, and only it', (path, id) => {
     rail(path);
-    const current = [...screen.getByTestId('session-rail').querySelectorAll('[aria-current="page"]')].map((e) => e.getAttribute('data-testid'));
-    expect(current).toEqual([id]);
+    expect([...nav().querySelectorAll<HTMLElement>('[aria-current]')].map((e) => [e.dataset.testid, e.getAttribute('aria-current')])).toEqual([[id, 'page']]);
+  });
+
+  it.each([
+    ['/rules/R1', 'govern', 'nav-steering'], ['/steering/proposals', 'govern', 'nav-steering'], ['/memory', 'govern', 'nav-memory'], ['/testing/evals', 'govern', 'nav-evaluate'], ['/agents', 'govern', 'nav-agents'],
+    ['/skills', 'behaviors', 'nav-skills'], ['/sources', 'behaviors', 'nav-sources'], ['/mcp/inspect', 'behaviors', 'nav-mcp'], ['/plugins', 'behaviors', 'nav-plugins'], ['/workflows', 'behaviors', 'nav-workflows'],
+  ])('on %s its group (%s) is marked, and with the menu open the page %s too', (path, group, id) => {
+    rail(path);
+    const marks = () => [...nav().querySelectorAll<HTMLElement>('[aria-current]')].map((e) => [e.dataset.testid, e.getAttribute('aria-current')]);
+    expect(marks()).toEqual([[`rail-sec-toggle-${group}`, 'true']]);
+    fireEvent.click(screen.getByTestId(`rail-sec-toggle-${group}`));
+    expect(marks()).toEqual([[`rail-sec-toggle-${group}`, 'true'], [id, 'page']]);
   });
 
   it('a page that is not in the sidebar marks none (a session; Nerve Center marks its own tile)', () => {
     rail('/s/c1');
-    expect(screen.getByTestId('session-rail').querySelectorAll('.wk-rail-nav-item[aria-current="page"]')).toHaveLength(0);
+    expect(nav().querySelectorAll('.wk-rail-nav-item[aria-current]')).toHaveLength(0);
   });
 
   it('nothing that redirects is linked: not the retired Testing landing, the /settings overview or an old Desk tab address', () => {
-    const hrefs = [...NAV_GROUPS.flatMap((g) => g.items), BUILD_ITEM].map((d) => d.path);
+    const hrefs = [...SIDEBAR_LINKS, JOBS_ITEM, LEARN_ITEM, SETTINGS_ITEM, ...INSIGHT_PAGES, ...NAV_GROUPS.flatMap((g) => g.items)].map((d) => d.path);
     for (const old of ['/chats', '/work', '/execute', '/vibe', '/demo', '/testing/campaigns', '/product', '/settings']) expect(hrefs).not.toContain(old);
     expect(hrefs.some((h) => h.includes('?tab='))).toBe(false);
-  });
-});
-
-describe('Learn in the rail (operator 2026-11-04: above Build & settings, for good)', () => {
-  it('sits in the foot above Build & settings, unmarked, whatever the first run says', () => {
-    rail();
-    const work = screen.getByRole('group', { name: 'Work' });
-    expect([...work.querySelectorAll('.wk-rail-nav-item')].map((a) => a.getAttribute('data-testid'))).toEqual(['nav-projects', 'nav-jobs', 'nav-apps', 'nav-repos']);
-    expect(screen.getByTestId('nav-learn').nextElementSibling).toBe(screen.getByTestId('desk-rail-build'));
-    expect(screen.getByTestId('nav-learn')).toHaveAttribute('href', '/learn');
-    expect(screen.getByTestId('session-rail').textContent).not.toContain('Start here');
   });
 });

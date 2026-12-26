@@ -6,7 +6,7 @@
  * title; General is its first tab), and the "General settings" overview at `/settings` is retired.
  */
 import { describe, expect, it } from 'vitest';
-import { BUILD_ITEM, BUILD_LINKS, NAV_GROUPS } from '../src/board/navModel.js';
+import { BUILD_LINKS, INSIGHT_PAGES, JOBS_ITEM, LEARN_ITEM, NAV_GROUPS, SETTINGS_ITEM, SIDEBAR_LINKS } from '../src/board/navModel.js';
 import { PAGE_NAMES, pageNameFor } from '../src/board/pageNames.js';
 import { routeTargets } from '../src/palette/routeTargets.js';
 
@@ -15,7 +15,7 @@ const palette = routeTargets({ runs: [], projects: [], repos: [], chats: [], cam
 const paletteName = (href: string): string | undefined => palette.find((t) => t.href === href)?.label.split(' — ')[0];
 
 describe('studio#725: one name per page', () => {
-  const links = [...NAV_GROUPS.flatMap((g) => g.items), BUILD_ITEM, ...BUILD_LINKS];
+  const links = [...SIDEBAR_LINKS, ...INSIGHT_PAGES, JOBS_ITEM, LEARN_ITEM, ...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_ITEM, ...BUILD_LINKS];
 
   it('every sidebar page and Build & settings link is named as its page is', () => {
     for (const l of links) expect([l.path, l.label]).toEqual([l.path, pageNameFor(l.path)]);

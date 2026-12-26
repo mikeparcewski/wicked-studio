@@ -1,17 +1,17 @@
 import type { RefObject } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Search, SquarePen } from 'lucide-react';
 import { WORKSPACE_OVERVIEW } from '../../board/navModel.js';
 import { PAGE_NAMES } from '../../board/pageNames.js';
 import { goTo } from '../AnswerInThread.js';
 import { openSearch } from '../../store/searchModal.js';
-import { startNewJob } from '../desk/SessionRail.js';
+import { seedNewChat } from '../../board/chatMoves.js';
 import { SiteBrand } from './SiteBrand.js';
 
 /** The phone top bar (design/UI-CONTRACT.md §3): a 44x44 menu button, the brand (the site name when one is set), the Desk badge, then
- *  New job and Search (the rail's action row is in the drawer; Chat is the bubble). */
+ *  New (an unsent chat) and Search, as the sidebar in the drawer starts. */
 export function TopBar({ onMenu, menuOpen, badge, toggleRef, ambientProject = null }: {
   onMenu: () => void; menuOpen: boolean; badge: React.ReactNode; toggleRef?: RefObject<HTMLButtonElement>;
-  /** The project on screen: New job starts there. */
+  /** The project on screen: New starts there. */
   ambientProject?: string | null;
 }): React.ReactElement {
   return (
@@ -35,8 +35,9 @@ export function TopBar({ onMenu, menuOpen, badge, toggleRef, ambientProject = nu
         }} />
       </a>
       <span className="wk-topbar-badge">{badge}</span>
-      <button type="button" data-testid="topbar-new-job" className="wk-btn wk-btn--quiet wk-btn--icon wk-topbar-search" aria-label="New job" onClick={() => startNewJob(ambientProject)}>
-        <Plus size={20} aria-hidden />
+      <button type="button" data-testid="topbar-new-chat" className="wk-btn wk-btn--quiet wk-btn--icon wk-topbar-search" aria-label="New chat" title="New chat"
+        onClick={() => seedNewChat(ambientProject !== null && ambientProject !== 'default' ? ambientProject : null)}>
+        <SquarePen size={19} aria-hidden />
       </button>
       <button type="button" data-testid="topbar-search" className="wk-btn wk-btn--quiet wk-btn--icon wk-topbar-search" aria-label="Search" onClick={() => openSearch()}>
         <Search size={18} aria-hidden />

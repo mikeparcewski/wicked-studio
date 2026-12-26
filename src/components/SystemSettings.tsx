@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { BUILD_PATH } from '../board/navModel.js';
+import { PAGE_NAMES } from '../board/pageNames.js';
 import { api } from '../api/client.js';
 import type { BaseSkillPosture, SystemSettings as Settings } from '../api/types.js';
 import { getDiagnostics } from '../api/diagnostics.js';
@@ -227,6 +229,13 @@ export function SystemSettings({ navigate = (p) => { history.pushState(null, '',
         <SectionTitle>Theme</SectionTitle>
         <p>Choose your workspace colors, logo, and branding.</p>
         <a href={SETTINGS_THEME_PATH} data-testid="theme-page-link" className="wk-link" onClick={(e) => { e.preventDefault(); navigate(SETTINGS_THEME_PATH); }}>Open Theme</a>
+      </section>
+
+      {/* Build & settings (`/build`): the schedules, and the list of the pages behind Behaviors. */}
+      <section className="wk-card">
+        <SectionTitle>Schedules</SectionTitle>
+        <p>Work that starts by itself, and one list of skills, tools, plugins, workflows and data sources.</p>
+        <a href={BUILD_PATH} data-testid="build-page-link" className="wk-link" onClick={(e) => { e.preventDefault(); navigate(BUILD_PATH); }}>Open {PAGE_NAMES.build}</a>
       </section>
 
       {/* Notification section: owned by NotificationSettings. */}
