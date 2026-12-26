@@ -100,8 +100,12 @@
 }
 .wk-ue-askwrap[hidden] { display: none; }
 .wk-pagechat-wait { margin: 0; padding: 16px; color: var(--ink-muted); font-size: var(--text-sm); }
-/* In the 400 px column (and the sheet) the choices stack, one per row, as the mockup draws them. */
-.wk-pagechat[data-variant="column"] .wk-ask-opts { grid-template-columns: minmax(0, 1fr); }
+/* In the 400 px column (and the sheet) the choices stack, one per row, as the mockup draws them. A choice with one line
+   takes one line, so the answer above stays in view. The line under the choices keeps its room for two, so picking
+   another choice moves nothing. An answered card (its choices hidden) keeps its own, tighter look. */
+.wk-pagechat[data-variant="column"] .wk-ask-opts { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.wk-pagechat[data-variant="column"] .wk-ask-opts .wk-ask-opt { min-height: var(--tap-min); padding: 8px 12px; justify-content: center; }
+.wk-pagechat[data-variant="column"] .wk-ask-opts:not([hidden]) ~ .wk-ask-cons { min-height: calc(2 * 1.45em + 12px); margin-top: 8px; padding: 6px 10px; }
 .wk-pagechat-focus { min-height: 30px; }
 .wk-pagechat-focus button { min-height: 24px; min-width: 24px; align-items: center; justify-content: center; }
 /* A phone: the floating chat's bubble keeps its corner, so the page chat leaves room under its composer. */
