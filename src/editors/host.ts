@@ -64,8 +64,9 @@ export interface ArtifactRef {
  *  r2/r3): a write that landed while a helper's later version was already the head, a match that could
  *  not be told apart, a stale edit's new head, the fork an undo made. The host strips it from the reply
  *  and posts `artifact.changed` for it right after — or alone, when the reply already timed out — so the
- *  plugin shows the head and never stays on the version it wrote or was looking at. */
-export interface MovedOn { head: number; kind: VersionKind }
+ *  plugin shows the head and never stays on the version it wrote or was looking at. `made` is the version an undo
+ *  made, set when a later version is already the head: `made` is this editor's to undo, that head is not. */
+export interface MovedOn { head: number; kind: VersionKind; made?: number }
 
 /** The result of one `mcp.request` the host's page made for the plugin: the server's answer, or the
  *  protocol code the plugin is told with the host's own words. */
@@ -770,7 +771,7 @@ export class EditorHost {
         const r = await a.undo(v);
         // The fork an undo makes is this editor's (as the host-side Undo counts it); it reaches the plugin
         // as `moved`, since the reply itself names no version.
-        if (!('error' in r) && r.moved !== undefined) this.ownVersions.add(r.moved.head);
+        if (!('error' in r) && r.moved !== undefined) this.ownVersions.add(r.moved.made ?? r.moved.head);
         return r;
       }
       case 'version.fork': {
@@ -1297,7 +1298,7 @@ export class EditorHost {
     if (head === was) return r;
     this.inventory = null;
     if (!('error' in r)) {
-      this.ownVersions.add(head);
+      this.ownVersions.add(r.moved?.made ?? head);
       // `other`, not `this-editor` (F37; §5.5 mapping): the plugin never asked for this fork, so what it shows is the
       // edit that was just undone. A plugin that skips re-reading its own versions must still re-read this one.
       this.post(event('artifact.changed', { version: head, head, by: 'other', kind: 'fork' }));
