@@ -19,7 +19,9 @@ export function previewLines(output: string, max = PREVIEW_LINES): { lines: stri
  * the finished step's output under the row's answers — read (`GET /runs/:id/units/:key/output`) only
  * when the row is opened. The intake gate (nothing ran yet) shows nothing; a failed read says so.
  */
-export function DecisionPreview({ runId, units, gateOrd, events, revision = '', openPath, onOpen }: {
+export function DecisionPreview({ runId, units, gateOrd, events, revision = '', openPath, onOpen, inPlace = false }: {
+  /** "Read all of it" opens the rest here instead of the job. */
+  inPlace?: boolean;
   runId: string;
   units: readonly WorkUnit[];
   gateOrd: number | undefined;
@@ -35,6 +37,7 @@ export function DecisionPreview({ runId, units, gateOrd, events, revision = '', 
   const unit = reviewed === null ? null : unitKey(runId, reviewed.id, reviewed.ord);
   const key = unit === null ? null : `${unit}\u0000${revision}`;
   const [read, setRead] = useState<{ key: string; text: string | null; failed: boolean } | null>(null);
+  const [all, setAll] = useState<string | null>(null);
   useEffect(() => {
     if (key === null) return;
     let live = true;
@@ -45,17 +48,20 @@ export function DecisionPreview({ runId, units, gateOrd, events, revision = '', 
   }, [runId, key, unit]);
   if (key === null) return null;
   const shown = read !== null && read.key === key ? read : null;
-  const preview = shown?.text ? previewLines(shown.text) : null;
+  const preview = shown?.text ? previewLines(shown.text, inPlace && all === key ? Infinity : undefined) : null;
   return (
     <div data-testid="need-preview" className="wk-need-preview">
       <p className="wk-need-preview-head">What you are answering</p>
       {shown === null ? <p className="wk-need-preview-note" aria-busy="true">Reading it…</p>
         : preview !== null && preview.lines.length > 0 ? (
           <>
-            <blockquote data-testid="need-preview-text" className="wk-need-preview-text">
+            <blockquote data-testid="need-preview-text" className={`wk-need-preview-text${all === key ? ' wk-need-preview-text--all' : ''}`} {...(all === key ? { tabIndex: 0 } : {})}>
               {preview.lines.map((l, i) => <p key={i}>{showText(l)}</p>)}
             </blockquote>
-            {preview.more && <a href={openPath} onClick={onOpen} className="wk-link wk-need-preview-more">Read all of it</a>}
+            {inPlace && (preview.more || all === key) && (
+              <button type="button" data-testid="need-preview-all" aria-expanded={all === key} onClick={() => setAll((k) => (k === key ? null : key))} className="wk-link wk-need-preview-more">{all === key ? 'Show less' : 'Read all'}</button>
+            )}
+            {!inPlace && preview.more && <a href={openPath} onClick={onOpen} className="wk-link wk-need-preview-more">Read all of it</a>}
           </>
         ) : <p data-testid="need-preview-note" className="wk-need-preview-note">{shown.failed ? 'It could not be read here. Open it to read it.' : 'No output was kept for this step. Open it to see what it did.'}</p>}
     </div>

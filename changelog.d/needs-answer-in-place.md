@@ -1,0 +1,2 @@
+category: added
+When the connected service ranks what needs you, an ordinary decision can be answered in its own row on the Needs you page and in the chat, with who asks and what they ask for, if studio can confirm it is the same request. In that list, plans, deliveries, escalations and team pauses open on their own page, and the row says why. The row leaves when you answer and comes back, with the words you typed, if you undo or the answer is refused.

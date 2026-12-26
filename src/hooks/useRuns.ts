@@ -10,7 +10,7 @@ import { useCapabilities } from '../store/capabilities.js';
 import { useGateStore } from '../store/gates.js';
 import { answerShapeOf, askerOf, useElicitationStore } from '../store/elicitations.js';
 import { GATE_READS_IN_FLIGHT, hydrateGate, inGateSlot, inQuestionSlot, reconcileGateRetries, rememberWorkTitles } from '../board/gateActions.js';
-import { eagerRuns, noteRunsKnown, requestedRuns, requestRuns, scopedElicitationRuns } from '../board/hydrationScope.js';
+import { eagerRuns, noteRunsKnown, noteRunsRead, registerRunsRefresh, requestedRuns, requestRuns, scopedElicitationRuns } from '../board/hydrationScope.js';
 
 /**
  * Owns the run list + the late-join reconcile (DES-STUDIO-001 §2.1, §3.3). A
@@ -154,6 +154,9 @@ export function useRuns(): { runs: SessionView[]; refresh: () => void; loaded: b
       setTick((t) => t + 1);
     }, 400);
   }, []);
+
+  useEffect(() => registerRunsRefresh(refresh), [refresh]);
+  useEffect(() => { noteRunsRead(error !== null); return () => noteRunsRead(false); }, [error]);
 
   // Clear any pending debounce timeout on unmount so setTick is never called
   // on an unmounted component.

@@ -1,0 +1,25 @@
+/* Needs you in the chat (components/chat/ChatNeeds.tsx): the Desk's rows under the start screen's message box, or one
+   quiet line above a running conversation's message box whose list opens upward over the transcript. Tokens only. */
+.wk-chat-needs { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.wk-chat-needs-ranked { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.wk-chat-needs-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-body); font-weight: var(--weight-strong); color: var(--ink-high); }
+.wk-chat-needs-title:focus { outline: none; }
+.wk-chat-needs-note { margin: 0; font-size: var(--text-body); color: var(--ink-muted); }
+/* Room for two digits, so a changing count moves nothing beside it. */
+.wk-chat-needs-count { display: inline-block; min-width: 3ch; text-align: center; font-size: var(--text-caption); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.wk-chat-needs-foot { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-body); color: var(--ink-muted); }
+.wk-chat-needs-extra { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.wk-chat-needs :is(.wk-needs-row, .wk-needs-card), .wk-chat-needs-panel :is(.wk-needs-row, .wk-needs-card) { flex-wrap: wrap; margin: 0; padding: var(--space-3) var(--space-2); gap: var(--space-2) var(--space-3); }
+.wk-chat-needs .wk-needs-rows, .wk-chat-needs-panel .wk-needs-rows { margin: 0; padding: 0; list-style: none; }
+
+/* The line's height is kept while nothing waits, so the conversation does not move when something does. */
+.wk-chat-needs-compact { position: relative; min-height: 28px; min-width: 0; }
+.wk-chat-needs-toggle { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 28px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md); background: none; font: inherit; font-size: var(--text-caption); color: var(--ink-muted); cursor: pointer; }
+.wk-chat-needs-toggle:hover { color: var(--ink-high); background: var(--surface-raised); }
+.wk-chat-needs-toggle:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--focus-ring); }
+.wk-chat-needs-over { position: absolute; z-index: 5; inset: auto 0 100% 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.wk-chat-needs-panel { display: flex; flex-direction: column; gap: var(--space-2); max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-card); }
+.wk-chat-needs-over > .wk-chat-needs-undo:not([data-empty="true"]) { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-card); }
+@media (max-width: 767px) {
+  .wk-chat-needs-compact, .wk-chat-needs-toggle { min-height: var(--tap-min); }
+}

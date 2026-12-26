@@ -24,6 +24,9 @@ const requested = new Set<string>();
 let known = new Map<string, SessionView>();
 /** The API base the held list was read from: a list read from another daemon is not this page's list. */
 let knownBase = '';
+let knownList: readonly SessionView[] = [];
+const NO_RUNS: readonly SessionView[] = [];
+const runWatchers = new Set<() => void>();
 
 /** The first `EAGER_RUNS` waiting runs, in the order given (the daemon's actionable-first order). */
 export function eagerRuns(waiting: readonly string[]): Set<string> {
@@ -34,7 +37,43 @@ export function eagerRuns(waiting: readonly string[]): Set<string> {
 export function noteRunsKnown(runs: readonly SessionView[]): void {
   known = new Map(runs.map((v) => [v.session.id, v]));
   knownBase = apiBase();
+  knownList = runs;
   for (const id of requested) if (!known.has(id)) requested.delete(id);
+  for (const w of [...runWatchers]) w();
+}
+
+/** The newest `GET /runs` list this page holds, for a surface App does not hand its runs to (`useKnownRuns`): the same
+ *  views App passes the Desk. Empty until one was read, and when it was read from another daemon. */
+export function knownRunList(): readonly SessionView[] {
+  return knownBase === apiBase() ? knownList : NO_RUNS;
+}
+
+/** The newest `GET /runs` failed (`useRuns`): what is shown is an older list. */
+let runsFailed = false;
+export const runsReadFailed = (): boolean => runsFailed;
+export function noteRunsRead(failed: boolean): void {
+  if (failed === runsFailed) return;
+  runsFailed = failed;
+  for (const w of [...runWatchers]) w();
+}
+
+/** App's own runs refresh (`useRuns`, debounced), for a surface that is not handed it: after an archive the list is read
+ *  again so the row leaves. */
+const refreshers = new Set<() => void>();
+export function registerRunsRefresh(fn: () => void): () => void {
+  refreshers.add(fn);
+  return () => { refreshers.delete(fn); };
+}
+export function refreshKnownRuns(): void {
+  for (const fn of [...refreshers]) fn();
+}
+
+/** One run of the newest list. */
+export const knownRun = (runId: string): SessionView | undefined => known.get(runId);
+
+export function watchKnownRuns(fn: () => void): () => void {
+  runWatchers.add(fn);
+  return () => { runWatchers.delete(fn); };
 }
 
 /** One run of the newest list. */
@@ -94,6 +133,8 @@ export function scopedElicitationRuns(runs: readonly SessionView[], eager: Reado
 export function resetHydrationScopeForTest(): void {
   requested.clear();
   known = new Map();
+  knownList = NO_RUNS;
+  runsFailed = false;
   knownBase = '';
   wireRead = null;
 }

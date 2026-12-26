@@ -69,11 +69,19 @@ export interface NeedsQueue {
   focus: { on: boolean; hidden: number };
 }
 
-export function useNeedsQueue(flat: NeedRow[], navigate: Navigate, now: number): NeedsQueue {
+/** For a queue that is not the Desk's own (the chat's Needs you). The Desk passes none of these. */
+export interface NeedsQueueOptions {
+  /** `false`: neither follow nor release the Desk's "just the top one" lock (the item it holds may not be listed here). */
+  focusLock?: boolean;
+  /** Only the first N top-level rows, of the same order. */
+  limit?: number;
+}
+
+export function useNeedsQueue(flat: NeedRow[], navigate: Navigate, now: number, { focusLock = true, limit }: NeedsQueueOptions = {}): NeedsQueue {
   const grouped = useMemo(() => groupAlike(flat, now), [flat, now]);
   // Just the top one (idea 10): the lock holds the item that was on top when it went on. It lets
   // go by itself once that item leaves the fold (resolved), so the hidden items come back.
-  const lockOn = useFocusLockStore((s) => s.on);
+  const lockOn = useFocusLockStore((s) => s.on) && focusLock;
   const pinnedKey = useFocusLockStore((s) => s.pinnedKey);
   const heldKey = lockOn ? (pinnedKey ?? topItem(inSectionOrder(grouped))?.key ?? null) : null;
   const lock = useMemo(() => focusLockView(flat, heldKey), [flat, heldKey]);
@@ -84,7 +92,10 @@ export function useNeedsQueue(flat: NeedRow[], navigate: Navigate, now: number):
     else if (pinnedKey === null) store.pin(heldKey);
   }, [lockOn, heldKey, pinnedKey, lock]);
   // Concept A: drawn in sections (decisions, failures, other, reviews) and walked in that order.
-  const rows = useMemo(() => inSectionOrder(lock?.rows ?? grouped), [lock, grouped]);
+  const rows = useMemo(() => {
+    const all = inSectionOrder(lock?.rows ?? grouped);
+    return limit === undefined ? all : all.slice(0, limit);
+  }, [lock, grouped, limit]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);

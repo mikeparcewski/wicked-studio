@@ -22,8 +22,9 @@ import { InlineUndo } from '../InlineUndo.js';
 import { gateKeyOf } from '../../board/gateActions.js';
 import { batchFailedResult } from './BatchFailures.js';
 import { useDeskSnoozes } from '../../store/deskSnoozes.js';
-import { useCrewHolds, useCrewSnoozeItems } from '../../hooks/useCrewHolds.js';
-import { snoozeChoices, snoozeEndWords, snoozeTargetOf, splitSnoozed, type SnoozedRow } from '../../board/deskSnooze.js';
+import { refreshKnownRuns } from '../../board/hydrationScope.js';
+import { useAwakeNeeds } from '../../hooks/useAwakeNeeds.js';
+import { snoozeChoices, snoozeEndWords, snoozeTargetOf, type SnoozedRow } from '../../board/deskSnooze.js';
 import { useSystemStore } from '../../store/systemSnapshot.js';
 
 /**
@@ -84,18 +85,8 @@ export function DeskInbox({ rows: allRows, runs, navigate, now, settled, agentNa
 }): React.ReactElement {
   const [folder, setFolder] = useState<Folder>('all');
   // Snoozed items leave the folders and the count; the snoozes are read when the inbox opens.
-  const snoozes = useDeskSnoozes();
-  const loadSnoozes = snoozes.load;
-  useEffect(() => { void loadSnoozes(); }, [loadSnoozes]);
-  // A failed read hides nothing and offers nothing; it is tried again on the inbox's next minute.
-  const retrySnoozesAt = snoozes.phase === 'failed' ? now : null;
-  useEffect(() => { if (retrySnoozesAt !== null) void loadSnoozes(); }, [retrySnoozesAt, loadSnoozes]);
-  // studio#1430: a run a ranked crew holds back for a snooze is snoozed here too, so the inbox counts what /needs counts.
-  const crewItems = useCrewSnoozeItems();
-  const held = useCrewHolds(now);
+  const { awake: rows, snoozed, canSnooze, crewItems } = useAwakeNeeds(allRows, now);
   const phone = usePhone();
-  const { awake: rows, snoozed } = useMemo(() => splitSnoozed(allRows, snoozes.byKey, now, held), [allRows, snoozes.byKey, now, held]);
-  const canSnooze = snoozes.phase === 'ready';
   const tabPrefix = useId();
   const tabId = (f: Folder): string => `${tabPrefix}-tab-${f}`;
   // A snoozed item leaves the list with the control that had focus: focus goes to the All tab, unless it moved on.
@@ -238,7 +229,7 @@ const reread = (): Promise<void> => useSystemStore.getState().refresh({ force: t
 
 
 /** Focus that nobody holds (the control that had it left the page), so a settled snooze may place it. */
-const focusLost = (box: HTMLElement | null): boolean => {
+export const focusLost = (box: HTMLElement | null): boolean => {
   const a = document.activeElement;
   return a === null || a === document.body || (box !== null && box.contains(a));
 };
@@ -267,7 +258,7 @@ function SnoozedItem({ item: { row, until, wakeKey, crew }, now, navigate }: { i
 /** Snooze the item in the reading pane: the ends offered, then what happened. */
 /** Snooze in the reading pane (and on a phone's row). Mounted per snooze key, so a new occurrence starts fresh. A run crew
  *  has an item for snoozes with crew's key (studio#1430 F4), so crew holds it back everywhere, then /system is re-read. */
-function SnoozeAct({ target, now, onSnoozed }: { target: { key: string; rank: number; crew: boolean }; now: number; onSnoozed: (from: HTMLElement | null) => void }): React.ReactElement {
+export function SnoozeAct({ target, now, onSnoozed }: { target: { key: string; rank: number; crew: boolean }; now: number; onSnoozed: (from: HTMLElement | null) => void }): React.ReactElement {
   const snooze = useDeskSnoozes((st) => st.snooze);
   const [state, setState] = useState<{ kind: 'idle' | 'choose' | 'sending' } | { kind: 'failed'; words: string }>({ kind: 'idle' });
   const box = useRef<HTMLSpanElement>(null);
@@ -337,6 +328,36 @@ function snippetOf(row: NeedRow, v: SessionView | null): string {
   return v !== null ? jobTitle(v.session) : plainRunTitle(row.subject);
 }
 
+/** A failed job's Mark done: asks, then archives it (`POST /runs/:id/archive`). Keyed by its row, so it starts fresh for
+ *  each one and says what happened only for the row it was sent for. */
+export function MarkDone({ runId }: { runId: string }): React.ReactElement {
+  const [archive, setArchive] = useState<'idle' | 'confirm' | 'sending' | 'done' | 'failed'>('idle');
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const markDone = (): void => {
+    setArchive('sending');
+    api.archiveRun(runId, true, 'Marked done from the Desk').then(
+      () => { if (mounted.current) setArchive('done'); refreshKnownRuns(); },
+      () => { if (mounted.current) setArchive('failed'); },
+    );
+  };
+  return (
+    <>
+      {archive === 'idle' && <button type="button" data-testid="desk-inbox-done" className="wk-btn wk-btn--quiet wk-btn--sm" onClick={() => setArchive('confirm')}><Archive size={13} aria-hidden />Mark done</button>}
+      {archive === 'confirm' && (
+        <span className="wk-inbox-confirm">
+          <span>Archive this job? It leaves Needs you; nothing is deleted.</span>
+          <button type="button" data-testid="desk-inbox-done-confirm" className="wk-btn wk-btn--secondary wk-btn--sm" onClick={markDone}>Archive</button>
+          <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" onClick={() => setArchive('idle')}>Cancel</button>
+        </span>
+      )}
+      {archive === 'sending' && <span className="wk-viz-meta">Archiving…</span>}
+      {archive === 'done' && <span className="wk-viz-meta">Archived.</span>}
+      {archive === 'failed' && <span className="wk-viz-meta">Couldn’t archive it. Try again from the job.</span>}
+    </>
+  );
+}
+
 function ReadingPane({ row, view, queueAct, navigate, now, agentName, canSnooze, crewItems, onSnoozed }: {
   /** The runs whose gate snoozes with crew's key (`useCrewSnoozeItems`). */
   crewItems: ReadonlyMap<string, { key: string; rank: number }>;
@@ -350,25 +371,11 @@ function ReadingPane({ row, view, queueAct, navigate, now, agentName, canSnooze,
   /** The daemon keeps snoozes (crew#1124) and they were read. */
   canSnooze: boolean;
 }): React.ReactElement {
-  const [archive, setArchive] = useState<'idle' | 'confirm' | 'sending' | 'done' | 'failed'>('idle');
   const gate = useGateStore((st) => (view === null ? undefined : st.gates[view.session.id]));
-  // The pane is reused across rows: an archive answers only for the row it was sent for, while mounted.
-  const current = useRef(row.key);
-  useEffect(() => { current.current = row.key; setArchive('idle'); }, [row.key]);
-  useEffect(() => () => { current.current = ''; }, []);
   const a = row.action;
   const agent = view === null ? null : leadAgentOf(view);
   const openPath = a.kind === 'open' ? a.path : row.subjectPath;
   const onOpen = (e: React.MouseEvent): void => { e.preventDefault(); if (a.kind === 'open') queueAct(a, row.key); else navigate(row.subjectPath); };
-  const markDone = (): void => {
-    if (view === null) return;
-    setArchive('sending');
-    const sentFor = row.key;
-    api.archiveRun(view.session.id, true, 'Marked done from the Desk').then(
-      () => { if (current.current === sentFor) setArchive('done'); },
-      () => { if (current.current === sentFor) setArchive('failed'); },
-    );
-  };
   return (
     <article data-testid="desk-inbox-read" data-key={row.key} className="wk-inbox-read">
       {/* What it is scrolls; what you can do about it is pinned under it, always in view. */}
@@ -408,17 +415,7 @@ function ReadingPane({ row, view, queueAct, navigate, now, agentName, canSnooze,
           <div className="wk-inbox-read-acts">
             {a.kind === 'retry-prefill' && <button type="button" data-testid="desk-inbox-retry" className="wk-btn wk-btn--primary wk-btn--sm" onClick={() => queueAct(a, row.key)}><RotateCcw size={13} aria-hidden />{deskVerb(a.label)}</button>}
             <a href={openPath} onClick={onOpen} className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="desk-inbox-open"><ExternalLink size={13} aria-hidden />Open job</a>
-            {archive === 'idle' && <button type="button" data-testid="desk-inbox-done" className="wk-btn wk-btn--quiet wk-btn--sm" onClick={() => setArchive('confirm')}><Archive size={13} aria-hidden />Mark done</button>}
-            {archive === 'confirm' && (
-              <span className="wk-inbox-confirm">
-                <span>Archive this job? It leaves Needs you; nothing is deleted.</span>
-                <button type="button" data-testid="desk-inbox-done-confirm" className="wk-btn wk-btn--secondary wk-btn--sm" onClick={markDone}>Archive</button>
-                <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" onClick={() => setArchive('idle')}>Cancel</button>
-              </span>
-            )}
-            {archive === 'sending' && <span className="wk-viz-meta">Archiving…</span>}
-            {archive === 'done' && <span className="wk-viz-meta">Archived.</span>}
-            {archive === 'failed' && <span className="wk-viz-meta">Couldn’t archive it. Try again from the job.</span>}
+            <MarkDone key={row.key} runId={view.session.id} />
           </div>
         )}
         {row.members !== undefined && a.kind === 'batch-approve' && (

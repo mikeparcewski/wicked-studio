@@ -214,6 +214,9 @@ const recheck = new Set<string>();
 const noGateAt: Record<string, number> = {};
 /** studio#1023: crew's own receivedAt of the run's last applied gate read (a kept instance shows the earlier time). */
 const crewAt: Record<string, number> = {};
+/** Crew's own arrival time (its clock) of the run's gate, as its last applied read said; undefined before one. Only
+ *  meaningful beside a gate that came from a read (`actionsRead`): a live frame carries no time of crew's. */
+export const crewArrivalOf = (runId: string): number | undefined => crewAt[runId];
 export const hasNoGate = (runId: string): boolean => noGateAt[runId] === gateGen(runId);
 export const needsRecheck = (runId: string): boolean => recheck.has(runId);
 export function doneRecheck(runId: string): void { recheck.delete(runId); }
