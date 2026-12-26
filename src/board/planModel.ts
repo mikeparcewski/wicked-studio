@@ -497,14 +497,214 @@ function matchesStep(s: RecordedStep, other: unknown): boolean {
 /** The held order keeps the completed prefix, even when an added requirement
  * belongs earlier in catalog order. The engine records accepted steps in
  * logical order and lists the additions in the same order. */
-function preservesOrder(steps: RecordedStep[], before: RecordedStep[], added: RecordedStep[], ran: number): boolean {
+function preservesOrder(
+  steps: RecordedStep[], before: RecordedStep[], added: RecordedStep[], ran: number, carried?: ReadonlySet<string>,
+): boolean {
   const ids = new Set(added.map(s => s.id));
   const old = steps.filter(s => !ids.has(s.id));
   const extra = steps.filter(s => ids.has(s.id));
+  // An earlier human addition can itself precede a completed step in
+  // logical order. Only that proven late work can share the cursor.
+  const cursor = steps.slice(ran).filter(s => !carried?.has(s.id));
   return old.length === before.length && extra.length === added.length && ran <= old.length &&
     old.every((s, i) => matchesStep(s, before[i]) && s.added_by === before[i]!.added_by) &&
     extra.every((s, i) => matchesStep(s, added[i]) && s.added_by === added[i]!.added_by &&
-      steps.indexOf(s) >= ran && (!added[i]!.late || steps[ran + i] === s));
+      steps.indexOf(s) >= ran && (!added[i]!.late || cursor[i] === s));
+}
+
+function requestedStep(s: RecordedStep, other: unknown): boolean {
+  const t = objectField(other);
+  return !!t && (t['id'] === '' ? matchesStep(s, { ...t, id: t['catalog'] }) : matchesStep(s, t));
+}
+
+function creatorStep(s: RecordedStep): boolean {
+  return s.catalog === 'produce' || s.catalog === 'build' || objectField(s)?.['executes_code'] === true;
+}
+
+/** A gate edit revises the held proposal, not the accepted base. Core's
+ * revise_with_ran keeps every accepted step. Only a whole restatement
+ * declines unnamed additions. The receipt contains the resulting floor. */
+function amendedBatch(
+  gate: TeamRow['payload'], edit: TeamRow['payload'], receipt: TeamRow['payload'], seen: Set<string>,
+  running: RecordedStep[], groups: RecordedStep[][], logical: RecordedStep[], ran: number,
+): { before: RecordedStep[]; groups: RecordedStep[][] } | null {
+  const id = nonEmpty(edit['proposal_id']);
+  const asked = edit['steps'];
+  if (!id?.trim() || seen.has(id) || edit['kind'] !== 'edit' || edit['by'] !== 'human' ||
+      edit['base_rev'] !== objectField(gate['diff'])?.['from_rev'] || edit['ord'] != null || edit['attempt'] != null ||
+      receipt['proposal_id'] !== id || receipt['band'] !== gate['band'] || typeof receipt['high_risk'] !== 'boolean' ||
+      !Array.isArray(asked) || !asked.length ||
+      asked.some(t => typeof t?.id !== 'string' || !nonEmpty(t.catalog) || t.added_by != null || t.late != null)) return null;
+  seen.add(id);
+  const names = (s: RecordedStep, t: ProposedStep) => t.id === '' ? t.catalog === s.catalog : t.id === s.id;
+  const named = (s: RecordedStep) => asked.some(t => names(s, t));
+  const whole = running.every(named);
+  const held = groups.flat();
+  const kept = [...running, ...held.filter(s => !whole || named(s))];
+  // Declining the first creator can remove its checks. A retained creator
+  // keeps the obligation even if Core fills it again under a different id.
+  const creates = logical.some(creatorStep);
+  if (receipt['high_risk'] !== gate['high_risk'] && (creates === [...running, ...held].some(creatorStep) ||
+      receipt['high_risk'] !== creates)) return null;
+  if (creates && held.some(s => s.added_by === 'floor' && !logical.some(t => t.catalog === s.catalog))) return null;
+  const extra = logical.filter(s => !kept.some(t => t.id === s.id));
+  const requests = new Map<string, Record<string, unknown>>();
+  for (const t of asked) {
+    const step = kept.find(s => names(s, t)) ?? extra.find(s => s.added_by === 'plan' && s.id === (t.id || t.catalog));
+    if (!step || step.catalog !== t.catalog) return null;
+    if (!requests.has(step.id)) requests.set(step.id, t);
+  }
+  // Match only fields Core publishes on the wire. A restatement keeps
+  // omitted fields, the original provenance, and the completed prefix.
+  const fields = ['instructions', 'pool', 'owner', 'depends_on', 'gate', 'budget_secs', 'validator_pin',
+    'executes_code', 'writes_nothing', 'verified_evidence', 'requires_capture_report', 'answer_only',
+    'rework_on_review_fail', 'required_deliverables', 'floor_reason', 'floor_rule'];
+  const amended = new Map<string, RecordedStep>();
+  for (const s of logical) {
+    const old = kept.find(t => t.id === s.id);
+    const request = requests.get(s.id);
+    if (s.late !== undefined || (old ? old.catalog !== s.catalog || old.added_by !== s.added_by :
+        s.added_by === 'plan' && !request)) return null;
+    if (!old && s.added_by === 'floor') continue;
+    for (const k of fields) {
+      const was = objectField(old)?.[k];
+      const expected = request?.[k] ?? was;
+      if (JSON.stringify(objectField(s)?.[k]) !== JSON.stringify(expected) ||
+          (running.slice(0, ran).some(t => t.id === s.id) && JSON.stringify(expected) !== JSON.stringify(was))) return null;
+    }
+    amended.set(s.id, s);
+  }
+  if (kept.some(s => !amended.has(s.id))) return null;
+  const before = running.map(s => amended.get(s.id)!);
+  const changes = groups.map(g => g.filter(s => kept.includes(s)).map(s => ({ ...amended.get(s.id)!, late: s.late === true })));
+  return { before, groups: [...changes, extra] };
+}
+
+/** Core applies edits, then a possible floor raise, then PA changes. It
+ * publishes facts for each change, but only one plan.accepted for the last
+ * accepted revision. A later held change's facts can precede that receipt. */
+function revisionBatch(
+  facts: TeamRow[], previous: TeamRow['payload'], end: TeamRow['payload'], held: boolean,
+  running: RecordedStep[], logical: RecordedStep[] | null, proposals: Set<string>,
+): { groups: RecordedStep[][]; rest: TeamRow[] } | null {
+  const base = previous['plan_rev'];
+  const target = end['plan_rev'];
+  if (typeof base !== 'number' || typeof target !== 'number' || !Number.isSafeInteger(target) ||
+      target <= base || target - base > facts.length) return null;
+  const known = [...running];
+  const groups: RecordedStep[][] = [];
+  let band = previous['band'];
+  let risk = previous['high_risk'];
+  let revised = false;
+  let firstCreator = false;
+  let lastEdit: RecordedStep[] | undefined;
+  let id: string | null = null;
+  let i = 0;
+  // A repeated PLAN+ or an edit refused at dispatch consumes no revision.
+  // Check the accepted base at this point, including between two changes.
+  function skipRefusals(accepted: number): boolean {
+    while (facts[i]?.event_type === 'wicked.team.plan.proposed' && facts[i + 1]?.event_type === 'wicked.team.plan.refused') {
+      const q = facts[i]!.payload;
+      const r = facts[i + 1]!.payload;
+      const key = nonEmpty(q['proposal_id']);
+      if (!key?.trim() || proposals.has(key) || r['proposal_id'] !== key || r['by'] !== 'engine' ||
+          !nonEmpty(r['reason'])?.trim() || q['base_rev'] !== accepted || r['base_rev'] !== accepted ||
+          q['ord'] != null || q['attempt'] != null || r['ord'] != null || r['attempt'] != null ||
+          !Array.isArray(q['steps']) || !q['steps'].length || !nonEmpty(q['by']) ||
+          (q['kind'] === 'edit' ? q['by'] !== 'human' : q['kind'] !== 'change')) return false;
+      proposals.add(key);
+      i += 2;
+    }
+    return true;
+  }
+  for (let rev = base + 1; rev <= target; rev++) {
+    if (!skipRefusals(held ? base : rev - 1)) return null;
+    const request = facts[i]?.event_type === 'wicked.team.plan.proposed' ? facts[i++]!.payload : undefined;
+    id = nonEmpty(request?.['proposal_id']);
+    if (request && (!id?.trim() || proposals.has(id) || request['base_rev'] !== (held ? base : rev - 1))) return null;
+    if (id) proposals.add(id);
+    const asked = request?.['steps'];
+    let added: RecordedStep[];
+    if (request?.['kind'] === 'edit') {
+      // A mid-run request can only add steps. A gate amendment still
+      // requires its opening and the matching human_amended decision.
+      if (held || revised || !logical || request['by'] !== 'human' || request['ord'] != null ||
+          request['attempt'] != null || !Array.isArray(asked) || !asked.length) return null;
+      added = logical.filter(s => s.added_by === 'plan' && !known.some(t => s.id === t.id) &&
+        asked.some(t => requestedStep(s, t) && (t.id !== '' || !known.some(old => old.catalog === s.catalog))));
+      if (!added.length || added.some(s => s.late !== undefined)) return null;
+      if (!known.some(creatorStep) && added.some(creatorStep)) firstCreator = true;
+      lastEdit = added;
+    } else {
+      const event = facts[i++];
+      if (event?.event_type !== 'wicked.team.plan.revised') return null;
+      const change = event.payload;
+      const steps = recordedSteps(change['added']);
+      if (!steps || steps.some(s => typeof s.late !== 'boolean') || change['by'] !== 'engine' ||
+          change['plan_rev'] !== rev || change['proposal_id'] !== id || change['from_band'] !== band ||
+          !nonEmpty(change['to_band']) || typeof change['high_risk'] !== 'boolean' ||
+          (risk === true && !change['high_risk']) ||
+          (!held && change['high_risk'] && risk !== true && !(firstCreator && !revised && change['to_band'] === band))) return null;
+      if (change['reason'] === 'floor_raised') {
+        if (request || revised || steps.some(s => s.added_by !== 'floor')) return null;
+      } else if (!['pa_added', 'member_request'].includes(str(change['reason']) ?? '') ||
+          request?.['kind'] !== 'change' || !Array.isArray(asked) || !asked.length || !steps.some(s => s.added_by === 'plan') ||
+          steps.some(s => s.added_by === 'plan' && !asked.some(t => requestedStep(s, t)))) return null;
+      revised = true;
+      band = change['to_band'];
+      risk = change['high_risk'];
+      added = steps;
+    }
+    if (added.some(s => known.some(t => t.id === s.id))) return null;
+    known.push(...added);
+    if (Array.isArray(asked) && asked.some(t => !known.some(s => requestedStep(s, t)))) return null;
+    groups.push(added);
+  }
+  if (!skipRefusals(held ? base : target)) return null;
+  if (lastEdit && logical) {
+    // Human edits have no revised row. The receipt is authoritative for
+    // requirements filled while adding those steps. Keep every floor row
+    // unclaimed by a later revision, in the receipt's logical order.
+    const floors = logical.filter(s => s.added_by === 'floor' && !known.some(t => t.id === s.id));
+    lastEdit.push(...floors);
+    lastEdit.sort((a, b) => logical.indexOf(a) - logical.indexOf(b));
+    // An edit never scores a new band. Adding the first creator can
+    // activate the existing band's risk (Core plan.rs, floor_fill).
+    if (!revised && firstCreator && end['high_risk'] === true) risk = true;
+  }
+  if (band !== end['band'] || typeof risk !== 'boolean' || risk !== end['high_risk']) return null;
+  if (held) {
+    if (i !== facts.length || (logical && end['proposal_id'] !== id)) return null;
+  } else if (end['proposal_id'] !== id || end['ord'] != null || end['attempt'] != null ||
+      (revised ? end['by'] !== 'engine' || end['mode'] !== 'auto' :
+        end['by'] !== 'human' || !['auto', 'manual'].includes(str(end['mode']) ?? ''))) return null;
+  // A floor raise cannot follow an earlier revision at the same boundary.
+  if (revised && facts[i]?.event_type === 'wicked.team.plan.revised') return null;
+  return { groups, rest: facts.slice(i) };
+}
+
+/** Project the final order back onto each set of known ids. This proves
+ * retention, provenance and order without inventing intermediate receipts. */
+function replayOrder(
+  running: RecordedStep[], groups: RecordedStep[][], ordered: RecordedStep[],
+  logical: RecordedStep[] | null, ran: number, carried: Set<string>,
+): boolean {
+  let before = running;
+  const known = new Set(running.map(s => s.id));
+  const done = new Set(running.slice(0, ran).map(s => s.id));
+  for (const group of groups) {
+    for (const s of group) known.add(s.id);
+    const after = ordered.filter(s => known.has(s.id));
+    if (!preservesOrder(after, before, group, ran, carried)) return false;
+    for (const s of group) {
+      // Only engine-marked late rows or human additions proven to precede
+      // a completed step in logical order may share the cursor.
+      if (s.late || (s.late === undefined && logical &&
+          logical.slice(logical.indexOf(s) + 1).some(t => done.has(t.id)))) carried.add(s.id);
+    }
+    before = after;
+  }
+  return before.length === ordered.length;
 }
 
 function deltaMatches(raw: unknown, additions: RecordedStep[]): boolean {
@@ -525,6 +725,12 @@ function withoutRefusedEdits(
       continue;
     }
     const [old, answer, edit] = events.slice(-3);
+    // Leave ordinary refusals in place. Their base can only be verified
+    // as we replay the changes before and after them.
+    if (answer?.event_type !== 'wicked.team.gate.decided') {
+      events.push(event);
+      continue;
+    }
     const next = history[i + 1];
     if (old?.event_type !== 'wicked.team.gate.opened' || answer?.event_type !== 'wicked.team.gate.decided' ||
         edit?.event_type !== 'wicked.team.plan.proposed' || next?.event_type !== 'wicked.team.gate.opened' ||
@@ -543,7 +749,7 @@ function withoutRefusedEdits(
         d['re'] !== 'gate.opened#' + before['gate_id'] || d['attempt'] !== before['attempt'] ||
         d['ord'] !== before['ord'] || !team.units.some(u => u.ord === d['ord'] && u.rows.includes(answer)) ||
         proposal['kind'] !== 'edit' || proposal['by'] !== 'human' || !Array.isArray(proposal['steps']) ||
-        !id || refused['proposal_id'] !== id || refused['by'] !== 'engine' || !nonEmpty(refused['reason']) ||
+        !id?.trim() || refused['proposal_id'] !== id || refused['by'] !== 'engine' || !nonEmpty(refused['reason'])?.trim() ||
         history.filter(r => r.payload['proposal_id'] === id).length !== 2 ||
         proposal['base_rev'] !== diff?.['from_rev'] || refused['base_rev'] !== proposal['base_rev'] ||
         !nonEmpty(after['gate_id']) || before['gate_id'] === after['gate_id'] || before['by'] !== 'engine' ||
@@ -566,7 +772,7 @@ function raisedPlanSteps(
   const ord = p['ord'];
   const rev = p['plan_rev'];
   if (!plan || !team.runId || typeof ord !== 'number' || !Number.isSafeInteger(ord) || ord < 1 ||
-      typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 2 || team.planRev !== rev - 1 ||
+      typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 2 ||
       !prompt?.startsWith(`Approve plan rev ${rev} before unit ${ord} runs (`) ||
       !prompt.includes(`; band ${p['band']}${p['high_risk'] ? ', high risk' : ''}; `)) return null;
 
@@ -588,12 +794,17 @@ function raisedPlanSteps(
   if (!events) return null;
 
   let cursor = 0;
+  const carried = new Set<string>();
+  const seen = new Set<string>();
+  let deferred: TeamRow[] = [];
   let previous: TeamRow['payload'] | undefined;
   let running: RecordedStep[] = [];
   let done = 0;
   for (const end of events.filter(r => r.event_type === 'wicked.team.plan.accepted' || r === open)) {
-    const span = events.slice(cursor, events.indexOf(end));
-    cursor += span.length + 1;
+    const index = events.indexOf(end);
+    const span = deferred.concat(events.slice(cursor, index));
+    cursor = index + 1;
+    deferred = [];
     const a = end.payload;
     // Core can accept the bootstrap scope alone, before the first proposal.
     if (!previous && !span.length && a['plan_rev'] === 1 && a['by'] === 'engine' && a['proposal_id'] === null) {
@@ -610,62 +821,46 @@ function raisedPlanSteps(
     const proposals = rows('plan.proposed');
     const proposal = proposals[0]?.payload;
     const edit = proposals[1];
-    const change = revision?.payload;
     const d = decision?.payload;
     const first = prior?.payload;
     const amended = d?.['decision'] === 'human_amended';
     const gate = end === open ? p : first;
     const base = previous?.['plan_rev'] ?? proposal?.['base_rev'];
-    const ran = gate ? Number(gate['ord']) - 1 : done;
+    let ran = gate ? Number(gate['ord']) - 1 : done;
     const diff = objectField(gate?.['diff']);
     if ((base !== null && (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 1)) ||
         (!previous && Number(base) > 1) || ran < done || !nonEmpty(a['band']) ||
-        a['plan_rev'] !== Number(base) + (amended ? 2 : 1) ||
-        (proposal && (proposal['base_rev'] !== base || !nonEmpty(proposal['proposal_id']))) ||
-        (gate && (diff?.['from_rev'] !== base || gate['plan_rev'] !== Number(base) + 1))) return null;
+        (!running.length && a['plan_rev'] !== Number(base) + (amended ? 2 : 1)) ||
+        (!running.length && proposal && (proposal['base_rev'] !== base || !nonEmpty(proposal['proposal_id']))) ||
+        (gate && (diff?.['from_rev'] !== base || gate['plan_rev'] !== (running.length ? Number(a['plan_rev']) - Number(amended) : Number(base) + 1)))) return null;
 
-    if (end !== open && a['by'] === 'human') {
+    const ownEdit = running.length > 0 && !prior && !decision && end !== open &&
+      a['by'] === 'human' && proposals.some(r => r.payload['kind'] === 'edit' && r.payload['proposal_id'] === a['proposal_id']);
+    if (end !== open && a['by'] === 'human' && !ownEdit) {
       if (!prior || !first || !decision || !d || !opening(prior, true) ||
           !team.units.some(u => u.ord === d['ord'] && u.rows.includes(decision)) ||
           d['ord'] !== first['ord'] || d['attempt'] !== first['attempt'] || d['by'] !== 'human' || d['gate_id'] !== first['gate_id'] ||
           d['re'] !== 'gate.opened#' + first['gate_id'] || prior.event_id >= decision.event_id ||
           (!amended && (d['decision'] !== 'human_approved' || a['band'] !== first['band'])) ||
-          (proposals[0] && proposals[0].event_id >= prior.event_id) ||
+          (proposals[0] && (!amended || proposals.length > 1) && proposals[0].event_id >= prior.event_id) ||
           (revision && revision.event_id >= prior.event_id)) return null;
-    } else if (prior || decision || (end !== open && (a['by'] !== 'engine' || a['mode'] !== 'auto'))) return null;
+    } else if (prior || decision || (end !== open && !ownEdit && (a['by'] !== 'engine' || a['mode'] !== 'auto'))) return null;
 
-    const source = amended ? edit?.payload : proposal;
-    if (amended && (!edit || !prior || edit.event_id <= prior.event_id || source?.['by'] !== 'human' ||
-        source['kind'] !== 'edit' || source['base_rev'] !== base || !nonEmpty(source['proposal_id']))) return null;
-    const floorRaise = change?.['reason'] === 'floor_raised';
-    const expectedProposals = (floorRaise ? 0 : 1) + Number(amended);
-    if (proposals.length !== expectedProposals || span.length !== proposals.length + (prior ? 2 : 0) + (revision ? 1 : 0) ||
-        (end !== open && a['proposal_id'] !== (source?.['proposal_id'] ?? null))) return null;
-
-    if (change) {
-      if (!previous || amended || !running.length || change['plan_rev'] !== a['plan_rev'] || change['by'] !== 'engine' ||
-          change['from_band'] !== previous['band'] || change['to_band'] !== a['band'] ||
-          typeof change['high_risk'] !== 'boolean' || change['high_risk'] !== a['high_risk'] ||
-          change['proposal_id'] !== (proposal?.['proposal_id'] ?? null)) return null;
-      const additions = recordedSteps(change['added']);
-      if (!additions || additions.some(s => typeof s.late !== 'boolean') ||
-          (gate && !deltaMatches(diff?.['added'], additions))) return null;
-      if (floorRaise) {
-        if (additions.some(s => s.added_by !== 'floor')) return null;
-      } else {
-        const requested = proposal?.['steps'];
-        const requestedStep = (s: RecordedStep, other: unknown): boolean => {
-          const t = objectField(other);
-          return !!t && (t['id'] === '' ? matchesStep(s, { ...t, id: t['catalog'] }) : matchesStep(s, t));
-        };
-        if (!['pa_added', 'member_request'].includes(str(change['reason']) ?? '') ||
-            proposal?.['kind'] !== 'change' || !Array.isArray(requested) || !revision ||
-            !proposals[0] || proposals[0].event_id >= revision.event_id ||
-            additions.some(s => s.added_by === 'plan' && !requested.some(t => requestedStep(s, t))) ||
-            requested.some(t => ![...running, ...additions].some(s => requestedStep(s, t)))) return null;
-      }
-
+    if (previous && running.length) {
+      const tail = amended ? 3 : 2;
+      if (prior && (span.at(-tail) !== prior || span.at(1 - tail) !== decision ||
+          a['mode'] !== first?.['mode'] || ((amended || a['mode'] !== undefined) && !['auto', 'manual'].includes(str(a['mode']) ?? '')) ||
+          a['ord'] != null || a['attempt'] != null || ((amended || first?.['by'] !== undefined) && first?.['by'] !== 'engine') ||
+          (!amended && a['high_risk'] !== first?.['high_risk']))) return null;
+      const logical = end === open ? null : recordedSteps(a['steps']);
+      const batch = revisionBatch(prior ? span.slice(0, -tail) : span, previous, amended ? first! : a,
+        !!gate, running, amended ? null : logical, seen);
+      if (!batch) return null;
+      deferred = batch.rest;
+      const additions = batch.groups.flat();
+      if (gate && !deltaMatches(diff?.['added'], additions)) return null;
       if (end === open) {
+        if (team.planRev !== base) return null;
         const records = [...running, ...additions];
         const cumulative = records.filter(s => s.added_by === 'floor').map(s => s.catalog);
         const delta = additions.filter(s => s.added_by === 'floor').map(s => s.catalog);
@@ -673,19 +868,53 @@ function raisedPlanSteps(
         if (!held || held.length !== records.length || prompt.split('. Floor added: ').length !== (delta.length ? 2 : 1) ||
             (delta.length && !prompt.includes(`. Floor added: ${delta.join(', ')}.`))) return null;
         const ordered = recordedSteps(held);
-        if (!ordered || !preservesOrder(ordered, running, additions, ran)) return null;
+        if (!ordered || !replayOrder(running, batch.groups, ordered, null, ran, carried)) return null;
         const chain = ordered.map(s => s.id + (s.added_by === 'floor' ? ' (floor)' : '')).join(' → ');
         return prompt.includes('): ' + chain + '.') ? ordered : null;
       }
-      const logical = recordedSteps(a['steps']);
-      if (!logical || ran > running.length) return null;
+      const original = recordedSteps(previous['steps']);
+      if (!logical || !original) return null;
+      const retained = logical.filter(s => original.some(t => s.id === t.id));
+      if (retained.length !== original.length || retained.some((s, i) => s.id !== original[i]!.id)) return null;
+      // A gate supplies the exact dispatch cursor. For an earlier automatic
+      // boundary use only the common prefix of the old and current orders.
+      if (deferred.length) {
+        const next = events[cursor];
+        if (next?.event_type !== 'wicked.team.gate.opened') return null;
+        ran = Number(next.payload['ord']) - 1;
+      } else if (!gate) {
+        while (ran < ord - 1 && running[ran]?.id === plan.ids[ran]) ran++;
+      }
+      if (!Number.isSafeInteger(ran) || ran < done || ran >= ord || ran > running.length) return null;
       const prefix = running.slice(0, ran);
+      if (prefix.some((s, i) => s.id !== plan.ids[i])) return null;
       const priorIds = new Set(prefix.map(s => s.id));
       const ordered = [...prefix.map(s => logical.find(t => t.id === s.id)), ...logical.filter(s => !priorIds.has(s.id))];
       const next = recordedSteps(ordered);
-      if (!next || !preservesOrder(next, running, additions, ran)) return null;
+      let before = running;
+      let groups = batch.groups;
+      if (amended) {
+        const request = span.at(-1);
+        if (!first || request?.event_type !== 'wicked.team.plan.proposed' ||
+            !Number.isSafeInteger(a['plan_rev'])) return null;
+        const result = amendedBatch(first, request.payload, a, seen, running, groups, logical, ran);
+        if (!result) return null;
+        before = result.before;
+        groups = result.groups;
+      }
+      if (!next || !replayOrder(before, groups, next, logical, ran, carried)) return null;
       running = next;
     } else {
+      const source = amended ? edit?.payload : proposal;
+      if (revision || proposals.length !== 1 + Number(amended) || span.length !== proposals.length + (prior ? 2 : 0) ||
+          a['proposal_id'] !== source?.['proposal_id']) return null;
+      if (amended && (!edit || !prior || edit.event_id <= prior.event_id || source?.['by'] !== 'human' ||
+          source['kind'] !== 'edit' || source['base_rev'] !== base || !nonEmpty(source['proposal_id']))) return null;
+      for (const row of proposals) {
+        const id = nonEmpty(row.payload['proposal_id']);
+        if (!id || seen.has(id)) return null;
+        seen.add(id);
+      }
       const accepted = recordedSteps(a['steps']);
       const proposed = source?.['steps'];
       if (end === open || running.length || !accepted || !accepted.length || ran > accepted.length ||
