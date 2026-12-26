@@ -1,3 +1,4 @@
+import { PAGE_NAMES } from '../../board/pageNames.js';
 import { InsightsLine } from '../insights/InsightsLine.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, Minus, Plus } from 'lucide-react';
@@ -137,7 +138,7 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
       <div className="wk-rep-col">
         <header className="wk-rep-head">
           <div className="wk-rep-hello">
-            <div className="wk-pagetitle"><h1 className="wk-rep-title">Report</h1><PageAskButton kind="report" testId="report-ask" /></div>
+            <div className="wk-pagetitle"><h1 className="wk-rep-title">{PAGE_NAMES.report}</h1><PageAskButton kind="report" testId="report-ask" /></div>
             <p className="wk-rep-lede" data-testid="report-lede">{lede}</p>
             <InsightsLine navigate={navigate} testId="report-insights-line" />
           </div>

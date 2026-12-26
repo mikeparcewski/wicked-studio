@@ -1405,6 +1405,13 @@ describe('SkillsPage — the drawer verbs: switch, Reset, Replace', () => {
 });
 
 describe('SkillsPage — the page verbs: Add, Refresh baseline, Analyze, Publish', () => {
+  it('?new=1 (the plus beside the sidebar’s Skills) opens Add once the skills are read, and the address drops it', async () => {
+    wire({ 'GET /skills': () => Promise.resolve(catalog()) });
+    render(<Harness initialSearch="?new=1" />);
+    expect((await screen.findByTestId('skills-files-modal')).dataset.mode).toBe('add');
+    expect(navigate).toHaveBeenCalledWith('/skills');
+  });
+
   it('Add posts {name, files, expectedRevision} to /skills, reloads, and opens the new skill', async () => {
     const posts: unknown[] = [];
     let added = false;

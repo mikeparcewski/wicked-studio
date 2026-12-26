@@ -11,7 +11,7 @@
 }
 .wk-rail-group-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wk-rail-fold-chevron { flex-shrink: 0; color: var(--ink-muted); transition: transform var(--dur-fast); transform: rotate(90deg); }
-.wk-rail-group-toggle[aria-expanded="false"] .wk-rail-fold-chevron, .wk-rail-sec-toggle[aria-expanded="false"] .wk-rail-fold-chevron { transform: none; }
+.wk-rail-group-toggle[aria-expanded="false"] .wk-rail-fold-chevron { transform: none; }
 .wk-rail-group-toggle .wk-rail-badge { margin-left: auto; }
 @media (prefers-reduced-motion: reduce) { .wk-rail-fold-chevron { transition: none; } }
 
@@ -160,12 +160,9 @@
   }
 }
 
-/* ── THE SIDEBAR'S PAGES (ui-v2 nav regroup, operator 2026-10-26; mockup desk-home-redesign): three
-   groups of pages under small-caps labels (WORK · INSIGHT · GOVERN), RECENT under them, and Build &
-   settings at the foot. Every page item is a .wk-rail-link, so it shares the rail's interaction states
-   above; on top of them a page item's hover is an ACCENT tint (the rail's hover fill when the theme
-   defines one, else the accent over the rail) and the current page is the accent wash, the start-edge
-   bar and semibold words. Tokens only. ── */
+/* ── THE SIDEBAR'S PAGES. Every page item is a .wk-rail-link, so it shares the rail's interaction states above; on top
+   of them its hover is an ACCENT tint (the rail's hover fill when the theme defines one, else the accent over the rail)
+   and the current page is the accent wash, the start-edge bar and semibold words. Tokens only. ── */
 /* The wordmark is the link Home (operator 2026-10-27; it is a .wk-rail-home, so it takes the rail's hover,
    pressed and focus states above) with the needs-you badge at its end. Current on Home, it stays quiet:
    the landing says where you are, and a tinted wordmark would be the loudest thing in the rail. */
@@ -176,14 +173,6 @@
 .wk-rail .wk-rail-wordmark[aria-current="page"] { background: none; }
 .wk-rail .wk-rail-wordmark[aria-current="page"]:hover { background: var(--rail-hover-bg); }
 .wk-rail .wk-rail-wordmark[aria-current="page"]:active { background: var(--rail-press-bg); }
-.wk-rail-nav { display: flex; flex-direction: column; }
-.wk-rail-nav-group { display: flex; flex-direction: column; gap: 1px; }
-/* A section label: small caps (the words are "Work", "Insight", "Govern"; screen readers read them so). */
-.wk-rail-sec {
-  margin: 14px 0 4px; padding: 0 10px; font-size: var(--text-2xs); font-weight: var(--weight-semi);
-    color: var(--ink-muted); line-height: 1.4;
-}
-.wk-rail-nav-group:first-child .wk-rail-sec { margin-top: 6px; }
 .wk-rail-nav-item { min-height: 34px; padding: 0 10px; font-size: var(--text-sm); color: var(--ink-body); }
 .wk-rail-nav-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wk-rail .wk-rail-nav-item:hover { background: var(--rail-hover-bg); color: var(--ink-high); box-shadow: none; }
@@ -195,66 +184,17 @@
 }
 .wk-rail .wk-rail-nav-item[aria-current="page"]:hover { background: var(--rail-hover-current-bg); box-shadow: inset 3px 0 0 var(--accent); }
 .wk-rail .wk-rail-nav-item:active, .wk-rail .wk-rail-nav-item[aria-current="page"]:active { background: var(--rail-press-bg); color: var(--ink-high); }
-/* WORK's primary entry (Projects): a step stronger words and a small accent mark before them, calm at
-   rest; hover, pressed and current are every page item's. */
-.wk-rail .wk-rail-nav-item--primary { justify-content: flex-start; color: var(--ink-high); font-weight: var(--weight-medium); }
-.wk-rail .wk-rail-nav-item--primary[aria-current="page"] { font-weight: var(--weight-semi); }
-.wk-rail-nav-mark { width: 6px; height: 6px; flex-shrink: 0; border-radius: var(--radius-full); background: var(--accent); }
 /* The wordmark's needs-you count is the spark (one yellow mark per viewport). */
 .wk-rail-badge.wk-rail-badge--home { background: var(--spark); color: var(--spark-ink); }
 
-/* RECENT: its label is the fold toggle for the whole list (a chevron that turns when open). */
-.wk-rail-recent { margin-top: 4px; }
-.wk-rail-sec.wk-rail-sec-toggle {
-  display: flex; align-items: center; gap: 4px; width: 100%; min-height: 26px; margin-bottom: 0;
-  border: none; background: none; border-radius: var(--radius-sm); cursor: pointer; text-align: left; font-family: inherit;
-}
-.wk-rail-sec-toggle .wk-rail-fold-chevron { color: var(--ink-muted); }
-.wk-rail .wk-rail-sec-toggle:hover { background: var(--rail-hover-bg, color-mix(in oklab, var(--accent) 18%, var(--surface-rail))); color: var(--ink-high); }
-.wk-rail .wk-rail-sec-toggle:hover .wk-rail-fold-chevron { color: var(--ink-high); }
-.wk-rail .wk-rail-sec-toggle:focus-visible { outline: 2px solid transparent; outline-offset: -2px; box-shadow: inset 0 0 0 2px var(--accent); }
 #rail-recent-list > div:first-child .wk-rail-group-row { margin-top: 4px; }
-/* All jobs: the old "Show N more" look, inset to the titles. */
 .wk-rail-showmore.wk-rail-alljobs { margin-top: 6px; text-decoration: none; }
-@media (max-width: 767px) {
-  .wk-rail-drawer .wk-rail-sec-toggle { min-height: var(--tap-min); }
-}
 
-/* ── FOLDING HEADINGS AND THE ICON RAIL (operator 2026-11-04, studio-sidebar-1104). Tokens only. ──
-   A heading row is its icon (a link to the heading's home page) and its label (the disclosure button,
-   the Recent toggle's look: small type, muted, a chevron that turns). The heading that holds the page on
-   screen is marked: its icon in the accent and its words at full ink, with the accent bar the current page
-   has. A shut heading's list is `hidden`. */
+/* ── THE TOP AND THE ICON RAIL. Tokens only. ── */
 .wk-rail-top { display: flex; align-items: center; gap: 4px; margin: 10px 10px 6px; min-width: 0; }
 .wk-rail-top .wk-rail-wordmark { margin: 0; flex: 1 1 auto; }
 .wk-rail-fold { flex-shrink: 0; }
-.wk-rail-sec-row { display: flex; align-items: center; gap: 2px; margin-top: 10px; }
-.wk-rail-nav-group:first-child .wk-rail-sec-row { margin-top: 4px; }
-.wk-rail-sec-row .wk-rail-sec.wk-rail-sec-toggle { margin: 0; padding: 0 6px; flex: 1 1 auto; min-width: 0; }
-.wk-rail-sec-home {
-  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 26px; height: 26px;
-  border-radius: var(--radius-sm); color: var(--ink-muted); text-decoration: none;
-}
-.wk-rail-sec-home--still { color: var(--ink-muted); }
-.wk-rail a.wk-rail-sec-home:hover { background: var(--rail-hover-bg); color: var(--ink-high); }
-.wk-rail a.wk-rail-sec-home:active { background: var(--rail-press-bg); color: var(--ink-high); }
-.wk-rail a.wk-rail-sec-home:focus-visible { outline: 2px solid transparent; outline-offset: -2px; box-shadow: inset 0 0 0 2px var(--accent); }
-.wk-rail a.wk-rail-sec-home[aria-current="true"] { color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); }
-.wk-rail [data-here="true"] > .wk-rail-sec-row .wk-rail-sec-toggle { color: var(--ink-high); }
-.wk-rail-sec-list { display: flex; flex-direction: column; gap: 1px; }
-/* A heading's pages sit under its label, not under its icon: the list reads as the heading's. Projects'
-   mark hangs in the gutter, so its words line up with the rest. */
-.wk-rail-sec-list .wk-rail-nav-item { padding-left: 34px; }
-.wk-rail-sec-list .wk-rail-nav-mark { margin-left: -14px; }
-.wk-rail-sec-list[hidden], #rail-recent-list[hidden] { display: none; }
-.wk-rail-sec-toggle .wk-rail-badge { margin-left: auto; }
-/* The phone drawer: a heading's home icon is a full tap target too (its row is already 44 px tall), and its pages
-   stay under its label. */
-@media (max-width: 767px) {
-  .wk-rail-drawer .wk-rail-sec-home { min-width: var(--tap-min); }
-  .wk-rail-drawer .wk-rail-sec-list .wk-rail-nav-item { padding-left: 52px; }
-}
-/* Learn and Build & settings carry their icon in the full sidebar too (the one the icon rail shows). */
+.wk-rail-sec-row { display: flex; align-items: center; gap: 2px; }
 .wk-rail-nav-item.wk-rail-nav-item--icon { justify-content: flex-start; }
 .wk-rail-nav-icon { flex-shrink: 0; color: var(--ink-muted); }
 .wk-rail .wk-rail-nav-item:is(:hover, :active, [aria-current="page"]) .wk-rail-nav-icon { color: var(--ink-high); }
@@ -270,15 +210,10 @@
 .wk-rail--icons .wk-rail-fold { width: 40px; height: 32px; }
 .wk-rail .wk-rail-fold:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--focus-ring); }
 .wk-rail--icons .wk-rail-actions { flex-direction: column; margin: 0 8px 8px; gap: 6px; }
-.wk-rail--icons .wk-rail-actions--icons .wk-rail-action { flex: 0 0 auto; width: 40px; height: 36px; }
 .wk-rail-icons {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 4px;
   padding: 8px 8px; border-top: 1px solid color-mix(in oklab, var(--ink-dim) 50%, transparent);
 }
-.wk-rail-icon-link { position: relative; justify-content: center; width: 40px; height: 40px; padding: 0; color: var(--ink-muted); flex-shrink: 0; }
-.wk-rail .wk-rail-icon-link[aria-current="true"] { background: color-mix(in oklab, var(--accent) 22%, var(--surface-rail)); color: var(--ink-high); box-shadow: inset 3px 0 0 var(--accent); }
-.wk-rail .wk-rail-icon-link[aria-current="true"]:hover { background: var(--rail-hover-current-bg); }
-.wk-rail .wk-rail-icon-link:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--focus-ring); }
 /* The brand keeps Home's needs-you count in the icon rail, a small spark at its corner. */
 .wk-rail-brand-btn { position: relative; }
 .wk-rail-brand-btn .wk-rail-badge {
@@ -292,21 +227,53 @@
 /* Nerve Center at icon size: the same state fill and edge as the full tile (`--nc-*`), its light centred. */
 .wk-nc-tile.wk-nc-tile--icon { justify-content: center; width: 40px; height: 40px; min-height: 40px; padding: 0; gap: 0; border-radius: var(--radius-md); }
 .wk-nc-tile--icon .wk-nc-light { width: 26px; height: 26px; }
+.wk-nc-tile--icon .wk-nc-badge { position: absolute; top: -5px; right: -6px; min-width: 17px; padding: 0 4px; line-height: 17px; font-size: var(--text-2xs); box-shadow: 0 0 0 2px var(--surface-rail); }
+.wk-nc-tile--icon .wk-nc-overview { left: calc(100% + 13px); }
 @media (prefers-reduced-motion: no-preference) {
-  .wk-rail :is(.wk-rail-icon-link, .wk-rail-brand-btn) { transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
+  .wk-rail .wk-rail-brand-btn { transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
 }
 .wk-rail .wk-rail-brand-btn:hover { background: var(--rail-hover-bg); }
 /* The phone bar's brand is the link Home, drawn as the brand, never as link text. */
 a.wk-topbar-brand { color: inherit; text-decoration: none; }
 
-/* A page's shortcut beside its link, and the filter over recent activity. */
-.wk-rail-page { display: flex; align-items: center; gap: 2px; min-width: 0; }
+/* ── NEW, SEARCH, THE LINKS AND THE FOOT'S MENUS (operator 2026-12-21). The fixed entries stay in view while the rest
+   of the links and the recent work scroll. `.wk-rail.wk-rail` outranks the shared rules above. ── */
+.wk-rail .wk-rail-starts { flex-direction: column; align-items: stretch; gap: 6px; }
+.wk-rail .wk-rail-starts .wk-rail-action {
+  width: 100%; min-height: 38px; padding-inline: 9px; gap: 9px; justify-content: flex-start;
+  font-size: var(--text-sm); color: var(--ink-body); border: 1px solid transparent;
+}
+.wk-rail .wk-rail-starts .wk-rail-action:hover { background: var(--rail-hover-bg); border-color: var(--rail-hover-edge); color: var(--ink-high); }
+.wk-rail .wk-rail-starts .wk-rail-action:active { background: var(--rail-press-bg); border-color: var(--accent); }
+.wk-rail .wk-rail-starts .wk-rail-action svg { flex: none; }
+
+.wk-rail.wk-rail .wk-rail-starts { margin-block: var(--space-3) 6px; }
+.wk-rail.wk-rail .wk-rail-groups { padding-top: 0; }
+.wk-rail-links, .wk-rail-page { display: flex; gap: 2px; min-width: 0; }
+.wk-rail-links { flex-direction: column; gap: 6px; }
+.wk-rail-pinned { flex: none; margin: 0 10px 6px; position: relative; }
+.wk-rail-pinned:has(+ .wk-rail-groups[data-scrolled])::after {
+  content: ''; position: absolute; inset: auto 0 -2px; height: 1px; background: var(--border-subtle); pointer-events: none;
+}
+.wk-rail--icons .wk-rail-pinned { align-items: center; margin-inline: auto; }
+.wk-rail--icons.wk-rail .wk-rail-icons { border: 0; padding-top: 0; }
+.wk-rail.wk-rail .wk-rail-links .wk-rail-nav-item { min-height: 38px; }
+.wk-rail-page { align-items: center; }
 .wk-rail-page .wk-rail-link { flex: 1; min-width: 0; }
-.wk-rail-recent .wk-rail-icon-btn:is([data-filtered=true],[aria-expanded=true]) {
+.wk-rail.wk-rail :is(.wk-rail-create, .wk-rail-recent .wk-rail-icon-btn) {
+  flex: none; width: 30px; height: 30px; text-decoration: none;
+}
+.wk-rail.wk-rail .wk-rail-nav-item { gap: 11px; }
+.wk-rail.wk-rail .wk-rail-recent { border-top: 1px solid var(--border); padding-top: var(--space-3); margin-top: var(--space-4); }
+.wk-rail.wk-rail .wk-rail-jobs {
+  flex: 1; min-width: 0; min-height: 36px; padding-inline: 10px;
+  color: var(--ink-high); font-weight: var(--weight-semi); font-size: var(--text-sm);
+}
+.wk-rail-recent .wk-rail-icon-btn:is([data-filtered=true],[aria-expanded=true],[aria-current=page]) {
   color: var(--ink-high); background: color-mix(in oklab,var(--accent) 20%,var(--surface-rail));
 }
 .wk-rail-results {
-  color: var(--ink-muted); display: flex; align-items: center; justify-content: space-between; padding: 4px 10px 6px;
+  color: var(--ink-muted); display: flex; align-items: center; justify-content: space-between; padding: 8px 10px;
   font-size: var(--text-xs);
 }
 .wk-rail-results button { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; color: var(--accent); }
@@ -315,10 +282,112 @@ a.wk-topbar-brand { color: inherit; text-decoration: none; }
 .wk-rail-filters .wk-input { min-width: 0; width: 100%; font-size: var(--text-xs); padding: 7px 9px; }
 .wk-rail-filters .wk-segmented { display: flex; width: 100%; min-width: 0; }
 .wk-rail-filters .wk-segmented-option { flex: 1 1 auto; padding: 5px 4px; min-width: 0; font-size: var(--text-xs); }
+.wk-rail-no-results { padding: 6px 10px; }
+.wk-rail.wk-rail .wk-rail-session { padding-inline: 10px; gap: 8px; }
+.wk-rail.wk-rail .wk-rail-session-title { flex: 1; min-width: 0; }
+.wk-rail.wk-rail .wk-rail-session-tag { margin-left: auto; font-size: var(--text-2xs); }
+.wk-rail.wk-rail .wk-rail-showmore { padding-left: 10px; }
+.wk-rail--icons .wk-rail-starts .wk-rail-action, .wk-rail--icons.wk-rail .wk-rail-nav-item {
+  width: 38px; height: 38px; justify-content: center; padding: 0; flex: none;
+}
+.wk-rail--icons.wk-rail .wk-rail-starts { margin-inline: auto; }
+.wk-rail--icons.wk-rail .wk-rail-icons { align-items: center; }
+@media (max-width: 767px) {
+  .wk-rail-drawer .wk-rail.wk-rail :is(.wk-rail-starts button, .wk-rail-jobs, .wk-rail-page button, .wk-rail-icon-btn, .wk-rail-filters button) {
+    min-height: var(--tap-min); min-width: var(--tap-min);
+  }
+  .wk-rail-drawer .wk-rail-filters .wk-input { min-height: 44px; font-size: var(--text-lead); }
+  .wk-rail-drawer .wk-rail-results { padding: 0 8px; }
+}
+
+/* On desktop, open into the content area at the height of the button.
+   In the drawer, make room in the rail for the expanded rows. */
+.wk-rail.wk-rail .wk-rail-foot { flex: none; padding-block: 7px; background: var(--surface-rail); }
+.wk-rail-foot-toggle { width: 100%; cursor: pointer; text-align: left; font: inherit; }
+.wk-rail-foot-toggle svg { flex: none; color: var(--ink-muted); }
+.wk-rail-direction { margin-left: auto; }
+.wk-rail .wk-rail-foot-toggle[aria-expanded=true] {
+  background: var(--rail-hover-bg); color: var(--ink-high); font-weight: var(--weight-medium);
+}
+/* Keep the current section visible after its flyout closes, including the icon rail. */
+.wk-rail .wk-rail-foot .wk-rail-foot-toggle[aria-current=true] {
+  background: var(--accent-wash); color: var(--ink-high); font-weight: var(--weight-medium);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.wk-rail .wk-rail-foot .wk-rail-foot-toggle[aria-current=true]:hover { background: var(--rail-hover-current-bg); }
+.wk-rail .wk-rail-foot .wk-rail-foot-toggle[aria-current=true]:active { background: var(--rail-press-bg); }
+.wk-rail .wk-rail-foot .wk-rail-foot-toggle[aria-current=true]:focus-visible { box-shadow: inset 3px 0 0 var(--accent), var(--focus-ring); }
+.wk-rail .wk-rail-foot-toggle:is([aria-current=true], [aria-expanded=true]) svg { color: var(--ink-high); }
+.wk-rail-popover:not([hidden]) {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.wk-rail-popover > *, .wk-rail-popover .wk-rail-page > button { flex-shrink: 0; }
 .wk-rail-filter-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--text-sm); font-weight: var(--weight-semi); }
 .wk-rail-filter-head button { color: var(--accent); cursor: pointer; border: 0; background: none; font-size: var(--text-xs); }
-.wk-rail-no-results { padding: 6px 10px; }
-@media (max-width: 767px) {
-  .wk-rail-drawer :is(.wk-rail-page button, .wk-rail-recent .wk-rail-icon-btn, .wk-rail-filters button) { min-height: var(--tap-min); min-width: var(--tap-min); }
-  .wk-rail-drawer .wk-rail-filters .wk-input { min-height: 44px; font-size: var(--text-body); }
+@media (min-width: 768px) {
+  .wk-rail.wk-rail :is(.wk-rail-popover, .wk-rail-filters):not([hidden]) {
+    position: fixed; z-index: 58; left: var(--rail-panel-x); top: var(--rail-panel-y);
+    box-sizing: border-box; width: 236px; padding: 6px;
+    background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-overlay); max-height: calc(100dvh - 20px); overflow-y: auto; overscroll-behavior: contain;
+  }
+  /* The menu lies on a lighter ground than the rail, so its rows' hover and press step from that ground. */
+  .wk-rail .wk-rail-popover {
+    --rail-hover-step: color-mix(in oklab, var(--ink-high) 20%, var(--surface-raised));
+    --rail-hover-bg: color-mix(in oklab, var(--accent) 10%, var(--rail-hover-step));
+    --rail-hover-current-bg: color-mix(in oklab, var(--accent) 22%, var(--rail-hover-step));
+    --rail-press-bg: color-mix(in oklab, var(--accent) 18%, color-mix(in oklab, var(--ink-high) 28%, var(--surface-raised)));
+  }
+  .wk-rail.wk-rail .wk-rail-filters:not([hidden]) { width: 288px; padding: 15px; gap: 10px; }
+  .wk-rail.wk-rail .wk-rail-filters .wk-input { background: var(--surface-base); font-size: var(--text-sm); }
+  .wk-rail.wk-rail .wk-rail-filters .wk-rail-filter-label { padding: 0; }
+  .wk-rail.wk-rail .wk-rail-filters .wk-segmented-option { min-height: 32px; }
+  .wk-rail--icons .wk-rail-foot .wk-rail-popover .wk-rail-nav-item {
+    flex: 1 1 auto; width: auto; justify-content: flex-start; padding: 0 10px; color: var(--ink-body);
+  }
+  .wk-rail--icons .wk-rail-foot .wk-rail-popover .wk-rail-nav-label { display: inline; }
 }
+@media (max-width: 767px) {
+  .wk-rail-drawer .wk-rail.wk-rail :is(.wk-rail-foot, .wk-rail-links) .wk-rail-nav-item { min-height: var(--tap-min); }
+  .wk-rail-drawer .wk-rail-popover:not([hidden]) { margin: 4px 0 4px 17px; padding-left: 5px; border-left: 1px solid var(--border-strong); }
+  .wk-rail-drawer :is(.wk-rail-filters, .wk-rail-popover):not([hidden]) { scroll-margin-block: 48px 32px; }
+  .wk-rail-drawer .wk-rail-filters:not([hidden]) { gap: 6px; padding: 0 5px 10px; }
+  .wk-rail-drawer .wk-rail-filters .wk-input { font-size: var(--text-body); }
+}
+/* When the drawer itself scrolls, leave the last choice above the sticky
+   Nerve Center. In short landscape windows the list needs the full height. */
+@media (max-width: 767px) and (min-height: 372px) and (max-height: 619px) {
+  .wk-rail-drawer :is(.wk-rail-filters, .wk-rail-popover):not([hidden]) { scroll-margin-block-end: 90px; }
+}
+@media (max-width: 767px) and (max-height: 371px) {
+  .wk-rail-drawer .wk-rail.wk-rail .wk-nc-dock { position: static; }
+}
+@media (max-width: 767px) and (min-height: 620px) {
+  .wk-rail-drawer .wk-rail.wk-rail .wk-rail-groups { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
+  /* Reserve the filter plus its toggle and the bottom fade. The drawer can
+     still scroll to its footer on a short screen. */
+  .wk-rail-drawer .wk-rail.wk-rail .wk-rail-groups:has([data-filter-open=true]) { min-height: 21rem; }
+}
+/* Keep a useful scrolling area between primary links and the fixed footer.
+   On very short displays let the whole column scroll so no link is stranded. */
+@media (min-width: 768px) and (min-height: 502px) and (max-height: 634px) {
+  .wk-rail.wk-rail .wk-rail-top { margin-block: 4px; }
+  .wk-rail.wk-rail .wk-rail-starts { margin-block: 3px; gap: 2px; }
+  .wk-rail.wk-rail .wk-rail-links { gap: 2px; }
+  .wk-rail.wk-rail .wk-rail-pinned { margin-bottom: 2px; }
+  .wk-rail.wk-rail :is(.wk-rail-foot, .wk-rail-links, .wk-rail-starts) :is(.wk-rail-nav-item, .wk-rail-action, .wk-rail-foot-toggle) {
+    min-height: 31px; height: 31px;
+  }
+}
+@media (max-height: 501px) {
+  .wk-rail.wk-rail { overflow-y: auto; }
+  .wk-rail.wk-rail :is(.wk-rail-groups, .wk-rail-icons) { flex: none; overflow: visible; }
+}
+
+/* The two pages behind Insights, on top of both of them. */
+.wk-insight-pages { display: flex; gap: var(--space-5); padding: 0 0 var(--space-4); }
+.wk-insight-pages a { padding: 4px 0; color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; border-bottom: 2px solid transparent; border-radius: 0; }
+.wk-insight-pages a:hover { color: var(--ink-high); }
+.wk-insight-pages a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.wk-insight-pages a[aria-current="page"] { color: var(--ink-high); font-weight: var(--weight-semi); border-bottom-color: var(--accent); }
+@media (max-width: 767px) { .wk-insight-pages a { min-height: var(--tap-min); display: inline-flex; align-items: center; } }

@@ -13,15 +13,16 @@ export const NERVE_CENTER_PATH = '/watch';
  * rail, larger than every other rail item, replacing the separate Health and Watchtower links. The
  * WHOLE tile takes the state colour (theme tokens `--nc-*`, AA text on each fill): a soft green fill
  * when all clear, solid amber when something needs a look, solid red when work is blocked; red
- * pulses once when it turns red. Colour is never the only signal: the worst item is said in words
- * beside the name, and the accessible name carries the state.
+ * pulses once when it turns red. One line (operator 2026-12-23): the light and the name. Colour is never
+ * the only signal: a badge counts what needs a look, the words show beside the tile on hover and on
+ * keyboard focus, and the accessible name carries the state.
  *
  * Green only over a fresh, successful read (`nerveState`): a failed or stale read is yellow; a read that
  * has not answered yet is neutral grey (no verdict). The words are a summary ("disk low · 1 needs you"),
  * never an item's title.
  *
  * `compact` (the rail folded to icons, operator 2026-11-04: "nerve center should have colored icon too"): the
- * same tile at icon size, filled the same way by the same state, the words only in its name and tooltip.
+ * same tile at icon size, filled the same way by the same state, its words beside it on hover and focus.
  */
 export function NerveCenterTile({ navigate, pathname, waitingOnYou, needs, compact = false }: {
   navigate: Navigate;
@@ -41,6 +42,8 @@ export function NerveCenterTile({ navigate, pathname, waitingOnYou, needs, compa
   const note = state.read === 'fresh' && state.tone === 'green' && state.info != null ? state.info : null;
   const info = note !== null ? `. ${note}` : '';
   const label = state.read === 'checking' ? `${PAGE_NAMES.watch}: ${healthText(state.words)}` : `${PAGE_NAMES.watch}: ${healthText(state.words)} — ${toneWord(state.tone)}${info}`;
+  // How many things need a look: a fresh green has none, and nothing is counted before crew answers.
+  const problems = state.read === 'checking' || state.tone === 'green' ? 0 : Math.max(1, state.attention.length);
   return (
     <a
       href={NERVE_CENTER_PATH}
@@ -57,18 +60,19 @@ export function NerveCenterTile({ navigate, pathname, waitingOnYou, needs, compa
       data-info={note !== null ? healthText(note) : undefined}
       aria-current={here ? 'page' : undefined}
       aria-label={healthText(label)}
-      title={healthText(label)}
       data-rail-heading={compact ? 'watch' : undefined}
       className={`wk-nc-tile${compact ? ' wk-nc-tile--icon' : ''}`}
     >
       <span aria-hidden data-testid="nerve-center-light" data-tone={state.tone} className="wk-nc-light">
         <Activity size={compact ? 15 : 13} strokeWidth={2.5} />
       </span>
-      {!compact && <span className="wk-nc-text">
-        <span className="wk-nc-name">{PAGE_NAMES.watch}</span>
-        <span className="sr-only"> · </span>
+      {!compact && <span className="wk-nc-name">{PAGE_NAMES.watch}</span>}
+      {problems > 0 && <span aria-hidden data-testid="nerve-center-badge" className="wk-nc-badge">{problems}</span>}
+      {/* The overview, on hover and on keyboard focus. The link's name already says it, so it is not read twice. */}
+      <span aria-hidden data-testid="nerve-center-overview" className="wk-nc-overview">
         <span data-testid="nerve-center-words" className="wk-nc-words">{healthText(state.words)}</span>
-      </span>}
+        {note !== null && <span className="wk-nc-note">{healthText(note)}</span>}
+      </span>
     </a>
   );
 }

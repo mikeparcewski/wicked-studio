@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 /**
  * The sidebar's Data sources entry (operator 2026-11-03: "studio has no way to get to data sources page (should go
- * in sidebar)"): in Work, below Repositories, only when the connected crew serves data sources
+ * in sidebar)"; 2026-12-21: "add data sources to behaviors"): in Behaviors, only when the connected crew serves data sources
  * (`HealthCapabilities.apps.uploads`, DES-APPS-001 K1); current on /sources. Without the capability the entry is
- * absent, /sources is a Build & settings page, and the page says this crew doesn't support data sources yet.
+ * absent, /sources is one of Build & settings' pages (under Settings), and the page says this crew doesn't support data sources yet.
  */
 
 const apiFetch = vi.fn();
@@ -28,15 +28,18 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useCapabilities.setState({ loaded: false, dataSources: false }); });
 
-const rail = (pathname: string) => render(<SessionRail runs={[]} needRows={[]} navigate={() => {}} pathname={pathname} />);
+const rail = (pathname: string) => {
+  render(<SessionRail runs={[]} needRows={[]} navigate={() => {}} pathname={pathname} />);
+  fireEvent.click(screen.getByTestId('rail-sec-toggle-behaviors'));
+};
 
 describe('the sidebar\'s Data sources entry', () => {
-  it('the model: last in Work with the capability, nowhere without it', () => {
-    const work = (sources: boolean) => navGroups({ sources }).find((g) => g.id === 'work')!.items.map((i) => i.label);
-    expect(work(true)).toEqual(['Projects', 'Jobs', 'Apps', 'Repositories', 'Data sources']);
-    expect(work(false)).toEqual(['Projects', 'Jobs', 'Apps', 'Repositories']);
+  it('the model: in Behaviors with the capability, nowhere without it', () => {
+    const all = (sources: boolean) => navGroups({ sources }).map((g) => [g.id, g.items.map((i) => i.id)]);
+    expect(all(true)).toEqual([['govern', ['steering', 'memory', 'evaluate', 'agents']], ['behaviors', ['skills', 'sources', 'mcp', 'plugins', 'workflows']]]);
+    expect(all(false)).toEqual([['govern', ['steering', 'memory', 'evaluate', 'agents']], ['behaviors', ['skills', 'mcp', 'plugins', 'workflows']]]);
     expect(navCurrent('/sources', { sources: true })).toBe('sources');
-    expect(navCurrent('/sources')).toBe('build');
+    expect(navCurrent('/sources')).toBe('settings');
   });
 
   it('shows with the capability, links to /sources, and is the current page there', () => {
@@ -47,10 +50,8 @@ describe('the sidebar\'s Data sources entry', () => {
     expect(item).toHaveTextContent(/^Data sources$/);
     expect(item).toHaveAttribute('aria-current', 'page');
     expect(item).toHaveAttribute('data-nav-dest', 'page:sources');
-    expect(screen.getByTestId('desk-rail-build')).not.toHaveAttribute('aria-current');
-    // In the Work group, right after Repositories.
-    const work = screen.getByRole('group', { name: 'Work' });
-    expect([...work.querySelectorAll('.wk-rail-nav-item')].map((a) => a.getAttribute('data-testid'))).toEqual(['nav-projects', 'nav-jobs', 'nav-apps', 'nav-repos', 'nav-sources']);
+    expect(screen.getByTestId('rail-sec-toggle-behaviors')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByTestId('rail-workspace-settings')).not.toHaveAttribute('aria-current');
   });
 
   it('is not current on another page', () => {
@@ -60,11 +61,11 @@ describe('the sidebar\'s Data sources entry', () => {
     expect(screen.getByTestId('nav-repos')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('is hidden without the capability; /sources is then a Build & settings page', () => {
+  it('is hidden without the capability; /sources is then under Settings', () => {
     useCapabilities.setState({ loaded: true, dataSources: false });
     rail('/sources');
     expect(screen.queryByTestId('nav-sources')).toBeNull();
-    expect(screen.getByTestId('desk-rail-build')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('rail-workspace-settings')).toHaveAttribute('aria-current', 'page');
   });
 });
 

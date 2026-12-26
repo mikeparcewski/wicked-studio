@@ -8,7 +8,7 @@
   --nc-bg: var(--nc-warn-bg); --nc-fg: var(--nc-warn-fg); --nc-edge: var(--nc-warn-edge);
   --nc-hover: var(--nc-warn-hover); --nc-press: var(--nc-warn-press);
   display: flex; align-items: center; gap: 10px;
-  padding: 9px 12px; min-height: 52px; box-sizing: border-box;
+  position: relative; padding: 7px 12px; min-height: 44px; box-sizing: border-box;
   border-radius: var(--radius-lg); border: 1px solid var(--nc-edge);
   background: var(--nc-bg); color: var(--nc-fg); text-decoration: none;
   transition: background-color var(--dur-fast, 120ms);
@@ -31,9 +31,21 @@
   width: 24px; height: 24px; border-radius: var(--radius-full);
   background: var(--nc-fg); color: var(--nc-bg);
 }
-.wk-nc-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-.wk-nc-name { font-size: var(--text-lead); font-weight: var(--weight-strong); }
-.wk-nc-words { font-size: var(--text-xs); font-weight: var(--weight-semi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-nc-name { flex: 1; min-width: 0; font-size: var(--text-lead); font-weight: var(--weight-strong); line-height: 1.2; white-space: nowrap; }
+/* How many things need a look, in the tile's ink with its fill cut in (the light's own pair). */
+.wk-nc-badge {
+  flex-shrink: 0; min-width: 20px; padding: 0 6px; box-sizing: border-box; border-radius: var(--radius-full); text-align: center;
+  background: var(--nc-fg); color: var(--nc-bg); font-size: var(--text-xs); font-weight: var(--weight-strong); line-height: 20px;
+}
+/* The state in words, beside the sidebar on hover and on keyboard focus (over the tile in a phone's drawer). */
+.wk-nc-overview {
+  position: absolute; z-index: 58; left: calc(100% + 16px); bottom: 0; width: max-content; max-width: 260px; display: none; flex-direction: column; gap: 2px;
+  padding: 8px 10px; box-sizing: border-box; pointer-events: none; overflow-wrap: anywhere;
+  background: var(--surface-raised); color: var(--ink-high); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay);
+}
+.wk-nc-tile:is(:hover, :focus-visible) .wk-nc-overview { display: flex; }
+.wk-nc-words { font-size: var(--text-xs); font-weight: var(--weight-semi); line-height: 1.35; }
+.wk-nc-note { font-size: var(--text-xs); color: var(--ink-muted); line-height: 1.35; }
 /* Red pulses ONCE when the tile turns red (the animation starts when the attribute starts matching)
    and never keeps animating. */
 @keyframes wk-nc-pulse {
@@ -48,7 +60,8 @@
 .wk-nc-dock { flex-shrink: 0; padding: 2px 10px 10px; background: var(--surface-rail); }
 @media (max-width: 767px) {
   .wk-rail-drawer .wk-nc-dock { position: sticky; bottom: 0; z-index: 3; padding-top: 8px; box-shadow: 0 -8px 12px -8px var(--scrim); }
-  .wk-rail-drawer .wk-nc-tile { min-height: 56px; }
+  .wk-rail-drawer .wk-nc-tile { min-height: var(--tap-min); }
+  .wk-rail-drawer .wk-nc-overview { left: 0; bottom: calc(100% + 8px); }
 }
 
 /* ── The dashboard: a compact header over five tabs (one primary thing per tab). ── */

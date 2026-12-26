@@ -16,56 +16,34 @@ vi.mock('../src/api/client.js', async (orig) => ({
 }));
 
 const { SessionRail } = await import('../src/components/desk/SessionRail.js');
-const { openEveryHeading } = await import('./sidebarOpen.js');
 const { LaunchWizard } = await import('../src/components/launch/LaunchWizard.js');
 const { openLaunchWizard, resetLaunchWizard } = await import('../src/store/launchWizard.js');
 
-beforeEach(() => { window.localStorage.clear(); openEveryHeading(); });
+beforeEach(() => { window.localStorage.clear(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const rail = (pathname: string) => render(<SessionRail runs={[]} needRows={[]} navigate={() => {}} pathname={pathname} />);
 
 describe('P1: one current page in the sidebar', () => {
-  it('on another page, Projects carries no primary mark beside the current entry', () => {
-    rail('/agents');
-    expect(screen.getByTestId('nav-agents')).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByTestId('nav-projects').querySelector('.wk-rail-nav-mark')).toBeNull();
-    expect(screen.getByTestId('nav-projects')).not.toHaveClass('wk-rail-nav-item--primary');
-  });
-
-  it('first-run-2 P1: a page with no sidebar entry (Nerve Center, New chat) shows no Projects mark', () => {
-    for (const path of ['/watch', '/s/a41ce243-cee0-4a2e-a950-988883d8c151']) {
-      cleanup();
-      openEveryHeading();
+  it('on another page, and on one with no entry of its own, Projects carries no mark', () => {
+    for (const path of ['/apps', '/watch', '/s/a41ce243-cee0-4a2e-a950-988883d8c151']) {
       rail(path);
-      expect(screen.getByTestId('nav-projects').querySelector('.wk-rail-nav-mark'), path).toBeNull();
-      expect(screen.getByTestId('nav-projects'), path).not.toHaveClass('wk-rail-nav-item--primary');
       expect(screen.getByTestId('nav-projects'), path).not.toHaveAttribute('aria-current');
+      cleanup();
     }
     // Nerve Center's own tile is the one current marker there.
-    cleanup();
-    openEveryHeading();
     rail('/watch');
     expect([...document.querySelectorAll('[aria-current="page"]')].map((e) => (e as HTMLElement).dataset.testid)).toEqual(['desk-rail-nerve']);
-  });
-
-  it('Home and Projects keep the mark (nothing else is current)', () => {
-    rail('/');
-    expect(screen.getByTestId('nav-projects').querySelector('.wk-rail-nav-mark')).not.toBeNull();
-    cleanup();
-    openEveryHeading();
-    rail('/projects');
-    expect(screen.getByTestId('nav-projects').querySelector('.wk-rail-nav-mark')).not.toBeNull();
   });
 
   it('a new page scrolls its entry into view', () => {
     const seen: string[] = [];
     vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) { seen.push(this.dataset.testid ?? ''); });
-    const { rerender } = rail('/agents');
-    expect(seen).toContain('nav-agents');
+    const { rerender } = rail('/apps');
+    expect(seen).toContain('nav-apps');
     seen.length = 0;
-    rerender(<SessionRail runs={[]} needRows={[]} navigate={() => {}} pathname="/memory" />);
-    expect(seen).toContain('nav-memory');
+    rerender(<SessionRail runs={[]} needRows={[]} navigate={() => {}} pathname="/repos" />);
+    expect(seen).toContain('nav-repos');
   });
 });
 

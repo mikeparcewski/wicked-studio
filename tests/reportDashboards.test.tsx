@@ -941,7 +941,7 @@ describe('16. Properties opens without chat, and its switch works in Preview and
     expect(screen.getByTestId('app-panel-tab-properties').getAttribute('aria-selected')).toBe('true');
     const sw = (): HTMLElement => within(screen.getByTestId('app-properties-app')).getByTestId('show-on-report-switch');
     await waitFor(() => expect((sw() as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.getByTestId('show-on-report-help').textContent).toMatch(/^Shows this dashboard’s live numbers on Alpha’s Report and on Insight → Report\. 0 of 4 shown\.$/u);
+    expect(screen.getByTestId('show-on-report-help').textContent).toMatch(/^Shows this dashboard’s live numbers on Alpha’s Report and on Insights\. 0 of 4 shown\.$/u);
     fireEvent.click(sw());
     await waitFor(() => expect(sw().getAttribute('aria-checked')).toBe('true'));
     fireEvent.click(screen.getByTestId('apps-mode-edit'));

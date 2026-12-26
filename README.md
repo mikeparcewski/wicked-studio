@@ -47,7 +47,7 @@ reasoning in a scrollback you'll never read. wicked-studio flips that:
   it, with your own memories applying across projects. Agents suggest both; you approve. A finished
   job says what it learned ("3 learnings proposed · 2 waiting for you"), and each proposal in
   Memory's queue names the job it came from.
-- **Teach it how you work.** **Learn** (at the foot of the sidebar, above Build & settings) reads
+- **Teach it how you work.** **Learn** (at the foot of the sidebar) reads
   your team docs, showcase repos and writing into suggested rules and memories, offers starter
   rules, sets the orchestrator's **Personality** (tone only; never rigor, gates or checks; one for
   you, overridable per project) and learns your brand colours. Suggested rules and memories become active only when you accept
@@ -162,17 +162,18 @@ reasoning in a scrollback you'll never read. wicked-studio flips that:
   mood on your chosen ground that follows the work: a tint while jobs run, warm when something needs
   you, red when something failed). Text is set in Wicked Sans; the plugins page shows every plugin
   as a card (job-detail sections and editors) with what it may do.
-- **Find your way** — the sidebar groups the pages under **Work** (Projects, Jobs, Apps,
-  Repositories, Data sources), **Insight** (Report, Understand, Evaluate) and **Govern** (Steering,
-  Memory, Agents), with Learn and **Build & settings** (Skills, MCP, Plugins, Workflows, Data
-  sources, Settings) at its foot. Each heading folds, and the rail folds to its icons; this browser
-  remembers both.
+- **Find your way** — the sidebar starts with **New** (a chat, in the project on screen) and **Search**,
+  then Insights, Projects, Repositories and Apps, each of the last three with a plus. **Recents**
+  lists the last seven days' chats and jobs, with a filter; its heading opens the Jobs page, where
+  **New job** is. At the foot are Learn, **Governance** (Steering, Memory, Evaluate, Agents),
+  **Behaviors** (Skills, Data sources, MCP, Plugins, Workflows) and Settings. The sidebar folds to
+  its icons, and this browser remembers that.
 - **Plus** governed terminals, a Cmd+K command palette, document & video creation modes, and
   desktop notifications when a run needs you.
 
 ### Apps and data *(with wicked-crew 0.17.0)*
 
-- **Build apps by chat** — **Apps** (under Work) is a dashboard of your apps: each card shows its
+- **Build apps by chat** — **Apps** is a dashboard of your apps: each card shows its
   first page's headline numbers live, read only while the card is on screen. An app's page has its
   chat beside it, in one side panel with **Chat** and **Properties** tabs that folds to a rail. Each
   message is one job: an agent builds the change, crew checks it, a different agent reviews it, and
@@ -181,7 +182,7 @@ reasoning in a scrollback you'll never read. wicked-studio flips that:
   drag, resize and retitle in place (double-click a title or label); changes save as versions as you
   make them, with Undo and Redo.
 - **Dashboards on Report** — turn on **Show on Report** in an app's Properties or in its card's ⋯
-  menu, and its live numbers show on its project's Report and on Insight → Report, up to four at a
+  menu, and its live numbers show on its project's Report and on Insights, up to four at a
   time. **Build a dashboard** on Report starts a new app by chat, switched on for Report.
   Report's own chat never reads the dashboards' numbers.
 - **Connect your data** — **Data sources** adds Postgres, MySQL, REST (OpenAPI), GraphQL, MCP
@@ -312,7 +313,7 @@ images and fonts over https; the Page and Document editors hold it by default, a
 gets it. Each editor talks to studio's plugin host over one MessagePort (the `wicked.editor` envelope, protocols 1 to 3,
 `src/editors/`). A **run plugin** uses the same sandbox on protocol 3: the host sends it the job's events on the
 topics it was granted (`events.batch`), and it draws a section of the job's Details panel; the built-in Phase
-report is one. The **Plugins** page (`/plugins`, under Build & settings) shows every plugin as a card with what
+report is one. The **Plugins** page (`/plugins`, under Behaviors) shows every plugin as a card with what
 it hears and may do, and links to the **editor test page** (`/editors/dev`), which opens an editor in the real
 host over a sample page. **Create a plugin** opens New job on the `editor-plugin` workflow. That workflow
 scaffolds the editor with the `wicked-garden-editor-scaffold` skill, runs its conformance cases, and installs it

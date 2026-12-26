@@ -14,7 +14,7 @@ export const PAGE_NAMES = {
   jobs: 'Jobs',
   /** `/apps` — the apps, as a dashboard of them (DES-APPS-001; `/apps/<slug>` is one app). */
   apps: 'Apps',
-  report: 'Report',
+  report: 'Insights',
   understand: 'Understand',
   build: 'Build & settings',
   agents: 'Helpers',

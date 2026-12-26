@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSpec } from '../src/api/types.js';
-import { navCurrent, navGroups } from '../src/board/navModel.js';
+import { navCurrent, SIDEBAR_LINKS } from '../src/board/navModel.js';
 import { parseRoute } from '../src/hooks/useRoute.js';
 import { AppsPage, appPath } from '../src/components/apps/AppsPage.js';
 import { AppRoutePage } from '../src/components/apps/AppRoutePage.js';
@@ -26,10 +26,9 @@ import { EditorHost } from '../src/editors/host.js';
 beforeEach(() => { vi.stubGlobal('IntersectionObserver', class { observe(): void {} disconnect(): void {} }); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''; document.head.innerHTML = ''; localStorage.clear(); });
 
-describe('Apps under Work, and its routes', () => {
-  it('Work reads Projects, Jobs, Apps, Repositories (Learn sits at the foot since 2026-11-04); Apps is current on /apps and on one app', () => {
-    expect(navGroups().find((g) => g.id === 'work')!.items.map((i) => i.label)).toStrictEqual(['Projects', 'Jobs', 'Apps', 'Repositories']);
-    expect(navGroups({ sources: true }).find((g) => g.id === 'work')!.items.map((i) => i.id)).toStrictEqual(['projects', 'jobs', 'apps', 'repos', 'sources']);
+describe('Apps in the sidebar, and its routes', () => {
+  it('Apps is the last of the sidebar’s own links, current on /apps and on one app', () => {
+    expect(SIDEBAR_LINKS.map((i) => i.label)).toStrictEqual(['Insights', 'Projects', 'Repositories', 'Apps']);
     expect(navCurrent('/apps')).toBe('apps');
     expect(navCurrent('/apps/escalations')).toBe('apps');
     expect(navCurrent('/approvals')).not.toBe('apps');

@@ -5,7 +5,6 @@ import type { SessionView } from '../src/api/types.js';
 import { SessionRail } from '../src/components/desk/SessionRail.js';
 import { useCapabilities } from '../src/store/capabilities.js';
 import { makeView } from './factories.js';
-import { openEveryHeading } from './sidebarOpen.js';
 
 const shared = vi.hoisted(() => ({ runs: [] as unknown[] }));
 vi.mock('../src/hooks/useBoardModel.js', () => ({
@@ -26,7 +25,6 @@ describe('Recent on a crew that serves the chat', () => {
     localStorage.clear();
     shared.runs = [];
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
-    openEveryHeading();
     answer = async () => Response.json({ items: [saved('talk', 'Lantern question', 1), saved('open', 'Still talking', 2, { status: 'open' }), saved('old', 'Archive question', 12)], nextCursor: null });
     vi.stubGlobal('fetch', vi.fn((url: string) => (String(url).includes('/chats?') ? answer() : Promise.resolve(Response.json({}, { status: 404 })))));
     useCapabilities.setState({ loaded: true, chatList: true, chatJobProposals: true, workflowCatalogV2: true });
@@ -47,7 +45,7 @@ describe('Recent on a crew that serves the chat', () => {
   it('filters by keyword, state and time, says how many, and resets', async () => {
     render(<SessionRail runs={[]} needRows={[]} navigate={vi.fn()} pathname="/projects" />);
     await screen.findByText('Lantern question');
-    const button = screen.getByRole('button', { name: 'Filter recent activity' });
+    const button = screen.getByRole('button', { name: 'Filter recents' });
     fireEvent.click(button);
     expect(screen.getByRole('radio', { name: '7 days' })).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByRole('radio', { name: '30 days' }));

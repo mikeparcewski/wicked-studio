@@ -690,13 +690,12 @@ select:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-
   .wk-brand-svg { forced-color-adjust: none; background-color: CanvasText; }
 }
 .wk-desk-avatar .wk-desk-dot { background: var(--spark); box-shadow: 0 0 0 1.5px var(--accent); }
-/* The action row (DES-SYSTEM-CHAT §1): four equal icon buttons — New job · New project · Chat · Search. */
+/* New and Search, at the top of the sidebar (sections/rail.css draws them as rows). */
 .wk-rail-actions { display: flex; align-items: center; gap: 6px; margin: 0 10px 10px; }
 .wk-rail-action {
   display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex-shrink: 0;
   border: 1px solid var(--border); border-radius: var(--radius-md); background: none; color: var(--ink-muted); cursor: pointer;
 }
-.wk-rail-actions--icons .wk-rail-action { flex: 1 1 0; width: auto; min-width: 0; height: 36px; }
 .wk-rail-action[data-chat-mode="minimized"] { color: var(--accent); border-color: var(--accent); }
 
 /* ── The system chat window (DES-SYSTEM-CHAT §2–3) ─────────────────────────────────────────── */

@@ -175,7 +175,10 @@ describe('the links to Plugins and the MCP inspector', () => {
   it.each([['p1', '?project=p1'], [null, '']])('from project %s they carry "%s"', async (project, q) => {
     const navigate = vi.fn();
     render(<SessionRail runs={[]} needRows={[]} navigate={navigate} pathname="/" ambientProject={project} />);
-    expect(follow('desk-rail-build', navigate)).toBe(`/build${q}`);
+    fireEvent.click(screen.getByTestId('rail-sec-toggle-behaviors'));
+    expect(follow('nav-plugins', navigate)).toBe(`/plugins${q}`);
+    fireEvent.click(screen.getByTestId('rail-sec-toggle-behaviors'));
+    expect(follow('nav-mcp', navigate)).toBe(`/mcp${q}`);
     cleanup();
 
     render(<BuildPage navigate={navigate} project={project} />);

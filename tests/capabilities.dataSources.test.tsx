@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 /**
  * `dataSources` from the real health decoder (codex on the sidebar delta, P3): crew's `capabilities.apps.uploads`
@@ -49,6 +49,8 @@ describe('dataSources from /health', () => {
     render(<SessionRail runs={[]} needRows={[]} navigate={() => {}} pathname="/sources" />);
     await waitFor(() => expect(getHealth).toHaveBeenCalled()); // the client is reached lazily
     expect(useCapabilities.getState().loaded).toBe(false);
+    fireEvent.click(screen.getByTestId('rail-sec-toggle-behaviors'));
+    expect(screen.getByTestId('nav-skills')).toBeInTheDocument();
     expect(screen.queryByTestId('nav-sources')).toBeNull();
     await act(async () => { for (const a of answers) a(health({ query: false, actions: false, turns: false, publish: false, uploads: true, sourceCheck: false })); });
     expect(screen.getByTestId('nav-sources')).toHaveAttribute('aria-current', 'page');
