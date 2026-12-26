@@ -201,6 +201,7 @@ describe('the Data sources page offers Azure DevOps', () => {
   it('the kinds rail and the PM list each open the Azure DevOps sheet; a saved one is listed by its system', async () => {
     servers = [adoServer()];
     render(<SourcesPage navigate={vi.fn()} search="" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Project management' }));
     const row = await screen.findByTestId('pm-source');
     expect(row).toHaveTextContent('Azure DevOps · 0 trackers linked');
     fireEvent.click(screen.getByTestId('pm-add-ado'));

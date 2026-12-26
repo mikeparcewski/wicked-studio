@@ -578,6 +578,7 @@ describe('the Data sources page', () => {
     servers = [jiraServer({ trackers: [{ id: 'tl_1', trackerId: 'trk_1', source: 'jira', sourceId: 's', system: 'jira', tenant: 'cloud-1', key: 'BILL', label: 'Billing', target: { kind: 'project', id: 'proj_billing' }, linkedAt: 'x', linkedBy: 'op', projection: 'current' }] }), pgServer({ name: 'support-pg' })];
     const navigate = vi.fn();
     render(<SourcesPage navigate={navigate} search="" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Project management' }));
     const row = await screen.findByTestId('pm-source');
     expect(row).toHaveTextContent('jira');
     expect(row).toHaveTextContent('Jira · 1 tracker linked · helpers see its structure');
@@ -607,6 +608,7 @@ describe('the Data sources page', () => {
   it('a PM marker this studio can’t read is never offered as app data, and is said', async () => {
     servers = [{ ...jiraServer({ name: 'odd-pm' }), pm: { system: 'notion' } }, pgServer({ name: 'support-pg' })];
     render(<SourcesPage navigate={vi.fn()} search="" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Project management' }));
     expect(await screen.findByTestId('pm-source-unreadable')).toHaveTextContent('odd-pm: a project-management tool this studio can’t read.');
     expect(screen.queryByRole('button', { name: /odd-pm/ })).toBeNull();
   });
@@ -623,6 +625,7 @@ describe('the Data sources page', () => {
   it('a null PM marker, or a PM record without its links list, is never app data nor "0 linked"', async () => {
     servers = [{ ...jiraServer({ name: 'null-pm' }), pm: null }, jiraServer({ name: 'no-links', trackers: undefined }), pgServer({ name: 'support-pg' })];
     render(<SourcesPage navigate={vi.fn()} search="" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Project management' }));
     expect(await screen.findByTestId('pm-source-unreadable')).toHaveTextContent('null-pm');
     expect(screen.getByTestId('pm-source')).toHaveTextContent('no-links');
     expect(screen.getByTestId('pm-source')).toHaveTextContent('its links can’t be read');
