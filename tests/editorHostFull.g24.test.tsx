@@ -258,6 +258,29 @@ describe('G25: a plugin’s export ask is a host offer on the card', () => {
   });
 });
 
+it.each([1, 99])('checks a session link to version %i against this document before showing it', async (version) => {
+  const interactive = await import('../src/api/interactive.js');
+  const versions = vi.spyOn(interactive, 'getVersions').mockResolvedValue({
+    head: 1, versions: [{ version: 1, parent: null, feedback_file: null, html_file: 'v1.html', created_at: '2026-10-08T09:00:00Z' }],
+  });
+  const binding: ArtifactBinding = { ...BINDING, source: 'interactive-doc', projectId: 'notes', docId: 'doc' };
+  render(
+    <ArtifactAddressProvider sessionId="s1" routeKey={binding.artifactKey} routeSize="full" routeVersion={version} navigate={vi.fn()}>
+      <PluginCard binding={binding} editor={EDITOR} adapter={new ExportingFake(binding)} src="about:blank" grants={GRANTS} />
+    </ArtifactAddressProvider>
+  );
+  await screen.findByTestId('full-shell');
+  expect(versions).toHaveBeenCalledWith('notes', 'doc');
+  if (version === 1) {
+    expect(await screen.findByTestId('artifact-version-frame')).toHaveAttribute('data-version', '1');
+  } else {
+    await screen.findByText('Version 99 is unavailable for this file.');
+    expect(screen.queryByTestId('artifact-version-frame')).toBeNull();
+    fireEvent.click(screen.getByTestId('artifact-lens-back'));
+    await waitFor(() => expect(screen.queryByTestId('full-shell')).toBeNull());
+  }
+});
+
 describe('G24: Export waits while the full screen shows an older version', () => {
   it('an Export menu open when the version lens comes up closes, and Export is disabled under the lens', async () => {
     const adapter = new ExportingFake(BINDING);

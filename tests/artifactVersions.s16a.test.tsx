@@ -105,3 +105,34 @@ describe('plugins S4 (G7 piece 3): an artifact with its own restore never forks 
     expect(interactive.postFork).not.toHaveBeenCalled();
   });
 });
+
+describe('Opening a link to a specific version', () => {
+  it('waits for that document’s manifest before requesting a read-only frame', async () => {
+    vi.mocked(interactive.getVersions).mockResolvedValueOnce({ head: 2, versions: LIST });
+    render(<VersionLens verify projectId="notes" docId="doc" version={1} onBack={vi.fn()} />);
+    expect(screen.queryByTestId('artifact-version-frame')).toBeNull();
+    expect(await screen.findByTestId('artifact-version-frame')).toHaveAttribute('data-version', '1');
+    expect(interactive.getVersions).toHaveBeenCalledWith('notes', 'doc');
+    expect(interactive.postFork).not.toHaveBeenCalled();
+  });
+
+  it('gives a way out of a missing version and never requests a frame for it', async () => {
+    vi.mocked(interactive.getVersions).mockResolvedValueOnce({ head: 2, versions: LIST });
+    const back = vi.fn();
+    render(<VersionLens verify projectId="notes" docId="doc" version={99} onBack={back} />);
+    await screen.findByText('Version 99 is unavailable for this file.');
+    expect(screen.queryByTestId('artifact-version-frame')).toBeNull();
+    await userEvent.click(screen.getByTestId('artifact-lens-back'));
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(interactive.postFork).not.toHaveBeenCalled();
+  });
+
+  it('never reuses one project’s version list for another with the same document name', async () => {
+    vi.mocked(interactive.getVersions).mockResolvedValueOnce({ head: 2, versions: LIST }).mockRejectedValueOnce(new Error('offline'));
+    const { rerender } = render(<VersionLens verify projectId="a" docId="memo" version={1} onBack={vi.fn()} />);
+    expect(await screen.findByTestId('artifact-version-frame')).toHaveAttribute('data-version', '1');
+    rerender(<VersionLens verify projectId="b" docId="memo" version={1} onBack={vi.fn()} />);
+    expect(screen.queryByTestId('artifact-version-frame')).toBeNull();
+    await screen.findByText('Couldn’t check the saved versions for this file.');
+  });
+});
