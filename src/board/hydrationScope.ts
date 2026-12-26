@@ -48,6 +48,29 @@ export function knownRunList(): readonly SessionView[] {
   return knownBase === apiBase() ? knownList : NO_RUNS;
 }
 
+/** The newest `GET /runs` failed (`useRuns`): what is shown is an older list. */
+let runsFailed = false;
+export const runsReadFailed = (): boolean => runsFailed;
+export function noteRunsRead(failed: boolean): void {
+  if (failed === runsFailed) return;
+  runsFailed = failed;
+  for (const w of [...runWatchers]) w();
+}
+
+/** App's own runs refresh (`useRuns`, debounced), for a surface that is not handed it: after an archive the list is read
+ *  again so the row leaves. */
+const refreshers = new Set<() => void>();
+export function registerRunsRefresh(fn: () => void): () => void {
+  refreshers.add(fn);
+  return () => { refreshers.delete(fn); };
+}
+export function refreshKnownRuns(): void {
+  for (const fn of [...refreshers]) fn();
+}
+
+/** One run of the newest list. */
+export const knownRun = (runId: string): SessionView | undefined => known.get(runId);
+
 export function watchKnownRuns(fn: () => void): () => void {
   runWatchers.add(fn);
   return () => { runWatchers.delete(fn); };
@@ -108,6 +131,7 @@ export function resetHydrationScopeForTest(): void {
   requested.clear();
   known = new Map();
   knownList = NO_RUNS;
+  runsFailed = false;
   knownBase = '';
   wireRead = null;
 }

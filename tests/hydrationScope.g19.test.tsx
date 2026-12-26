@@ -418,7 +418,7 @@ describe('review findings: groups, classification reads, counts, failures, clean
   it('an unread gate is not a simple gate: no group; a read simple gate still is', () => {
     const run = waiting('g19-grp');
     expect(needsYouRows({ ...base, runs: [run], gates: {}, projectIds: {} } as unknown as NeedsYouInputs)[0]?.groupKey).toBeUndefined();
-    const gates = { 'g19-grp': { runId: 'g19-grp', ord: 1, prompt: 'Proceed?', lifecycle: 'open', receivedAt: NOW } };
+    const gates = { 'g19-grp': { runId: 'g19-grp', ord: 1, prompt: 'Proceed?', lifecycle: 'open', receivedAt: NOW, gateKind: 'def' } };
     expect(needsYouRows({ ...base, runs: [run], gates, projectIds: {} } as unknown as NeedsYouInputs)[0]?.groupKey).toBe('approval');
   });
 

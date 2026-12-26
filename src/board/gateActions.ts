@@ -13,7 +13,7 @@ import { beginGateRead, doneRecheck, gateFromInfo, gateGen, hasNoGate, needsRech
 import { recordShown } from '../store/gateDiffSeen.js';
 import { useMembershipStore } from '../store/membership.js';
 import {
-  cancelDecision, decisionSent, describeDecision, onDecisionTestReset, queueDecision, reportDecision, restoreNote, runOfKey,
+  cancelDecision, decisionSent, describeDecision, dropOutdatedNotes, onDecisionTestReset, queueDecision, reportDecision, restoreNote, runOfKey,
   type DeliverTarget,
 } from './undoQueue.js';
 
@@ -191,6 +191,8 @@ useGateStore.subscribe((state, prev) => {
       cancelDecision(w.id, `Not sent: the gate on ${gateLabel(runId)} was asked again — your decision was for the one before it.`);
     }
   }
+  // A note handed back by Undo (or just now, by a cancel above) was written for one opening: a replaced one drops it.
+  dropOutdatedNotes((shown) => shown.some((g) => state.gates[g.runId] !== undefined && !sameGateShown(g, state.gates[g.runId])));
   const stale = Object.entries(state.gates)
     .filter(([runId, gate]) => {
       const before = prev.gates[runId];
@@ -379,6 +381,8 @@ export function commitGateDecision(
   // `skipRules` and never `amend`.
   const skips = (decision as { skipRules?: Array<{ reason?: unknown }> }).skipRules;
   const words = amend ?? (typeof skips?.[0]?.reason === 'string' ? skips[0].reason : null);
+  const wordsFor = shown ?? gateNow;
+  const giveBack = (): void => { if (words !== null) restoreNote(runId, words, wordsFor === undefined ? undefined : [wordsFor]); };
   return new Promise<DecisionOutcome>((resolve, reject) => {
     const id = queueDecision({
       verb,
@@ -397,7 +401,8 @@ export function commitGateDecision(
         if (error === null) {
           // studio#244: the diff this gate showed is now the operator's last review of the run.
           recordShown(runId, ord, at, decidedAt);
-          if (opts.receipt !== undefined && !differentOpenGate(runId, instance)) {
+          // The answered gate is cleared by now: one that is open is a newer one, and the receipt is not its.
+          if (opts.receipt !== undefined && useGateStore.getState().gates[runId] === undefined) {
             patch(runId, { receipt: { ...opts.receipt, sentAt: Date.now() } });
           }
           reportDecision('sent', opts.notice?.sent ?? decisionSent(decision, label, opts.says), { keys: [gateKeyOf(runId)] });
@@ -410,13 +415,13 @@ export function commitGateDecision(
       onUndo: () => {
         watched.delete(runId);
         patch(runId, { queued: false });
-        if (words !== null) restoreNote(runId, words);
+        giveBack();
         resolve('undone');
       },
       onCancel: () => {
         watched.delete(runId);
         patch(runId, { queued: false });
-        if (words !== null) restoreNote(runId, words);
+        giveBack();
         resolve('cancelled');
       },
     });
@@ -458,7 +463,8 @@ export function commitGateReassign(runId: string, cli: string, seatLabel: string
           await api.reassignRun(runId, cli, note, ord, seq);
           patch(runId, { busy: false });
           // studio#1121: a newer gate that opened while the move was on its way is not the one it answered.
-          if (!differentOpenGate(runId, gateNow)) {
+          const after = useGateStore.getState().gates[runId];
+          if (after === undefined || (gateNow !== undefined ? sameGateShown(gateNow, after) : !differentOpenGate(runId, expect))) {
             patch(runId, { answered: 'approved', receipt: { kind: 'row', chosenLabel: seatLabel, sentAt: Date.now() } });
             useGateStore.getState().clearGate(runId);
           }
@@ -501,13 +507,16 @@ export async function sendGateDecision(runId: string, decision: GateDecisionWire
     const seq = evidence.get(open)?.gateSeq ?? open.gateSeq;
     if (seq !== undefined) decision = { ...decision, gateSeq: seq };
   }
+  // The whole opening this answer is for, with what was learned of it meanwhile: the instance may name less.
+  const sentFor = open !== undefined && (instance === undefined || sameInstance(open, instance)) ? open : undefined;
   patch(runId, { busy: true, ...NO_ERROR });
   try {
     // The ONLY `confirmGate` call in studio (tests/gateWireSingleCaller.test.ts pins it). A refusal
     // (400, 409 gate_changed / gate_unknown) is never retried: the caller reports it as "Not sent".
     await api.confirmGate(runId, decision as GateDecision);
     // studio#1121: the answer landed, but a newer gate opened before its response: that gate stays, unanswered.
-    if (differentOpenGate(runId, instance)) return null;
+    const after = useGateStore.getState().gates[runId];
+    if (after !== undefined && (sentFor !== undefined ? !sameGateShown(sentFor, after) : differentOpenGate(runId, instance))) return null;
     const answeredRev = (decision as { planRev?: unknown }).planRev;
     patch(runId, { answered: decision.approve ? 'approved' : 'rejected', answeredPlanRev: typeof answeredRev === 'number' ? answeredRev : undefined });
     // Prune the local gate immediately; the run's own status follows from the

@@ -34,7 +34,7 @@ export function stepNoun(id: string): string {
 const ENGINE_TEXT = /\b(?:unit|rev|band|ord)\s*\d|\b(?:manual|auto) mode\b|→|\bgate_?kind\b|\|\|\|/i;
 
 /** The engine appends its unit prompt's scaffold after ` ||| ` (` ||| PHASE SCOPE: …`): never words. */
-function withoutScaffold(text: string): string {
+export function withoutScaffold(text: string): string {
   const at = text.indexOf('|||');
   return (at === -1 ? text : text.slice(0, at)).trim();
 }

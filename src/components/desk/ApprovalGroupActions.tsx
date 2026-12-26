@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { type OpenGate, useGateStore } from '../../store/gates.js';
-import { gateOpenPath, sameGateShown } from '../../board/gateActions.js';
+import { gateOpenPath, sameGateShown, useGateActionStore } from '../../board/gateActions.js';
 import {
-  BATCH_NOTE_KEY, groupAnswerable, runBatchDecision, useBatchGateStore,
+  BATCH_NOTE_KEY, groupAnswerable, runBatchDecision, sameGroupShown, useBatchGateStore,
 } from '../../board/batchGates.js';
 import { decisionPreview, takeRestoredNote } from '../../board/undoQueue.js';
 import type { Navigate } from '../../hooks/useRoute.js';
@@ -35,7 +35,11 @@ export function ApprovalGroupActions({ runIds, label, navigate }: {
   }, [gates, runIds, shown]);
   const eligible: OpenGate[] = [];
   const review: string[] = [];
-  for (const id of runIds) {
+  const answers = useGateActionStore((s) => s.byGate);
+  // A member with an answer of its own on its way is in neither pile: the count on the button is what the batch sends.
+  const answered = (id: string): boolean => { const a = answers[id]; return !running && !queued && a !== undefined && (a.queued || a.busy || a.answered !== null); };
+  const left = runIds.filter((id) => !answered(id));
+  for (const id of left) {
     const gate = gates[id];
     if (groupAnswerable(gate) && gate.runId === id && sameGateShown(shown[id] ?? gate, gate)) eligible.push(gate);
     else review.push(id);
@@ -45,7 +49,10 @@ export function ApprovalGroupActions({ runIds, label, navigate }: {
   const changed = reasonFor !== null && (reasonFor.length !== eligible.length ||
     reasonFor.some((shown, i) => !sameGateShown(shown, eligible[i])));
   // A reject reason handed back by Undo re-seeds the input (never lost).
-  const [note, setNote] = useState(() => takeRestoredNote(BATCH_NOTE_KEY));
+  const restored = (): string => takeRestoredNote(BATCH_NOTE_KEY, (group) => sameGroupShown(group, eligible));
+  const [note, setNote] = useState(restored);
+  // The requests the words were written about: they never carry over to another group.
+  const noteFor = useRef<readonly OpenGate[]>(eligible);
   const noteRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -123,7 +130,7 @@ export function ApprovalGroupActions({ runIds, label, navigate }: {
             onClick={approveAll}
             className="wk-need-act"
           >
-            {review.length ? 'Approve ' + eligible.length + ' eligible' : label}
+            {review.length ? 'Approve ' + eligible.length + ' eligible' : left.length === runIds.length ? label : 'Approve all ' + eligible.length}
           </button>
           <button
             type="button"
@@ -141,8 +148,10 @@ export function ApprovalGroupActions({ runIds, label, navigate }: {
             disabled={busy}
             title="Record a reason on each eligible request"
             onClick={() => {
-              const restored = takeRestoredNote(BATCH_NOTE_KEY);
-              if (restored !== '') setNote(restored);
+              const back = restored();
+              if (back !== '') setNote(back);
+              else if (!sameGroupShown(noteFor.current, eligible)) setNote('');
+              noteFor.current = eligible;
               setReasonFor(eligible);
             }}
             className="wk-need-act"

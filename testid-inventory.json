@@ -14350,6 +14350,12 @@
       ]
     },
     {
+      "testId": "need-preview-all",
+      "files": [
+        "src/components/desk/DecisionPreview.tsx"
+      ]
+    },
+    {
       "testId": "need-preview-note",
       "files": [
         "src/components/desk/DecisionPreview.tsx"
@@ -14417,6 +14423,18 @@
       ]
     },
     {
+      "testId": "needs-item-ask",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
+      ]
+    },
+    {
+      "testId": "needs-item-read-all",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
+      ]
+    },
+    {
       "testId": "needs-item-run",
       "files": [
         "src/components/desk/NeedsRanked.tsx"
@@ -14441,9 +14459,39 @@
       ]
     },
     {
+      "testId": "needs-item-text",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
+      ]
+    },
+    {
+      "testId": "needs-item-who",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
+      ]
+    },
+    {
+      "testId": "needs-item-why",
+      "files": [
+        "src/components/desk/NeedsRanked.tsx"
+      ]
+    },
+    {
+      "testId": "needs-maybe-incomplete",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
+      ]
+    },
+    {
       "testId": "needs-ranked",
       "files": [
         "src/components/desk/NeedsRanked.tsx"
+      ]
+    },
+    {
+      "testId": "needs-read-again",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
       ]
     },
     {

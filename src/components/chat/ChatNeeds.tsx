@@ -4,24 +4,27 @@ import type { SessionView } from '../../api/types.js';
 import { BATCH_KEY } from '../../board/batchGates.js';
 import { needRunId } from '../../board/deskModel.js';
 import { snoozeTargetOf } from '../../board/deskSnooze.js';
+import { DESK_VIEW_PATH } from '../../board/navModel.js';
 import { needCount, needSection } from '../../board/needsQueue.js';
 import type { NeedRow } from '../../board/needsYou.js';
-import { keysOfKind, runOfKey, useUndoQueue } from '../../board/undoQueue.js';
+import { ownGateRun } from '../../board/rankedAnswer.js';
+import { rankedSections } from '../../board/rankedNeeds.js';
+import { keysOfKind, useUndoQueue } from '../../board/undoQueue.js';
 import { useArrivalWords, useChatNeeds, type ChatNeeds as Needs } from '../../hooks/useChatNeeds.js';
+import { useHydrateVisible } from '../../hooks/useHydrateRuns.js';
 import { useNeedsQueue } from '../../hooks/useNeedsQueue.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { useRowHeadlines } from '../../hooks/useRowHeadlines.js';
-import { useNeedsSources } from '../../store/needsSources.js';
 import { batchFailedResult } from '../desk/BatchFailures.js';
 import { focusLost, MarkDone, SnoozeAct } from '../desk/DeskInbox.js';
 import { RankedCardItem, RankedRowItem, useRankedMoves, useSpendFocus } from '../desk/NeedsRanked.js';
-import { rankedSections } from '../../board/rankedNeeds.js';
 import { InlineUndo } from '../InlineUndo.js';
 import { NeedsYouQueue } from '../NeedsYouQueue.js';
 
 /** How many items the chat shows; the Desk has the rest. */
 export const CHAT_NEEDS_SHOWN = 5;
-const DESK_PATH = '/?workspace=desk';
+/** The complete list: the Desk's inbox page (App renders it at this address). */
+export const ALL_NEEDS_PATH = DESK_VIEW_PATH.inbox;
 const TITLE = '[data-testid="chat-needs-title"]';
 const NO_RUNS: readonly string[] = [];
 
@@ -33,7 +36,8 @@ const NO_RUNS: readonly string[] = [];
  *  - `form="compact"`: in a running conversation, directly ABOVE the message box, outside the scrolling transcript. Its
  *    line keeps its height whatever the count, and its list opens UPWARD over the transcript, so nothing moves. The
  *    parent must not clip it (`overflow: hidden`).
- *  - In a job's own chat pass that job in `excludeRunIds`: its decision is already in the conversation.
+ *  - In a job's own chat pass that job in `excludeRunIds`: the one decision the conversation shows is left out here. What
+ *    else the job needs, and a cause it shares with other jobs, stays.
  *  - One of them at a time, inside App: App owns the run list and publishes the needs this reads (`useNeedsCount`).
  *
  * It decides nothing itself. Which list, its order and its count are the Desk's (`useChatNeeds`); the rows are
@@ -43,7 +47,7 @@ const NO_RUNS: readonly string[] = [];
 export function ChatNeeds({ navigate, form, excludeRunIds = NO_RUNS }: {
   navigate: Navigate;
   form: 'full' | 'compact';
-  /** Jobs whose items are left out of the list, the count and the announcement. */
+  /** Jobs whose own open decision the conversation already shows: that one item is left out. */
   excludeRunIds?: readonly string[];
 }): React.ReactElement | null {
   const needs = useChatNeeds(excludeRunIds);
@@ -51,7 +55,7 @@ export function ChatNeeds({ navigate, form, excludeRunIds = NO_RUNS }: {
   // Where a row WAS (its answer went out, or the closed list held it): shown only when no other block on the page shows
   // that decision. The undo queue picks the one owner, so the Desk, a job's card and this never show it twice.
   const undoKeys = useUndoQueue((st) => [keysOfKind(st, 'gate'), keysOfKind(st, BATCH_KEY)].filter((x) => x !== '').join(' '));
-  const keys = undoKeys === '' ? [] : undoKeys.split(' ').filter((k) => { const r = runOfKey(k); return r === null || !excludeRunIds.includes(r.runId); });
+  const keys = undoKeys === '' ? [] : undoKeys.split(' ');
   const undo = keys.length === 0 ? null : (
     <InlineUndo host="chat-needs" fallback keys={keys} className="wk-chat-needs-undo" renderFailed={batchFailedResult(navigate)} />
   );
@@ -117,8 +121,7 @@ function NeedsList({ needs, navigate }: { needs: Needs; navigate: Navigate }): R
   const [retrying, setRetrying] = useState(false);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  // The Desk's own second try (DeskV2 `rereadSources`).
-  const retry = (): void => { setRetrying(true); void useNeedsSources.getState().load(0).finally(() => { if (live.current) setRetrying(false); }); };
+  const retry = (): void => { setRetrying(true); void needs.retry().finally(() => { if (live.current) setRetrying(false); }); };
   const count = countOf(needs);
   return (
     <>
@@ -141,7 +144,7 @@ function Foot({ more, navigate }: { more: number; navigate: Navigate }): React.R
   return (
     <p className="wk-chat-needs-foot">
       {more > 0 && <span data-testid="chat-needs-more" data-count={more}>{more} more on the Desk</span>}
-      <a href={DESK_PATH} className="wk-link" data-testid="chat-needs-desk" onClick={(e) => { e.preventDefault(); navigate(DESK_PATH); }}>See all on the Desk</a>
+      <a href={ALL_NEEDS_PATH} className="wk-link" data-testid="chat-needs-desk" onClick={(e) => { e.preventDefault(); navigate(ALL_NEEDS_PATH); }}>See all on the Desk</a>
     </p>
   );
 }
@@ -154,19 +157,21 @@ function RankedRows({ needs, snapshot, navigate }: { needs: Needs; snapshot: Sys
   const causes = useRowHeadlines(items, runs);
   const moves = useRankedMoves(snapshot, navigate);
   useSpendFocus(snapshot, TITLE);
+  const list = useRef<HTMLDivElement>(null);
+  useHydrateVisible(list, items.map((a) => ({ key: a.id, runId: ownGateRun(a) })));
   return (
-    <>
+    <div ref={list} className="wk-chat-needs-ranked">
       {several.map((a) => <RankedCardItem key={a.id} item={a} cause={causes.get(a.id) ?? null} moves={moves} now={now} />)}
       {single.length > 0 && (
         <ul className="wk-needs-rows">
           {single.map((a) => (
-            <RankedRowItem key={a.id} item={a} cause={causes.get(a.id) ?? null} view={runs.find((v) => v.session.id === a.runId)} moves={moves} navigate={navigate} now={now} />
+            <RankedRowItem key={a.id} item={a} cause={causes.get(a.id) ?? null} view={runs.find((v) => v.session.id === a.runId)} snapshot={snapshot} trusted={needs.trusted} moves={moves} navigate={navigate} now={now} />
           ))}
         </ul>
       )}
       <Foot more={needs.total - items.length} navigate={navigate} />
       {moves.modal}
-    </>
+    </div>
   );
 }
 

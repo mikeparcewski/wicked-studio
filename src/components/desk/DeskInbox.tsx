@@ -22,6 +22,7 @@ import { InlineUndo } from '../InlineUndo.js';
 import { gateKeyOf } from '../../board/gateActions.js';
 import { batchFailedResult } from './BatchFailures.js';
 import { useDeskSnoozes } from '../../store/deskSnoozes.js';
+import { refreshKnownRuns } from '../../board/hydrationScope.js';
 import { useAwakeNeeds } from '../../hooks/useAwakeNeeds.js';
 import { snoozeChoices, snoozeEndWords, snoozeTargetOf, type SnoozedRow } from '../../board/deskSnooze.js';
 import { useSystemStore } from '../../store/systemSnapshot.js';
@@ -336,7 +337,7 @@ export function MarkDone({ runId }: { runId: string }): React.ReactElement {
   const markDone = (): void => {
     setArchive('sending');
     api.archiveRun(runId, true, 'Marked done from the Desk').then(
-      () => { if (mounted.current) setArchive('done'); },
+      () => { if (mounted.current) setArchive('done'); refreshKnownRuns(); },
       () => { if (mounted.current) setArchive('failed'); },
     );
   };

@@ -1,0 +1,213 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SessionView, WorkUnit } from '../src/api/types.js';
+import type { NeedRow } from '../src/board/needsYou.js';
+
+/**
+ * "Approve all" and "Reject all" answer ordinary approvals only, recognized as such. A delivery, a plan, a team pause, an
+ * escalation, a retry, and any gate of a kind that is unknown or was not read keeps its own card: it is not in the group,
+ * not in the button's number, and never sent, also when it turns into one during the undo window or before a retry.
+ * `confirmGate` is a fake throughout: nothing here delivers.
+ */
+vi.mock('../src/api/client.js', async (orig) => {
+  const real = await orig<typeof import('../src/api/client.js')>();
+  return { ...real, api: { ...real.api, confirmGate: vi.fn(), getRunEvents: vi.fn() } };
+});
+const { api } = await import('../src/api/client.js');
+const { groupAnswerable, retryBatchOne, runBatchDecision, useBatchGateStore } = await import('../src/board/batchGates.js');
+const { decideGate, sendGateDecision, useGateActionStore } = await import('../src/board/gateActions.js');
+const { noteRunsKnown, resetHydrationScopeForTest } = await import('../src/board/hydrationScope.js');
+const { needsYouRows } = await import('../src/board/needsYou.js');
+const { resetDecisionsForTest, undoDecision, UNDO_WINDOW_MS, setUndoWindowForTest, useUndoQueue } = await import('../src/board/undoQueue.js');
+const { NeedsQueueSurface } = await import('../src/components/NeedsYouQueue.js');
+const { ApprovalGroupActions } = await import('../src/components/desk/ApprovalGroupActions.js');
+const { QuestionRow } = await import('../src/components/desk/QuestionRow.js');
+const { useGateStore } = await import('../src/store/gates.js');
+
+const NOW = Date.UTC(2026, 10, 25, 12);
+const confirmGate = vi.mocked(api.confirmGate);
+type Gate = Parameters<ReturnType<typeof useGateStore.getState>['setGate']>[0];
+const base = (runId: string, over: Partial<Gate> = {}): Gate => ({ runId, ord: 2, prompt: 'Go on?', lifecycle: 'open', receivedAt: NOW - 1000, gateKind: 'def', ...over });
+const DELIVER = { gateKind: 'deliver', prompt: 'deliver: push the run branch and open a PR on origin — confirm to deliver, reject to keep it local' };
+const PLAN = { gateKind: 'plan_approval', prompt: 'Approve plan rev 2 before unit 2 runs: build → review.' };
+const TEAM = { gateKind: 'team_dispute', prompt: 'The team disagrees.' };
+const view = (id: string, units: unknown[] = []): SessionView => ({ session: { id, status: 'awaiting_human', problem: `Job ${id}`, archived_at: null, unit_ix: 0, clis: [] }, units } as unknown as SessionView);
+const rowsOf = (views: SessionView[]): NeedRow[] => needsYouRows({ runs: views, gates: useGateStore.getState().gates, failedAt: {}, attachedAt: {}, projectIds: {}, chats: [], repos: [], campaigns: [], now: NOW });
+const settle = async (ms = 0): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const sent = (): string[] => confirmGate.mock.calls.map(([id]) => id);
+
+beforeEach(() => {
+  vi.useFakeTimers(); vi.setSystemTime(NOW); setUndoWindowForTest(null);
+  resetDecisionsForTest(); resetHydrationScopeForTest();
+  confirmGate.mockReset().mockResolvedValue({ status: 'resumed' } as never);
+  vi.mocked(api.getRunEvents).mockReset().mockResolvedValue({ events: [] } as never);
+  useGateStore.setState({ gates: {}, approaching: {} });
+  useGateActionStore.setState({ byGate: {} });
+  useBatchGateStore.setState({ selected: [], shown: {}, running: false, queued: false, done: 0, total: 0, failures: [], lastDecision: null });
+});
+afterEach(() => { cleanup(); resetDecisionsForTest(); vi.useRealTimers(); });
+
+describe('which gates a group may answer', () => {
+  it.each([
+    ['a delivery', DELIVER], ['a delivery with no kind on it', { prompt: DELIVER.prompt, gateKind: undefined }], ['a delivery’s words under another kind', { prompt: 'Approve delivery before unit 3 runs.' }],
+    ['a plan', PLAN], ['a team pause', TEAM], ['a team transport pause', { gateKind: 'team_transport' }], ['an escalation', { gateKind: 'escalation' }],
+    ['a failed review', { prompt: 'Unit 2 verdict is NOT PASS: approve to retry' }], ['the last step', { gateKind: 'terminal' }], ['a kind nobody told studio about', { gateKind: 'merge' }],
+    ['a gate read without a kind', { gateKind: undefined }], ['free text', { choices: null }], ['its own answers', { choices: ['approve', 'request_changes', 'reject'] }],
+    ['a listed retry', { actions: [{ action: 'approve', intent: 'retry', note: 'optional' }, { action: 'reject', intent: 'stop', note: 'none' }] }],
+    ['a listed delivery', { actions: [{ action: 'approve', intent: 'deliver', note: 'none' }, { action: 'reject', intent: 'stop', note: 'none' }] }],
+    ['no listed way to say no', { actions: [{ action: 'approve', intent: 'continue', note: 'none' }] }],
+  ] as ReadonlyArray<readonly [string, Record<string, unknown>]>)('not %s', (_name, over) => {
+    const g = base('r', over as Partial<Gate>);
+    if (over['gateKind'] === undefined && 'gateKind' in over) delete g.gateKind;
+    expect(groupAnswerable(g)).toBe(false);
+  });
+
+  it('an ordinary one, by its kind or by the engine’s own list; never when the step is the delivery', () => {
+    expect(groupAnswerable(base('r'))).toBe(true);
+    expect(groupAnswerable(base('r', { gateKind: 'run_level' }))).toBe(true);
+    const listed = base('r', { actions: [{ action: 'approve', intent: 'continue', note: 'optional' }, { action: 'reject', intent: 'stop', note: 'none' }] });
+    delete listed.gateKind;
+    expect(groupAnswerable(listed)).toBe(true);
+    const unit = { id: 'r:deliver', session_id: 'r', ord: 2, stage: 'build', phase_ref: 'deliver', role: 'neutral', status: 'pending' } as unknown as WorkUnit;
+    noteRunsKnown([view('r', [unit])]);
+    expect(groupAnswerable(base('r'))).toBe(false);
+  });
+});
+
+describe('a mixed list: ordinary, delivery, plan and team pause', () => {
+  const views = ['ok1', 'ok2', 'ship', 'plan', 'team'].map((id) => view(id));
+  beforeEach(() => {
+    for (const [id, over] of [['ok1', {}], ['ok2', {}], ['ship', DELIVER], ['plan', PLAN], ['team', TEAM]] as const) useGateStore.getState().setGate(base(id, over));
+  });
+
+  it.each([['need-group-approve-all', 'Approve all 2', true], ['need-group-reject-all', 'Reject all 2', false]] as const)('%s counts and sends the ordinary two; the others keep their rows', async (button, label, approve) => {
+    render(<NeedsQueueSurface rows={rowsOf(views)} runs={views} navigate={() => {}} now={NOW} />);
+    const keys = screen.getAllByTestId('need-row').map((r) => r.getAttribute('data-key'));
+    expect(keys).toEqual(expect.arrayContaining(['group:approval', 'gate:ship', 'gate:plan', 'gate:team']));
+    expect(screen.getByTestId(button).textContent).toBe(label);
+    fireEvent.click(screen.getByTestId(button));
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent().sort()).toEqual(['ok1', 'ok2']);
+    expect(confirmGate.mock.calls.every(([, d]) => d.approve === approve)).toBe(true);
+  });
+
+  it('handed the whole mixed group, the bar still counts and sends one', async () => {
+    render(<ApprovalGroupActions runIds={['ok1', 'ship', 'plan', 'team']} label="Approve all 4" navigate={() => {}} />);
+    expect(screen.getByTestId('need-group-approve-all').textContent).toBe('Approve 1 eligible');
+    expect(screen.getByTestId('need-group-review').textContent).toBe('Review first of 3');
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual(['ok1']);
+  });
+
+  it('a caller that passes a delivery anyway sends nothing at all', async () => {
+    await runBatchDecision({ approve: true }, [useGateStore.getState().gates['ok1']!, useGateStore.getState().gates['ship']!]);
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual([]);
+  });
+
+  it('a member answered on its own leaves the number', async () => {
+    render(<ApprovalGroupActions runIds={['ok1', 'ok2']} label="Approve all 2" navigate={() => {}} />);
+    act(() => { void decideGate('ok1', { approve: true }); });
+    expect(screen.getByTestId('need-group-approve-all').textContent).toBe('Approve all 1');
+    undoDecision(useUndoQueue.getState().pending[0]!.id);
+  });
+
+  it('checked again at the fan-out and on a retry: a gate that became a delivery is not sent', async () => {
+    confirmGate.mockImplementation(async (id: string) => {
+      // While the first member is on its way, the second one's gate is replaced by a delivery.
+      if (id === 'ok1') useGateStore.getState().setGate(base('ok2', DELIVER));
+      return { status: 'resumed' } as never;
+    });
+    void runBatchDecision({ approve: true }, [useGateStore.getState().gates['ok1']!, useGateStore.getState().gates['ok2']!]);
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual(['ok1']);
+    expect(useBatchGateStore.getState().failures.map((f) => f.runId)).toEqual(['ok2']);
+    await act(async () => { await retryBatchOne('ok2'); });
+    expect(sent()).toEqual(['ok1']);
+  });
+});
+
+describe('words handed back belong to the opening they were written for', () => {
+  const row = (): React.ReactElement => <QuestionRow runId="r1" units={[]} openPath="/s/r1#gate" openLabel="Open" onOpen={() => {}} />;
+  const reject = async (): Promise<HTMLInputElement> => {
+    fireEvent.click(screen.getByTestId('need-answer')); await settle();
+    fireEvent.click(screen.getAllByTestId('need-choice').find((c) => c.getAttribute('data-choice') === 'reject')!);
+    return screen.getByTestId('need-choice-reason') as HTMLInputElement;
+  };
+  const submit = (box: HTMLInputElement, words: string): void => { fireEvent.change(box, { target: { value: words } }); fireEvent.keyDown(box, { key: 'Enter' }); };
+
+  it.each(['cancelled by the replacement', 'undone, then replaced'])('a submitted reason %s never reaches the next opening', async (how) => {
+    useGateStore.getState().setGate(base('r1', { gateSeq: 8 }));
+    render(row());
+    submit(await reject(), 'wrong for opening 8');
+    if (how.startsWith('undone')) act(() => { undoDecision(useUndoQueue.getState().pending[0]!.id); });
+    act(() => { useGateStore.getState().setGate(base('r1', { gateSeq: 9 })); });
+    await settle();
+    expect((await reject()).value).toBe('');
+    fireEvent.keyDown(screen.getByTestId('need-choice-reason'), { key: 'Enter' });
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(confirmGate.mock.calls).toEqual([['r1', { approve: false, ord: 2, gateSeq: 9 }]]);
+  });
+
+  it('Undo on the same opening still gives the reason back, also after a read that only adds its number', async () => {
+    useGateStore.getState().setGate(base('r1'));
+    render(row());
+    submit(await reject(), 'needs the numbers');
+    act(() => { undoDecision(useUndoQueue.getState().pending[0]!.id); });
+    act(() => { useGateStore.getState().setGate(base('r1', { gateSeq: 8 })); });
+    await settle();
+    expect((await reject()).value).toBe('needs the numbers');
+  });
+
+  it('a group’s submitted reason is not offered to a group with another member or opening', async () => {
+    const bar = (ids: string[]): React.ReactElement => <ApprovalGroupActions runIds={ids} label="Approve all" navigate={() => {}} />;
+    for (const id of ['a', 'b', 'c']) useGateStore.getState().setGate(base(id, { gateSeq: 1 }));
+    const first = render(bar(['a', 'b']));
+    const write = (): void => {
+      fireEvent.click(screen.getByTestId('need-group-reject'));
+      submit(screen.getByTestId('need-group-reject-reason') as HTMLInputElement, 'about a and b');
+      act(() => { undoDecision(useUndoQueue.getState().pending[0]!.id); });
+    };
+    write();
+    fireEvent.click(screen.getByTestId('need-group-reject'));
+    expect((screen.getByTestId('need-group-reject-reason') as HTMLInputElement).value).toBe('about a and b');
+    fireEvent.keyDown(screen.getByTestId('need-group-reject-reason'), { key: 'Escape' });
+    write();
+    first.rerender(bar(['a', 'c']));
+    fireEvent.click(screen.getByTestId('need-group-reject'));
+    expect((screen.getByTestId('need-group-reject-reason') as HTMLInputElement).value).toBe('');
+    first.unmount();
+    render(bar(['a', 'b']));
+    write();
+    act(() => { useGateStore.getState().setGate(base('b', { gateSeq: 2 })); });
+    cleanup();
+    render(bar(['a', 'b']));
+    fireEvent.click(screen.getByTestId('need-group-reject'));
+    expect((screen.getByTestId('need-group-reject-reason') as HTMLInputElement).value).toBe('');
+  });
+});
+
+describe('an answer that lands late', () => {
+  it('leaves a replacement at the same step and time open, with no receipt of the old answer', async () => {
+    useGateStore.getState().setGate(base('r1'));
+    void decideGate('r1', { approve: true });
+    // The opening's number is learned during the window.
+    useGateStore.getState().setGate(base('r1', { gateSeq: 7 }));
+    let land: () => void = () => undefined;
+    confirmGate.mockImplementation(() => new Promise((resolve) => { land = () => resolve({ status: 'resumed' } as never); }));
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(confirmGate).toHaveBeenCalledWith('r1', { approve: true, ord: 2, gateSeq: 7 });
+    useGateStore.getState().setGate(base('r1', { gateSeq: 8 }));
+    land(); await settle();
+    expect(useGateStore.getState().gates['r1']?.gateSeq).toBe(8);
+    expect(useGateActionStore.getState().byGate['r1']).toMatchObject({ answered: null, busy: false, receipt: null });
+  });
+
+  it('the plain case still clears its own gate', async () => {
+    useGateStore.getState().setGate(base('r1', { gateSeq: 7 }));
+    expect(await sendGateDecision('r1', { approve: true, ord: 2 }, { ord: 2 })).toBeNull();
+    expect(useGateStore.getState().gates['r1']).toBeUndefined();
+    expect(useGateActionStore.getState().byGate['r1']?.answered).toBe('approved');
+  });
+});

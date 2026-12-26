@@ -3,7 +3,7 @@ import { api } from '../../api/client.js';
 import type { CoreEvent, GateDecision, WorkUnit } from '../../api/types.js';
 import { commitGateDecision, sameGateShown } from '../../board/gateActions.js';
 import {
-  CARD_REASON, INITIAL_PICK, chosenLine, classifyRowGate, pickKey, type RowChoice, type RowPick,
+  CARD_REASON, INITIAL_PICK, chosenLine, classifyRowGate, listedRowChoices, pickKey, type RowChoice, type RowGateClass, type RowPick,
 } from '../../board/questionRow.js';
 import { secondsLeft, takeRestoredNote, useUndoQueue } from '../../board/undoQueue.js';
 import { useGateStore, type OpenGate } from '../../store/gates.js';
@@ -21,7 +21,9 @@ import { DecisionPreview } from './DecisionPreview.js';
  * Deliver, retry and escalation gates (and anything the row cannot classify) are never answered
  * here: the row offers their card (`board/questionRow.ts`). Render only.
  */
-export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
+export function QuestionRow({ runId, units, openPath, openLabel, onOpen, listed = false }: {
+  /** A ranked row: offer the answers the engine lists for this gate (when it lists them), and read the work in place. */
+  listed?: boolean;
   runId: string;
   units: readonly WorkUnit[];
   /** The row's own "open the card" target and words. */
@@ -66,9 +68,12 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
   }, [open, read, gateKey, runId]);
 
   // A failed read cannot rule an escalation out: the row offers the card.
-  const cls = eventsFailed
+  const base = eventsFailed
     ? { kind: 'card' as const, reason: 'unknown' as const }
     : classifyRowGate({ runId, gate, units, events: open ? events : [] });
+  const own = listed && gate?.actions !== undefined ? listedRowChoices(gate.actions) : undefined;
+  const cls: RowGateClass = base.kind !== 'answer' || own === undefined ? base
+    : own === null ? { kind: 'card', reason: 'choices' } : { kind: 'answer', choices: own, recommended: null };
   const preCard = cls.kind === 'card' && !open;
   const [pick, setPick] = useState<RowPick>(() => INITIAL_PICK(null));
   // S18a: a mouse click on Reject opens an OPTIONAL one-line reason that upgrades the decision to
@@ -110,8 +115,8 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
   // A mouse click on Reject reveals the reason input (seeded from any note an Undo handed back for
   // this run); every other choice commits at once.
   const onChoiceClick = (c: RowChoice): void => {
-    if (c.key === 'reject') {
-      setReasonText(takeRestoredNote(runId) || '');
+    if (c.note === undefined ? c.key === 'reject' : c.note !== 'none' && c.key !== 'approve') {
+      setReasonText(takeRestoredNote(runId, (shown) => shown.every((g) => sameGateShown(g, gate))));
       setReason({ key: gateKey, choice: c });
       return;
     }
@@ -123,7 +128,8 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
   const commitReason = (): void => {
     if (reason === null) return;
     const text = reasonText.trim();
-    const decision: GateDecision = text === '' ? { approve: false } : { approve: false, amend: text };
+    if (text === '' && reason.choice.note === 'required') return;
+    const decision: GateDecision = text === '' ? reason.choice.decision : { ...reason.choice.decision, amend: text };
     setReason(null);
     setReasonText('');
     commit({ ...reason.choice, decision });
@@ -172,7 +178,7 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
           <a href={openPath} onClick={onOpen} data-testid="need-act" data-act="open" className="wk-need-act">{openLabel}</a>
         </span>
       )}
-      {cls.kind === 'answer' && <DecisionPreview runId={runId} units={units} gateOrd={gate?.ord} events={events} revision={gate?.prompt ?? ''} openPath={openPath} onOpen={onOpen} />}
+      {cls.kind === 'answer' && <DecisionPreview runId={runId} units={units} gateOrd={gate?.ord} events={events} revision={gate?.prompt ?? ''} openPath={openPath} onOpen={onOpen} inPlace={listed} />}
       {cls.kind === 'answer' && (
         <div
           ref={groupRef}
@@ -190,7 +196,8 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
             e.preventDefault();
             e.stopPropagation();
             setPick(r.state);
-            if (r.send !== null) commit(cls.choices[r.send]!);
+            // An answer that needs words opens their box; every other one goes at once.
+            if (r.send !== null) { const c = cls.choices[r.send]!; if (c.note === 'required') onChoiceClick(c); else commit(c); }
           }}
         >
           {cls.choices.map((c, i) => (
@@ -203,6 +210,7 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
               data-choice={c.key}
               data-focus={pick.focus === i ? 'true' : 'false'}
               data-recommended={cls.recommended === i ? 'true' : undefined}
+              title={c.title}
               onClick={() => onChoiceClick(c)}
               className={`wk-need-choice${pick.focus === i ? ' wk-need-choice--focus' : ''}`}
             >
@@ -219,8 +227,8 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
             ref={reasonRef}
             type="text"
             data-testid="need-choice-reason"
-            aria-label="Reason for rejecting (optional)"
-            placeholder="reason (optional)"
+            aria-label={reason.choice.note === 'required' ? `Reason: ${reason.choice.label}` : 'Reason for rejecting (optional)'}
+            placeholder={reason.choice.note === 'required' ? 'what should change' : 'reason (optional)'}
             value={reasonText}
             onChange={(e) => setReasonText(e.target.value)}
             onKeyDown={(e) => {
@@ -242,7 +250,7 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
             }}
           />
           <span aria-hidden style={{ fontSize: 'var(--text-2xs)', color: 'var(--ink-dim)', fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>
-            ↵ reject · esc cancel
+            {reason.choice.key === 'reject' ? '↵ reject · esc cancel' : '↵ send · esc cancel'}
           </span>
         </span>
       )}

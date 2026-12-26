@@ -1,4 +1,5 @@
 import type { CoreEvent, GateDecision, WorkUnit } from '../api/types.js';
+import { choicesForAction, type GateAction, type NotePolicy } from './gateContract.js';
 import { proposalKindOf } from './proposalCard.js';
 import { gateFrameFor, gateVerdictFor, isEscalationGate, isFloorNotRun, isLandedTerminal, isLaunchRefusal, isRestoredRetry } from '../components/gateVerdictModel.js';
 import type { OpenGate } from '../store/gates.js';
@@ -19,9 +20,13 @@ import type { OpenGate } from '../store/gates.js';
  */
 
 export interface RowChoice {
-  key: 'approve' | 'reject';
+  key: 'approve' | 'reject' | 'send-back';
   label: string;
   decision: GateDecision;
+  /** Whether the engine takes words with it (its own list, `GateAction.note`). Absent: a daemon without the list, where a
+   *  reject takes an optional reason. */
+  note?: NotePolicy;
+  title?: string;
 }
 
 export type RowCardReason = 'deliver' | 'escalation' | 'retry' | 'team' | 'free-text' | 'choices' | 'unknown';
@@ -104,6 +109,50 @@ export function classifyRowGate(input: {
   ];
   const r = gate.recommended;
   return { kind: 'answer', choices, recommended: typeof r === 'number' && r >= 0 && r < choices.length ? r : null };
+}
+
+/** The gates that may be answered together: the workflow's and the launch's own "go on?" before or after a step. */
+const ORDINARY_KINDS: ReadonlySet<string> = new Set(['def', 'run_level']);
+
+/**
+ * Whether a gate is an ORDINARY approval, the only kind a group ("Approve all", "Reject all") may answer. It has to be
+ * recognized: by its kind, or by the engine's own list saying its approve just goes on; with approve and reject as its
+ * answers; and with nothing about it that a row sends to its own card (`classifyRowGate`: a delivery, a plan, a team
+ * pause, an escalation, a retry). Anything else, an unread or unknown kind included, is answered on its own.
+ */
+export function ordinaryApproval(input: { runId: string; gate: OpenGate | undefined; units: readonly WorkUnit[]; events: readonly CoreEvent[] | null }): boolean {
+  const { gate } = input;
+  if (gate === undefined || gate.planRev !== undefined || /^\s*(?:approve (?:the )?plan\b|approve delivery\b|deliver\b)/i.test(gate.prompt)) return false;
+  if (gate.gateKind !== undefined && !ORDINARY_KINDS.has(gate.gateKind)) return false;
+  if (gate.actions !== undefined) {
+    const approve = gate.actions.find((a) => a.action === 'approve');
+    if (approve === undefined || approve.intent !== 'continue' || approve.note === 'required' || !gate.actions.some((a) => a.action === 'reject')
+      || gate.actions.some((a) => a.needsPlanRev === true)) return false;
+  } else if (gate.gateKind === undefined) return false;
+  const cls = classifyRowGate(input);
+  return cls.kind === 'answer' || (cls.kind === 'checking' && input.events === null);
+}
+
+/** An approve that simply lets the job go on or finish. Any other (a retry, a delivery, a plan, work landed with its
+ *  findings, a judgment call) is decided on its own page. */
+const PLAIN_APPROVE: ReadonlySet<string> = new Set(['continue', 'complete']);
+
+/**
+ * The engine's own list of answers, as a row's choices: Approve, Send back with the person's reason, and Stop, each only
+ * when it is listed. Null when the list has no plain Approve, or no way to say no: the row then opens the decision.
+ */
+export function listedRowChoices(actions: readonly GateAction[]): RowChoice[] | null {
+  const pick = (token: string, key: RowChoice['key']): RowChoice | null => {
+    const a = actions.find((x) => x.action === token);
+    const c = a === undefined ? undefined : choicesForAction(a, (cli) => cli)[0];
+    return a === undefined || c === undefined || c.decision === null ? null
+      : { key, label: c.label, decision: c.decision, note: a.note, ...(c.title !== undefined ? { title: c.title } : {}) };
+  };
+  const plain = actions.find((a) => a.action === 'approve');
+  if (plain === undefined || !PLAIN_APPROVE.has(plain.intent) || plain.note === 'required') return null;
+  const approve = pick('approve', 'approve');
+  const no = [pick('request_changes', 'send-back'), pick('reject', 'reject')].filter((c): c is RowChoice => c !== null);
+  return approve === null || no.length === 0 ? null : [approve, ...no];
 }
 
 // ── The keyboard (§5.6 rules 2, 3, 5) ──────────────────────────────────────────────────────

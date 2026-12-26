@@ -1,6 +1,7 @@
 /* Needs you in the chat (components/chat/ChatNeeds.tsx): the Desk's rows under the start screen's message box, or one
    quiet line above a running conversation's message box whose list opens upward over the transcript. Tokens only. */
 .wk-chat-needs { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.wk-chat-needs-ranked { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .wk-chat-needs-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-body); font-weight: var(--weight-strong); color: var(--ink-high); }
 .wk-chat-needs-title:focus { outline: none; }
 .wk-chat-needs-note { margin: 0; font-size: var(--text-body); color: var(--ink-muted); }

@@ -236,7 +236,7 @@ describe('no invisible decisions', () => {
 describe('a batch decision and an object action (Stop) show inline too', () => {
   it('the approvals bar: countdown and Undo under it; Undo sends nothing', async () => {
     for (const runId of ['r1', 'r2']) {
-      useGateStore.getState().setGate({ runId, ord: 2, gateSeq: 3, prompt: 'Continue?', lifecycle: 'open', receivedAt: Date.now() });
+      useGateStore.getState().setGate({ runId, ord: 2, gateSeq: 3, prompt: 'Continue?', lifecycle: 'open', receivedAt: Date.now(), gateKind: 'def' });
     }
     render(
       <div data-undo-host="batch-bar" data-testid="bar">
@@ -350,7 +350,7 @@ describe('results live until seen (codex r1)', () => {
   });
   it('a batch carries its members’ gates: the result has a place when the group row has gone', async () => {
     for (const runId of ['r1', 'r2']) {
-      useGateStore.getState().setGate({ runId, ord: 2, gateSeq: 3, prompt: 'Continue?', lifecycle: 'open', receivedAt: Date.now() });
+      useGateStore.getState().setGate({ runId, ord: 2, gateSeq: 3, prompt: 'Continue?', lifecycle: 'open', receivedAt: Date.now(), gateKind: 'def' });
     }
     const list = <div data-testid="list"><InlineUndo host="needs-queue" fallback keys={[BATCH_KEY, gateKeyOf('r1'), gateKeyOf('r2')]} /></div>;
     const { rerender } = render(
@@ -375,7 +375,7 @@ describe('a batch failure is said once per page, in studio’s words (coord, sho
         <InlineUndo host="batch-bar" keys={[gateKeyOf('g1'), gateKeyOf('g2')]} renderFailed={batchFailedResult()} />
       </div>
     );
-    for (const id of ['g1', 'g2']) useGateStore.getState().setGate({ runId: id, ord: 0, prompt: `gate ${id}`, lifecycle: 'open', receivedAt: Date.now() } as never);
+    for (const id of ['g1', 'g2']) useGateStore.getState().setGate({ runId: id, ord: 0, prompt: `gate ${id}`, lifecycle: 'open', receivedAt: Date.now(), gateKind: 'def' } as never);
     render(<>{group('row')}{group('pane')}</>);
     const press = within(screen.getByTestId('pane')).getByTestId('need-group-approve-all');
     act(() => { fireEvent.pointerDown(press); fireEvent.click(press); });

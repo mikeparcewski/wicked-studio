@@ -21,12 +21,13 @@ vi.mock('../src/store/systemSnapshot.js', async (orig) => {
 
 const { api, ApiError } = await import('../src/api/client.js');
 const { normalizeSnapshot } = await import('../src/api/system.js');
-const { noteRunsKnown, resetHydrationScopeForTest } = await import('../src/board/hydrationScope.js');
+const { noteRunsKnown, noteRunsRead, registerRunsRefresh, resetHydrationScopeForTest } = await import('../src/board/hydrationScope.js');
 const { needsYouRows } = await import('../src/board/needsYou.js');
 const { useGateActionStore } = await import('../src/board/gateActions.js');
 const { useBatchGateStore } = await import('../src/board/batchGates.js');
 const { resetDecisionsForTest, setUndoWindowForTest, UNDO_WINDOW_MS, useUndoQueue } = await import('../src/board/undoQueue.js');
-const { ChatNeeds, CHAT_NEEDS_SHOWN } = await import('../src/components/chat/ChatNeeds.js');
+const { parseRoute } = await import('../src/hooks/useRoute.js');
+const { ALL_NEEDS_PATH, ChatNeeds, CHAT_NEEDS_SHOWN } = await import('../src/components/chat/ChatNeeds.js');
 const { NeedsQueueSurface } = await import('../src/components/NeedsYouQueue.js');
 const { NeedsRanked } = await import('../src/components/desk/NeedsRanked.js');
 const { useGateStore } = await import('../src/store/gates.js');
@@ -110,7 +111,9 @@ describe('the list is the Desk’s', () => {
     // Shown: the two approvals as one row, and four failures.
     expect(screen.getByTestId('chat-needs-more').textContent).toBe('3 more on the Desk');
     fireEvent.click(screen.getByTestId('chat-needs-desk'));
-    expect(nav).toHaveBeenCalledWith('/?workspace=desk');
+    // The Desk's inbox page, the whole list (App: panel `needs` is DeskV2's `inbox` view), never the landing's one card.
+    expect(nav).toHaveBeenCalledWith('/needs');
+    expect(parseRoute(ALL_NEEDS_PATH).panel).toBe('needs');
   });
 
   it('neither follows nor lets go of the Desk’s “only the most urgent” switch', async () => {
@@ -173,6 +176,30 @@ describe('the list is the Desk’s', () => {
     resetSystemStore(); publish('complete');
     render(chat({ form: 'compact' })); await settle();
     expect(screen.getByTestId('chat-needs-toggle').textContent).toBe('Checking what needs you');
+    cleanup();
+    // The job list itself could not be read again: the older rows stay, the number is a floor.
+    useSystemStore.setState({ mode: 'fallback' });
+    act(() => noteRunsRead(true));
+    render(chat()); await settle();
+    expect(screen.getByTestId('chat-needs-title-count').textContent).toBe('2+');
+    const refresh = vi.fn();
+    const off = registerRunsRefresh(refresh);
+    fireEvent.click(screen.getByTestId('chat-needs-retry')); await settle();
+    expect(refresh).toHaveBeenCalled();
+    off();
+  });
+
+  it('a job’s other things to do stay: only the decision its chat shows is left out', async () => {
+    waiting('g1'); failed(1); publish();
+    const extra = (key: string, kind: 'elicitation' | 'steer-request'): NeedRow => ({
+      key, kind, severity: 90, stakes: 1, subject: 'Job g1', text: `${kind} words`, tone: 'human', at: NOW, subjectPath: '/s/g1', action: { kind: 'open', path: '/s/g1', label: 'Answer' },
+    } as NeedRow);
+    act(() => useNeedsCount.setState((s) => ({ rows: [...s.rows, extra('elicit:g1', 'elicitation'), extra('steer:g1', 'steer-request')] })));
+    render(chat({ excludeRunIds: ['g1', 'f0'] })); await settle();
+    expect(order().sort()).toEqual(['elicit:g1', 'fail:f0', 'steer:g1']);
+    // No gate open: the question is the one decision the conversation shows.
+    act(() => useNeedsCount.setState((s) => ({ rows: s.rows.filter((r) => r.key !== 'gate:g1') })));
+    expect(order().sort()).toEqual(['fail:f0', 'steer:g1']);
   });
 
   it('left-out jobs are in neither the list, the groups nor the count', async () => {
@@ -236,20 +263,41 @@ describe('each action sends what the Desk’s row sends', () => {
     cleanup();
     waiting('g2', 'g3'); gate('g1', { gateKind: 'plan_approval' }); publish();
     render(chat()); await settle();
-    expect(screen.getByTestId('need-group-review').textContent).toBe('Review plan');
+    expect(order().sort()).toEqual(['gate:g1', 'group:approval']);
     fireEvent.click(screen.getByTestId('need-group-approve-all'));
     await settle(UNDO_WINDOW_MS + 50);
     expect(confirmGate.mock.calls.map(([id]) => id).sort()).toEqual(['g2', 'g3']);
   });
 
-  it('a failure: See why, Retry as a prefill, Mark done and Snooze', async () => {
+  it('a failure: See why, Retry as a prefill, and Mark done, which reads the job list again so the row leaves', async () => {
     failed(1); publish();
+    const off = registerRunsRefresh(() => { runs = []; publish(); });
     render(chat()); await settle();
     expect(screen.getByTestId('need-why-toggle')).toBeTruthy();
     expect(screen.getByTestId('need-act').getAttribute('data-act')).toBe('retry-prefill');
     fireEvent.click(screen.getByTestId('desk-inbox-done'));
     fireEvent.click(screen.getByTestId('desk-inbox-done-confirm')); await settle();
     expect(archiveRun).toHaveBeenCalledWith('f0', true, 'Marked done from the Desk');
+    expect(screen.queryByTestId('chat-needs')).toBeNull();
+    off();
+  });
+
+  it('a refused archive keeps the row and asks for no reread', async () => {
+    failed(1); publish();
+    archiveRun.mockRejectedValueOnce(new Error('no'));
+    const refresh = vi.fn();
+    const off = registerRunsRefresh(refresh);
+    render(chat()); await settle();
+    fireEvent.click(screen.getByTestId('desk-inbox-done'));
+    fireEvent.click(screen.getByTestId('desk-inbox-done-confirm')); await settle();
+    expect(screen.getByText(/Couldn’t archive it/)).toBeTruthy();
+    expect(refresh).not.toHaveBeenCalled();
+    off();
+  });
+
+  it('a failure can be snoozed, with the Desk’s key and end', async () => {
+    failed(1); publish();
+    render(chat()); await settle();
     fireEvent.click(screen.getByTestId('desk-inbox-snooze'));
     fireEvent.click(screen.getByTestId('desk-inbox-snooze-hour')); await settle();
     expect(puts).toHaveLength(1);
