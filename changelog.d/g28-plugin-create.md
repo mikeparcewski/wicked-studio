@@ -1,2 +1,2 @@
 category: fixed
-Starting an editor from Plugins or from MCP Inspect now keeps the project you are in, instead of dropping you into a different one.
+Creating an editor plugin from Plugins or the MCP inspector now starts the job in the project whose page you came from, when you get there through Build & settings, the command palette, or the links between those pages. From a chat or job page the project is not carried, even when the chat or job is in one. If the project list cannot be read or does not have the project, the New job form no longer says "Not in a project" for a job that goes into one: it shows "This project (name unknown)", and the review names it too. You can still choose no project.
