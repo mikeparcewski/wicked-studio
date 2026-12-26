@@ -88,6 +88,8 @@ import { ChatProposalCards } from './ChatProposalCards.js';
 import { ChatScopeChips, type ScopeCandidate } from './ChatScopeChips.js';
 import { ChatTurnControls } from './ChatTurnControls.js';
 import { ChatDecisions } from './ChatDecisions.js';
+import { ChatNeeds } from './ChatNeeds.js';
+import { isAskTurnRun } from '../../board/askTurn.js';
 import { VoiceMicButton } from '../voice/VoiceMicButton.js';
 import { describeResolvedScope } from '../ChatScopeSelect.js';
 import { OverflowMenu, type MenuItem } from '../ui/OverflowMenu.js';
@@ -431,6 +433,8 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
   function releaseJobPosition() { readingJob.current = null; }
   const lastTail = useRef({ top: 0, width: 0 });
   const [awayFromTail, setAwayFromTail] = useState(false);
+  // The empty start screen has no latest message: it is read from its top.
+  const startScreen = useRef(false);
   const [selected, setSelected] = useState<string | null>(opened?.primary ?? null);
   const [sources, setSources] = useState<ScopeChip[]>(() => chatSources(chat, opened?.jobs));
   const [indexOffer, setIndexOffer] = useState<{ repoId: string; name: string; state: 'offer' | 'starting' | 'started' | 'failed' } | null>(null);
@@ -833,7 +837,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
       positionJob(node, heading);
       return;
     }
-    if (!followTail.current) return;
+    if (!followTail.current || startScreen.current) return;
     node.scrollTop = node.scrollHeight;
     lastTail.current = { top: node.scrollTop, width: node.clientWidth };
   }
@@ -1810,6 +1814,11 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
     return () => setVoicePageHold(null);
   }, [voiceUnclear]);
   const jobQuestions = useElicitationStore((state) => state.elicitations);
+  // The jobs whose question this conversation draws itself (on the job, or above the box): never a second time in Needs you.
+  // An answer turn's own gate is not drawn here, so it stays in the list.
+  const askedHere = chatRuns.filter(({ session }) => !isAskTurnRun(session) || jobQuestions[session.id] !== undefined).map(({ session }) => session.id);
+  const atStart = chat === null && messages.length === 0 && deck === null;
+  startScreen.current = atStart;
   const answersByChat = useMemo(() => new Map(conversationChatIds.map((id) => [id,
     chatAnswers(transcripts[id]?.messages ?? [], runs.filter((r) => r.session.ask_path === true && runChatIdOf(r) === id)),
   ])), [conversationChatIds, runs, transcripts]);
@@ -2108,7 +2117,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
     </ChatConversation>
   );
 
-  const latest = awayFromTail && <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm wk-chatws-latest"
+  const latest = awayFromTail && !atStart && <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm wk-chatws-latest"
               aria-label="Jump to latest" title="Jump to latest"
               onClick={() => {
                 const node = timelineRef.current;
@@ -2164,7 +2173,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           <div className="wk-chatws-content" ref={contentRef}>
           {chat !== null && <LaunchAssuranceNote sessionId={chat} navigate={navigate} />}
           {conversationLoading && <p role="status" className="wk-chatws-status">Loading conversation…</p>}
-          {chat === null && messages.length === 0 && deck === null && <div className="wk-chatws-welcome">
+          {atStart && <div className="wk-chatws-welcome">
             <span className="wk-chatws-emblem"><MessageSquare size={26} strokeWidth={1.5} aria-hidden /></span>
             {pageSpec && <p>{pageSpec.hint}</p>}
             <h2>{pageSpec ? 'Ask about ' + pageSpec.title : isWorkflowDraftRequest(draft) ? 'What should this workflow do?' : 'What would you like to work on?'}</h2>
@@ -2172,6 +2181,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
               <CaptureDrop runs={runs} pathname={project === '' ? '/' : '/p/' + encodeURIComponent(project)} inline onReview={() => navigate(WORKSPACE_OVERVIEW)} />
             </div>}
           </div>}
+          {atStart && !pageChat && <ChatNeeds form="full" navigate={navigate} excludeRunIds={askedHere} />}
           {jobsByTurn.get(0)}
           {groupRounds(messages).flatMap((round, index) => {
             const source = turnSources.get(round.user?.turn ?? -1);
@@ -2341,6 +2351,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           {preparedWorkflow && files.length > 0 && <p role="status" className="wk-composer-hint" data-testid="chatws-workflow-files">{NO_WORKFLOW_FILES}</p>}
           {voiceHeld && <p role="status" className="wk-composer-hint" data-testid="chatws-voice-held">{jobsUnknown
             ? 'Voice starts once this conversation is loaded.' : 'Voice cannot tell yet which job you mean here. Nothing was started.'}</p>}
+          {!atStart && !pageChat && !inPanel && <ChatNeeds form="compact" navigate={navigate} excludeRunIds={askedHere} />}
           <ChatDecisions chatId={chat} runs={chatRuns.filter((run) => !jobRunIds.has(run.session.id))} navigate={navigate}>
             {binding !== null
               ? <JobBoundComposer binding={binding} composerProps={{ ...composerProps, controls: null, pendingAttachments: null }} className="wk-chatws-bound" />

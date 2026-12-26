@@ -11,7 +11,9 @@
   9. A phone: no sideways scroll, the box and Send are reachable.
  10. A crew without what the chat needs: one plain sentence; the Desk and the jobs still open. A failed read is retried.
  11. A waiting plan is edited in the chat: exactly the edited steps are sent, once; a reload finds the plan again. The next
-     change of the plan is edited the same way, its finished step fixed (this last part needs studio#1653).
+     change of the plan is edited the same way, its finished step fixed (studio#1653).
+ 12. Needs you: the start screen lists it, and a delivery is never in "Approve all"; a running chat has one line above the
+     box that moves nothing; another job is answered in its row while the chat stays; Undo brings the row back; keyboard and phone.
 No part of the earlier chat window is drawn at any point; 0 page errors.
 
 Captures: e2e/shots/desk-chat-workspace-*.png. Env: FEEDBACK_PORT (default 4636).
@@ -309,11 +311,11 @@ with sync_playwright() as p:
     check("plain-approval-carries-no-steps", answers() == [{"approve": True, "ord": 1, "planRev": 1, "gateSeq": 1}], sent=answers())
     check("no-page-errors", not errors, errors=errors)
 
-    # Needs studio#1653 (3d5229e6): crew proposes another change after the edited plan. The events alone no longer list its
-    # steps, so Studio reads them from the run. Without that fix the plan stays unread and this is the step that fails.
+    # Crew proposes another change after the edited plan. The events alone no longer list its steps, so Studio reads them
+    # from the run (studio#1653).
     set_fixture(origin, chat_workspace_plan=3, reset_gate_posts=True)
     plan_page.reload(wait_until="networkidle")
-    until("studio-1653-next-change-can-be-edited", lambda: plan_page.get_by_test_id("job-passage-plan-edit").count() == 1,
+    until("next-change-can-be-edited", lambda: plan_page.get_by_test_id("job-passage-plan-edit").count() == 1,
           passage=lambda: plan_page.get_by_test_id("job-passage").inner_text()[:400])
     edit_plan(3)
     check("next-change-keeps-the-finished-step", order() == ["test", "build", "review", "deliver"]
@@ -327,6 +329,91 @@ with sync_playwright() as p:
     plan_page.context.close()
 
     check("no-page-errors-after-the-next-change", not errors, errors=errors)
+
+    # 12. Needs you, in the chat.
+    def waits(**over) -> None:
+        set_fixture(origin, chat_workspace_plan=0, chat_workspace_caps={}, wave1=True, wave2b=True, gate_now=[], status_over={},
+                    trust_rules=True, reset_gate_posts=True, **over)
+
+    def gate_posts() -> list:
+        with urllib.request.urlopen(f"{origin}/__fixture/gate-posts", timeout=10) as res:
+            return [(x["runId"], x["body"]) for x in json.loads(res.read())["posts"]]
+
+    def need(pg, key: str):
+        return pg.locator(f'[data-testid="chat-needs"] [data-testid="need-row"][data-key="{key}"]')
+
+    waits(simple_gates=["g1", "g2"])
+    needs = new_page(browser, viewport={"width": 1440, "height": 860})
+    needs.goto(f"{origin}/?workspace=chat", wait_until="networkidle")
+    group = need(needs, "group:approval")
+    group.wait_for(state="visible", timeout=15000)
+    check("start-screen-lists-needs", needs.get_by_test_id("chat-needs").get_attribute("data-form") == "full"
+          and needs.locator(".wk-chatws-timeline").evaluate("el => el.scrollTop") == 0, form=needs.get_by_test_id("chat-needs").get_attribute("data-form"))
+    shot(needs, "needs-start")
+    group.get_by_test_id("need-group-toggle").click()
+    text = group.inner_text()
+    group.get_by_test_id("need-group-approve-all").click()
+    until("approve-all-goes-out", lambda: len(gate_posts()) >= 2, timeout=25, sent=gate_posts)
+    needs.wait_for_timeout(2500)
+    check("approve-all-has-no-delivery", sorted(r for r, _ in gate_posts()) == ["g1", "g2"] and "r-trust-deliver" not in text
+          and all(b.get("approve") is True for _, b in gate_posts()), sent=gate_posts(), group=text)
+    needs.get_by_test_id("chat-needs-desk").click()
+    needs.wait_for_url("**/needs", timeout=10000)
+
+    waits(simple_gates=["g1"])
+    needs.goto(f"{origin}/?workspace=chat", wait_until="networkidle")
+    say(needs, "What is waiting?")
+    needs.get_by_text("Answer 1: What is waiting?").wait_for(state="visible", timeout=15000)
+    address = needs.url
+    toggle = needs.get_by_test_id("chat-needs-toggle")
+    toggle.wait_for(state="visible", timeout=10000)
+    place = lambda pg: pg.get_by_test_id(BOX).evaluate("el => { const r = el.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; }")
+    needs.get_by_test_id(BOX).fill("half a thought")
+    before = place(needs)
+    shot(needs, "needs-line")
+    # By keyboard: Enter opens it, Escape closes it and stays on its button.
+    toggle.focus()
+    needs.keyboard.press("Enter")
+    needs.get_by_test_id("chat-needs-panel").wait_for(state="visible", timeout=5000)
+    opened_place = place(needs)
+    needs.keyboard.press("Escape")
+    needs.get_by_test_id("chat-needs-panel").wait_for(state="hidden", timeout=5000)
+    check("line-moves-nothing-and-takes-keys", before == opened_place == place(needs)
+          and needs.evaluate("() => document.activeElement.dataset.testid") == "chat-needs-toggle", before=before, opened=opened_place)
+    toggle.click()
+    row = need(needs, "gate:g1")
+
+    def approve() -> None:
+        row.get_by_test_id("need-answer").click()
+        needs.locator('[data-testid="need-choice"][data-choice="approve"]').click()
+        needs.get_by_test_id("inline-undo").first.wait_for(state="visible", timeout=5000)
+
+    row.wait_for(state="visible", timeout=8000)
+    shot(needs, "needs-open")
+    approve()
+    needs.get_by_test_id("inline-undo").first.get_by_role("button", name="Undo").click()
+    row.get_by_test_id("need-answer").wait_for(state="visible", timeout=8000)
+    needs.wait_for_timeout(11500)
+    check("undo-brings-the-row-back", gate_posts() == [] and row.count() == 1, sent=gate_posts())
+    approve()
+    until("answer-goes-out", lambda: len(gate_posts()) == 1, timeout=20, sent=gate_posts)
+    check("answered-in-the-row", [(r, b.get("approve")) for r, b in gate_posts()] == [("g1", True)] and needs.url == address
+          and needs.get_by_test_id(BOX).input_value() == "half a thought" and place(needs) == before, sent=gate_posts(), url=needs.url, box=place(needs))
+    needs.context.close()
+
+    waits(simple_gates=["g1"])
+    small = new_page(browser, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    small.goto(address, wait_until="networkidle")
+    small.get_by_test_id("chat-needs-toggle").tap()
+    need(small, "gate:g1").wait_for(state="visible", timeout=10000)
+    panel = small.get_by_test_id("chat-needs-panel").evaluate("el => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.top, innerWidth]; }")
+    size = small.get_by_test_id("chat-needs-toggle").evaluate("el => el.getBoundingClientRect().height")
+    check("needs-fit-a-phone", panel[0] >= 0 and panel[1] <= panel[3] and panel[2] >= 0 and size >= 44
+          and small.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), panel=panel, height=size)
+    shot(small, "needs-phone")
+    small.context.close()
+
+    check("no-page-errors-with-needs", not errors, errors=errors)
     browser.close()
 
 report["ok"] = True
