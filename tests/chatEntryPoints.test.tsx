@@ -13,6 +13,7 @@ import { useCapabilities } from '../src/store/capabilities.js';
 import { resetCatalogV2 } from '../src/store/catalogV2.js';
 import { freshChat, openChat, openChatFlow, resetChatFlow } from '../src/store/chatFlow.js';
 import { useChatWindow } from '../src/store/chatWindow.js';
+import { useJobBinding } from '../src/store/jobBinding.js';
 import { useComposerChips } from '../src/store/composerChips.js';
 import { useProjectsStore } from '../src/store/projects.js';
 import { clearCachedRoster } from '../src/store/rosterCache.js';
@@ -271,10 +272,49 @@ describe('asking from an archived job (the job list leaves it out)', () => {
     await screen.findByTestId('session-run-detail-error');
     await ask();
     fireEvent.submit(screen.getByTestId('session-composer-input').closest('form')!);
-    expect(screen.getByTestId('session-composer-scope')).toHaveTextContent('Studio has not read this job, so it does not know the job’s project.');
+    expect(screen.getByTestId('session-composer-scope')).toHaveTextContent('Studio could not read this job, so it does not know the job’s project. To ask a question, name a project with @.');
     expect(screen.getByTestId('session-composer-input')).toHaveValue('What changed here?');
     expect(window.location.pathname).toBe('/s/run%3Ar-old');
     await quiet();
+  });
+
+  // `default` is the project of work that is in no project: an unread job must not pass for one of those.
+  it.each(['notes', 'default'])('sends it once the person names a project (%s): a new chat there, without the job that was not read', async (projectId) => {
+    read(() => Response.json({ error: 'busy' }, { status: 500 }));
+    await open('/s/run%3Ar-old');
+    await screen.findByTestId('session-run-detail-error');
+    act(() => useComposerChips.setState({ byComposer: { 'run:r-old': [{ kind: 'project', key: 'p:' + projectId, label: projectId, projectId }] } }));
+    await ask();
+    await waitFor(() => expect(crew.writes.filter((w) => w.path.endsWith('/messages'))).toHaveLength(1));
+    expect((crew.writes.find((w) => w.path === '/chats')!.body as { projectId?: string }).projectId).toBe(projectId === 'default' ? undefined : projectId);
+    expect(JSON.stringify(crew.writes.filter((w) => w.path.startsWith('/chats')))).not.toMatch(/r-old/);
+  });
+
+  it('waits while the job is still being read, and sends when it is there', async () => {
+    let arrive!: () => void;
+    const reading = new Promise<void>((done) => { arrive = done; });
+    read(() => reading.then(() => Response.json({ run: job('r-old', null, { archived_at: 1_759_601_000 }) })) as unknown as Response);
+    await open('/s/run%3Ar-old');
+    await ask();
+    expect(screen.getByTestId('session-composer-scope')).toHaveTextContent('Studio is still reading this job.');
+    expect(screen.getByTestId('session-composer-send')).toBeDisabled();
+    await act(async () => { arrive(); await reading; });
+    await screen.findByTestId('session-run-archived');
+    expect(screen.getByTestId('session-composer-input')).toHaveValue('What changed here?');
+    fireEvent.click(screen.getByTestId('session-composer-send'));
+    await waitFor(() => expect(crew.writes.filter((w) => w.path.endsWith('/messages'))).toHaveLength(1));
+    expect((crew.writes.find((w) => w.path === '/chats')!.body as { projectId?: string }).projectId).toBe('notes');
+  });
+
+  it('an answer to the job that this box is bound to is not held', async () => {
+    read(() => Response.json({ error: 'busy' }, { status: 500 }));
+    await open('/s/run%3Ar-old');
+    await screen.findByTestId('session-run-detail-error');
+    const sent = vi.fn(() => true);
+    act(() => useJobBinding.setState({ binding: { sessionId: 'run:r-old', replyKey: 'k', instance: 'i', current: () => 'i', send: sent, label: 'Answering the job', placeholder: 'Your answer' } as never }));
+    await ask();
+    expect(sent).toHaveBeenCalledWith('What changed here?');
+    act(() => useJobBinding.getState().clear());
   });
 });
 

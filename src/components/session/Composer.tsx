@@ -200,7 +200,7 @@ const SEAT_REFUSAL = /no seat in the roster|every seat is signed out|signed out 
 
 export function Composer({
   composerKey, text, setText: saveText, onSend, runs = [], voiceFocusRun, voiceContextLoading = false, started = false, placeholder, ariaLabel, variant, className = '',
-  inputRef, hint = false, footer = null, controls, pendingAttachments, workflowNotice, suggestions = [], navigate, contextProjectId = null, answerOnly = false, answerOptional = false, scopedInput, sendBlocked = false, callerHandlesWorkflows = false, jobChatId = null, chatHasPersonMessage, onJobChanged, jobRev,
+  inputRef, hint = false, footer = null, controls, pendingAttachments, workflowNotice, suggestions = [], navigate, contextProjectId = null, answerOnly = false, answerOptional = false, scopedInput, sendBlocked = false, questionBlocked = false, callerHandlesWorkflows = false, jobChatId = null, chatHasPersonMessage, onJobChanged, jobRev,
 }: {
   /** DES-CATALOG-002 §4.6 (Lane E2): the chat this composer stands in, live on the daemon. A job picked here is posted
    *  into it (`POST /chats/:id/proposals`); with none (the Desk, a fresh chat's page) it seeds a new chat. */
@@ -226,6 +226,9 @@ export function Composer({
   };
   /** Keep the draft editable while the conversation state is unknown. */
   sendBlocked?: boolean;
+  /** Hold a question that names no project: the host does not know yet where it belongs. A workflow or a job names its
+   *  own place, so it still starts. */
+  questionBlocked?: boolean;
   /** An answer-only caller that resolves catalog commands can use the shared picker to insert command text. */
   callerHandlesWorkflows?: boolean;
   /** `desk`, or the session id. */
@@ -583,6 +586,8 @@ export function Composer({
       : (text.trim() !== '' || (wfChip !== null && wordsOptional)) && refusal === null && seatRefusal === null
         && (wfChip === null || startBlocker === null);
 
+  const questionHeld = questionBlocked && !answerOnly && wfChip === null && project === null && !text.trimStart().startsWith('/');
+
   const syncCaret = (el: HTMLTextAreaElement): void => setCaret((selected?.prefix.length ?? 0) + (el.selectionStart ?? el.value.length));
   const focusEnd = (value: string): void => {
     const ask = ++focusAsk.current;
@@ -777,7 +782,7 @@ export function Composer({
       void inline.current?.start(words).then((ok) => { if (ok && textNow.current === words) { setText(''); setNote(null); } });
       return;
     }
-    if (!canSend) return;
+    if (!canSend || (questionBlocked && project === null)) return;
     // ASK-S1: a helper named with `@` before the first send answers this conversation. studio#631: the
     // chip picks WHO answers — it no longer prefixes the question with "About <helper>:", which
     // re-framed it as a question about the helper (and titled the session that way).
@@ -1057,7 +1062,7 @@ export function Composer({
         )) : controls}
         {!locked && !voiceContextLoading && (!scope || voiceFocusRun != null) && <VoiceMicButton size="xs" testId={scope ? `${scope.testId}-voice` : variant === 'desk' ? 'desk-composer-voice' : 'session-composer-voice'}
           focus={voiceFocusRun ?? (variant === 'session' ? runs[runs.length - 1]?.session.id ?? null : null)} />}
-        <button type="submit" data-testid={scope ? `${scope.testId}-send` : variant === 'desk' ? 'desk-composer-send' : 'session-composer-send'} aria-label={jobChip !== null ? 'Put the job in the chat' : wfChip !== null ? 'Start' : 'Send'} {...scope?.sendProps} disabled={locked || sendBlocked || !canSend || browse} className="wk-desk-send">↑</button>
+        <button type="submit" data-testid={scope ? `${scope.testId}-send` : variant === 'desk' ? 'desk-composer-send' : 'session-composer-send'} aria-label={jobChip !== null ? 'Put the job in the chat' : wfChip !== null ? 'Start' : 'Send'} {...scope?.sendProps} disabled={locked || sendBlocked || questionHeld || !canSend || browse} className="wk-desk-send">↑</button>
       </form>
       {callerHandlesWorkflows && parsedCommand?.refused === null && workflowNotice}
       {(hint || footer !== null) && (

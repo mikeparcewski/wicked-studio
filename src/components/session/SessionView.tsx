@@ -415,6 +415,8 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   // says so.
   const scopeNote = composerScopeNote(mine, false);
   const jobUnread = ref.kind === 'run' && mine.length === 0;
+  // Its read ended without the job (or the job list could not be read): only the person can say where a question goes.
+  const jobUnknown = jobUnread && (detailOwn !== null || runsError !== null);
 
   // ── ASK-S1: the ask path behind this chat ──────────────────────────────────────────────────
   const askPathOn = useCapabilities((s) => s.askPath);
@@ -1262,7 +1264,9 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     jobRev: chatTry,
     // studio#606 (4): while a run here is live, Send starts a separate Ask — say so before Send.
     footer: jobUnread ? (
-      <p data-testid="session-composer-scope" role="status" className="wk-composer-hint">Studio has not read this job, so it does not know the job’s project. Your words stay here until it can.</p>
+      <p data-testid="session-composer-scope" role="status" className="wk-composer-hint">{jobUnknown
+        ? 'Studio could not read this job, so it does not know the job’s project. To ask a question, name a project with @. You can still start other work.'
+        : 'Studio is still reading this job. A question waits here until its project is known. You can still start other work.'}</p>
     ) : scopeNote !== null ? (
       <p data-testid="session-composer-scope" role="note" className="wk-composer-hint">
         {scopeNote}
@@ -1280,8 +1284,8 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
       else if (runInIndex) onAsk(text, opts);
       else onAsk(text, opts, mine[0]);
     },
-    // A job that is not read yet has no known project, so nothing is sent from its page: never to another project.
-    sendBlocked: jobUnread,
+    // A job that is not read yet has no known project, so a question about it waits: never sent to another project.
+    questionBlocked: jobUnread,
     runs: mine,
     started: entries.length > 0,
     // A run launched in the chat (its kickoff) fixes the seats as a first message does.
