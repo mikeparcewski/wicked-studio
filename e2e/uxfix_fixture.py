@@ -3038,7 +3038,9 @@ WAVE2B_ATTACHED_AT = {"g1": NOW0 - 3 * MIN, "g2": NOW0 - 3 * MIN, "e1": NOW0 - 5
                       "f1": NOW0 - 4 * HOUR, "d1": NOW0 - 5 * HOUR}
 for _r in WAVE2B_RUNS:
     _r["session"]["created_at"] = WAVE2B_ATTACHED_AT[_r["session"]["id"]] // 1000
-# The simple gates' cached records: g1 has waited longer than g2.
+# The simple gates' cached records: g1 has waited longer than g2. Each is a workflow's own gate
+# (`def`): crew's GET /runs/:id/gate names the kind and the answers, as the live frame does. A gate without a kind is
+# never answered in a group (tests/bulkApproval.test.tsx).
 WAVE2B_GATES = {"g1": ("Approve the schema change?", 20 * MIN),
                 "g2": ("Approve the TTL bump?", 10 * MIN),
                 "g3": ("Approve the retention policy?", 5 * MIN)}
@@ -7255,7 +7257,8 @@ class W2Handler(SimpleHTTPRequestHandler):
             elif rid in state["simple_gates"] and rid in WAVE2B_GATES:
                 # Wave 2b: a SIMPLE cached gate (no options — the approve/reject pair).
                 prompt, age = WAVE2B_GATES[rid]
-                self._json(200, {"runId": rid, "ord": 0, "lifecycle": "open",
+                self._json(200, {"runId": rid, "ord": 0, "lifecycle": "open", "gateKind": "def",
+                                 "choices": ["approve", "reject"],
                                  "prompt": prompt, "receivedAt": iso(NOW0 - age)})
             elif rid in state["gate_now"] and rid in state["gate_simple"]:
                 # Wave 2a: the SIMPLE shape (no `options` key) — answered in place.
