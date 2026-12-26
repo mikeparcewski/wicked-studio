@@ -167,11 +167,22 @@ export function CytoGraph({ nodes, edges, externalSelectedId, onNodeClick, onNod
       container: containerRef.current,
       elements,
       style: cytoStyle(),
-      layout: {
+      // Pack disconnected symbols with their labels. A force simulation has no edges to space them.
+      layout: edges.length === 0 ? {
+        name: 'grid',
+        avoidOverlap: true,
+        avoidOverlapPadding: 24,
+        nodeDimensionsIncludeLabels: true,
+        fit: true,
+        padding: 28,
+      } as cytoscape.LayoutOptions : {
         name: 'fcose',
         animate: false,
         quality: 'default',
         randomize: true,
+        nodeDimensionsIncludeLabels: true,
+        tilingPaddingHorizontal: 28,
+        tilingPaddingVertical: 22,
         idealEdgeLength: 120,
         nodeRepulsion: 8000,
         numIter: 2500,
@@ -233,7 +244,7 @@ export function CytoGraph({ nodes, edges, externalSelectedId, onNodeClick, onNod
         const neighbourhood = target.closedNeighborhood();
         cy.elements().addClass('dimmed');
         neighbourhood.removeClass('dimmed').addClass('highlighted');
-        if (!cy.destroyed()) {
+        if (!cy.destroyed() && neighbourhood.nodes().length > 1) {
           cy.animate({ fit: { eles: neighbourhood, padding: 60 }, duration: 300 });
         }
       }

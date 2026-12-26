@@ -52,6 +52,34 @@ afterEach(() => {
 const answer = (body: unknown): void => { fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(body) }); };
 const url = (i = 0): string => String(fetchMock.mock.calls[i]?.[0]);
 
+describe('the repository graph client', () => {
+  it('sends an exact repository symbol ID and checks its identity before showing results', async () => {
+    const id = 'ts-js src/left&right.js#measure().';
+    const result = { target: id, dependents: [], unresolved: 0, resolved: true };
+    answer(result);
+    expect(await api.getBlastRadius('r', 'measure', id)).toEqual(result);
+    expect(url()).toContain('/repos/r/graph/blast-radius?name=measure&id=' + encodeURIComponent(id));
+    answer({ ...result, target: 'measure' });
+    await expect(api.getBlastRadius('r', 'measure', id)).rejects.toThrow(/selected symbol/);
+    answer({ ...result, target: 'measure' });
+    expect((await api.getBlastRadius('r', 'measure')).target).toBe('measure');
+    expect(url(2)).toMatch(/blast-radius\?name=measure$/);
+  });
+
+  it('preserves symbol kinds and unwraps legacy Estate kinds before rendering', async () => {
+    const symbol = { id: 'a', name: 'weeklyTotal', kind: 'function', file: 'totals.js', lang: 'javascript', inDeg: 0, outDeg: 0 };
+    const requirement = { ...symbol, id: 'b', name: 'REQ-001', kind: { other: 'requirement' }, lang: 'wicked-apps' };
+    const graph = { nodes: [symbol, requirement], edges: [], stats: { nodeCount: 2, edgeCount: 0, fileCount: 1 } };
+    answer({ graph });
+    expect(await api.getRepoGraph('r 1', { focus: 'b' })).toEqual({
+      graph: { ...graph, nodes: [symbol, { ...requirement, kind: 'requirement' }] },
+    });
+    expect(url()).toBe('http://127.0.0.1:7788/api/v1/repos/r%201/graph?focus=b');
+    answer({ graph: null, reason: 'not built' });
+    expect(await api.getRepoGraph('r 1')).toEqual({ graph: null, reason: 'not built' });
+  });
+});
+
 describe('the project graph client (studio#1079 A)', () => {
   it('getProjectBlastRadius asks with the project and the name encoded and returns crew\'s body', async () => {
     answer(BLAST);
