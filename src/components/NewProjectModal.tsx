@@ -5,6 +5,7 @@ import { projectDetailPath } from '../hooks/useRoute.js';
 import { useNeedsSources } from '../store/needsSources.js';
 import { useProjectsStore } from '../store/projects.js';
 import { useModalEscape } from './Modal.js';
+import { OverflowMenu } from './ui/OverflowMenu.js';
 import { TechDetails } from './ui/TechDetails.js';
 
 /**
@@ -37,6 +38,7 @@ export function NewProjectModal({ navigate, onClose, deskMode = false }: Props):
   const [busy, setBusy] = useState(false);
   const repos = useNeedsSources((s) => s.repos);
   const [repoId, setRepoId] = useState('');
+  const repoLabel = repos?.find((repo) => repo.id === repoId)?.name ?? 'No repository';
   const [createdId, setCreatedId] = useState<string | null>(null);
   useEffect(() => {
     if (deskMode) void useNeedsSources.getState().loadRepos();
@@ -162,13 +164,18 @@ export function NewProjectModal({ navigate, onClose, deskMode = false }: Props):
             </p>
           )}
 
-          {deskMode && (repos?.length ?? 0) > 0 && <label className="wk-field-label">
+          {deskMode && repos && repos.length > 0 && <div className="wk-field-label">
             Repository (optional)
-            <select data-testid="new-project-repo" value={repoId} onChange={(e) => setRepoId(e.target.value)} className="wk-field">
-              <option value="">No repository</option>
-              {repos?.map((repo) => <option key={repo.id} value={repo.id}>{repo.name}</option>)}
-            </select>
-          </label>}
+            <OverflowMenu data-testid="new-project-repo" tone="secondary"
+              label={'Repository · ' + repoLabel}
+              text={repoLabel}
+              items={[
+                { id: 'no-repo', label: 'No repository', checked: repoId === '', onSelect: () => setRepoId('') },
+                ...repos.map((repo) => ({
+                  id: repo.id, label: repo.name, checked: repoId === repo.id, onSelect: () => setRepoId(repo.id),
+                })),
+              ]} />
+          </div>}
 
           <label className="wk-field-label">
             Description (optional)

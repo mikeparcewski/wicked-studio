@@ -52,13 +52,86 @@ describe('one project-name rule, the daemon\'s (studio#463)', () => {
 });
 
 describe('Desk project door', () => {
+  it('dismisses the repository menu before the dialog and preserves the project name', async () => {
+    const onClose = vi.fn();
+    render(<NewProjectModal deskMode navigate={vi.fn()} onClose={onClose} />);
+    fireEvent.change(screen.getByTestId('new-project-name'), { target: { value: 'New team' } });
+    const repo = await screen.findByTestId('new-project-repo-button');
+    fireEvent.click(repo);
+    fireEvent.keyDown(screen.getByText('Studio API'), { key: 'Escape' });
+    expect(screen.queryByTestId('new-project-repo-list')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(repo).toHaveFocus();
+    expect(screen.getByTestId('new-project-name')).toHaveValue('New team');
+    fireEvent.keyDown(repo, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the repository menu keeps the native list\'s keyboard use', () => {
+    beforeEach(() => {
+      listRepos.mockResolvedValue({ repos: ['Atlas', 'Studio API', 'Studio Web', 'Billing'].map((name, i) => ({ id: `repo-${i + 1}`, name })) });
+    });
+    const item = (name: string): HTMLElement => screen.getByRole('menuitemradio', { name });
+
+    it('finds a repository by typing its name, spaces included, and Enter picks it', async () => {
+      const user = userEvent.setup();
+      render(<NewProjectModal deskMode navigate={vi.fn()} onClose={() => undefined} />);
+      const repo = await screen.findByTestId('new-project-repo-button');
+      await user.click(repo);
+      await waitFor(() => expect(item('No repository')).toHaveFocus());
+      await user.keyboard('studio w');
+      expect(item('Studio Web')).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(repo).toHaveTextContent('Studio Web');
+      expect(screen.queryByTestId('new-project-repo-list')).toBeNull();
+    });
+
+    it('steps through the matches of one repeated letter', async () => {
+      const user = userEvent.setup();
+      render(<NewProjectModal deskMode navigate={vi.fn()} onClose={() => undefined} />);
+      await user.click(await screen.findByTestId('new-project-repo-button'));
+      await waitFor(() => expect(item('No repository')).toHaveFocus());
+      await user.keyboard('s');
+      expect(item('Studio API')).toHaveFocus();
+      await user.keyboard('s');
+      expect(item('Studio Web')).toHaveFocus();
+      await user.keyboard('s');
+      expect(item('Studio API')).toHaveFocus();
+    });
+
+    it('opens on the current choice, by click and by arrow, and announces one choice', async () => {
+      const user = userEvent.setup();
+      render(<NewProjectModal deskMode navigate={vi.fn()} onClose={() => undefined} />);
+      const repo = await screen.findByTestId('new-project-repo-button');
+      await user.click(repo);
+      await user.click(screen.getByText('Studio Web'));
+      for (const open of ['{Enter}', '{ArrowDown}', '{ArrowUp}']) {
+        expect(repo).toHaveFocus();
+        await user.keyboard(open);
+        await waitFor(() => expect(item('Studio Web')).toHaveFocus());
+        expect(screen.getAllByRole('menuitemradio', { checked: true })).toEqual([item('Studio Web')]);
+        await user.keyboard('{Escape}');
+      }
+    });
+
+    it('typing on the closed menu chooses the repository', async () => {
+      const user = userEvent.setup();
+      render(<NewProjectModal deskMode navigate={vi.fn()} onClose={() => undefined} />);
+      const repo = await screen.findByTestId('new-project-repo-button');
+      repo.focus();
+      await user.keyboard('studio w');
+      expect(repo).toHaveTextContent('Studio Web');
+      expect(screen.queryByTestId('new-project-repo-list')).toBeNull();
+    });
+  });
+
   it('hides Start with and lands on the project homepage after creation and repository attachment', async () => {
     const navigate = vi.fn();
     render(<NewProjectModal deskMode navigate={navigate} onClose={() => undefined} />);
     expect(screen.queryByTestId('new-project-start')).toBeNull();
     fireEvent.change(screen.getByTestId('new-project-name'), { target: { value: 'api migration' } });
-    const repo = await screen.findByTestId('new-project-repo');
-    fireEvent.change(repo, { target: { value: 'repo-1' } });
+    fireEvent.click(await screen.findByTestId('new-project-repo-button'));
+    fireEvent.click(screen.getByText('Studio API'));
     fireEvent.click(screen.getByTestId('new-project-create'));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/projects/proj_1'));
     expect(createProject).toHaveBeenCalledWith({ name: 'api migration' });
@@ -70,7 +143,8 @@ describe('Desk project door', () => {
     const navigate = vi.fn();
     render(<NewProjectModal deskMode navigate={navigate} onClose={() => undefined} />);
     fireEvent.change(screen.getByTestId('new-project-name'), { target: { value: 'api migration' } });
-    fireEvent.change(await screen.findByTestId('new-project-repo'), { target: { value: 'repo-1' } });
+    fireEvent.click(await screen.findByTestId('new-project-repo-button'));
+    fireEvent.click(screen.getByText('Studio API'));
     fireEvent.click(screen.getByTestId('new-project-create'));
     const retry = await screen.findByTestId('new-project-attach-retry');
     expect(screen.getByTestId('new-project-error').textContent).toBe("The project was created, but the repository couldn't be attached.");

@@ -1,5 +1,12 @@
 import { useEffect, type RefObject } from 'react';
 
+/** A child menu handles its own Escape before the containing dialog or drawer. */
+export function menuOwnsEscape(event: KeyboardEvent): boolean {
+  return event.key === 'Escape' && event.target instanceof Element
+    && (!!event.target.closest('.wk-menu-wrap')?.querySelector('[role="menu"]')
+      || !!event.target.closest('.wk-rail-disclosure[data-open="true"], .wk-rail-recent[data-filter-open="true"]'));
+}
+
 /**
  * The ONE overlay contract (usability review #10): every transient surface —
  * an anchored menu, a popover — closes the same three ways:
