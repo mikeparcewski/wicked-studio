@@ -115,22 +115,26 @@ export function classifyRowGate(input: {
 const ORDINARY_KINDS: ReadonlySet<string> = new Set(['def', 'run_level']);
 
 /**
- * Whether a gate is an ORDINARY approval, the only kind a group ("Approve all", "Reject all") may answer. It has to be
- * recognized: by its kind, or by the engine's own list saying its approve just goes on; with approve and reject as its
- * answers; and with nothing about it that a row sends to its own card (`classifyRowGate`: a delivery, a plan, a team
- * pause, an escalation, a retry). Anything else, an unread or unknown kind included, is answered on its own.
+ * Whether a gate is an ORDINARY approval, the only kind a group ("Approve all", "Reject all") may answer. Its kind has to
+ * be named, by its read or by the run's log, and be an ordinary one; where both name it they agree, and a frame that
+ * names none settles nothing. Its answers are approve and reject, where the engine lists them its approve just goes on,
+ * and nothing about it sends a row to its own card (`classifyRowGate`: a delivery, a plan, a team pause, an escalation, a
+ * retry). Escalation words count before any log is read. Anything else is answered on its own.
  */
 export function ordinaryApproval(input: { runId: string; gate: OpenGate | undefined; units: readonly WorkUnit[]; events: readonly CoreEvent[] | null }): boolean {
-  const { gate } = input;
+  const { gate, events } = input;
   if (gate === undefined || gate.planRev !== undefined || /^\s*(?:approve (?:the )?plan\b|approve delivery\b|deliver\b)/i.test(gate.prompt)) return false;
-  if (gate.gateKind !== undefined && !ORDINARY_KINDS.has(gate.gateKind)) return false;
+  const frame = events === null ? null : gateFrameFor(events, gate.ord);
+  const kind = gate.gateKind ?? frame?.gateKind ?? null;
+  if (kind === null || !ORDINARY_KINDS.has(kind) || (frame !== null && frame.gateKind !== kind)) return false;
+  if (isEscalationGate(gate.prompt, null)) return false;
   if (gate.actions !== undefined) {
     const approve = gate.actions.find((a) => a.action === 'approve');
     if (approve === undefined || approve.intent !== 'continue' || approve.note === 'required' || !gate.actions.some((a) => a.action === 'reject')
       || gate.actions.some((a) => a.needsPlanRev === true)) return false;
-  } else if (gate.gateKind === undefined) return false;
+  }
   const cls = classifyRowGate(input);
-  return cls.kind === 'answer' || (cls.kind === 'checking' && input.events === null);
+  return cls.kind === 'answer' || (cls.kind === 'checking' && events === null);
 }
 
 /** An approve that simply lets the job go on or finish. Any other (a retry, a delivery, a plan, work landed with its

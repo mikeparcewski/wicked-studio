@@ -22,6 +22,7 @@ const { resetDecisionsForTest, undoDecision, UNDO_WINDOW_MS, setUndoWindowForTes
 const { NeedsQueueSurface } = await import('../src/components/NeedsYouQueue.js');
 const { ApprovalGroupActions } = await import('../src/components/desk/ApprovalGroupActions.js');
 const { QuestionRow } = await import('../src/components/desk/QuestionRow.js');
+const { useRunEventStore } = await import('../src/store/events.js');
 const { useGateStore } = await import('../src/store/gates.js');
 
 const NOW = Date.UTC(2026, 10, 25, 12);
@@ -41,6 +42,7 @@ beforeEach(() => {
   resetDecisionsForTest(); resetHydrationScopeForTest();
   confirmGate.mockReset().mockResolvedValue({ status: 'resumed' } as never);
   vi.mocked(api.getRunEvents).mockReset().mockResolvedValue({ events: [] } as never);
+  useRunEventStore.setState({ byRun: {} });
   useGateStore.setState({ gates: {}, approaching: {} });
   useGateActionStore.setState({ byGate: {} });
   useBatchGateStore.setState({ selected: [], shown: {}, running: false, queued: false, done: 0, total: 0, failures: [], lastDecision: null });
@@ -62,12 +64,41 @@ describe('which gates a group may answer', () => {
     expect(groupAnswerable(g)).toBe(false);
   });
 
-  it('an ordinary one, by its kind or by the engine’s own list; never when the step is the delivery', () => {
+  const LISTED = [{ action: 'approve', intent: 'continue', note: 'optional' }, { action: 'reject', intent: 'stop', note: 'none' }] as const;
+  const kindless = (over: Partial<Gate> = {}): Gate => { const g = base('r', { actions: [...LISTED], ...over }); delete g.gateKind; return g; };
+  const opened = (gateKind: string | null): void => useRunEventStore.setState({ byRun: { r: [{ type: 'awaitingHuman', session: 'r', ord: 2, prompt: 'Go on?', ...(gateKind !== null ? { gateKind } : {}) }] as never } });
+
+  it('not a gate whose kind nobody named, whatever it lists', () => {
+    expect(groupAnswerable(kindless())).toBe(false);
+    opened(null);
+    expect(groupAnswerable(kindless())).toBe(false);
+  });
+
+  it('not a gate the log calls a plan, nor one whose log and read disagree or whose frame names no kind', () => {
+    opened('plan_approval');
+    expect(groupAnswerable(kindless())).toBe(false);
+    expect(groupAnswerable(base('r'))).toBe(false);
+    opened('run_level');
+    expect(groupAnswerable(base('r'))).toBe(false);
+    opened(null);
+    expect(groupAnswerable(base('r'))).toBe(false);
+  });
+
+  it.each(['Unit 2 failed its deterministic floor (repo_checks): 3 tests failed. Confirm to retry the phase.', 'Unit 2 failed and triage escalated'])('not an escalation by its own words, before any log is read: %s', (prompt) => {
+    expect(groupAnswerable(base('r', { prompt }))).toBe(false);
+    const rows = rowsOf([view('r')]);
+    expect(rows[0]?.groupKey).toBeUndefined();
+    useGateStore.getState().setGate(base('r', { prompt }));
+    expect(rowsOf([view('r')])[0]?.groupKey).toBeUndefined();
+  });
+
+  it('an ordinary one, by the kind its read or its log names; never when the step is the delivery', () => {
     expect(groupAnswerable(base('r'))).toBe(true);
     expect(groupAnswerable(base('r', { gateKind: 'run_level' }))).toBe(true);
-    const listed = base('r', { actions: [{ action: 'approve', intent: 'continue', note: 'optional' }, { action: 'reject', intent: 'stop', note: 'none' }] });
-    delete listed.gateKind;
-    expect(groupAnswerable(listed)).toBe(true);
+    expect(groupAnswerable(base('r', { actions: [...LISTED] }))).toBe(true);
+    opened('def');
+    expect(groupAnswerable(base('r'))).toBe(true);
+    expect(groupAnswerable(kindless())).toBe(true);
     const unit = { id: 'r:deliver', session_id: 'r', ord: 2, stage: 'build', phase_ref: 'deliver', role: 'neutral', status: 'pending' } as unknown as WorkUnit;
     noteRunsKnown([view('r', [unit])]);
     expect(groupAnswerable(base('r'))).toBe(false);
@@ -125,6 +156,60 @@ describe('a mixed list: ordinary, delivery, plan and team pause', () => {
     expect(useBatchGateStore.getState().failures.map((f) => f.runId)).toEqual(['ok2']);
     await act(async () => { await retryBatchOne('ok2'); });
     expect(sent()).toEqual(['ok1']);
+  });
+
+  it.each([
+    ['a gate no read names, a plan in its own frame', { kindless: true, frame: 'plan_approval' }],
+    ['an escalation by its own words', { prompt: 'Unit 2 failed its deterministic floor (repo_checks): 3 tests failed. Confirm to retry the phase.' }],
+  ] as ReadonlyArray<readonly [string, { kindless?: boolean; frame?: string; prompt?: string }]>)('%s: not taken, not sent after it turned into one, not on a retry; the ordinary one beside it goes', async (_name, o) => {
+    const LISTED = [{ action: 'approve', intent: 'continue', note: 'optional' }, { action: 'reject', intent: 'stop', note: 'none' }] as const;
+    const gates = (): Record<string, Gate> => useGateStore.getState().gates;
+    const turn = (): void => {
+      const g = base('ok2', { actions: [...LISTED], ...(o.prompt !== undefined ? { prompt: o.prompt } : {}) });
+      if (o.kindless === true) delete g.gateKind;
+      if (o.frame !== undefined) useRunEventStore.setState({ byRun: { ok2: [{ type: 'awaitingHuman', session: 'ok2', ord: 2, prompt: g.prompt, gateKind: o.frame }] as never } });
+      useGateStore.getState().setGate(g);
+    };
+    const back = (): void => { useRunEventStore.setState({ byRun: {} }); useGateStore.getState().setGate(base('ok2')); };
+    turn();
+    for (const approve of [true, false]) { void runBatchDecision({ approve }, [gates()['ok1']!, gates()['ok2']!]); await settle(UNDO_WINDOW_MS + 50); }
+    expect(sent()).toEqual([]);
+    back();
+    confirmGate.mockImplementation(async (id: string) => { if (id === 'ok1') turn(); return { status: 'resumed' } as never; });
+    void runBatchDecision({ approve: true }, [gates()['ok1']!, gates()['ok2']!]);
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual(['ok1']);
+    back();
+    confirmGate.mockReset().mockRejectedValue(new Error('down'));
+    useBatchGateStore.setState({ selected: [], shown: {}, failures: [] });
+    void runBatchDecision({ approve: true }, [gates()['ok2']!]);
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual(['ok2']);
+    turn();
+    await act(async () => { await retryBatchOne('ok2'); });
+    expect(sent()).toEqual(['ok2']);
+    // Ordinary again: the retry answers it.
+    back();
+    await act(async () => { await retryBatchOne('ok2'); });
+    expect(sent()).toEqual(['ok2', 'ok2']);
+  });
+
+  it('the same gate, now known to retry or deliver, is not sent at the fan-out or on a retry', async () => {
+    const special = (intent: string): void => useGateStore.getState().setGate(base('ok2', { actions: [{ action: 'approve', intent, note: 'none' }, { action: 'reject', intent: 'stop', note: 'none' }] }));
+    confirmGate.mockImplementation(async (id: string) => { if (id === 'ok1') special('deliver'); return { status: 'resumed' } as never; });
+    void runBatchDecision({ approve: true }, [useGateStore.getState().gates['ok1']!, useGateStore.getState().gates['ok2']!]);
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual(['ok1']);
+    // Sent once and refused by the service; before the retry the same gate turns out to be a step that runs again.
+    confirmGate.mockReset().mockRejectedValue(new Error('down'));
+    useBatchGateStore.setState({ selected: [], shown: {}, failures: [] });
+    useGateStore.getState().setGate(base('ok2'));
+    void runBatchDecision({ approve: true }, [useGateStore.getState().gates['ok2']!]);
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual(['ok2']);
+    special('retry');
+    await act(async () => { await retryBatchOne('ok2'); });
+    expect(sent()).toEqual(['ok2']);
   });
 });
 

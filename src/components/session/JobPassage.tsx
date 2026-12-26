@@ -397,6 +397,7 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
     }).catch((e: unknown) => {
       // The send failed: crew's words say why, and the person's words are not lost.
       setError(e instanceof Error ? e.message : String(e));
+      takeRestoredNote(run0);
       keepWords(text);
     });
     return true;

@@ -67,7 +67,7 @@ export interface WireSystemSnapshot {
     runId: string; title: string; status: string; liveness: 'waiting_on_you' | 'held' | 'stalled' | 'quiet' | 'working';
     reason: string; phase: string | null; unitOrd: number | null; seat: string | null; lastEventAt: string | null;
     evidence: 'event_log' | 'relay' | 'process' | null; quietForMs: number | null; quietAfterMs: number; stallAfterMs: number;
-    gate?: { interactionId: string | null; ord: number | null; kind: string | null; prompt: string | null; receivedAt?: string | null };
+    gate?: { interactionId: string | null; ord: number | null; kind: string | null; prompt: string | null; receivedAt?: string | null; gateSeq?: number };
     createdAt: string | null;
     /** (wicked-crew#2007, api-types next) The seat prints only its reconnect line; absent otherwise and from older crews. */
     reconnecting?: true;
@@ -203,8 +203,9 @@ export interface SystemRun {
   /** It waits at an open gate or question (the link opens the gate). */
   atGate: boolean;
   /** That gate as crew's record had it when the snapshot was assembled: what proves a loaded gate is the same opening
-   *  (`board/rankedAnswer.ts`). `prompt` is its first 280 characters; `receivedAt` its arrival on crew's clock. */
-  gate?: { interactionId: string | null; ord: number | null; kind: string | null; prompt: string | null; receivedAt: number | null } | null;
+   *  (`board/rankedAnswer.ts`). `prompt` is its first 280 characters; `receivedAt` its arrival on crew's clock; `gateSeq` its
+   *  opening number, which no crew sends here yet. */
+  gate?: { interactionId: string | null; ord: number | null; kind: string | null; prompt: string | null; receivedAt: number | null; gateSeq: number | null } | null;
   /** wicked-crew#2007: crew says the seat prints only its reconnect line (it cannot reach its model). */
   reconnecting?: boolean;
   /** wicked-crew#2293: the model gateway is down and holds this run's seat step. */
@@ -253,8 +254,6 @@ export interface SystemGovernanceCard {
 
 export interface SystemSnapshot {
   checkedAt: number;
-  /** How long crew took to assemble it (ms, up to `checkedAt`), or null when it does not say. */
-  tookMs?: number | null;
   /**
    * The crew follows the one needs-you rule (`capabilities.attentionRanked`, api-types 0.140.0):
    * `attention` IS the needs-you list, in crew's order, and its length is the number. False against
@@ -411,7 +410,6 @@ export function normalizeSnapshot(input: unknown): SystemSnapshot {
   const level = b['level'];
   return {
     checkedAt: when(b['checkedAt']) ?? Date.now(),
-    tookMs: num(b['tookMs']),
     // The ranked contract's own field; `readTick` also requires the capability.
     ranked: Array.isArray(b['unresolved']),
     level: level === 'green' || level === 'yellow' || level === 'red' ? level : null,
@@ -491,7 +489,7 @@ export function normalizeSnapshot(input: unknown): SystemSnapshot {
         reason: str(r['reason']),
         gateOrd: gate === null ? null : num(gate['ord']),
         atGate: gate !== null || liveness === 'waiting_on_you',
-        gate: gate === null ? null : { interactionId: str(gate['interactionId']), ord: num(gate['ord']), kind: str(gate['kind']), prompt: str(gate['prompt']), receivedAt: when(gate['receivedAt']) },
+        gate: gate === null ? null : { interactionId: str(gate['interactionId']), ord: num(gate['ord']), kind: str(gate['kind']), prompt: str(gate['prompt']), receivedAt: when(gate['receivedAt']), gateSeq: num(gate['gateSeq']) },
         reconnecting: r['reconnecting'] === true,
         gatewayBlocked: r['blockedBy'] === 'gateway',
       };

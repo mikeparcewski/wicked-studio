@@ -46,8 +46,8 @@ const unit = (ord: number, over: Record<string, unknown> = {}): Record<string, u
 let units: Record<string, unknown>[] = [];
 const view = (): SessionView => ({ session: { id: 'r1', status: 'awaiting_human', problem: 'Rework the pricing page', archived_at: null, unit_ix: 1, clis: ['codex'], repo_ref: 'shop' }, units } as unknown as SessionView);
 
-interface Wire { kind?: string; prompt?: string; since?: number; interactionId?: string; item?: Record<string, unknown>; checkedAt?: number; tookMs?: number; rows?: unknown[] }
-const wire = ({ kind = 'def', prompt = PROMPT, since = OPENED, interactionId = 'ir_1', item = {}, checkedAt = NOW, tookMs = 800, rows }: Wire = {}): never => ({
+interface Wire { gateSeq?: number; kind?: string; prompt?: string; since?: number; interactionId?: string; item?: Record<string, unknown>; checkedAt?: number; tookMs?: number; rows?: unknown[] }
+const wire = ({ gateSeq, kind = 'def', prompt = PROMPT, since = OPENED, interactionId = 'ir_1', item = {}, checkedAt = NOW, tookMs = 800, rows }: Wire = {}): never => ({
   ...normalizeSnapshot({
     checkedAt: iso(checkedAt), budgetMs: 8000, tookMs, level: 'yellow', clis: [], infra: [], governance: [], unresolved: [], unresolvedSpend: null, toReview: 0,
     attention: rows ?? [{
@@ -55,7 +55,7 @@ const wire = ({ kind = 'def', prompt = PROMPT, since = OPENED, interactionId = '
       waitedSince: iso(since), unitsLeft: 1, target: { kind: 'run', runId: 'r1', gateOrd: 2, interactionId }, action: { kind: 'open_gate', label: 'Open the gate' }, ...item,
     }],
     runs: [{ runId: 'r1', title: 'Rework the pricing page', status: 'awaiting_human', liveness: 'waiting_on_you', reason: 'waiting', phase: null, unitOrd: 2, seat: null, lastEventAt: null, evidence: null, quietForMs: null, quietAfterMs: 1, stallAfterMs: 1, createdAt: null,
-      gate: { interactionId, ord: 2, kind, prompt: prompt.slice(0, 280), receivedAt: iso(since) } }],
+      gate: { interactionId, ord: 2, kind, prompt: prompt.slice(0, 280), receivedAt: iso(since), ...(gateSeq !== undefined ? { gateSeq } : {}) } }],
   }), ranked: true,
 } as never);
 /** Crew's answer to `GET /runs/r1/gate`, applied as every gate read is. */
@@ -131,8 +131,10 @@ describe.each(SURFACES)('on %s', (_where, surface) => {
     ['other words', {}, { prompt: 'Something else?' }],
     ['another kind', {}, { gateKind: 'run_level' }],
     ['asked again later, same words', {}, { receivedAt: iso(OPENED + 60_000) }],
-    ['a moment apart, but no opening number', {}, { receivedAt: iso(OPENED + 40), gateSeq: undefined }],
-    ['opened after the list was being read', { since: NOW - 500 }, { receivedAt: iso(NOW - 400) }],
+    ['a moment apart, and only the loaded gate has an opening number', {}, { receivedAt: iso(OPENED + 40), gateSeq: 7 }],
+    ['a moment apart, and only the list has one', { gateSeq: 7 }, { receivedAt: iso(OPENED + 40), gateSeq: undefined }],
+    ['another opening number, a moment apart', { gateSeq: 8 }, { receivedAt: iso(OPENED + 40), gateSeq: 7 }],
+    ['another opening number at the same time', { gateSeq: 8 }, { gateSeq: 7 }],
     ['the list’s row names another interaction than its item', { item: { target: { kind: 'run', runId: 'r1', gateOrd: 2, interactionId: 'ir_0' } } }, {}],
     ['a cause that holds two jobs', { item: { blockedRunIds: ['r1', 'r2'], blocks: 2 } }, {}],
     ['another cause on the same job', { item: { id: 'judge:r1' } }, {}],
@@ -147,8 +149,8 @@ describe.each(SURFACES)('on %s', (_where, surface) => {
     expect(nav).toHaveBeenCalled();
   });
 
-  it('crew’s live cache stamps the frame’s time: a moment apart with the opening’s number is the same one', async () => {
-    list(); loaded({ receivedAt: iso(OPENED + 40) });
+  it('crew’s live cache stamps the frame’s time: the same opening number in both reads proves it is the same one', async () => {
+    list({ gateSeq: 4 }); loaded({ receivedAt: iso(OPENED + 40) });
     render(surface()); await settle();
     expect(screen.getByTestId('need-answer')).toBeTruthy();
   });
@@ -221,6 +223,36 @@ describe.each(SURFACES)('on %s', (_where, surface) => {
     act(() => list({}, Date.now() + 1_000));
     expect(screen.getByTestId('needs-item')).toBeTruthy();
     expect(screen.queryByTestId('need-answer')).toBeNull();
+  });
+
+  it.each([
+    ['id', { item: { id: 'judge:r1' } }], ['interaction', { interactionId: 'ir_2' }], ['step', { item: { target: { kind: 'run', runId: 'r1', gateOrd: 5, interactionId: 'ir_1' } } }], ['opening number', { gateSeq: 5 }], ['action', { item: { action: { kind: 'open_run', label: 'Open the job' } } }],
+  ] as const)('another item of the job that arrived at the same time (%s) stays while the answer is on its way', async (_what, w) => {
+    list({ gateSeq: 4 }); loaded();
+    render(surface()); await settle();
+    await openAnswers(); choose('approve'); await settle();
+    expect(screen.queryByTestId('needs-item')).toBeNull();
+    // The refreshed list, crew still naming this item: it stays away.
+    act(() => list({ gateSeq: 4 }));
+    expect(screen.queryByTestId('needs-item')).toBeNull();
+    act(() => list(w as Wire));
+    expect(screen.getByTestId('needs-item')).toBeTruthy();
+  });
+
+  it('a refused answer keeps the typed words for the same opening, never for a newer one', async () => {
+    confirmGate.mockRejectedValue(new ApiError(409, 'The checks are still running.', { error: 'x' } as never));
+    const type = async (): Promise<HTMLInputElement> => { await openAnswers(); choose('reject'); return screen.getByTestId('need-choice-reason') as HTMLInputElement; };
+    list(); loaded();
+    render(surface()); await settle();
+    let box = await type();
+    fireEvent.change(box, { target: { value: 'too risky' } }); fireEvent.keyDown(box, { key: 'Enter' });
+    await settle(UNDO_WINDOW_MS + 50);
+    box = await type();
+    expect(box.value).toBe('too risky');
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await settle(UNDO_WINDOW_MS + 50);
+    act(() => { list({ since: OPENED + 60_000 }, Date.now()); loaded({ receivedAt: iso(OPENED + 60_000), gateSeq: 5 }); }); await settle();
+    expect((await type()).value).toBe('');
   });
 
   it('the same job’s next decision is another item, shown at once', async () => {

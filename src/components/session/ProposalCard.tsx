@@ -272,7 +272,11 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
           if (outcome === 'undone') restoreNote(planNoteKey(runId, instance), amend);
         }
       })
-      .catch(() => { /* the refusal is in the shared action state, which the card renders */ })
+      .catch(() => {
+        // The retry has the note already (`sentPlanNotes`): it never waits in the shared slot.
+        if (amend !== '' && useUndoQueue.getState().restoredNotes[runId] === amend) takeRestoredNote(runId);
+        // The refusal is in the shared action state, which the card renders.
+      })
       .finally(() => { sending.current = false; });
   };
   answerRef.current = (note) => answer(note);

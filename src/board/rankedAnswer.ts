@@ -11,13 +11,10 @@ import { classifyRowGate, listedRowChoices, type RowCardReason } from './questio
  * What proves it. The item (one run's own open gate) and the snapshot's `runs[].gate` are one database row of crew's:
  * run, step, interaction and arrival agree. The loaded gate (`GET /runs/:id/gate`, never a live frame alone) agrees on
  * run, step, kind and the words. A gate asked again at the same step with the same words differs in its arrival, on
- * crew's clock in both reads:
- *  - the same arrival is the same row; or
- *  - crew served the gate from its live cache, whose time is the frame's and not the row's: then the two are a moment
- *    apart, the gate was open before the snapshot's reads began, and it carries its opening number (`gateSeq`), which
- *    the answer sends and crew refuses once that opening has closed.
+ * crew's clock in both reads, and in its opening number (`gateSeq`). Two reads that both number it settle it: the same
+ * number or not. Otherwise only the same arrival proves it. Crew may serve the gate from its live cache, whose time is the
+ * frame's and not the row's; times that differ, however little, prove nothing, and the row keeps its link.
  */
-export const OPENING_CLOCK_MS = 5_000;
 
 /** The run whose open gate this item is, and nothing else: one job, the item's own action opens that gate. */
 export function ownGateRun(a: SystemAttention): string | null {
@@ -35,9 +32,8 @@ export function sameRankedOpening(a: SystemAttention, snapshot: SystemSnapshot, 
   if (row.ord !== ord || row.receivedAt !== since || row.interactionId !== (a.interactionId ?? null)) return false;
   if (gate.lifecycle !== 'open' || gate.actionsRead !== true || gate.ord !== ord) return false;
   if ((gate.gateKind ?? null) !== row.kind || gate.prompt.slice(0, 280) !== row.prompt || arrivedAt === undefined) return false;
-  if (arrivedAt === since) return true;
-  return gate.gateSeq !== undefined && Math.abs(arrivedAt - since) <= OPENING_CLOCK_MS
-    && snapshot.tookMs != null && arrivedAt <= snapshot.checkedAt - snapshot.tookMs;
+  if (gate.gateSeq !== undefined && row.gateSeq != null) return gate.gateSeq === row.gateSeq;
+  return arrivedAt === since;
 }
 
 export type RankedAnswer =

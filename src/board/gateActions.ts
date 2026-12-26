@@ -408,6 +408,9 @@ export function commitGateDecision(
           reportDecision('sent', opts.notice?.sent ?? decisionSent(decision, label, opts.says), { keys: [gateKeyOf(runId)] });
           resolve('sent');
         } else {
+          // Refused: the words come back for the opening they were written for, unless a newer one is open by now.
+          const open = useGateStore.getState().gates[runId];
+          if (wordsFor === undefined || open === undefined || sameGateShown(wordsFor, open)) giveBack();
           reportDecision('failed', `Not sent: ${label} — ${error}`, { keys: [gateKeyOf(runId)], qe: useGateActionStore.getState().byGate[runId]?.qeRefusal === true });
           reject(new Error(error));
         }
