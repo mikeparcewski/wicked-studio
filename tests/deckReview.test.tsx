@@ -48,6 +48,7 @@ vi.mock('../src/api/interactive.js', () => {
 });
 
 import { DeckReview } from '../src/components/session/DeckReview.js';
+import { noteRunsKnown, resetHydrationScopeForTest } from '../src/board/hydrationScope.js';
 
 const decision = (d: string, version: number, current: boolean, note: string | null = null) => ({ decision: d, version, note, at: 't', current });
 const review = (head: number, extra: Record<string, unknown> = {}) => ({
@@ -200,6 +201,23 @@ describe('DeckReview', () => {
     fireEvent.click(screen.getByTestId('deck-proposal-drop'));
     await waitFor(() => expect(screen.getByTestId('deck-review-line').textContent).toBe('Not dropped: the deck changed since — version 6.'));
     expect(api.closes).toStrictEqual([]);
+  });
+
+  it('G19: the proposal wait reads the page list every 5 s; a run that stopped is said at the first tick after the list shows it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const at = '2026-12-23T10:00:00Z';
+      const runOf = (status: string) => ({ session: { id: 'edit-run', status, workflow_id: 'interactive-edit', project_id: 'notes', created_at: Date.parse(at) / 1000 + 2, problem: 'x document "q3" (editing version 3) y' }, units: [] }) as never;
+      api.review = review(3, { proposal: { base: 3, preset: 'exec', label: null, at } });
+      noteRunsKnown([runOf('executing')]);
+      mount(3);
+      await waitFor(() => expect(screen.getByTestId('deck-proposal').getAttribute('data-state')).toBe('waiting'));
+      noteRunsKnown([runOf('failed')]); // the lifecycle frame refreshed the page list
+      // Limitation: nothing re-reads the list between ticks, so it is said at the next 5 s tick, not at once.
+      expect(screen.getByTestId('deck-proposal').getAttribute('data-state')).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(5_200);
+      await waitFor(() => expect(screen.getByTestId('deck-proposal').getAttribute('data-state')).toBe('stopped'));
+    } finally { vi.useRealTimers(); resetHydrationScopeForTest(); }
   });
 
   it('codex r1: Drop while waiting still forks the base with expect_head; a rewrite that landed meanwhile refuses it', async () => {
