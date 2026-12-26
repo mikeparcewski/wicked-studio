@@ -1,10 +1,10 @@
 import type { SessionView } from '../api/types.js';
-import { inProject } from '../interactive/runBinding.js';
+import { inProject, isDocRun } from '../interactive/runBinding.js';
 import { LIVE_RUN } from '../store/docThread.js';
 
 /**
  * studio#765: what a document with no version yet says, from its DRAFT run — the run crew launched to
- * write it (`interactive-draft`; its declared write root is `<state>/interactive-drafts/<docId>`).
+ * write it (`interactive-draft`; its declared write root is under `<state>/interactive-drafts`).
  * Before this, a document whose draft was still running, or had failed, opened on an empty page that
  * said only "The page could not be read (unavailable)".
  *
@@ -13,14 +13,11 @@ import { LIVE_RUN } from '../store/docThread.js';
  *   landing  — the draft run finished but the list still says no version: re-read it.
  *   none     — no draft run is known for it (the run list does not reach back that far, or none ran).
  */
-export type DraftState = 'writing' | 'stopped' | 'landing' | 'none' | 'reading';
+export type DraftState = 'writing' | 'decision' | 'stopped' | 'landing' | 'none' | 'reading';
 
 /** The run that drafts `docId` in `projectId`: newest live first, else the newest. Pure. */
 export function draftRunOf(runs: readonly SessionView[], projectId: string, docId: string): SessionView | null {
-  const mine = runs.filter((v) => inProject(v, projectId) && (v.session.extra_write_roots ?? []).some((root) => {
-    const parts = root.split(/[\\/]+/).filter((p) => p !== '');
-    return parts.length >= 2 && parts[parts.length - 2] === 'interactive-drafts' && parts[parts.length - 1] === docId;
-  }));
+  const mine = runs.filter((v) => inProject(v, projectId) && isDocRun(v, docId, 'interactive-drafts'));
   const newest = [...mine].sort((a, b) => (b.session.created_at ?? 0) - (a.session.created_at ?? 0));
   return newest.find((v) => LIVE_RUN.has(v.session.status)) ?? newest[0] ?? null;
 }
@@ -29,8 +26,9 @@ export function draftRunOf(runs: readonly SessionView[], projectId: string, docI
 export function draftState(run: SessionView | null): DraftState {
   if (run === null) return 'none';
   const st = run.session.status;
+  if (st === 'awaiting_human') return 'decision';
   if (LIVE_RUN.has(st)) return 'writing';
-  if (st === 'failed' || st === 'cancelled') return 'stopped';
+  if (st === 'failed' || st === 'cancelled' || run.session.landing_failed != null) return 'stopped';
   return 'landing';
 }
 
@@ -49,6 +47,7 @@ export function draftCard(head: number | undefined, run: SessionView | null, run
 /** The plain line for each state (the stopped one is followed by the reason). */
 export const DRAFT_WORDS: Readonly<Record<DraftState, string>> = {
   writing: 'This page is being written. It opens here when the first version lands.',
+  decision: 'The draft needs a decision before it can continue.',
   stopped: 'The draft stopped before it wrote a first version.',
   landing: 'The draft finished. Reading its first version…',
   none: 'This page has no version yet, and no helper is writing it.',
