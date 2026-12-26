@@ -181,6 +181,18 @@ describe('S17b Every-run table', () => {
     expect(screen.queryByTestId('runs-row')).toBeNull();
   });
 
+  it('a refused Archive says so at its row, and the job stays', async () => {
+    archiveRun.mockRejectedValue(Object.assign(new Error('the daemon refused this — raw text'), { status: 403 }));
+    render(<EverythingPage runs={runs} runsLoaded needRows={[]} navigate={() => {}} search="?tab=sessions&filter=all&view=runs" />);
+    const row = screen.getAllByTestId('runs-row').find((r) => r.dataset['runId'] === 'r-done')!;
+    fireEvent.click(within(row).getByTestId('runs-row-menu-button'));
+    fireEvent.click(within(row).getByRole('menuitem', { name: 'Archive' }));
+    expect(await within(row).findByRole('alert')).toHaveTextContent('You are not allowed to archive this job. It needs an account with operator rights.');
+    expect(row).not.toHaveTextContent('raw text');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(archiveRun).toHaveBeenCalledWith('r-done', true);
+  });
+
   it('R17/R18 Archived lens in the runs view lists rows and unarchives', async () => {
     const archived = (id: string): SessionView => {
       const v = makeView(id, { status: 'cancelled', problem: `Archived ${id}`, project_id: 'alpha' });

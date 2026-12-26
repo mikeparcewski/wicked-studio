@@ -170,7 +170,7 @@ function StepSheet({ r, tab, runs, navigate }: { r: Extract<ObjectRef, { kind: '
   const unit = view?.units.find((u) => u.ord === r.ord) ?? null;
   const live = view !== null ? executingOrd(view.session, view.units) : null;
   const events = useRunRawEvents(r.runId);
-  const name = unit !== null ? stepName(unit) : `Step ${r.ord + 1}`;
+  const name = unit !== null ? stepName(unit) : `Step ${r.ord}`;
   const can = view === null ? "This run is not available from Studio's service."
     : !MESSAGEABLE.has(view.session.status) ? 'It is not working right now, so it cannot read a message.' : null;
   const [messaging, setMessaging] = useState(false);

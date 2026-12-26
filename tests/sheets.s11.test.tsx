@@ -313,3 +313,18 @@ describe('codex on S11, the sheet itself', () => {
     expect(panel.getAttribute('aria-labelledby')).toBe(screen.getAllByRole('tab').find((t) => t.getAttribute('data-tab') === 'hold')!.id);
   });
 });
+
+describe('a step without a name is called by its own number (crew counts steps from 1)', () => {
+  const unnamed = makeView({ id: 'r9', status: 'completed', problem: 'fix it' }, [
+    makeUnit({ id: 'a', session_id: 'r9', ord: 1, status: 'done', description: '' }), makeUnit({ id: 'b', session_id: 'r9', ord: 2, status: 'done', description: '' }),
+  ]);
+  it('in the search window’s actions', () => {
+    const c = objectCommands({ kind: 'step', runId: 'r9', ord: 2 }, { runs: [unnamed], navigate: () => {}, runChatId: false });
+    expect(c.title).toMatch(/step 2\b/i);
+  });
+  it('on a sheet whose run is not loaded', async () => {
+    render(<ObjectSheet runs={[]} navigate={() => {}} needCount={0} />);
+    act(() => openSheet({ kind: 'step', runId: 'gone', ord: 2 }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Step 2');
+  });
+});

@@ -218,6 +218,17 @@ export class BridgeUnavailableError extends Error {
   }
 }
 
+/** The most of crew's hint a page shows. */
+const HINT_MAX = 300;
+
+/** Crew's words for a document service it cannot use (a 503 with a hint), as one short line, or `null` for any other
+ *  failure. Always shown as text. */
+export function unavailableHint(e: unknown): string | null {
+  const hint = e instanceof BridgeUnavailableError || (e instanceof ServiceHintError && e.status === 503) ? e.hint.replace(/\s+/g, ' ').trim() : '';
+  if (hint === '') return null;
+  return hint.length > HINT_MAX ? `${hint.slice(0, HINT_MAX - 1).trimEnd()}…` : hint;
+}
+
 /**
  * A 4xx the service answered with a NAMED fix. §4.4's lazy dependency is the case this
  * exists for: a PPTX export on a box without python-pptx is a clean 400 carrying its

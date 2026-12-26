@@ -118,6 +118,56 @@ describe('the helpers picked for new work, in the wizard', () => {
     expect(screen.queryByTestId('launch-wizard-picks-note')).toBeNull();
   });
 
+  const press = (key: string) => fireEvent.click(screen.getAllByTestId('launch-wizard-seat').find((b) => b.dataset['key'] === key)!);
+
+  it.each(['settings first', 'helper list first'])('after a failed read a helper switched off turns nobody else on (%s)', async (order) => {
+    let release: () => void = () => {};
+    const later = new Promise<void>((done) => { release = done; });
+    if (order === 'settings first') {
+      settings(() => Response.json({ error: 'busy' }, { status: 503 }));
+      clearCachedRoster();
+      const inner = globalThis.fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>;
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => { if (new URL(url, 'http://x').pathname.endsWith('/roster')) await later; return inner(url, init); }));
+      render(<Harness />);
+      await waitFor(() => expect(useNewWorkSeatsStore.getState().state).toBe('failed'));
+      act(() => { openLaunchWizard({ workflowId: 'mcp-server', intent: 'build it' }); });
+      await act(async () => { release(); await later; });
+      await screen.findByTestId('launch-wizard-intent');
+      next();
+      await screen.findByTestId('launch-wizard-repo');
+      next();
+      await screen.findByTestId('launch-wizard-helpers');
+    } else {
+      settings(async () => { await later; return Response.json({ error: 'busy' }, { status: 503 }); });
+      await options();
+      expect(on()).toEqual(['claude']);
+      press('claude');
+      expect(on()).toEqual([]);
+      await act(async () => { release(); await later; });
+    }
+    expect(await screen.findByTestId('launch-wizard-picks-retry')).toBeVisible();
+    if (order === 'settings first') { expect(on()).toEqual(['claude']); press('claude'); }
+    expect(on()).toEqual([]);
+    expect(screen.getByTestId('launch-wizard-picks-note')).toHaveTextContent('it turns on at most one by itself');
+    // Every choice stays: another one on, the first one back, off again.
+    press('pi');
+    expect(on()).toEqual(['pi']);
+    press('claude');
+    expect(on()).toEqual(['claude', 'pi']);
+    press('claude');
+    expect(on()).toEqual(['pi']);
+  });
+
+  it('naming another lead after a failed read switches no helper off', async () => {
+    useCapabilities.setState({ launchPrimary: true });
+    settings(() => Response.json({ error: 'busy' }, { status: 503 }));
+    await options();
+    await screen.findByTestId('launch-wizard-picks-retry');
+    press('pi');
+    fireEvent.change(screen.getByTestId('launch-wizard-lead'), { target: { value: 'pi' } });
+    expect(on()).toEqual(['claude', 'pi']);
+  });
+
   it('while the read is out nobody but one helper is on', async () => {
     settings(() => new Promise<Response>(() => {}));
     await options();

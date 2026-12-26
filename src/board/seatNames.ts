@@ -12,6 +12,8 @@ export interface SeatNameInput {
   display_name?: string | null;
   category?: string | null;
   binary?: string | null;
+  /** A profile's own name and model, as it was set up. */
+  seat_defaults?: { name: string; model: string | null } | null;
 }
 
 /** "claude-code" → "Claude Code"; "pi" → "Pi". */
@@ -87,6 +89,28 @@ export function seatKeyName<F extends string | null = string>(cli: string, roste
   const seat = (roster ?? []).find((s) => s.key === cli);
   if (seat !== undefined) return seatLabel(seat);
   return fallback !== undefined ? fallback(cli) : cli;
+}
+
+/**
+ * Who wrote a saved answer, by the key saved with it: the helper's name now, or its own key when it is not in the
+ * roster. When another helper has the same name, what tells this one apart follows it: its profile's name, its model,
+ * or the last part of its key.
+ */
+export function answerNamer(roster: readonly SeatNameInput[] | null | undefined): (key: string) => string {
+  const seats = roster ?? [];
+  const marks: ((s: SeatNameInput) => string)[] = [
+    (s) => s.seat_defaults?.name.trim() ?? '',
+    (s) => s.seat_defaults?.model?.trim() ?? '',
+    (s) => cliFamily(s.key).suffix.replace(/^(studio_[0-9a-f]{8})[0-9a-f]{24}$/, '$1'),
+  ];
+  return (key) => {
+    const name = seatKeyName(key, seats, cliLabel);
+    const same = seats.filter((s) => s.key !== key && seatLabel(s) === name);
+    if (same.length === 0) return name;
+    const own = seats.find((s) => s.key === key) ?? { key };
+    const mark = marks.map((of) => (same.some((s) => of(s) === of(own)) ? '' : of(own))).find((m) => m !== '' && m !== name);
+    return mark === undefined ? name : `${name} (${mark})`;
+  };
 }
 
 /** A seat that only reviews (the judge seat): shown read-only, never addressable. */

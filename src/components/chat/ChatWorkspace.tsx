@@ -71,7 +71,7 @@ import { workflowLabel } from '../../board/workflowNames.js';
 import { jobRunId, useJobHistory } from '../../hooks/useJobStream.js';
 import { deckComposerKey, ChatDeck, type DeckAddress } from './ChatDeck.js';
 import { cliOptions, defaultChatCli, saveChatCli } from '../../board/chatCli.js';
-import { cliFamily, seatKeyName } from '../../board/seatNames.js';
+import { answerNamer, cliFamily, seatKeyName } from '../../board/seatNames.js';
 import { runChatIdOf, sessionPath } from '../../board/sessionModel.js';
 import { isLiveStatus } from '../../board/repeatProgress.js';
 import { settingsPath } from '../../board/settingsTabs.js';
@@ -265,13 +265,13 @@ function displayText(text: string): string {
   return boundary === -1 ? text : text.slice(boundary + delimiter.length);
 }
 
-function draftAnswers(messages: Msg[], projectId: string | null, receipt: string | null, onUse: (command: string) => void): React.ReactNode {
+function draftAnswers(messages: Msg[], projectId: string | null, receipt: string | null, answerName: (key: string) => string, onUse: (command: string) => void): React.ReactNode {
   return messages.map((reply, index) => {
-    if (reply.kind !== 'seat' || reply.pending || !reply.ok) return <div key={index}>{showMessages([reply])}</div>;
+    if (reply.kind !== 'seat' || reply.pending || !reply.ok) return <div key={index}>{showMessages([reply], answerName)}</div>;
     const proposal = readWorkflowDraft(reply.text);
     return (
       <div key={reply.cliKey + ':' + index}>
-        {showMessages([{ ...reply, text: proposal === null ? reply.text : proposal.summary || 'Here’s a workflow to review.' }])}
+        {showMessages([{ ...reply, text: proposal === null ? reply.text : proposal.summary || 'Here’s a workflow to review.' }], answerName)}
         {proposal !== null && <WorkflowDraftReview draft={proposal} projectId={projectId}
           receipt={receipt === null ? null : JSON.stringify([receipt, reply.cliKey, index])} onUse={onUse} />}
         {proposal === null && reply.text.includes('```wicked-workflow') && <p className="wk-field-note" role="status">
@@ -282,8 +282,8 @@ function draftAnswers(messages: Msg[], projectId: string | null, receipt: string
   });
 }
 
-function showMessages(messages: Msg[]): React.ReactElement {
-  return <ChatThread messages={messages} view="full" layout="list" seatOrder={[]} items={[]} compactReplies />;
+function showMessages(messages: Msg[], answerName: (key: string) => string): React.ReactElement {
+  return <ChatThread messages={messages} view="full" layout="list" seatOrder={[]} items={[]} compactReplies answerName={answerName} />;
 }
 
 
@@ -351,6 +351,8 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
   const sourceRef = useRef(pageChat);
   sourceRef.current = pageChat;
   const roster = useRoster();
+  // By the key saved with each answer, never by the helper picked now.
+  const answerName = useMemo(() => answerNamer(roster), [roster]);
   const workspaceReady = useCapabilities(chatWorkspaceReady);
   const contextAvailable = useCapabilities((store) => store.chatContext);
   const attachmentsAvailable = useCapabilities((store) => store.chatAttachments);
@@ -2117,7 +2119,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           }))].join(', ') || 'No agent assignment recorded'}</p>
         </details>}
     </>}>
-        {scopedMessages.length > 0 ? showMessages(scopedMessages)
+        {scopedMessages.length > 0 ? showMessages(scopedMessages, answerName)
           : <p className="wk-host-note">{canDiscuss ? 'Messages that include this work will appear here.' : 'This editor has no linked conversation available here.'}</p>}
         {inPanel && waiting && <p role="status" className="wk-host-note">Waiting for {helper}…</p>}
         {(!canDiscuss || binding !== null) && <>
@@ -2227,7 +2229,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
                   inputRef.current?.focus();
                 }} />}
               {isWorkflowDraftRequest(round.user?.text ?? '') ? draftAnswers(round.seats, project || null,
-                source?.chat === undefined ? null : JSON.stringify([source.chat, source.id]), (command) => {
+                source?.chat === undefined ? null : JSON.stringify([source.chat, source.id]), answerName, (command) => {
                 if (closed || binding || files.length > 0 || consult.length > 0 || sending) {
                   setError(closed ? 'Resume this conversation to use the workflow.' : 'Finish the current request before choosing a workflow.');
                   return;
@@ -2241,7 +2243,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
                 followTail.current = true;
                 keepLatestVisible();
                 requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.wk-chatws-compose textarea')?.focus());
-              }) : showMessages(round.seats)}
+              }) : showMessages(round.seats, answerName)}
               {briefReply !== null && !draft.includes(briefReply) && <button type="button"
                 className="wk-btn wk-btn--quiet wk-btn--sm wk-chat-reply-more"
                 title="Copy into your message to review and edit. You choose when to send."

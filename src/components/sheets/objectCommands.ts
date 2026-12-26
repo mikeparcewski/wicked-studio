@@ -46,7 +46,7 @@ export function objectCommands(ref: ObjectRef, ctx: { runs: readonly SessionView
     const unit = ref.kind === 'step' ? v?.units.find((u) => u.ord === ref.ord) : undefined;
     const phase = unit !== undefined ? unitPhaseId(unit) : null;
     const name = ref.kind === 'helper' ? seatKeyName(ref.cli, null)
-      : unit !== undefined ? (phase !== null ? STEP_WORD[phase.toLowerCase()] : undefined) ?? `step ${ref.ord + 1}` : 'this step';
+      : unit !== undefined ? (phase !== null ? STEP_WORD[phase.toLowerCase()] : undefined) ?? `step ${ref.ord}` : 'this step';
     const rows = actions.map((a): ObjectCommand => {
       if (a.tab !== undefined) return tabRow(a.id, a.label, a.tab);
       switch (a.id) {

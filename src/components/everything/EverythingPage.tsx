@@ -49,6 +49,7 @@ import { readErrorKind } from '../../api/errors.js';
 import { statusWord, chatStatusWord, type StatusTone } from '../../board/statusWords.js';
 import { absTime, relTime } from '../../board/relTime.js';
 import { FinishedRunMenu } from './FinishedRunMenu.js';
+import { UnarchiveButton } from './archiveWrite.js';
 
 /**
  * "SEE EVERYTHING" (`/everything`, DES-STUDIO-REBUILD-001 §5.4, slice S15c/S17a) — one page, five tabs,
@@ -189,7 +190,7 @@ function SessionsTab({ liveness, runs, runsLoaded, runsError, onRetryRuns, needR
   // The retired Work page's archive: a finished run can be put away from its row (FinishedRunRow),
   // and the Archived lens lists what was put away, with Unarchive — the same two calls it made.
   // After the write, the list is re-read (the Work page called onRefresh too) so the row leaves.
-  const archive = (id: string): void => { void api.archiveRun(id, true).then(() => onRetryRuns?.()).catch(() => { /* the row stays; the next read says */ }); };
+  const archived = (): void => { onRetryRuns?.(); };
   // Archived projects are their own read (`GET /projects?status=archived`): the board model keeps
   // the shared store to the active register, so the store cannot name them.
   const [archivedProjects, setArchivedProjects] = useState<Project[]>([]);
@@ -267,7 +268,7 @@ function SessionsTab({ liveness, runs, runsLoaded, runsError, onRetryRuns, needR
         <RunsTable liveness={liveness}
           runs={runs} runChatId={runChatId} projects={projects} q={q}
           runsLoaded={runsLoaded} runsError={runsError} onRetryRuns={onRetryRuns}
-          navigate={navigate} go={go} archive={archive} viewOf={viewOf} showText={showText}
+          navigate={navigate} go={go} archived={archived} viewOf={viewOf} showText={showText}
         />
       )}
       {q.view === 'grouped' && (<>
@@ -340,7 +341,7 @@ function SessionsTab({ liveness, runs, runsLoaded, runsError, onRetryRuns, needR
             return (
               <div key={s.id} data-testid="everything-session" data-session-id={s.id} data-run-id={s.runId} data-run-ids={s.runIds.join(' ')} data-state={s.state} data-word={word?.word ?? ''} {...(finished !== undefined ? { 'data-finished': 'true' } : {})} className="wk-everything-session">
                 {finished !== undefined
-                  ? <FinishedRunMenu view={finished} title={showText(s.title)} onArchive={archive}>{link}</FinishedRunMenu>
+                  ? <FinishedRunMenu view={finished} title={showText(s.title)} onArchived={archived}>{link}</FinishedRunMenu>
                   : link}
               </div>
             );
@@ -425,7 +426,7 @@ const RUN_COLS: readonly { key: RunSortKey; label: string }[] = [
  * and renders the same table with an inline Unarchive. Sort, text filter and paging are the pure
  * folds in `board/runsTableModel.ts`; only the 100-row page slice is painted.
  */
-function RunsTable({ liveness, runs, runChatId, projects, q, runsLoaded, runsError, onRetryRuns, navigate, go, archive, viewOf, showText }: {
+function RunsTable({ liveness, runs, runChatId, projects, q, runsLoaded, runsError, onRetryRuns, navigate, go, archived, viewOf, showText }: {
   liveness: ReadonlyMap<string, SystemRun>;
   runs: SessionView[];
   runChatId: boolean;
@@ -436,7 +437,7 @@ function RunsTable({ liveness, runs, runChatId, projects, q, runsLoaded, runsErr
   onRetryRuns: (() => void) | undefined;
   navigate: Navigate;
   go: Go;
-  archive: (id: string) => void;
+  archived: () => void;
   viewOf: (runId: string) => SessionView | undefined;
   showText: (t: string) => string;
 }): React.ReactElement {
@@ -483,11 +484,7 @@ function RunsTable({ liveness, runs, runChatId, projects, q, runsLoaded, runsErr
     setSortDir(key === 'updated' || key === 'created' ? 'desc' : 'asc');
   };
   const ariaSort = (key: RunSortKey): 'ascending' | 'descending' | 'none' => (sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
-  const unarchive = (id: string): void => {
-    void api.archiveRun(id, false)
-      .then(() => { setArchivedViews((prev) => (prev === null ? prev : prev.filter((v) => v.session.id !== id))); onRetryRuns?.(); })
-      .catch(() => { /* the row stays; the next read says */ });
-  };
+  const unarchived = (id: string): void => { setArchivedViews((prev) => (prev === null ? prev : prev.filter((v) => v.session.id !== id))); onRetryRuns?.(); };
 
   return (
     <div data-testid="everything-runs" data-count={pageData.total} data-filter={q.filter}>
@@ -558,12 +555,12 @@ function RunsTable({ liveness, runs, runChatId, projects, q, runsLoaded, runsErr
             return (
               <div key={r.runId} data-testid="runs-row" data-run-id={r.runId} data-session-id={r.sessionId} data-state={r.status} data-word={word.word} className="wk-runs-row">
                 {finished !== undefined ? (
-                  <FinishedRunMenu view={finished} title={title} lead={lead} onArchive={archive} lineClassName="wk-runs-line" data-testid="runs-row-menu">{cells}</FinishedRunMenu>
+                  <FinishedRunMenu view={finished} title={title} lead={lead} onArchived={archived} lineClassName="wk-runs-line" data-testid="runs-row-menu">{cells}</FinishedRunMenu>
                 ) : (
                   <div className="wk-runs-line">
                     {cells}
                     {archivedMode && (
-                      <button type="button" data-testid="everything-unarchive" data-run-id={r.runId} onClick={() => unarchive(r.runId)} className="wk-btn wk-btn--secondary wk-btn--sm">Unarchive</button>
+                      <UnarchiveButton id={r.runId} done={() => unarchived(r.runId)} />
                     )}
                     <OverflowMenu data-testid="runs-row-menu" label={`More actions for ${title}`} items={lead} />
                   </div>
@@ -615,13 +612,9 @@ function ArchivedRuns({ navigate, project, onChanged }: { navigate: Navigate; pr
       .catch(() => { if (!cancelled) { setRows([]); setFailed(true); } });
     return () => { cancelled = true; };
   }, [project]);
-  const unarchive = (id: string): void => {
-    void api.archiveRun(id, false)
-      .then(() => {
-        setRows((prev) => (prev === null ? prev : prev.filter((v) => v.session.id !== id)));
-        onChanged?.();
-      })
-      .catch(() => { /* the row stays; the next read says */ });
+  const unarchived = (id: string): void => {
+    setRows((prev) => (prev === null ? prev : prev.filter((v) => v.session.id !== id)));
+    onChanged?.();
   };
   return (
     <div data-testid="everything-archived" data-count={rows?.length ?? ''}>
@@ -641,7 +634,7 @@ function ArchivedRuns({ navigate, project, onChanged }: { navigate: Navigate; pr
                   <span className="wk-desk-session-title">{showText(jobTitle(v.session))}</span>
                   {v.session.archive_note ? <span className="wk-desk-need-line">{showText(v.session.archive_note)}</span> : null}
                 </a>
-                <button type="button" data-testid="everything-unarchive" onClick={() => unarchive(v.session.id)} className="wk-btn wk-btn--secondary wk-btn--sm">Unarchive</button>
+                <UnarchiveButton id={v.session.id} done={() => unarchived(v.session.id)} />
               </li>
             );
           })}

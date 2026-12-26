@@ -7,6 +7,7 @@ import { ApiError } from '../src/api/errors.js';
 import { WatchtowerPage } from '../src/components/watch/WatchtowerPage.js';
 import { useWatchStore } from '../src/store/watch.js';
 import recordedRuns from './fixtures/watch-real-runs-7701.json';
+import heldPlans from './fixtures/held-plans.1653.json';
 import recordedDecisions from './fixtures/watch-real-decisions-7701.json';
 
 /**
@@ -40,13 +41,23 @@ describe('gateDecisionRows over the recorded record', () => {
     const note = real.find((d) => d.origin.choice === 'approve' && d.origin.words !== '')!;
     const reject = real.find((d) => d.origin.choice === 'reject')!;
     const rows = gateDecisionRows([
-      onRun(approve, done[0]!.session.id, { ord: 0 }), onRun(note, done[0]!.session.id),
+      onRun(approve, done[0]!.session.id, { ord: 1 }), onRun(note, done[0]!.session.id),
       onRun(reject, done[1]!.session.id), onRun(reject, done[1]!.session.id, { choice: 'request_changes' }),
     ], runs);
     expect(rows.filter((r) => r.answer === 'approved').map((r) => r.verb).sort()).toStrictEqual(['Approved', 'Approved with a note']);
     expect(rows.filter((r) => r.answer === 'rejected').map((r) => r.verb).sort()).toStrictEqual(['Rejected', 'Sent back']);
     expect(rows.find((r) => r.verb === 'Approved with a note')!.note).toBe(note.origin.words.trim());
     expect(rows.find((r) => r.verb === 'Approved')!.step).toBe('Step 1');
+  });
+
+  it('names the step by its own number: a recorded gate on the second of four steps is step 2', () => {
+    const held = heldPlans[0]! as unknown as { gate: { ord: number }; units: { ord: number }[] };
+    expect(held.units.map((u) => u.ord)).toStrictEqual([1, 2, 3, 4]);
+    expect(held.gate.ord).toBe(2);
+    const approve = real.find((d) => d.origin.choice === 'approve' && d.origin.words === '')!;
+    const run = { ...done[0]!, units: held.units } as unknown as SessionView;
+    expect(gateDecisionRows([onRun(approve, run.session.id, { ord: held.gate.ord })], [run])[0]!.step).toMatch(/^Step 2\b/);
+    expect(gateDecisionRows([onRun(approve, run.session.id, { ord: 4 })], [run])[0]!.step).toMatch(/^Step 4\b/);
   });
 });
 

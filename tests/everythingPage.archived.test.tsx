@@ -60,6 +60,27 @@ describe('Everything › Sessions › Archived', () => {
     // The row leaves the lens at once, as before.
     await waitFor(() => expect(screen.getAllByTestId('everything-archived-run')).toHaveLength(1));
   });
+  it.each([
+    ['refuses it (an observer)', Object.assign(new Error('the daemon refused this — trust \'observer\' may not POST /runs/r-arch-1/archive'), { status: 403 }), 'You are not allowed to bring this job back. It needs an account with operator rights.'],
+    ['fails', Object.assign(new Error('the daemon refused this — SQLITE_BUSY'), { status: 500 }), 'Studio couldn’t confirm the change. Refresh the list, and try again if you still want to bring this job back.'],
+    ['cannot be reached', new TypeError('Failed to fetch'), 'Studio couldn’t confirm the change. Refresh the list, and try again if you still want to bring this job back.'],
+  ])('when crew %s, the row stays and says why in Studio’s words', async (_name, refusal, words) => {
+    archiveRun.mockRejectedValueOnce(refusal);
+    const onRetryRuns = vi.fn();
+    render(<EverythingPage runs={[]} runsLoaded onRetryRuns={onRetryRuns} needRows={[]} navigate={() => {}} search="?tab=sessions&filter=archived" />);
+    const rows = await screen.findAllByTestId('everything-archived-run');
+    fireEvent.click(rows[0]!.querySelector('[data-testid="everything-unarchive"]')!);
+    const said = await screen.findByRole('alert');
+    expect(rows[0]!.contains(said)).toBe(true);
+    expect(said).toHaveTextContent(words);
+    expect(said.textContent).toBe(words);
+    expect(screen.getAllByTestId('everything-archived-run')).toHaveLength(2);
+    expect(onRetryRuns).not.toHaveBeenCalled();
+    // The next try that works clears it.
+    fireEvent.click(rows[0]!.querySelector('[data-testid="everything-unarchive"]')!);
+    await waitFor(() => expect(onRetryRuns).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
   it('an archived row with a chat opens its run address, which resolves through GET /runs/:id (studio#675)', async () => {
     const { useCapabilities } = await import('../src/store/capabilities.js');
     useCapabilities.setState({ loaded: true, runChatId: true });

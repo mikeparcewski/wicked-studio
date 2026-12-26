@@ -4,6 +4,7 @@
  * project), then the helpers, then the review; Launch calls crew's demo route, never `POST /runs`
  * (the route mints the run's demo folder and brief, which a plain run launch cannot).
  */
+import { useNewWorkSeatsStore } from '../src/store/newWorkSeats.js';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RosterSeat, WorkflowDef } from '../src/api/types.js';
@@ -54,7 +55,7 @@ beforeEach(() => {
     { id: 'upload-endpoint', name: 'Upload endpoint', status: 'active' },
   ] as never });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetComposerSeats(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetComposerSeats(); useNewWorkSeatsStore.setState({ seats: null, state: 'idle', loaded: false }); });
 
 const step = (): string | undefined => screen.getByTestId('launch-wizard-step').dataset.step;
 /** The wizard waits for the daemon's catalog answer (launch-modal r6): let the stubbed read land. */
@@ -106,6 +107,8 @@ describe('the Demo video job (studio#664)', () => {
   });
 
   it('the throwaway-copy box: the start is a page of the copy, the consent and repositories are sent, never an address', async () => {
+    // Settings read already, and nobody picked for new work: both helpers start on, and Claude is switched off below.
+    useNewWorkSeatsStore.setState({ seats: null, state: 'ok', loaded: true, saving: false, error: null });
     render(<LaunchWizard navigate={vi.fn()} />);
     act(() => openLaunchWizard({}));
     fireEvent.click(await screen.findByTestId(`launch-wizard-workflow-${DEMO_VIDEO_ID}`));

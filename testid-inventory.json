@@ -8215,6 +8215,12 @@
       ]
     },
     {
+      "testId": "everything-archive-error",
+      "files": [
+        "src/components/everything/archiveWrite.tsx"
+      ]
+    },
+    {
       "testId": "everything-archived",
       "files": [
         "src/components/everything/EverythingPage.tsx"
@@ -8475,7 +8481,7 @@
     {
       "testId": "everything-unarchive",
       "files": [
-        "src/components/everything/EverythingPage.tsx"
+        "src/components/everything/archiveWrite.tsx"
       ]
     },
     {
@@ -22296,6 +22302,12 @@
       "testId": "seat-image-rebuild",
       "files": [
         "src/components/nerve/SeatImageRebuildNote.tsx"
+      ]
+    },
+    {
+      "testId": "seat-name",
+      "files": [
+        "src/components/ChatThread.tsx"
       ]
     },
     {

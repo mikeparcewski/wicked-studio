@@ -211,6 +211,32 @@ describe('a / pick starts the work in this chat', () => {
     expect(wfChip('chat-1')).toBeUndefined();
   });
 
+  it('on a job page whose job is not read, a question waits, but a workflow starts and a question that names its project goes', async () => {
+    const asked = vi.fn();
+    function Unread(): React.ReactElement {
+      const [text, setText] = useState('');
+      return <Composer composerKey="chat-1" text={text} setText={setText} onSend={asked} questionBlocked placeholder="p" ariaLabel="a" variant="session" navigate={() => {}} />;
+    }
+    render(<Unread />);
+    type('What changed here?');
+    expect(screen.getByTestId('session-composer-send')).toBeDisabled();
+    enter();
+    expect(asked).not.toHaveBeenCalled();
+    expect(box()).toHaveValue('What changed here?');
+    act(() => addAboutChip('chat-1', { kind: 'project', key: 'p:p1', label: 'Payments', projectId: 'p1' }));
+    expect(screen.getByTestId('session-composer-send')).toBeEnabled();
+    enter();
+    expect(asked).toHaveBeenCalledWith('What changed here?', expect.objectContaining({ projectId: 'p1' }));
+    act(() => useComposerChips.setState({ byComposer: {} }));
+    await pick('bug', 'bug');
+    type('the charge never clears');
+    await waitFor(() => expect(screen.getByTestId('composer-start-line')).toHaveTextContent('in svc'));
+    expect(screen.getByTestId('session-composer-send')).toBeEnabled();
+    enter();
+    await waitFor(() => expect(launches()).toHaveLength(1));
+    expect(launches()[0]).toMatchObject({ workflow: 'bug', problem: 'the charge never clears' });
+  });
+
   it('studio#1239: crew\u2019s assuranceNotice is kept for the job\u2019s session (its chat and its run), with the body as sent', async () => {
     // crew routes.ts POST /runs (~:4367-4370) adds `assuranceNotice` (core/assurance.ts): code, message, seats, retryWith.
     const notice = { code: 'single_cli_roster', message: 'Every seat that can work (claude) runs the same CLI, so no other CLI can evaluate or judge this run\'s work.', seats: ['claude'], retryWith: { retryOf: 'run-new', reducedAssurance: true } };
