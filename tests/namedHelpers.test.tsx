@@ -43,11 +43,16 @@ const codex = tool('codex', 'Codex');
 const navigate = vi.fn();
 const page = (search = ''): ReturnType<typeof render> => render(<AgentsPage search={search} navigate={navigate} />);
 const type = (id: string, value: string): void => { fireEvent.change(screen.getByTestId(id), { target: { value } }); };
+const pick = (id: string, item: string): void => {
+  fireEvent.click(screen.getByTestId(`${id}-button`));
+  fireEvent.click(screen.getByTestId(`${id}-list`).querySelector(`[data-item="${item}"]`)!);
+};
+const shows = (id: string): string => screen.getByTestId(`${id}-button`).textContent!.replace(' ▾', '');
 const submit = (): void => { fireEvent.click(screen.getByTestId('agents-seat-save')); };
 const openNew = async (toolKey = 'claude'): Promise<void> => {
   fireEvent.click(await screen.findByTestId('agents-add'));
-  await waitFor(() => expect(screen.getByTestId('agents-seat-tool')).toBeEnabled());
-  type('agents-seat-tool', toolKey);
+  await waitFor(() => expect(shows('agents-seat-tool')).toBe('Choose a tool'));
+  pick('agents-seat-tool', toolKey);
 };
 const openEdit = async (): Promise<void> => {
   fireEvent.click(await screen.findByTestId('agents-seat-edit'));
@@ -77,11 +82,13 @@ describe('add a helper', () => {
     await openNew();
     expect(screen.getByTestId('agents-seat-shared')).toHaveTextContent('never count as independent reviewers');
     expect(screen.getByTestId('agents-seat-form')).toHaveTextContent('You can’t change the tool later');
-    await screen.findByRole('option', { name: 'Opus' });
-    expect(screen.getByRole('option', { name: 'Claude Code’s own default (Sonnet)' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Model: Claude Code’s own default (Sonnet)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('agents-seat-model-button'));
+    expect(screen.getAllByRole('menuitemradio').map((i) => i.textContent!.replace('✓', ''))).toEqual(['Claude Code’s own default (Sonnet)', 'Sonnet', 'Opus', 'Type a model ID…']);
+    fireEvent.click(screen.getByTestId('agents-seat-model-button'));
     type('agents-seat-name', '  Claude for reviews ');
-    type('agents-seat-model', 'opus');
-    type('agents-seat-effort', 'high');
+    pick('agents-seat-model', 'model-opus');
+    pick('agents-seat-effort', 'high');
     getRoster.mockResolvedValue({ roster: [claude, codex, named()] });
     submit();
     await waitFor(() => expect(screen.queryByTestId('agents-seat-form')).toBeNull());
@@ -99,7 +106,8 @@ describe('add a helper', () => {
     expect(screen.queryByTestId('agents-seat-effort')).toBeNull();
     expect(wire.models).not.toHaveBeenCalled();
     type('agents-seat-name', 'Codex big');
-    fireEvent.change(screen.getByTestId('agents-seat-model'), { target: { value: ' type' } });
+    pick('agents-seat-model', 'type');
+    expect(screen.getByTestId('agents-seat-model-id')).toHaveFocus();
     submit();
     expect(screen.getByTestId('agents-seat-error')).toHaveTextContent('Type a model ID');
     type('agents-seat-model-id', 'gpt big');
@@ -111,6 +119,13 @@ describe('add a helper', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith('POST', '/seat-defaults', { name: 'Codex big', provider: { kind: 'cli', key: 'codex' }, model: 'gpt-big', effort: null }));
   });
 
+  it('names a tool that is here but can’t be added a second time, and no other', async () => {
+    getRoster.mockResolvedValue({ roster: [claude, codex, named(), tool('agy', 'Antigravity'), tool('claude-eval', 'Claude Code (judge)', { auth: 'signed_out' })] });
+    page();
+    await openNew();
+    expect(screen.getByTestId('agents-seat-once')).toHaveTextContent(/^Antigravity can’t be added a second time yet\.$/);
+  });
+
   it('refuses a name another helper has, and keeps the entries', async () => {
     page();
     await openNew();
@@ -119,7 +134,7 @@ describe('add a helper', () => {
     expect(screen.getByTestId('agents-seat-error')).toHaveTextContent('You already have a helper called Codex.');
     expect(screen.getByTestId('agents-seat-name')).toHaveFocus();
     expect(screen.getByTestId('agents-seat-name')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByTestId('agents-seat-tool')).toHaveValue('claude');
+    expect(shows('agents-seat-tool')).toBe('Claude Code');
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -157,7 +172,7 @@ describe('a save that fails', () => {
     page();
     await openNew();
     type('agents-seat-name', 'Claude for reviews');
-    type('agents-seat-effort', 'high');
+    pick('agents-seat-effort', 'high');
     submit();
     expect(await screen.findByTestId('agents-seat-error')).toHaveTextContent('Studio lost its connection');
     expect(screen.getByTestId('agents-seat-name')).toHaveValue('Claude for reviews');
@@ -209,10 +224,10 @@ describe('change a helper', () => {
   it('changes the model and effort back to the tool’s own', async () => {
     page();
     await openEdit();
-    expect(screen.getByTestId('agents-seat-model')).toHaveValue('opus');
-    expect(screen.getByTestId('agents-seat-effort')).toHaveValue('high');
-    type('agents-seat-model', '');
-    type('agents-seat-effort', '');
+    await waitFor(() => expect(shows('agents-seat-model')).toBe('Opus'));
+    expect(shows('agents-seat-effort')).toBe('High');
+    pick('agents-seat-model', 'default');
+    pick('agents-seat-effort', 'default');
     submit();
     await waitFor(() => expect(save).toHaveBeenCalledWith('PUT', expect.any(String), defaults({ model: null, effort: null })));
   });
@@ -221,14 +236,23 @@ describe('change a helper', () => {
     getRoster.mockResolvedValue({ roster: [claude, codex, named(defaults({ model: 'preview-9' }))] });
     page();
     await openEdit();
-    await screen.findByRole('option', { name: 'Opus' });
-    expect(screen.getByTestId('agents-seat-model')).toHaveValue('preview-9');
+    await waitFor(() => expect(wire.models).toHaveBeenCalled());
+    expect(shows('agents-seat-model')).toBe('preview-9');
   });
 
   it('is offered for named helpers only', async () => {
     page();
     await screen.findByTestId('agents-seat-edit');
     expect(screen.getAllByTestId('agents-seat-edit').map((b) => b.dataset['agent'])).toEqual([KEY]);
+  });
+});
+
+describe('the chat’s picker', () => {
+  it('offers a named helper by its name, and never one whose tool is signed out as ready', async () => {
+    const { cliOptions } = await import('../src/board/chatCli.js');
+    const at = (extra: Record<string, unknown>) => cliOptions([claude, named(defaults(), extra)], false).find((o) => o.key === KEY);
+    expect(at({})).toMatchObject({ label: 'Claude for reviews', ok: true });
+    expect(at(signedOut)).toMatchObject({ ok: false });
   });
 });
 

@@ -5,9 +5,11 @@ import { readAgentModels, type AgentModelCatalog } from '../../api/rigorPreview.
 import { MODEL_ID, readSeatProviders, saveSeatDefaults, seatDefaultsOf, type SeatDefaults, type SeatProvider } from '../../api/seatDefaults-wire.js';
 import { helperNotInstalled } from '../../board/agentsCopy.js';
 import { authOf, type AgentRow } from '../../board/agentsModel.js';
-import { seatLabel } from '../../board/seatNames.js';
+import { isReviewerOnly, seatLabel } from '../../board/seatNames.js';
+import { isProfileKey } from '../../store/composerSeats.js';
 import { setCachedRoster } from '../../store/rosterCache.js';
 import { CalmButton, CalmSection } from '../calm/Calm.js';
+import { OverflowMenu, type MenuItem } from '../ui/OverflowMenu.js';
 import { TechDetails } from '../ui/TechDetails.js';
 
 /**
@@ -19,12 +21,21 @@ import { TechDetails } from '../ui/TechDetails.js';
 type Effort = NonNullable<SeatDefaults['effort']>;
 export const EFFORT_WORD: Record<Effort, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum' };
 
-/** The model list's own entry for an ID that is not in it. No model ID starts with a space. */
-const TYPE_ID = ' type';
 /** Studio drops these endings from every helper's name (`seatLabel`), so it could not show one. */
 const OWN_LABEL = /\((?:judge|reviewer|council|stand-in)\)\s*$/i;
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** One labelled choice with the picker the rest of Studio uses. Its name carries the choice, so it is read out too. */
+function Pick({ label, text, items, testId, note }: { label: string; text: string; items: readonly MenuItem[]; testId: string; note?: string }): React.ReactElement {
+  return (
+    <div>
+      <p className="wk-field-label">{label}</p>
+      <OverflowMenu label={`${label}: ${text}`} text={text} tone="secondary" items={items} data-testid={testId} />
+      {note !== undefined && <p className="wk-field-note">{note}</p>}
+    </div>
+  );
+}
 
 interface Problem { field: 'name' | 'model' | null; text: string; raw?: string }
 
@@ -102,6 +113,16 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
   const models = catalog?.models ?? [];
   const defaultModel = models.find((m) => m.id === catalog?.defaultModel)?.label ?? catalog?.defaultModel ?? null;
 
+  const ownDefault = `${toolName}’s own default${defaultModel === null ? '' : ` (${defaultModel})`}`;
+  const chooseModel = (next: string, typed = false): void => {
+    setTyping(typed);
+    setModel(next);
+    if (problem?.field === 'model') setProblem(null);
+  };
+  // Crew names only the tools whose model it can set (not Antigravity): say it, rather than leave one out of the list.
+  const once = providers === null ? [] : rows.filter((r) => !isProfileKey(r.key) && !isReviewerOnly(r.seat) && !helperNotInstalled(r)
+    && !providers.some((p) => p.key === r.key)).map((r) => r.name);
+
   const refuse = (p: Problem): void => {
     setProblem(p);
     (p.field === 'name' ? nameField : p.field === 'model' ? modelField : null)?.current?.focus();
@@ -171,15 +192,15 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
           {problem?.field === 'name' && line}
         </div>
         {seat === null ? (
-          <div>
-            <label className="wk-field-label" htmlFor={`${id}-tool`}>AI tool</label>
-            <select id={`${id}-tool`} data-testid="agents-seat-tool" className="wk-field" value={tool} disabled={providers === null} aria-describedby={`${id}-tool-note`}
-              onChange={(e) => { setTool(e.target.value); setModel(''); setTyping(false); setEffort(''); setProblem(null); }}>
-              <option value="" disabled>{providers === null && providersError === null ? 'Reading your tools…' : 'Choose a tool'}</option>
-              {(providers ?? []).map((p) => <option key={p.key} value={p.key}>{rows.find((r) => r.key === p.key)?.name ?? p.name}</option>)}
-            </select>
-            <p className="wk-field-note" id={`${id}-tool-note`}>You can’t change the tool later. For another tool, add another helper.</p>
-          </div>
+          <>
+            <Pick label="AI tool" testId="agents-seat-tool" note="You can’t change the tool later. For another tool, add another helper."
+              text={chosen !== undefined ? toolName : providers === null && providersError === null ? 'Reading your tools…' : 'Choose a tool'}
+              items={(providers ?? []).map((p) => ({ id: p.key, label: rows.find((r) => r.key === p.key)?.name ?? p.name, checked: p.key === tool, onSelect: () => {
+                if (p.key === tool) return;
+                setTool(p.key); setModel(''); setTyping(false); setEffort(''); setProblem(null);
+              } }))} />
+            {once.length > 0 && <p className="wk-field-note" data-testid="agents-seat-once">{`${once.join(' and ')} can’t be added a second time yet.`}</p>}
+          </>
         ) : (
           <div>
             <p className="wk-field-label">AI tool</p>
@@ -207,20 +228,14 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
               </div>
             )}
             <div>
-              <label className="wk-field-label" htmlFor={`${id}-model`}>Model</label>
-              <select id={`${id}-model`} data-testid="agents-seat-model" className="wk-field" value={typing ? TYPE_ID : model} aria-describedby={`${id}-model-note`}
-                onChange={(e) => {
-                  const typed = e.target.value === TYPE_ID;
-                  setTyping(typed);
-                  setModel(typed ? '' : e.target.value);
-                  if (problem?.field === 'model') setProblem(null);
-                }}>
-                <option value="">{`${toolName}’s own default${defaultModel === null ? '' : ` (${defaultModel})`}`}</option>
-                {!typing && model !== '' && !models.some((m) => m.id === model) && <option value={model}>{model}</option>}
-                {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                <option value={TYPE_ID}>Type a model ID…</option>
-              </select>
-              <p className="wk-field-note" id={`${id}-model-note`} role="status">{!listsModels ? '' : catalog === undefined ? `Reading ${toolName}’s models…`
+              <Pick label="Model" testId="agents-seat-model" text={typing ? 'Type a model ID' : model === '' ? ownDefault : models.find((m) => m.id === model)?.label ?? model}
+                items={[
+                  { id: 'default', label: ownDefault, checked: !typing && model === '', onSelect: () => chooseModel('') },
+                  ...(model === '' || typing || models.some((m) => m.id === model) ? [] : [{ id: `model-${model}`, label: model, checked: true, onSelect: () => undefined }]),
+                  ...models.map((m) => ({ id: `model-${m.id}`, label: m.label, checked: !typing && model === m.id, onSelect: () => chooseModel(m.id) })),
+                  { id: 'type', label: 'Type a model ID…', checked: typing, onSelect: () => { if (!typing) chooseModel('', true); } },
+                ]} />
+              <p className="wk-field-note" role="status">{!listsModels ? '' : catalog === undefined ? `Reading ${toolName}’s models…`
                 : catalog === null ? `Studio couldn’t read ${toolName}’s models. You can type a model ID.` : ''}</p>
             </div>
             {typing && (
@@ -233,13 +248,10 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
               </div>
             )}
             {chosen.efforts.length > 0 && (
-              <div>
-                <label className="wk-field-label" htmlFor={`${id}-effort`}>Effort</label>
-                <select id={`${id}-effort`} data-testid="agents-seat-effort" className="wk-field" value={effort} onChange={(e) => setEffort(e.target.value as Effort | '')}>
-                  <option value="">{`${toolName}’s own default`}</option>
-                  {chosen.efforts.map((x) => <option key={x} value={x}>{EFFORT_WORD[x] ?? x}</option>)}
-                </select>
-              </div>
+              <Pick label="Effort" testId="agents-seat-effort" text={effort === '' ? `${toolName}’s own default` : EFFORT_WORD[effort]} items={[
+                { id: 'default', label: `${toolName}’s own default`, checked: effort === '', onSelect: () => setEffort('') },
+                ...chosen.efforts.map((x) => ({ id: x, label: EFFORT_WORD[x] ?? x, checked: effort === x, onSelect: () => setEffort(x) })),
+              ]} />
             )}
           </>
         )}

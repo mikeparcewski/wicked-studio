@@ -693,6 +693,12 @@
       ]
     },
     {
+      "testId": "agents-seat-once",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
       "testId": "agents-seat-save",
       "files": [
         "src/components/agents/SeatDefaultsForm.tsx"
@@ -31207,6 +31213,7 @@
         "src/components/Tech.tsx",
         "src/components/WhatWhere.tsx",
         "src/components/agents/AgentsPage.tsx",
+        "src/components/agents/SeatDefaultsForm.tsx",
         "src/components/agents/SetupPanel.tsx",
         "src/components/apps/AppProperties.tsx",
         "src/components/apps/NewAppChat.tsx",
