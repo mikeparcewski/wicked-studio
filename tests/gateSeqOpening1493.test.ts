@@ -93,7 +93,7 @@ describe('a gate decision names the opening it was shown (studio#1493)', () => {
 
   it('IDENTITY REUSE: a batch answer names, per run, the opening each gate showed when the batch was decided', async () => {
     useBatchGateStore.setState({ selected: [], running: false, done: 0, total: 0, failures: [], lastDecision: null });
-    useGateStore.getState().ingest(frame);
+    useGateStore.getState().ingest({ ...frame, prompt: 'Go on?', gateKind: 'def' } as never);
     toggleBatchSelect(RUN);
     await runBatchDecision({ approve: true });
     expect(posts('/gate')[0]!.body).toMatchObject({ approve: true, ord: 5, gateSeq: 2 });

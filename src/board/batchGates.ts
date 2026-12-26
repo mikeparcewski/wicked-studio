@@ -1,4 +1,7 @@
-import { isSimpleGate, type OpenGate, useGateStore } from '../store/gates.js';
+import { type OpenGate, useGateStore } from '../store/gates.js';
+import { useRunEventStore } from '../store/events.js';
+import { ordinaryApproval } from './questionRow.js';
+import { knownRun } from './hydrationScope.js';
 import { create } from 'zustand';
 import type { GateDecision } from '../api/types.js';
 import {
@@ -32,9 +35,9 @@ export const BATCH_KEY = 'batch';
  *
  * Selection lifecycle: toggled by the triage cursor's `x`/Space and the
  * checkboxes (mouse); cleared by Escape, by the surface unmounting (route
- * change), and per-id as decisions land. Eligibility (simple gates only) is
- * enforced at the toggle call sites, which hold the gate object (§7.11's
- * `isSimpleGate`) — a complex gate can never enter the selection.
+ * change), and per-id as decisions land. Only an ordinary approval is ever sent
+ * (`groupAnswerable`): checked when the batch is taken, again for each member as
+ * the fan-out reaches it, and again on a retry.
  */
 
 export interface BatchFailure {
@@ -46,11 +49,13 @@ export interface BatchFailure {
  *  target. Module state beside the store: the store's shape is the bar's. */
 const sentByRun = new Map<string, { decision: GateDecision; ord: number | undefined; instance?: OpenGate }>();
 
-/** A folded group never shows the steps of a plan. A late read can lack a gate kind. */
+/** Whether a group may answer this gate: only an open, ordinary approval (`ordinaryApproval`), judged with the run's own
+ *  steps and log where this page holds them. Everything else keeps its own card. */
 export function groupAnswerable(gate: OpenGate | undefined): gate is OpenGate {
-  return gate !== undefined && gate.lifecycle === 'open' && isSimpleGate(gate)
-    && gate.gateKind !== 'plan_approval' && gate.planRev === undefined
-    && !gate.actions?.some((a) => a.needsPlanRev) && !/^\s*approve (?:the )?plan\b/i.test(gate.prompt);
+  return gate !== undefined && gate.lifecycle === 'open' && ordinaryApproval({
+    runId: gate.runId, gate, units: knownRun(gate.runId)?.units ?? [],
+    events: useRunEventStore.getState().byRun[gate.runId] ?? null,
+  });
 }
 
 interface BatchGateStore {
@@ -111,7 +116,7 @@ export function clearBatchSelection(): void {
 async function decideOne(runId: string, decision: GateDecision, ord?: number, instance?: OpenGate): Promise<string | null> {
   const open = useGateStore.getState().gates[runId];
   // A late read may identify a plan after the group was shown or queued.
-  if (instance !== undefined && (!sameGateShown(instance, open) || (groupAnswerable(instance) && !groupAnswerable(open)))) {
+  if (!groupAnswerable(open) || (instance !== undefined && !sameGateShown(instance, open))) {
     return 'Gate changed. Open this job to review its current request.';
   }
   // studio#1493: the opening of the gate the batch was decided on, when the instance names one for that ord.
@@ -138,8 +143,7 @@ export function runBatchDecision(decision: GateDecision, group?: readonly OpenGa
   const gates = useGateStore.getState().gates;
   if (s.selected.some((id) => {
     const shown = s.shown?.[id];
-    if (shown === undefined) return group !== undefined || gates[id] !== undefined;
-    return !sameGateShown(shown, gates[id]) || (group !== undefined && !groupAnswerable(gates[id]));
+    return shown === undefined || !sameGateShown(shown, gates[id]) || !groupAnswerable(gates[id]);
   })) {
     reportDecision('not-sent', 'A selected request changed. Review it again before answering.', { keys: [BATCH_KEY] });
     useBatchGateStore.setState({ selected: [], shown: {} });

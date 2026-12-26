@@ -76,9 +76,15 @@ with sync_playwright() as p:
         page.goto(f"{origin}/", wait_until="networkidle")
         page.get_by_test_id("desk-needs-more").click()
         page.wait_for_function("() => location.pathname === '/needs'", timeout=8000)
-        # The escalated runs share one title, so Needs you folds them into one decision group; the
+        # An escalation is never answered in a group ("Approve all"): it has its own row, and the
         # operator opens it and follows the run's own link.
-        page.locator('[data-testid="desk-inbox-row"][data-key="group:approval"]').first.click()
+        row = page.locator(f'[data-testid="desk-inbox-row"][data-key="gate:{RID}"]').first
+        row.wait_for(state="visible", timeout=15000)
+        group_acts = page.evaluate("""() => ['need-group-approve-all', 'need-group-reject-all', 'need-group-reject']
+          .filter(t => document.querySelector(`[data-testid="${t}"]`) !== null)""")
+        check("escalations-are-never-grouped",
+              page.locator('[data-key="group:approval"]').count() == 0 and group_acts == [], group_acts=group_acts)
+        row.click()
         link = page.locator(f'a.wk-link[href="/s/run%3A{RID}"]').first
         link.wait_for(state="visible", timeout=15000)
         link.click()

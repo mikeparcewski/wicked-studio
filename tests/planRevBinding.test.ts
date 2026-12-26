@@ -71,16 +71,16 @@ describe('planRev on every approve path', () => {
     expect(seenPlanRev('r-job', { approve: true })).toBeUndefined();
   });
 
-  it('batch approval binds each job’s plan to its revision and leaves out one it can’t name', async () => {
+  it('a batch never answers a plan, whether or not its revision is known: only the ordinary approval is sent', async () => {
     gate('r-job', 'Approve plan rev 2 before unit 2 runs', 'plan_approval');
     gate('r-job2', 'Approve the plan', 'plan_approval');
-    markProposalRunForTest('r-job2');
-    toggleBatchSelect('r-job');
-    toggleBatchSelect('r-job2');
+    gate('r-other', 'Go on?', 'def');
+    for (const id of ['r-job', 'r-job2']) { toggleBatchSelect(id); const refused = runBatchDecision({ approve: true }); await flushDecisionsForTest(); await refused; }
+    toggleBatchSelect('r-other');
     const done = runBatchDecision({ approve: true });
     await flushDecisionsForTest();
     await done;
-    expect(posts).toEqual([{ path: '/runs/r-job/gate', body: { approve: true, planRev: 2, ord: 1 } }]);
+    expect(posts).toEqual([{ path: '/runs/r-other/gate', body: { approve: true, ord: 1 } }]);
   });
   it('a gate crew classified as another kind needs no revision, whatever plan read is cached', () => {
     gate('r-job', 'Deliver?', 'deliver');
@@ -94,31 +94,22 @@ describe('planRev on every approve path', () => {
     expect(seenPlanRev('r-job', { approve: true })).toBeNull();
   });
 
-  it('a batch retry answers only the plan version the batch decided on', async () => {
-    gate('r-job', 'Approve plan rev 2 before unit 2 runs', 'plan_approval');
-    let fail = true;
+  it('a batch retry never answers a gate that turned out to be a plan', async () => {
+    gate('r-job', 'Go on?', 'def');
     vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
       const path = new URL(url, 'http://x').pathname.replace(/^\/api\/v1/, '');
-      if (init?.method === 'POST') {
-        posts.push({ path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
-        return Promise.resolve(fail ? new Response('{"error":"down"}', { status: 500 }) : ok({ status: 'ok' }));
-      }
-      return Promise.resolve(ok({}));
+      if (init?.method !== 'POST') return Promise.resolve(ok({}));
+      posts.push({ path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+      return Promise.resolve(new Response('{"error":"down"}', { status: 500 }));
     }));
     toggleBatchSelect('r-job');
     const done = runBatchDecision({ approve: true });
     await flushDecisionsForTest();
     await done;
     expect(useBatchGateStore.getState().failures.map((f) => f.runId)).toEqual(['r-job']);
-    // The plan was revised meanwhile: the retry is refused, never sent as an approve of v3.
     gate('r-job', 'Approve plan rev 3 before unit 2 runs', 'plan_approval');
-    fail = false;
     await retryBatchOne('r-job');
-    expect(posts.map((x) => x.body['planRev'])).toEqual([2]);
-    // Back on v2 (the same plan), the retry sends exactly what the batch sent.
-    gate('r-job', 'Approve plan rev 2 before unit 2 runs', 'plan_approval');
-    await retryBatchOne('r-job');
-    expect(posts.map((x) => x.body['planRev'])).toEqual([2, 2]);
+    expect(posts).toHaveLength(1);
   });
 });
 
@@ -159,14 +150,14 @@ describe('a specific decision cannot borrow a replacement opening', () => {
     expect(await done).toBe('cancelled');
     expect(posts).toEqual([]);
   });
-  it('binds the actual action contract even in batch without a run list entry', async () => {
+  it('refuses a gate whose listed answers need a plan revision, even in a batch without a run list entry', async () => {
     const OPEN = { ...shown, runId: 'late', actions: [{ needsPlanRev: true } as never], actionsRead: true as const };
     useGateStore.setState({ gates: { late: OPEN } });
     toggleBatchSelect('late');
     const done = runBatchDecision({ approve: true });
     await flushDecisionsForTest();
     await done;
-    expect(posts).toEqual([{ path: '/runs/late/gate', body: { approve: true, ord: 1, gateSeq: 7, planRev: 3 } }]);
+    expect(posts).toEqual([]);
   });
   it('refuses a contradiction between the held and displayed revisions', () => {
     useGateStore.setState({ gates: { 'r-job': { ...shown, planRev: 4 } } });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { type OpenGate, useGateStore } from '../../store/gates.js';
-import { gateOpenPath, sameGateShown } from '../../board/gateActions.js';
+import { gateOpenPath, sameGateShown, useGateActionStore } from '../../board/gateActions.js';
 import {
   BATCH_NOTE_KEY, groupAnswerable, runBatchDecision, useBatchGateStore,
 } from '../../board/batchGates.js';
@@ -35,7 +35,11 @@ export function ApprovalGroupActions({ runIds, label, navigate }: {
   }, [gates, runIds, shown]);
   const eligible: OpenGate[] = [];
   const review: string[] = [];
-  for (const id of runIds) {
+  const answers = useGateActionStore((s) => s.byGate);
+  // A member with an answer of its own on its way is in neither pile: the count on the button is what the batch sends.
+  const answered = (id: string): boolean => { const a = answers[id]; return !running && !queued && a !== undefined && (a.queued || a.busy || a.answered !== null); };
+  const left = runIds.filter((id) => !answered(id));
+  for (const id of left) {
     const gate = gates[id];
     if (groupAnswerable(gate) && gate.runId === id && sameGateShown(shown[id] ?? gate, gate)) eligible.push(gate);
     else review.push(id);
@@ -123,7 +127,7 @@ export function ApprovalGroupActions({ runIds, label, navigate }: {
             onClick={approveAll}
             className="wk-need-act"
           >
-            {review.length ? 'Approve ' + eligible.length + ' eligible' : label}
+            {review.length ? 'Approve ' + eligible.length + ' eligible' : left.length === runIds.length ? label : 'Approve all ' + eligible.length}
           </button>
           <button
             type="button"

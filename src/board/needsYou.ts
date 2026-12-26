@@ -15,6 +15,7 @@ import type { RetryPrefill } from '../store/retryPrefill.js';
 import { campaignCounts, campaignMemberRunIds } from './campaignStats.js';
 import { STALLED_IDLE_SECS, stalledLiveChats, type LiveChatSnapshot } from './chatStats.js';
 import { gateOpenPath } from './gateActions.js';
+import { ordinaryApproval } from './questionRow.js';
 import { ORPHANED_LINE, sessionPath } from './sessionModel.js';
 import { gateRowVerb } from '../components/gateMoveModel.js';
 import { outcomeOf } from './metrics.js';
@@ -221,18 +222,10 @@ export interface GateLite {
   prompt: string;
   receivedAt: number;
   ord: number;
-  /** The gate store's answer shape — `null` = free text (complex); see `isSimpleGate`. */
+  /** The gate store's answer shape — `null` = free text. */
   choices?: string[] | null;
   /** The live frame's gate kind (`plan_approval`, …) — names the row's verb (`gateRowVerb`). */
   gateKind?: string;
-}
-
-/** A gate is SIMPLE iff it offers ≤2 answers and needs no free text — the gate
- *  store's `isSimpleGate` rule, restated over the lite shape (no cached gate = simple). */
-function simpleGate(gate: GateLite | undefined): boolean {
-  if (gate === undefined) return true;
-  if (gate.choices === null) return false;
-  return (gate.choices ?? ['approve', 'reject']).length <= 2;
 }
 
 /** An open MCP elicitation (the elicitation store's slice). */
@@ -457,7 +450,9 @@ export function needsYouRows(inputs: NeedsYouInputs): NeedRow[] {
         stakes: 1 + repoStake(v),
         // G19: a gate this page has not read is not known to be simple, so it forms no "Approve all" group (a group's
         // controls would read every member). It is its own row, still one count, and joins a group once its gate is read.
-        ...(gate !== undefined && simpleGate(gate) ? { groupKey: 'approval' as const } : {}),
+        // Only an ordinary approval joins one (`ordinaryApproval`): a delivery, a plan or a gate of a kind not known here
+        // keeps its own row.
+        ...(gate !== undefined && ordinaryApproval({ runId: s.id, gate: { lifecycle: 'open', ...gate, runId: s.id }, units: v.units, events: null }) ? { groupKey: 'approval' as const } : {}),
         subject: jobTitle(s),
         subjectFull: jobTitleFull(s),
         text: line?.text ?? 'Gate: waiting on you',
