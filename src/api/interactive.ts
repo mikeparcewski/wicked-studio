@@ -86,9 +86,11 @@ export interface VersionEntry {
   run_id?: string | null;
 }
 
-/** `GET /d/:docId/api/versions` — the raw `versions.json` manifest. */
+/** `GET /d/:docId/api/versions` — the version manifest and optional bridge capabilities. */
 export interface VersionManifest {
   head: number;
+  /** This bridge can report the outcome of each guarded feedback submission. */
+  feedback_receipt?: true;
   kind?: DocKind;
   versions: VersionEntry[];
 }
@@ -190,6 +192,7 @@ export interface EventAck {
   ok: true;
   event_id: string;
   correlation_id: string;
+  feedback_receipt?: true;
 }
 
 // ── Errors ──────────────────────────────────────────────────────────────────
