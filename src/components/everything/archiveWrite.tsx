@@ -6,7 +6,8 @@ function archiveRefusal(e: unknown, archived: boolean): string {
   const what = archived ? 'archive this job' : 'bring this job back';
   return typeof e === 'object' && e !== null && (e as { status?: unknown }).status === 403
     ? `You are not allowed to ${what}. It needs an account with operator rights.`
-    : `Studio could not ${what}. Nothing changed. Try again.`;
+    // The write may have landed: a dropped answer or a server error does not tell.
+    : `Studio couldn’t confirm the change. Refresh the list, and try again if you still want to ${what}.`;
 }
 
 /** Archive or unarchive one job: `write` does it and then calls `done`; `refused` says at its row why it did not work. */

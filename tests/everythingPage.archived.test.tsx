@@ -62,8 +62,8 @@ describe('Everything › Sessions › Archived', () => {
   });
   it.each([
     ['refuses it (an observer)', Object.assign(new Error('the daemon refused this — trust \'observer\' may not POST /runs/r-arch-1/archive'), { status: 403 }), 'You are not allowed to bring this job back. It needs an account with operator rights.'],
-    ['fails', Object.assign(new Error('the daemon refused this — SQLITE_BUSY'), { status: 500 }), 'Studio could not bring this job back. Nothing changed. Try again.'],
-    ['cannot be reached', new TypeError('Failed to fetch'), 'Studio could not bring this job back. Nothing changed. Try again.'],
+    ['fails', Object.assign(new Error('the daemon refused this — SQLITE_BUSY'), { status: 500 }), 'Studio couldn’t confirm the change. Refresh the list, and try again if you still want to bring this job back.'],
+    ['cannot be reached', new TypeError('Failed to fetch'), 'Studio couldn’t confirm the change. Refresh the list, and try again if you still want to bring this job back.'],
   ])('when crew %s, the row stays and says why in Studio’s words', async (_name, refusal, words) => {
     archiveRun.mockRejectedValueOnce(refusal);
     const onRetryRuns = vi.fn();
