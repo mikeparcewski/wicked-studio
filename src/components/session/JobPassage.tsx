@@ -861,6 +861,8 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
           )}
         </div>
       )}
+      {/* studio#1577: crew may take a while to make it, and nothing else on the page moves until it answers. */}
+      {handOff && <p role="status" className="wk-pass-sub wk-pass-grey">Preparing a new job… It appears in this chat, and runs only when you press Start.</p>}
 
       {v.phase === 'planHeld' && (v.plan === null || gate === undefined) && planRetry !== null && (
         <p data-testid="job-passage-plan-unread" role="alert" className="wk-pass-sub wk-pass-error">

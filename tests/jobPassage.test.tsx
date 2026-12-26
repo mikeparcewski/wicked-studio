@@ -1345,6 +1345,23 @@ describe('follow-up round 2 folds: the hand-off is bound to the job crew made', 
     await act(async () => { answer(ok({ view: { proposal: { pid: `${CHAT}:retry1`, lineage: `${CHAT}:retry1` }, state: 'open' } }, 201)); await Promise.resolve(); });
     await waitFor(() => expect(fresh.contains(document.activeElement)).toBe(true));
   });
+
+  it.each(['job-passage-try-again', 'job-passage-fix-bug'])('studio#1577: %s says a new job is being prepared until crew answers, then says crew’s refusal', async (button) => {
+    messages = [USER, SEAT, P1, decided];
+    team = { teamed: true, units: [], rows: [] };
+    const preparing = 'Preparing a new job… It appears in this chat, and runs only when you press Start.';
+    page([failedRun()]);
+    const press = await screen.findByTestId(button);
+    expect(screen.queryByText(preparing)).toBeNull();
+    let answer: (r: Response) => void = () => undefined;
+    const before = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (init?.method === 'POST' ? new Promise<Response>((res) => { answer = res; }) : before(url, init))));
+    fireEvent.click(press);
+    expect(await screen.findByText(preparing)).toHaveAttribute('role', 'status');
+    await act(async () => { answer(ok({ error: 'this chat has ended', code: 'chat_gone' }, 409)); await Promise.resolve(); });
+    expect((await screen.findByTestId('job-passage-error')).textContent).toMatch(/chat has ended/i);
+    await waitFor(() => expect(screen.queryByText(preparing)).toBeNull());
+  });
 });
 
 describe('round 3 (coordinator): one step, one name', () => {

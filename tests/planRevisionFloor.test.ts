@@ -665,7 +665,7 @@ describe('a higher floor after a previously approved plan', () => {
     const gateSeq = reopened ? 7 : 6;
     const { useGateStore } = await import('../src/store/gates.js');
     const { loadPlanGate, usePlanGateStore } = await import('../src/store/planGates.js');
-    const { gateDraftPlan } = await import('../src/board/planDraft.js');
+    const { amendHeldPlan } = await import('../src/board/planDraft.js');
     const { commitGateDecision } = await import('../src/board/gateActions.js');
     const { markProposalRunForTest } = await import('../src/board/planRevBinding.js');
     const { flushDecisionsForTest, resetDecisionsForTest } = await import('../src/board/undoQueue.js');
@@ -686,14 +686,17 @@ describe('a higher floor after a previously approved plan', () => {
       expect(view?.planSteps.map(s => [s.id, s.catalog])).toEqual(def);
       expect(view?.planSteps.filter(s => s.floor).map(s => s.id)).toEqual(['test_plan', 'architecture']);
       expect(view?.floorAdded).toEqual(['architecture']);
-      const amend = gateDraftPlan({ seed: view!.editSeed, added: ['review'], order: null });
+      const amend = amendHeldPlan({ seed: view!.editSeed, added: ['review'], order: null }, view!)!;
       const outcome = commitGateDecision('job', editing ? { approve: true, plan: amend } : { approve: true }, { expect: gate });
       await flushDecisionsForTest();
       expect(await outcome).toBe('sent');
       expect(posts).toHaveLength(1);
       expect(posts[0]).toMatchObject({ path: '/api/v1/runs/job/gate', body: { approve: true, planRev: 3, ord: 7, gateSeq } });
       const body = (posts[0] as { body: { plan?: { steps: Array<{ catalog: string }> } } }).body;
-      if (editing) expect(body.plan?.steps.map(s => s.catalog)).toEqual([...def.slice(1).map(s => s[1]), 'review']);
+      if (editing) expect(body.plan?.steps).toStrictEqual([
+        ...def.slice(1).map(([id, catalog]) => id === catalog ? { catalog } : { catalog, id }),
+        { catalog: 'review', id: 'review-2' },
+      ]);
       else expect(body.plan).toBeUndefined();
     } finally {
       resetDecisionsForTest();
@@ -768,8 +771,8 @@ describe('a higher floor after a previously approved plan', () => {
       } });
       if (scenario === 'refresh') {
         expect(posts[0]!.body.plan?.steps).toEqual([
-          { catalog: 'test_plan' }, { catalog: 'build', pool: 2 }, { catalog: 'architecture' },
-          { catalog: 'test' }, { catalog: 'run' }, { catalog: 'review' },
+          { catalog: 'test_plan' }, { catalog: 'build', id: 'work', pool: 2 }, { catalog: 'architecture' },
+          { catalog: 'test', id: 'verify' }, { catalog: 'run', id: 'write' }, { catalog: 'review' },
         ]);
       } else expect(posts[0]!.body.plan).toBeUndefined();
     } finally {

@@ -286,6 +286,21 @@ describe('crew#1527: the setup steps show the GitHub-or-local delivery choice be
     expect(commandLines()).toEqual(['gh auth login']);
     expect(within(author).getByTestId('agents-setup-author-note')).toHaveTextContent('Set it yourself with git config');
   });
+  it('a refresh takes the steps down and up again, reads delivery anew, and keeps the typed name and email', async () => {
+    known = { ...known, delivery: DELIVERY_SIGNED_OUT_NO_AUTHOR };
+    page('?setup=1');
+    fireEvent.change(await screen.findByTestId('agents-setup-author-name'), { target: { value: 'Ada Lovelace' } });
+    fireEvent.change(screen.getByTestId('agents-setup-author-email'), { target: { value: 'ada@lovelace.dev' } });
+    const { useFirstUseReads } = await import('../src/store/firstUseReads.js');
+    // What a refresh does first; the test's own reads answer too fast to see it.
+    act(() => { useFirstUseReads.setState({ state: 'loading' }); });
+    expect(screen.queryByTestId('agents-setup')).toBeNull();
+    known = { ...known, delivery: { ...DELIVERY_SIGNED_OUT_NO_AUTHOR, reason: `${DELIVERY_SIGNED_OUT_NO_AUTHOR.reason} Read again.` } };
+    await act(async () => { await useFirstUseReads.getState().load(true); });
+    expect(await screen.findByTestId('agents-setup-author-name')).toHaveValue('Ada Lovelace');
+    expect(screen.getByTestId('agents-setup-author-email')).toHaveValue('ada@lovelace.dev');
+    await waitFor(() => expect(screen.getByTestId('agents-setup-step-delivery')).toHaveTextContent('Read again.'));
+  });
   it('studio#1388: the git author commands hold the typed values as one literal argument in every terminal, or none', () => {
     const lines = (n: string, e: string) => gitAuthorCommands(n, e).commands.map((c) => c.line);
     expect(gitAuthorCommands('', 'a@b.dev')).toEqual({ commands: [], note: null });

@@ -17,7 +17,8 @@ import { AgentModal } from './AgentModal.js';
 import { useAgentLogin } from './agentLogin.js';
 import { setupSettled, withRowRuntime } from '../../board/firstUse.js';
 import { useFirstUseReads } from '../../store/firstUseReads.js';
-import { SetupPanel } from './SetupPanel.js';
+import { SetupPanel, type SetupAuthor } from './SetupPanel.js';
+import { NewProjectModal } from '../NewProjectModal.js';
 import { useAgentRows } from './useAgentRows.js';
 import { PageAskButton, usePageChatFor } from '../chat/PageChat.js';
 
@@ -141,6 +142,9 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
   const fix = params.get('fix');
   // First use (§5.2): `?setup=1` shows the setup steps above the table; an agent's modal keeps them open behind it.
   const firstUse = useFirstUseReads();
+  // Held here and not in the steps, which are taken down while a refresh is out.
+  const [creating, setCreating] = useState(false);
+  const [author, setAuthor] = useState<SetupAuthor>({ name: '', email: '' });
   useEffect(() => {
     void firstUse.load(true);
     const timer = setInterval(() => { void useFirstUseReads.getState().load(true); }, 30_000);
@@ -249,7 +253,8 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
   return (
     <div data-testid="agents-panel" className="wk-agents-panel wk-calm-col">
       <CalmHead title={PAGE_NAMES.agents} titleAside={<PageAskButton kind="agents" testId="agents-page-ask" />} sentence={sentence} sentenceTestId={/* testid */ 'agents-sentence'} action={v.hasRoster && v.rows.length > 0 ? undefined : null} />
-      {setup && <SetupPanel rows={v.rows} helpersKnown={v.rosterState === 'ok'} open={open} navigate={navigate} />}
+      {setup && <SetupPanel rows={v.rows} helpersKnown={v.rosterState === 'ok'} open={open} navigate={navigate} create={() => setCreating(true)} author={author} setAuthor={setAuthor} />}
+      {creating && <NewProjectModal navigate={navigate} onClose={() => setCreating(false)} deskMode />}
       {body}
       {fix !== null && known && <AgentModal agentKey={fix} onClose={close} />}
     </div>
