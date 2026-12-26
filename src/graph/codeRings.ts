@@ -10,6 +10,7 @@
  */
 
 import {
+  REFUSE_LIMIT,
   type AdapterView,
   type Item,
   type RingInput,
@@ -25,7 +26,7 @@ export interface CodeRow {
   symbolId: string;
   name: string;
   file: string;
-  /** blast depth; placed when an integer ≥ 1, otherwise the row is unplaced. */
+  /** blast depth; placed when a supported positive hop, otherwise the row is unplaced. */
   depth: number | null;
 }
 
@@ -104,14 +105,24 @@ interface FileBlock {
   count: number;
 }
 
-const enc = (file: string): string => encodeURIComponent(file);
+// Unicode-mode matching leaves valid surrogate pairs intact. %u cannot be emitted by encodeURIComponent.
+const enc = (file: string): string => file.split(/([\uD800-\uDFFF])/u)
+  .map((part, index) => index % 2 === 0 ? encodeURIComponent(part) : `%u${part.charCodeAt(0).toString(16)}`)
+  .join('');
 const groupIdOf = (level: number, file: string): string => `g:${level}:${enc(file)}`;
 const moreFilesId = (level: number): string => `m:${level}:files`;
 const moreMembersId = (groupId: string): string => `m:${groupId}`;
 const summaryId = (level: number): string => `s:${level}`;
 
+const compareText = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 const byLabelThenId = (a: PlacedSymbol, b: PlacedSymbol): number =>
-  a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  compareText(a.name, b.name) || compareText(a.id, b.id);
+const byMetadata = (a: { name: string; file: string }, b: { name: string; file: string }): number =>
+  compareText(a.name, b.name) || compareText(a.file, b.file);
+
+// Even empty rings allocate a guide and spine, so bound the drawable hop as well as the item count.
+export const isDrawableHop = (depth: unknown): depth is number =>
+  typeof depth === 'number' && Number.isSafeInteger(depth) && depth >= 1 && depth <= REFUSE_LIMIT;
 
 // Block sort: −count, full file path, id.
 const byBlockOrder = (a: FileBlock, b: FileBlock): number =>
@@ -142,41 +153,55 @@ export function buildCodeRings(input: CodeBlastInput): CodeRings {
   const rowIds = new Set(input.rows.map((r) => r.symbolId));
   const slice = input.sliceNodes ?? [];
   const centreMemberIds = new Set(slice.filter((s) => s.name === query && !rowIds.has(s.symbolId)).map((s) => s.symbolId));
-  const loadedNotPlaced = slice.filter((s) => s.name !== query && !rowIds.has(s.symbolId)).length;
+  const centreMembers = new Set([...centreMemberIds].map((id) => `n:${id}`));
+  const loadedNotPlaced = new Set(slice
+    .filter((s) => !rowIds.has(s.symbolId) && !centreMemberIds.has(s.symbolId))
+    .map((s) => s.symbolId)).size;
 
-  // Placed rows: integer depth ≥ 1, keeping the minimum depth per symbol.
+  // Keep one row per ID, preferring the shallowest valid depth, then name and path.
   const placedBySymbol = new Map<string, PlacedSymbol>();
-  const unplacedCandidates: Array<{ symbolId: string; row: CodeUnplacedRow }> = [];
+  const unplacedBySymbol = new Map<string, CodeUnplacedRow>();
   for (const r of input.rows) {
-    const ok = typeof r.depth === 'number' && Number.isInteger(r.depth) && r.depth >= 1;
-    if (!ok) {
-      unplacedCandidates.push({ symbolId: r.symbolId, row: { id: `n:${r.symbolId}`, name: r.name, file: r.file, depth: r.depth } });
+    const id = `n:${r.symbolId}`;
+    if (!isDrawableHop(r.depth)) {
+      const prev = unplacedBySymbol.get(r.symbolId);
+      if (!prev || (byMetadata(r, prev) || compareText(String(r.depth), String(prev.depth))) < 0) {
+        unplacedBySymbol.set(r.symbolId, { id, name: r.name, file: r.file, depth: r.depth });
+      }
       continue;
     }
     const prev = placedBySymbol.get(r.symbolId);
-    if (prev === undefined || (r.depth as number) < prev.level) {
-      placedBySymbol.set(r.symbolId, { symbolId: r.symbolId, id: `n:${r.symbolId}`, name: r.name, file: r.file, level: r.depth as number });
+    if (!prev || (r.depth - prev.level || byMetadata(r, prev)) < 0) {
+      placedBySymbol.set(r.symbolId, { symbolId: r.symbolId, id, name: r.name, file: r.file, level: r.depth });
     }
   }
-  // A row whose symbol is placed by a sibling row with valid depth is not unplaced.
-  const unplacedRows: CodeUnplacedRow[] = unplacedCandidates.filter((u) => !placedBySymbol.has(u.symbolId)).map((u) => u.row);
+  for (const symbolId of placedBySymbol.keys()) unplacedBySymbol.delete(symbolId);
+  const unplacedRows = [...unplacedBySymbol.values()];
   const unplaced = unplacedRows.length;
   const placed = [...placedBySymbol.values()];
   const levelById = new Map<string, number>();
-  for (const p of placed) levelById.set(p.id, p.level);
+  const symbolsByLevel = new Map<number, PlacedSymbol[]>();
+  for (const p of placed) {
+    levelById.set(p.id, p.level);
+    const symbols = symbolsByLevel.get(p.level);
+    if (symbols) symbols.push(p);
+    else symbolsByLevel.set(p.level, [p]);
+  }
 
-  const placedLevels = [...new Set(placed.map((p) => p.level))].sort((a, b) => a - b);
-  const maxPlacedLevel = placedLevels.length > 0 ? placedLevels[placedLevels.length - 1]! : 0;
+  const placedLevels = [...symbolsByLevel.keys()].sort((a, b) => a - b);
+  const maxPlacedLevel = placedLevels.at(-1) ?? 0;
 
   // Per level: the placed symbols, and (when grouped) the file blocks in block order.
   const perLevel = new Map<number, { symbols: PlacedSymbol[]; inline: boolean; fileBlocks: FileBlock[] }>();
   for (const k of placedLevels) {
-    const symbols = placed.filter((p) => p.level === k).sort(byLabelThenId);
+    const symbols = symbolsByLevel.get(k)!.sort(byLabelThenId);
     const inline = symbols.length <= INLINE_MAX;
     const byFile = new Map<string, PlacedSymbol[]>();
-    for (const s of symbols) (byFile.get(s.file) ?? byFile.set(s.file, []).get(s.file)!).push(s);
+    if (!inline) {
+      for (const s of symbols) (byFile.get(s.file) ?? byFile.set(s.file, []).get(s.file)!).push(s);
+    }
     const fileBlocks: FileBlock[] = [...byFile.entries()]
-      .map(([file, members]) => ({ file, groupId: groupIdOf(k, file), members: [...members].sort(byLabelThenId), count: members.length }))
+      .map(([file, members]) => ({ file, groupId: groupIdOf(k, file), members, count: members.length }))
       .sort(byBlockOrder);
     perLevel.set(k, { symbols, inline, fileBlocks });
   }
@@ -203,7 +228,8 @@ export function buildCodeRings(input: CodeBlastInput): CodeRings {
 
   // Tagged edges: a centre-member endpoint (or the query itself) becomes the focus; everything else n:<id>.
   const tag = (raw: string): string =>
-    raw === focusId || raw === query || raw === 'q:' || centreMemberIds.has(raw) ? focusId : `n:${raw}`;
+    !rowIds.has(raw) && (raw === focusId || raw === query || raw === 'q:' || centreMemberIds.has(raw))
+      ? focusId : `n:${raw}`;
   const taggedEdges = input.edges.map((e) => ({ src: tag(e.src), tgt: tag(e.tgt) }));
 
   const ringInput = (): RingInput => ({
@@ -213,27 +239,19 @@ export function buildCodeRings(input: CodeBlastInput): CodeRings {
   });
 
   // ---- default openLevel: largest L ≥ 1 whose all-closed view stays ≤ DEFAULT_LIMIT ----
-  const closedVisibleAt = (openLevel: number): number => {
-    let n = 1; // focus
-    for (const k of placedLevels) {
-      if (k > openLevel) continue;
-      const pl = perLevel.get(k)!;
-      if (pl.inline) {
-        n += pl.symbols.length;
-      } else {
-        const total = pl.fileBlocks.length;
-        n += Math.min(total, FILE_PAGE) + (total > FILE_PAGE ? 1 : 0);
-      }
+  let closedVisible = 1; // focus
+  let defaultOpenLevel = Math.max(1, maxPlacedLevel);
+  for (const k of placedLevels) {
+    const pl = perLevel.get(k)!;
+    const total = pl.fileBlocks.length;
+    closedVisible += pl.inline ? pl.symbols.length : Math.min(total, FILE_PAGE) + Number(total > FILE_PAGE);
+    if (closedVisible + Number(k < maxPlacedLevel) > DEFAULT_LIMIT) {
+      defaultOpenLevel = Math.max(1, k - 1);
+      break;
     }
-    if (openLevel < maxPlacedLevel) n += 1; // summary
-    return n;
-  };
-  const defaultOpenLevel = (): number => {
-    for (let L = maxPlacedLevel; L >= 1; L--) if (closedVisibleAt(L) <= DEFAULT_LIMIT) return L;
-    return 1;
-  };
+  }
 
-  const defaultState = (): CollapseState => ({ openLevel: defaultOpenLevel(), filePages: {}, openGroups: new Set(), memberPages: {} });
+  const defaultState = (): CollapseState => ({ openLevel: defaultOpenLevel, filePages: {}, openGroups: new Set(), memberPages: {} });
 
   // ---- block descriptors per level ----
   const blocks = (state: CollapseState, level: number): BlockDescriptor[] => {
@@ -361,7 +379,7 @@ export function buildCodeRings(input: CodeBlastInput): CodeRings {
 
   // ---- owner map (first match wins; every ownerOf lookup is O(1) via symbolLoc) ----
   const ownerOf = (state: CollapseState) => (id: string): string => {
-    if (id === focusId) return focusId;
+    if (id === focusId || centreMembers.has(id)) return focusId;
     const lvl = levelById.get(id);
     if (lvl === undefined) return id; // not a placed symbol
     if (lvl > state.openLevel) return summaryId(state.openLevel + 1); // 1: summary
@@ -420,7 +438,7 @@ export function buildCodeRings(input: CodeBlastInput): CodeRings {
       ownerOf: ownerOf(state),
       levelLabel,
       membersOf: membersOf(state),
-      centreMembers: new Set([...centreMemberIds].map((s) => `n:${s}`)),
+      centreMembers,
       placedLevels,
       placedCount,
       shownCount: (k: number) => shownByLevel.get(k) ?? 0,

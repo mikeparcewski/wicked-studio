@@ -65,14 +65,70 @@ describe('levels: placed / unplaced / minimum depth', () => {
       sliceNodes: [
         { symbolId: 'cm', name: 'Q', file: 'f.ts' }, // centre member
         { symbolId: 'ln', name: 'other', file: 'f.ts' }, // loaded, not placed
+        { symbolId: 'ln', name: 'other', file: 'f.ts' },
       ],
       edges: [{ src: 'cm', tgt: 'a' }],
     };
     const cr = buildCodeRings(input);
     const m = cr.model(cr.defaultState());
     expect(m.counts.loadedNotPlaced).toBe(1);
+    expect(cr.view(cr.defaultState()).ownerOf('n:cm')).toBe(cr.focusId);
     // the cm→a edge normalises to focus→a (centre member becomes the focus)
     expect(m.edges.some((e) => e.src === cr.focusId && e.tgt === 'n:a')).toBe(true);
+  });
+});
+
+describe('malformed code rows', () => {
+  it('groups distinct paths containing lone surrogates without changing regular group IDs', () => {
+    const cr = buildCodeRings({
+      query: 'Q',
+      rows: [...rows(25, 1, 'bad\uD800.ts', 'a'), ...rows(25, 1, 'bad\uFFFD.ts', 'b'), ...rows(25, 1, 'src/a.ts', 'c')],
+      edges: [],
+    });
+    const groups = cr.blocks(cr.defaultState(), 1);
+    expect(groups.map((group) => group.file)).toEqual(['bad\uD800.ts', 'bad\uFFFD.ts', 'src/a.ts']);
+    expect(new Set(groups.map((group) => group.id)).size).toBe(3);
+    expect(groups[2]?.id).toBe('g:1:src%2Fa.ts');
+  });
+
+  it('resolves real row IDs before query shorthand', () => {
+    const ids = ['Q', 'q:Q', 'q:'];
+    const cr = buildCodeRings({
+      query: 'Q',
+      rows: ids.map((symbolId) => ({ symbolId, name: symbolId, file: 'a.ts', depth: 1 })),
+      edges: ids.map((src, i) => ({ src, tgt: ids[(i + 1) % ids.length]! })),
+    });
+    expect(cr.ringInput().edges).toEqual([
+      { src: 'n:Q', tgt: 'n:q:Q' }, { src: 'n:q:Q', tgt: 'n:q:' }, { src: 'n:q:', tgt: 'n:Q' },
+    ]);
+  });
+
+  it('breaks minimum-depth metadata ties by name and file and counts each unplaced ID once', () => {
+    const inputRows = [
+      { symbolId: 'a', name: 'Z', file: 'a.ts', depth: 1 },
+      { symbolId: 'a', name: 'A', file: 'z.ts', depth: 1 },
+      { symbolId: 'a', name: 'A', file: 'a.ts', depth: 1 },
+      { symbolId: 'u', name: 'U', file: 'a.ts', depth: 0 },
+    ];
+    inputRows.push({ ...inputRows[3]! });
+    for (const rowList of [inputRows, [...inputRows].reverse()]) {
+      const cr = buildCodeRings({ query: 'Q', rows: rowList, edges: [] });
+      expect(cr.ringInput().nodes).toEqual([{ id: 'n:a', label: 'A', groupKey: 'a.ts', level: 1 }]);
+      expect(cr.model(cr.defaultState()).unplacedRows).toEqual([{ id: 'n:u', name: 'U', file: 'a.ts', depth: 0 }]);
+    }
+  });
+
+  it('leaves groups on inline levels out of reveal', () => {
+    const cr = buildCodeRings({ query: 'Q', rows: rows(1, 3, 'a.ts', 'a'), edges: [] });
+    const st = cr.openToLevel(cr.defaultState(), 1);
+    expect(cr.reveal(st, 'g:3:a.ts')).toBe(st);
+    expect(cr.reveal(st, 'n:a00').openLevel).toBe(3);
+  });
+
+  it('keeps the last empty ring before a populated level that exceeds the default budget', () => {
+    const rowList = [1, 2, 3, 4, 5, 6, 20].flatMap((level) => rows(24, level, 'a.ts', `s${level}_`));
+    const cr = buildCodeRings({ query: 'Q', rows: rowList, edges: [] });
+    expect(cr.defaultState().openLevel).toBe(19);
   });
 });
 
@@ -615,7 +671,7 @@ describe('R8: conservation against the drawn model', () => {
       edges: [],
     };
     const cr = buildCodeRings(input);
-    const placedIds = cr.ringInput().nodes.map((n) => n.id);
+    const placed = cr.ringInput().nodes;
     const states: CollapseState[] = [
       cr.defaultState(),
       cr.openToLevel(cr.defaultState(), 1),
@@ -624,10 +680,23 @@ describe('R8: conservation against the drawn model', () => {
     ];
     for (const st of states) {
       const m = cr.model(st);
-      const drawn = new Set(m.items.map((i) => i.id));
+      const drawn = new Map(m.items.map((i) => [i.id, i.kind]));
       const owner = cr.view(st).ownerOf;
-      for (const id of placedIds) expect(drawn.has(owner(id))).toBe(true);
+      const accounting = cr.levelAccounting(st);
+      expect([...accounting.keys()]).toEqual([1, 2, 3]);
       expect(m.levels.map((r) => r.k)).toEqual([1, 2, 3]);
+      for (const [level, count] of [[1, 9], [2, 39], [3, 30]] as const) {
+        const owners = placed.filter((node) => node.level === level).map((node) => drawn.get(owner(node.id)));
+        expect(owners).toHaveLength(count);
+        expect(owners).not.toContain(undefined);
+        expect(accounting.get(level)).toEqual({
+          placed: count,
+          drawn: owners.filter((kind) => kind === 'symbol').length,
+          closed: owners.filter((kind) => kind === 'group').length,
+          more: owners.filter((kind) => kind === 'more').length,
+          summary: owners.filter((kind) => kind === 'summary').length,
+        });
+      }
     }
   });
 });
