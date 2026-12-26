@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   approveProposal,
   isProposalsUnsupported,
@@ -14,7 +14,9 @@ import { ProposalsList } from './ProposalsList.js';
 import { useNeedsSources } from '../store/needsSources.js';
 import { readErrorKind } from '../api/errors.js';
 import { shortContent } from './ProposalChips.js';
-import { EmptyState, StateBanner } from './ui/index.js';
+import { sharedKinds } from '../api/shared-wire.js';
+import { useSharedRefresh } from '../hooks/useSharedRefresh.js';
+import { EmptyState, StateBanner, WaitingUpdate } from './ui/index.js';
 
 export function ProposalsSection({ kind, heading, onDecision, onSettled, editable = false, revision = 0, runId = null, onShowAll }: {
   /** Which proposals this section reviews: Steer reviews policies, Memory reviews memories, Understand's Knowledge view data shapes. */
@@ -50,25 +52,30 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
   const [notLanded, setNotLanded] = useState<ReadonlyMap<string, string>>(new Map<string, string>());
   const [errorKind, setErrorKind] = useState<'offline' | 'error'>('error');
 
-  const loadProposals = useCallback(async (): Promise<void> => {
-    setLoading(true);
-    setError(null);
-    setUnsupported(false);
+  /** `quiet`: a change made elsewhere. The cards stay until the new list lands, and when the read fails. */
+  const generation = useRef(0);
+  const loadProposals = useCallback(async (quiet = false): Promise<void> => {
+    const mine = ++generation.current;
+    if (!quiet) { setLoading(true); setError(null); setUnsupported(false); }
     try {
       const ps = await listProposals({ state: 'pending' });
+      if (mine !== generation.current) return;
       setProposals(ps);
+      setError(null);
       // The needs-you queue's proposals input rides this read (a deposit, zero requests), so a
       // decided proposal leaves the rail and peek as soon as this list reconciles.
       useNeedsSources.getState().depositProposals(ps);
     } catch (e) {
+      if (quiet || mine !== generation.current) return;
       setProposals([]);
       setErrorKind(readErrorKind(e));
       if (isProposalsUnsupported(e)) setUnsupported(true);
       else setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (mine === generation.current) setLoading(false);
     }
   }, []);
+  const update = useSharedRefresh((e) => sharedKinds('proposal')(e) || e.type === 'decisionChanged', () => loadProposals(true));
 
   useEffect(() => {
     void loadProposals();
@@ -118,6 +125,7 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
           ? `Saved your edit: ${title}. The original proposal is still pending; reject it so its words are not approved too.`
           : `${verb === 'approve' ? (content !== undefined ? 'Approved with your edit' : 'Approved') : 'Rejected'}: ${title}`);
         onDecision?.();
+        update.covered();
         void loadProposals();
       })
       .catch((e: unknown) => {
@@ -131,7 +139,7 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
           return next;
         });
       });
-  }, [kind, loadProposals, onDecision, onSettled, proposals]);
+  }, [kind, loadProposals, onDecision, onSettled, proposals, update.covered]); // eslint-disable-line react-hooks/exhaustive-deps -- `covered` is stable
 
   const onApprove = useCallback((id: string, content?: string) => decide(id, 'approve', content), [decide]);
   const onApproveEverywhere = useCallback((id: string) => decide(id, 'approve', undefined, 'operator'), [decide]);
@@ -162,7 +170,7 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
       {unsupported ? (
         <EmptyState data-testid="proposals-section-unsupported" title="Studio's service does not support proposal review yet." />
       ) : (
-        <ProposalsList editable={editable} proposals={visible} loading={loading} error={error} errorKind={errorKind} decidingIds={decidingIds} notLanded={notLanded} onApprove={onApprove} onApproveEverywhere={onApproveEverywhere} onReject={onReject} onRetry={() => void loadProposals()} />
+        <div ref={update.ref}><WaitingUpdate update={update} /><ProposalsList editable={editable} proposals={visible} loading={loading} error={error} errorKind={errorKind} decidingIds={decidingIds} notLanded={notLanded} onApprove={onApprove} onApproveEverywhere={onApproveEverywhere} onReject={onReject} onRetry={() => void loadProposals()} /></div>
       )}
     </section>
   );

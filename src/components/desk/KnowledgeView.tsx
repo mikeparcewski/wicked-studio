@@ -6,7 +6,9 @@ import { useTrackerLinksSupported } from '../../api/trackers.js';
 import { forgetFailureWords, forgetKnowledge, forgetSourceWords, forgettableKnowledgeId } from '../../api/knowledgeForget.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { ProposalsSection } from '../ProposalsSection.js';
-import { EmptyState, Skeleton, StateBanner } from '../ui/index.js';
+import { EmptyState, Skeleton, StateBanner, WaitingUpdate } from '../ui/index.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 
 const KnowledgeGraph = lazy(() => import('./KnowledgeGraph.js').then((m) => ({ default: m.KnowledgeGraph })));
 
@@ -93,6 +95,13 @@ export function KnowledgeView(): React.ReactElement {
     };
   }, [load]);
 
+  // Knowledge added or forgotten elsewhere: the map stays until the new one lands, and when the read fails.
+  const update = useSharedRefresh(sharedKinds('knowledge'), async () => {
+    const mine = ++gen.current;
+    const map = await getKnowledgeMap();
+    if (mounted.current && gen.current === mine) setRead({ phase: 'ok', map });
+  });
+
   // (DES-PM-001) Trackers, projects and the trail are drawn only on a crew with tracker links: without the capability
   // the map holds what it held before PM-1, whatever the answer carried.
   const trackerLinks = useTrackerLinksSupported();
@@ -146,7 +155,8 @@ export function KnowledgeView(): React.ReactElement {
       {/* Data shapes and the knowledge notes agents filed: one kind on the wire, each card says which it is. */}
       <ProposalsSection kind="knowledge" heading="Knowledge to review" onDecision={load} />
 
-      <section className="wk-know-map" aria-labelledby="wk-know-map-title" data-testid="knowledge-map">
+      <WaitingUpdate update={update} />
+      <section ref={update.ref} className="wk-know-map" aria-labelledby="wk-know-map-title" data-testid="knowledge-map">
         <div className="wk-gk-row">
           <h2 id="wk-know-map-title" className="wk-section-title">The map</h2>
           <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="knowledge-map-refresh" onClick={load}>Refresh</button>

@@ -26,6 +26,8 @@ interface DecisionsStore {
   /** The last refusal per decision id, in the daemon's words. */
   error: Record<string, string>;
   load: () => Promise<void>;
+  /** The last day's decisions, read again (one appeared elsewhere, or the live connection came back). */
+  readRecent: () => Promise<void>;
   /** A transcript's `decisions` records (or a live frame): remember the views and the turn they belong to.
    *  A view already held is kept (a transcript snapshot is as old as the turn; the ledger's outcome
    *  may be newer) — `syncChat` then re-reads the ledger's current views for the chat. */
@@ -50,6 +52,8 @@ interface DecisionsStore {
 export const turnKey = (chatId: string, turnId: string): string => `${chatId}\u0000${turnId}`;
 
 let inflight: Promise<void> | null = null;
+let recentTimer: ReturnType<typeof setTimeout> | null = null;
+export const RECENT_READ_DELAY_MS = 400;
 /** Chats whose ledger views were read this session (`syncChat`). */
 const synced = new Set<string>();
 /** studio#670: the re-reads a settled turn still owes the recorder, by `turnKey`. Module-wide so a chat page opened
@@ -107,6 +111,11 @@ export const useDecisionsStore = create<DecisionsStore>((set, get) => {
     }
   };
 
+  /** The last day's decisions read again: changes close together share one read. */
+  const scheduleRecent = (): void => {
+    recentTimer ??= setTimeout(() => { recentTimer = null; void get().readRecent(); }, RECENT_READ_DELAY_MS);
+  };
+
   return {
     mode: null,
     loaded: false,
@@ -125,6 +134,15 @@ export const useDecisionsStore = create<DecisionsStore>((set, get) => {
         .catch((e: unknown) => { set({ loaded: true, mode: isDecisionsUnsupported(e) ? 'off' : get().mode }); })
         .finally(() => { inflight = null; });
       return inflight;
+    },
+
+    readRecent: async () => {
+      if (!get().loaded || get().mode === 'off') return;
+      const startedAt = tick();
+      try {
+        const r = await decisionsApi.list({ since: Date.now() - 24 * 3_600_000 });
+        set((s) => ({ mode: r.mode, byId: { ...s.byId, ...freshOf(r.decisions, startedAt) } }));
+      } catch { /* what is held stands; the next frame or reconnect reads again */ }
     },
 
     ingestTurn: (chatId, turnId, items) => {
@@ -157,6 +175,9 @@ export const useDecisionsStore = create<DecisionsStore>((set, get) => {
         if (typeof f.chat === 'string' && typeof f.turn_id === 'string' && Array.isArray(f.items)) get().ingestTurn(f.chat, f.turn_id, f.items);
       } else if (frame.type === 'decisionChanged') {
         const f = frame as unknown as DecisionChangedFrame;
+        // One studio has not seen (a teammate just recorded it): the recent list is read again. What crew does not
+        // serve this person never comes back.
+        if (typeof f.id === 'string' && get().byId[f.id] === undefined) scheduleRecent();
         if (typeof f.id === 'string') {
           // The frame carries ids only; the state is applied at once (so Undo elsewhere shows here),
           // then the full view is re-read. The frame is authority: a read in flight is older.
@@ -207,6 +228,7 @@ export const useDecisionsStore = create<DecisionsStore>((set, get) => {
 /** Tests: start from nothing. */
 export function resetDecisionsStoreForTest(): void {
   inflight = null;
+  if (recentTimer !== null) { clearTimeout(recentTimer); recentTimer = null; }
   synced.clear();
   chatReads.clear();
   decisionChecks.clear();

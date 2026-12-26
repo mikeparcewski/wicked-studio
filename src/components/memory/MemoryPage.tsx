@@ -12,6 +12,8 @@ import { ApiError, readErrorKind } from '../../api/errors.js';
 import { api } from '../../api/client.js';
 import { relTime } from '../../board/relTime.js';
 import type { Navigate } from '../../hooks/useRoute.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { useNeedsSources } from '../../store/needsSources.js';
 import { useProjectsStore } from '../../store/projects.js';
 import { useCapabilities } from '../../store/capabilities.js';
@@ -20,7 +22,7 @@ import { useModalEscape } from '../Modal.js';
 import { shortContent } from '../ProposalChips.js';
 import { NotAcceptedList } from '../NotAcceptedList.js';
 import { ProposalsSection } from '../ProposalsSection.js';
-import { StateBanner, TechDetails } from '../ui/index.js';
+import { StateBanner, TechDetails, WaitingUpdate } from '../ui/index.js';
 import { CalmButton, CalmEmpty, CalmFacts, CalmHead, CalmLoading, CalmMenu, CalmNote, CalmRow, CalmRows, CalmSearch, CalmSection, CalmSeg } from '../calm/Calm.js';
 import { memoryOrigin, memorySentence, shortDate } from '../../board/calmMemory.js';
 import { useDialogFocus } from '../steer/useDialogFocus.js';
@@ -127,16 +129,15 @@ export function MemoryPage({ search, navigate, address = (p) => p, project = nul
     setQueryInput(linkedQuery);
   }, [linkedQuery]);
   const loadGeneration = useRef(0);
-  const load = useCallback(async (q: string): Promise<void> => {
+  /** `quiet`: a teammate's change. The rows stay as they are until the new ones land, and when the read fails. */
+  const load = useCallback(async (q: string, quiet = false): Promise<void> => {
     const generation = ++loadGeneration.current;
-    setLoading(true);
-    setError(null);
-    setUnsupported(false);
+    if (!quiet) { setLoading(true); setError(null); setUnsupported(false); }
     try {
       const rows = await listMemories(q === '' ? {} : { query: q });
-      if (generation === loadGeneration.current) setMemories(rows);
+      if (generation === loadGeneration.current) { setMemories(rows); setError(null); }
     } catch (e) {
-      if (generation === loadGeneration.current) {
+      if (generation === loadGeneration.current && !quiet) {
         setMemories([]);
         if (isMemoryUnsupported(e)) setUnsupported(true);
         else setError(failure(e));
@@ -179,7 +180,7 @@ export function MemoryPage({ search, navigate, address = (p) => p, project = nul
   useEffect(() => { if (useProjectsStore.getState().projects.length === 0) void useProjectsStore.getState().load(); }, []);
   const projectName = useCallback((id: string): string | null => projects.find((p) => p.id === id)?.name ?? null, [projects]);
 
-  const reread = (): void => { setRev((r) => r + 1); loadCoverage(); };
+  const reread = (): void => { update.covered(); setRev((r) => r + 1); loadCoverage(); };
   /** Bumped when a write files a proposal, so an open Proposals list reads it (Add's approve may fail). */
   const [proposalsRev, setProposalsRev] = useState(0);
 
@@ -213,6 +214,13 @@ export function MemoryPage({ search, navigate, address = (p) => p, project = nul
   const [retiredRev, setRetiredRev] = useState(0);
   // DES-LEARN §6.3: Steering's ways in, opened from the Add menu, shown above the list.
   const [panel, setPanel] = useState<'import' | 'table' | 'retired' | null>(null);
+  /** A teammate (or an agent) proposed, kept, edited or retired something: the lists and their counts, read again. */
+  const update = useSharedRefresh(sharedKinds('memory', 'proposal'), () => {
+    loadCoverage();
+    setReviewTick((t) => t + 1);
+    setRetiredRev((r) => r + 1);
+    return load(query, true);
+  }, { enabled: panel !== 'table' });
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // ── Pieces (the calm page: title + one sentence + one action; a quiet search; roomy rows) ──────
@@ -353,7 +361,7 @@ export function MemoryPage({ search, navigate, address = (p) => p, project = nul
             ? <CalmButton onClick={clearFilters} testId="memories-clear">Clear filters</CalmButton>
             : <CalmButton onClick={addIt}>Tell your helpers something</CalmButton>} />
       ) : (
-        <CalmRows data-testid="memories-list" label="Memories">{visible.map(memoryRow)}</CalmRows>
+        <div ref={update.ref}><WaitingUpdate update={update} /><CalmRows data-testid="memories-list" label="Memories">{visible.map(memoryRow)}</CalmRows></div>
       )}
       {view === 'memories' && !loading && !unsupported && error === null && visible.length > 0 && (
         <p className="wk-calm-foot" data-testid="memories-count" data-count={visible.length}>

@@ -2211,3 +2211,6 @@ button.wk-who-name:hover { text-decoration: underline; }
 .wk-batch-failure-line { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .wk-batch-failure-acts { display: inline-flex; gap: 6px; flex-shrink: 0; }
 .wk-batch-failure > .wk-tech-details { flex-basis: 100%; color: var(--ink-dim); }
+/* A teammate's change waiting for the pointer to leave the list: a button over the list that takes no room in it. */
+.wk-waiting-update { position: sticky; top: var(--space-2); z-index: 2; height: 0; display: flex; justify-content: center; }
+.wk-waiting-update > .wk-btn { flex: none; align-self: flex-start; }

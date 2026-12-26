@@ -38,6 +38,8 @@ import { governedRuns, ruleUsage, usageWindows, USAGE_WINDOW_DAYS } from '../../
 import { useGovernanceClaims } from '../../hooks/useGovernanceClaims.js';
 import { useDaemonRuleStore } from '../../hooks/useDaemonRuleStore.js';
 import { useLatestEval } from '../../hooks/useLatestEval.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { usePhone } from '../../hooks/usePhone.js';
 import { useNeedsSources } from '../../store/needsSources.js';
@@ -54,7 +56,7 @@ import { SteeringRuleFormModal } from '../SteeringRuleForm.js';
 import { SteeringGrid, type GridDraft } from '../SteeringGrid.js';
 import { planCommit } from '../../board/steeringCommit.js';
 import { readFileText } from '../fileText.js';
-import { FilePick, StateBanner, TechDetails } from '../ui/index.js';
+import { FilePick, StateBanner, TechDetails, WaitingUpdate } from '../ui/index.js';
 import type { MenuItem } from '../ui/OverflowMenu.js';
 import { CalmButton, CalmEmpty, CalmHead, CalmLoading, CalmMenu, CalmNote, CalmRow, CalmRows, CalmSearch, CalmSection, CalmSeg } from '../calm/Calm.js';
 import { FacetAutocomplete } from '../FacetAutocomplete.js';
@@ -207,6 +209,12 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
       .catch((e: unknown) => { if (!cancelled) setPending(isProposalsUnsupported(e) ? 'unsupported' : null); });
     return () => { cancelled = true; };
   }, [reviewTick]);
+
+  // A rule a teammate added, changed or retired, or a proposal: the list and its counts, read again (an edit in place).
+  const update = useSharedRefresh((e) => sharedKinds('rule', 'proposal')(e) || e.type === 'decisionChanged', () => {
+    setReviewTick((t) => t + 1);
+    return load();
+  });
 
   const rules = useMemo(() => (read.kind === 'ok' ? read.rules : []), [read]);
   const projects = useProjectsStore((s) => s.projects);
@@ -617,7 +625,7 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
           body={view === 'retired' ? <p>A retired rule stays listed here, never deleted.</p> : needle !== '' || facet !== null ? undefined : <p>Add one with Add a rule in the ⋯ menu, or describe what you want in a chat.</p>}
           action={needle !== '' || facet !== null ? <CalmButton onClick={() => { setQ(''); setFacet(null); }}>Clear the search</CalmButton> : undefined} />
       ) : (
-        <CalmRows data-testid="steer-rule-list" label="Rules">{listed.slice(0, shown).map(ruleRow)}</CalmRows>
+        <div ref={update.ref}><WaitingUpdate update={update} /><CalmRows data-testid="steer-rule-list" label="Rules">{listed.slice(0, shown).map(ruleRow)}</CalmRows></div>
       )}
       {listView && !tableLayout && read.kind === 'ok' && listed.length > shown && (
         <button type="button" className="wk-calm-more" data-testid="steer-show-all" onClick={() => setShown(listed.length)}>Show all {listed.length}</button>

@@ -1,3 +1,4 @@
+import { publishCoreEvent } from '../src/hooks/eventTap.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 
@@ -24,6 +25,7 @@ const { useRecordingsStore, resetRecordingsForTest } = await import('../src/stor
 const { requestWalkthroughSeek, resetWalkthroughSeekForTest } = await import('../src/store/walkthroughSeek.js');
 const { ApiError } = await import('../src/api/errors.js');
 type SessionView = import('../src/api/types.js').SessionView;
+type CoreEvent = import('../src/api/types.js').CoreEvent;
 type ChainModel = import('../src/board/chainModel.js').ChainModel;
 type WalkthroughView = import('../src/api/walkthrough.js').WalkthroughView;
 
@@ -83,10 +85,15 @@ it('refreshes a running job’s acceptance only while its checks are visible', a
     await act(async () => { rerender({ shown: true }); });
     expect(apiFetch).toHaveBeenCalledExactlyOnceWith('/runs/r-review/acceptance');
     apiFetch.mockResolvedValue({ runId: 'r-review', gate: { required: true, satisfied: true } });
+    // No timer: the run's own frames ask, at most once every ten seconds for a step's streamed words.
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    act(() => { for (let i = 0; i < 5; i += 1) publishCoreEvent({ type: 'unitOutputDelta', session: 'r-review' } as unknown as CoreEvent); });
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(result.current?.gate.satisfied).toBe(true);
     expect(apiFetch).toHaveBeenCalledTimes(2);
     rerender({ shown: false });
+    act(() => { publishCoreEvent({ type: 'unitOutputDelta', session: 'r-review' } as unknown as CoreEvent); });
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     expect(apiFetch).toHaveBeenCalledTimes(2);
     unmount();

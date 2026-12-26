@@ -23,6 +23,8 @@ import { projectTestsPath as testsPath } from '../../api/testing.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { endChatKeepingHistory } from '../../store/askDock.js';
 import { useDocsCache } from '../../store/docsCache.js';
+import { changesDocuments, sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { useNeedsSources } from '../../store/needsSources.js';
 import { useLiveChatsStore } from '../../store/liveChats.js';
 import { displayText as showTextOf } from '../../board/homePath.js';
@@ -42,7 +44,7 @@ import { draftCard, draftRunOf } from '../../board/draftStatus.js';
 import { NewDocument } from './NewDocument.js';
 import { DEMO_VIDEO_ID, openLaunchWizard } from '../../store/launchWizard.js';
 import { DocDeleteConfirm } from '../DocDelete.js';
-import { EmptyState, OverflowMenu, Skeleton, StateBanner, TechDetails } from '../ui/index.js';
+import { EmptyState, OverflowMenu, Skeleton, StateBanner, TechDetails, WaitingUpdate } from '../ui/index.js';
 import { readErrorKind } from '../../api/errors.js';
 import { statusWord, chatStatusWord, type StatusTone } from '../../board/statusWords.js';
 import { absTime, relTime } from '../../board/relTime.js';
@@ -191,13 +193,15 @@ function SessionsTab({ liveness, runs, runsLoaded, runsError, onRetryRuns, needR
   // Archived projects are their own read (`GET /projects?status=archived`): the board model keeps
   // the shared store to the active register, so the store cannot name them.
   const [archivedProjects, setArchivedProjects] = useState<Project[]>([]);
+  const [archivedRev, setArchivedRev] = useState(0);
+  useSharedRefresh(sharedKinds('project'), () => setArchivedRev((n) => n + 1));
   useEffect(() => {
     let cancelled = false;
     api.listProjects('archived')
       .then(({ projects: ps }) => { if (!cancelled) setArchivedProjects(ps.filter((p) => p.status === 'archived')); })
       .catch(() => { /* no register, no line — never a guessed one */ });
     return () => { cancelled = true; };
-  }, [q.project]);
+  }, [q.project, archivedRev]);
 
   return (
     <div data-testid="everything-sessions" data-count={total} data-filter={q.filter} data-project={q.project ?? ''}>
@@ -758,6 +762,9 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
   const openedKey = opened === null ? null : opened.key;
   const draftRun = opened !== null && opened.doc !== undefined && opened.doc.head === 0 ? draftRunOf(runs, opened.projectId ?? 'default', opened.doc.name) : null;
   const draft = opened === null || opened.doc === undefined || anyway === openedKey ? null : draftCard(opened.doc.head, draftRun, runsLoaded);
+  // A teammate's document, version or delete: the one index read again. The document open here stays in the list.
+  const update = useSharedRefresh(changesDocuments, () => useDocsCache.getState().refreshIndex(
+    opened?.doc === undefined ? null : { projectId: opened.projectId ?? 'default', name: opened.doc.name }));
   const openAnyway = useCallback(() => setAnyway(openedKey), [openedKey]);
   const askable = projects.filter((p) => p.id !== 'default').map((p) => p.id);
   const loadAll = (): void => { void useDocsCache.getState().loadAll(askable); };
@@ -859,7 +866,7 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
           body="Documents, pages, decks and demo videos your sessions make show up here." />
       )}
       {rows.length > 0 && (
-        <ul className="wk-everything-list wk-desk-card wk-everything-group wk-everything-madelist">
+        <><WaitingUpdate update={update} /><ul ref={update.ref} className="wk-everything-list wk-desk-card wk-everything-group wk-everything-madelist">
           {rows.map((r) => (
             <li key={r.key} className="wk-made-li">
               <a href={hrefOf(r)} onClick={go(hrefOf(r))} data-testid="everything-made-row" data-kind={r.kind} data-project-id={r.projectId ?? ''} {...(r.runId !== undefined ? { 'data-run-id': r.runId, 'data-status': r.runStatus ?? '' } : { 'data-name': r.doc!.name })} className="wk-desk-session wk-everything-row">
@@ -876,7 +883,7 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
               )}
             </li>
           ))}
-        </ul>
+        </ul></>
       )}
     </div>
   );

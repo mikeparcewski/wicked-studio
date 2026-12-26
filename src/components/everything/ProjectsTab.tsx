@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import type { Project, SessionView } from '../../api/types.js';
 import { needsByRun, needTextByRun, railGroups } from '../../board/deskModel.js';
@@ -6,6 +6,8 @@ import { everythingPath, type EverythingQuery } from '../../board/everythingMode
 import { filterProjectRows, projectRows, type ProjectRow } from '../../board/projectsModel.js';
 import type { NeedRow } from '../../board/needsYou.js';
 import { useBoardModel } from '../../hooks/useBoardModel.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { projectDetailPath, type Navigate } from '../../hooks/useRoute.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { useDeliveredNow } from '../../store/postHocDeliver.js';
@@ -106,22 +108,26 @@ export function useArchivedProjects(archivedLens: boolean): { archived: Project[
   // The Archived lens's own read: 'empty' is said only after it answered (never while pending or failed).
   const [archivedRead, setArchivedRead] = useState<'pending' | 'ok' | 'failed'>('pending');
   const [archivedRepos, setArchivedRepos] = useState<Record<string, string[]>>({});
+  const [rev, setRev] = useState(0);
+  useSharedRefresh(sharedKinds('project', 'member'), () => setRev((n) => n + 1), { enabled: archivedLens });
+  const answered = useRef(false);
   useEffect(() => {
-    if (!archivedLens) return;
+    if (!archivedLens) { answered.current = false; return; }
     let live = true;
-    setArchivedRead('pending');
+    // Read again after a teammate's change: the rows stay until the new ones land, and when the read fails.
+    if (!answered.current) setArchivedRead('pending');
     void api.listProjects('archived').then(async ({ projects }) => {
       const found = projects.filter((p) => p.status === 'archived');
-      if (live) { setArchived(found); setArchivedRead('ok'); }
+      if (live) { answered.current = true; setArchived(found); setArchivedRead('ok'); }
       const pairs = await Promise.all(found.map(async (project) => {
         const members = await api.listProjectMembers(project.id).then((r) => r.members).catch(() => []);
         const repos = useNeedsSources.getState().repos;
         return [project.id, members.filter((m) => m.member_kind === 'crew.repo').map((m) => repos?.find((r) => r.id === m.member_ref)?.name ?? m.member_ref)] as const;
       }));
       if (live) setArchivedRepos(Object.fromEntries(pairs));
-    }).catch(() => { if (live) setArchivedRead('failed'); });
+    }).catch(() => { if (live && !answered.current) setArchivedRead('failed'); });
     return () => { live = false; };
-  }, [archivedLens]);
+  }, [archivedLens, rev]);
   return { archived, archivedRead, archivedRepos };
 }
 

@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CADENCE_DAYS, REVIEW_WORKFLOW, asksReducedAssurance, cadenceWords, insightsApi, type WorkflowSchedule } from '../../api/insights.js';
 import { sessionPath } from '../../board/sessionModel.js';
 import { useProjectsStore } from '../../store/projects.js';
 import type { Navigate } from '../../hooks/useRoute.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
+import { WaitingUpdate } from '../ui/index.js';
 import { CalmButton, CalmRow, CalmRows, CalmSection } from '../calm/Calm.js';
 import { Segmented } from '../ui/Segmented.js';
 import { Switch } from '../ui/Switch.js';
@@ -51,6 +54,14 @@ export function SchedulesSection({ navigate }: { navigate: Navigate }): React.Re
   }, []);
   useEffect(() => { void read(); if (projects.length === 0) void loadProjects(); }, [read]); // eslint-disable-line react-hooks/exhaustive-deps -- once
 
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  // A teammate's schedule: the rows stay until the new ones land, and when the read fails. A save here is not overtaken.
+  const update = useSharedRefresh(sharedKinds('schedule'), async () => {
+    const next = await insightsApi.schedules();
+    if (busyRef.current === null) setRows(next);
+  });
+
   const save = async (s: WorkflowSchedule, patch: Partial<Pick<WorkflowSchedule, 'enabled' | 'everyHours' | 'projectIds' | 'reducedAssurance'>>): Promise<void> => {
     setBusy(s.id);
     try {
@@ -61,6 +72,7 @@ export function SchedulesSection({ navigate }: { navigate: Navigate }): React.Re
         projectIds: patch.projectIds ?? s.projectIds,
         ...(patch.reducedAssurance !== undefined ? { reducedAssurance: patch.reducedAssurance } : {}),
       });
+      update.covered();
       setRows((cur) => (cur ?? []).map((r) => (r.id === s.id ? { ...next, ...(r.lastReview !== undefined && next.lastReview === undefined ? { lastReview: r.lastReview } : {}) } : r)));
       setSaid((m) => ({ ...m, [s.id]: 'Saved.' }));
     } catch (e) {
@@ -103,7 +115,8 @@ export function SchedulesSection({ navigate }: { navigate: Navigate }): React.Re
       ) : rows.length === 0 ? (
         <p className="wk-calm-sentence" data-testid="schedules-empty">Nothing is scheduled.</p>
       ) : (
-        <div className="wk-schedules">
+        <div className="wk-schedules" ref={update.ref}>
+          <WaitingUpdate update={update} />
           {rows.map((s) => {
             const days = s.everyHours / 24;
             const name = WORKFLOW_NAMES[s.workflow] ?? s.workflow;

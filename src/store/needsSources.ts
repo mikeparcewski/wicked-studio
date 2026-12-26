@@ -54,6 +54,8 @@ export interface NeedsSourcesState {
   readOk: Partial<Record<NeedsSource, boolean>>;
   /** Read every wire not read within `maxAgeMs` (default: only never-read wires). */
   load: (maxAgeMs?: number) => Promise<void>;
+  /** Read one wire again now (its record changed): never the answer of a read already on its way. */
+  refresh: (source: NeedsSource) => Promise<void>;
   /** The repo register, read through the same freshness rule (the board model's join). */
   loadRepos: (maxAgeMs?: number) => Promise<RepoEntry[]>;
   /** Store writes of a wire another surface already read — zero requests. */
@@ -135,6 +137,7 @@ export const useNeedsSources = create<NeedsSourcesState>((set, get) => {
     readAt: {},
     readOk: {},
     load: (maxAgeMs = Infinity) => Promise.all(SOURCES.map((s) => read(s, maxAgeMs))).then(() => undefined),
+    refresh: async (source) => { await inflight[source]; await read(source, 0); },
     loadRepos: (maxAgeMs = Infinity) => read('repos', maxAgeMs).then(() => get().repos ?? []),
     depositChats: (chats) => set((s) => ({ chats, readAt: { ...s.readAt, chats: Date.now() }, readOk: answeredBy(s.readOk, 'chats') })),
     depositProposals: (pending) =>

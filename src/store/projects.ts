@@ -8,6 +8,8 @@ interface ProjectsStore {
   error: string | null;
   /** Fetch the active project list and replace store state. */
   load: () => Promise<void>;
+  /** Read it again after a teammate's change: no loading state, and what is held stays when the read fails. */
+  refresh: () => Promise<void>;
   /** Optimistically add a newly-created project. */
   addProject: (p: Project) => void;
   /** Optimistically update a project in-place (rename, archive, restore). */
@@ -27,6 +29,17 @@ export const useProjectsStore = create<ProjectsStore>((set) => ({
     } catch (e) {
       set({ loading: false, error: e instanceof Error ? e.message : String(e) });
     }
+  },
+
+  refresh: async () => {
+    let read: Project[];
+    try { ({ projects: read } = await api.listProjects()); } catch { return; }
+    // The board keeps the active projects only, other pages the whole list: the held list keeps its own scope.
+    set((s) => {
+      const unfiled = s.projects.some((p) => p.id === 'default');
+      const archived = s.projects.some((p) => p.status === 'archived');
+      return { projects: read.filter((p) => (unfiled || p.id !== 'default') && (archived || p.status !== 'archived')) };
+    });
   },
 
   addProject: (p) =>

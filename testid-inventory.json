@@ -23326,6 +23326,12 @@
       ]
     },
     {
+      "testId": "shared-update-show",
+      "files": [
+        "src/components/ui/WaitingUpdate.tsx"
+      ]
+    },
+    {
       "testId": "sheet",
       "files": [
         "src/components/sheets/Sheet.tsx"

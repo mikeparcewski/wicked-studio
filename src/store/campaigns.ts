@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { listCampaigns, type Campaign, type RunGroup } from '../api/campaigns.js';
+import { isRouteUnsupported } from '../api/errors.js';
 import type { CoreEvent } from '../api/types.js';
 import type { TestSet } from '../api/wave6-wire.js';
 
@@ -96,7 +97,7 @@ interface CampaignsStore {
 /** In-flight guard so a burst of refresh calls costs one fetch. */
 let inflight: Promise<void> | null = null;
 
-export const useCampaignsStore = create<CampaignsStore>((set) => ({
+export const useCampaignsStore = create<CampaignsStore>((set, get) => ({
   support: 'unknown',
   campaigns: [],
   groups: [],
@@ -110,7 +111,9 @@ export const useCampaignsStore = create<CampaignsStore>((set) => ({
       .then(({ campaigns, groups, testSets, malformedTestSets }) => {
         set({ support: 'supported', campaigns, groups, testSets: testSets ?? null, malformedTestSets: malformedTestSets ?? 0 });
       })
-      .catch(() => {
+      .catch((e: unknown) => {
+        // A list already read stays when a later read fails; only a daemon without the route takes it away.
+        if (get().support === 'supported' && !isRouteUnsupported(e)) return;
         // 404/501 = this daemon predates campaigns (§1.5's whole discriminator);
         // anything else (network, 500) also reads as unsupported — said once, not spun on.
         set({ support: 'unsupported', campaigns: [], groups: [], testSets: null, malformedTestSets: 0 });

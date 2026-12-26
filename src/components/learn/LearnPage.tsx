@@ -3,6 +3,8 @@ import { api } from '../../api/client.js';
 import { readErrorKind } from '../../api/errors.js';
 import type { RepoEntry } from '../../api/types.js';
 import { relTime } from '../../board/relTime.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { OverflowMenu, Segmented, Skeleton, StateBanner, Switch } from '../ui/index.js';
 import { openLaunchWizard } from '../../store/launchWizard.js';
 import {
@@ -67,6 +69,14 @@ export function LearnTopics({ navigate }: { navigate: (p: string) => void; embed
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  // A topic's refresh schedule changed, or a refresh started: the schedules, never every repository's topics again.
+  useSharedRefresh((e) => sharedKinds('learn_schedule')(e) || (e.type as string) === 'learnRefreshLaunched', async () => {
+    const next = (await learnApi.schedules()).schedules;
+    if (!writing.current) setSchedules((cur) => (cur === null ? cur : next));
+  });
+  const writing = useRef(false);
+  writing.current = busy !== null;
 
   const retry = async (): Promise<void> => {
     setRetrying(true);

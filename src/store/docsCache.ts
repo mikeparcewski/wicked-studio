@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { ApiError, apiWire } from '../api/errors.js';
-import { listAllDocs, listDocs, type DocSummary } from '../api/interactive.js';
+import { listAllDocs, listDocs, listDocsIndex, type DocSummary } from '../api/interactive.js';
+import type { InteractiveDocsIndexRow } from '../api/wave6-wire.js';
 
 /**
  * The session doc-list cache (DES-FEEDBACK-003 §4.2.2, slice O; amended for F-A45-008 and the
@@ -52,10 +53,32 @@ interface DocsCacheStore {
   remove: (projectId: string, name: string) => void;
   /** The cheap daemon-wide census (no bridge spawn), once per session; a no-op after it was tried. */
   loadIndex: () => Promise<void>;
+  /** The same one read again, after a document changed or the connection came back (never a bridge spawn). What is held
+   *  stays when the read fails, for a project crew could not read, and for `keep` (the document open on screen). */
+  refreshIndex: (keep?: { projectId: string; name: string } | null) => Promise<void>;
   /** The explicit fan-out gesture: one GET per given project id, SEQUENTIAL, cancellable. */
   loadAll: (projectIds: string[]) => Promise<void>;
   /** Stop a running fan-out after the project currently being asked answers. */
   cancelFanout: () => void;
+}
+
+/** Projects whose held list came from the index: one the index no longer names holds nothing any more. */
+const fromIndex = new Set<string>();
+
+function groupIndex(rows: readonly InteractiveDocsIndexRow[]): Record<string, DocSummary[]> {
+  const grouped: Record<string, DocSummary[]> = {};
+  for (const r of rows) {
+    // crew#896: the index carries the style and the grounding record too (the Made chip reads it).
+    (grouped[r.project_id] ??= []).push({
+      name: r.name, kind: r.kind as DocSummary['kind'], head: r.head, versions: r.versions, updated_at: r.updated_at,
+      ...(r.style !== undefined ? { style: r.style } : {}),
+      ...(r.artifact_kind !== undefined ? { artifact_kind: r.artifact_kind } : {}),
+      ...(r.grounding !== undefined ? { grounding: r.grounding } : {}),
+      // studio#765 (codex r1): an index row that named no head keeps saying so (never "no version").
+      ...((r as { head_unknown?: boolean }).head_unknown === true ? { head_unknown: true } : {}),
+    } as DocSummary);
+  }
+  return grouped;
 }
 
 /** Cancellation flag for the one running fan-out (module state — one fan-out at a time). */
@@ -92,18 +115,8 @@ export const useDocsCache = create<DocsCacheStore>((set, get) => ({
         set({ index: 'absent' });
         return;
       }
-      const grouped: Record<string, DocSummary[]> = {};
-      for (const r of rows) {
-        // crew#896: the index carries the style and the grounding record too (the Made chip reads it).
-        (grouped[r.project_id] ??= []).push({
-          name: r.name, kind: r.kind as DocSummary['kind'], head: r.head, versions: r.versions, updated_at: r.updated_at,
-          ...(r.style !== undefined ? { style: r.style } : {}),
-          ...(r.artifact_kind !== undefined ? { artifact_kind: r.artifact_kind } : {}),
-          ...(r.grounding !== undefined ? { grounding: r.grounding } : {}),
-          // studio#765 (codex r1): an index row that named no head keeps saying so (never "no version").
-          ...((r as { head_unknown?: boolean }).head_unknown === true ? { head_unknown: true } : {}),
-        } as DocSummary);
-      }
+      const grouped = groupIndex(rows);
+      for (const pid of Object.keys(grouped)) fromIndex.add(pid);
       set((s) => ({
         // The index is the daemon's word for EVERY project: a project it lists nothing for holds nothing.
         byProject: { ...s.byProject, ...grouped },
@@ -114,6 +127,25 @@ export const useDocsCache = create<DocsCacheStore>((set, get) => ({
     } catch {
       set({ index: 'failed' });
     }
+  },
+
+  refreshIndex: async (keep = null) => {
+    if (get().index === 'untried') return get().loadIndex();
+    const read = await listDocsIndex().catch(() => null);
+    if (read === null) return;
+    const grouped = groupIndex(read.rows);
+    set((s) => {
+      const byProject = { ...s.byProject };
+      for (const pid of fromIndex) if (grouped[pid] === undefined && !read.unreachable.includes(pid)) byProject[pid] = [];
+      Object.assign(byProject, grouped);
+      if (keep !== null) {
+        const open = s.byProject[keep.projectId]?.find((d) => d.name === keep.name);
+        const held = byProject[keep.projectId] ?? [];
+        if (open !== undefined && !held.some((d) => d.name === keep.name)) byProject[keep.projectId] = [...held, open];
+      }
+      return { byProject, unavailable: {}, index: 'present', census: 'daemon' };
+    });
+    for (const pid of Object.keys(grouped)) fromIndex.add(pid);
   },
 
   loadAll: async (projectIds) => {

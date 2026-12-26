@@ -11,7 +11,10 @@ import {
   type Signal,
 } from '../board/boardAttention.js';
 import { sessionProjectId } from './ambientProject.js';
+import { sharedChangeOf } from '../api/shared-wire.js';
+import { useConnectionStore } from '../store/connection.js';
 import { useDocsCache } from '../store/docsCache.js';
+import { useSharedRefresh } from './useSharedRefresh.js';
 import { useActivityClocks } from '../store/activityClocks.js';
 import { useFailureClocks } from '../store/failureClocks.js';
 import { useGateStore, type OpenGate } from '../store/gates.js';
@@ -231,14 +234,15 @@ function mirrorMembership(projects: Project[], bindings: Record<string, Bindings
   store.setAttachedAt(clocks);
 }
 
-async function loadBindings(p: Project, repoNames: Map<string, string>): Promise<Bindings> {
+/** `heldDocs`: the documents already read, kept as they are (a membership change never asks a bridge). */
+async function loadBindings(p: Project, repoNames: Map<string, string>, heldDocs?: DocSummary[]): Promise<Bindings> {
   const [members, docs] = await Promise.all([
     api.listProjectMembers(p.id).then((r) => r.members).catch((): ProjectMember[] => []),
     // No interactive root ⇒ no bridge to ask. A project WITH one whose bridge cannot be
     // started (§7.12) simply shows no tiles rather than failing the whole board.
     // A landed doc list is DEPOSITED into the session cache (slice O §4.2.2):
     // the Make dashboard lists what the session has loaded, never refetching.
-    interactiveRootOf(p)
+    heldDocs !== undefined ? Promise.resolve(heldDocs) : interactiveRootOf(p)
       ? listDocs(p.id)
           .then((d) => { useDocsCache.getState().deposit(p.id, d); return d; })
           .catch((): DocSummary[] => [])
@@ -362,6 +366,49 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
     })();
     return () => { cancelled = true; };
   }, []);
+
+  // A teammate created, renamed or archived a project, or filed something in one: the project list, and the members of
+  // the projects named (all of them only after a reconnect, when the frames were missed).
+  const held = useRef({ bindings, projects });
+  held.current = { bindings, projects };
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const named = useRef<Set<string>>(new Set());
+  const readEpoch = useRef(useConnectionStore.getState().epoch);
+  useSharedRefresh((e) => {
+    const f = sharedChangeOf(e);
+    if (f === null || (f.kind !== 'project' && f.kind !== 'member')) return false;
+    if (f.project_id !== undefined) named.current.add(f.project_id);
+    return true;
+  }, async () => {
+    const { epoch } = useConnectionStore.getState();
+    const all = epoch !== readEpoch.current;
+    const ids = named.current;
+    named.current = new Set();
+    try {
+      const { projects: read } = await api.listProjects();
+      await useNeedsSources.getState().refresh('repos');
+      const repos = useNeedsSources.getState().repos ?? [];
+      repoNames.current = new Map(repos.map((r) => [r.id, r.name]));
+      const active = read.filter((p) => p.status === 'active' && p.id !== 'default');
+      const entries = await Promise.all(active.map(async (p) => {
+        const cur = held.current.bindings[p.id];
+        return [p.id, cur !== undefined && !all && !ids.has(p.id) ? cur : await loadBindings(p, repoNames.current, cur?.docs)] as const;
+      }));
+      if (!mounted.current) return;
+      readEpoch.current = epoch;
+      const next = Object.fromEntries(entries);
+      setRepoList(repos);
+      setProjects(active);
+      useProjectsStore.setState({ projects: active });
+      setBindings(next);
+      mirrorMembership(active, next);
+      setError(null);
+    } catch {
+      // What is on screen stays; the projects named are asked for again with the next change.
+      for (const id of ids) named.current.add(id);
+    }
+  });
 
   // A run the board cannot place yet (launched from a quick action, or by another
   // client) means the membership snapshot is stale — re-read it. Guarded per run id,

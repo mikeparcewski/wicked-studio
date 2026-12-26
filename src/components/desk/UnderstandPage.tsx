@@ -27,6 +27,8 @@ import { VoiceMicButton } from '../voice/VoiceMicButton.js';
 import { isTopModal, useLayerStore } from '../../store/layers.js';
 import { isShortcutsPaletteOpen } from '../../hooks/useGlobalShortcuts.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
+import { sharedChangeOf } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { useVoiceStore } from '../../store/voice.js';
 
 /** The main column's views: the chat, or one the sidebar's More list opens. */
@@ -147,6 +149,13 @@ export function UnderstandPage({ project, navigate, now, compare, runs = [], sea
     );
     return () => { live = false; };
   }, [onProject, project]);
+  useSharedRefresh((e) => { const f = sharedChangeOf(e); return f?.kind === 'member' && f.project_id === project && f.member?.kind === 'crew.repo'; }, async () => {
+    if (project === null) return;
+    const { members } = await api.listProjectMembers(project);
+    if (projectShown.current === project) setProjectRepoIds(members.filter((m) => m.member_kind === 'crew.repo').map((m) => m.member_ref));
+  }, { enabled: onProject });
+  const projectShown = useRef(project);
+  projectShown.current = project;
   const chosen = useMemo(
     () => picked ?? defaultAskRepos(repos ?? [], { projectRepoIds: onProject ? projectRepoIds ?? [] : null, runs, now }),
     [picked, repos, onProject, projectRepoIds, runs, now],

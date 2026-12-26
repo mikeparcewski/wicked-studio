@@ -9,8 +9,10 @@ import { APPS_EDITOR } from '../../editors/protocol.js';
 import { knowledgeAvailable, type SuggestionGrounds } from '../../editors/apps/suggestionGrounds.js';
 import { TileScheduler, TILE_TICK_MS } from '../../editors/apps/liveTiles.js';
 import { useProjectsStore } from '../../store/projects.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { useReportShown } from '../../store/reportShown.js';
-import { PageFrame } from '../ui/index.js';
+import { PageFrame, WaitingUpdate } from '../ui/index.js';
 import { AppCard, appPath, type PreviewEditor } from './AppCard.js';
 import { NewAppChat } from './NewAppChat.js';
 import { ShareSheet } from './ShareSheet.js';
@@ -130,6 +132,15 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
     return () => { cancelled = true; };
   }, [attempt, filter, scope]);
 
+  // A teammate's app, version or archive: the cards stay until the new list lands, and when the read fails.
+  const listed = useRef({ filter, scope });
+  listed.current = { filter, scope };
+  const update = useSharedRefresh(sharedKinds('app'), async () => {
+    const asked = listed.current;
+    const next = await loadAppsDirectory(true, asked.filter, asked.scope);
+    if (next.source === 'crew' && listed.current.filter === asked.filter && listed.current.scope === asked.scope) setDir((cur) => (cur === null ? cur : next));
+  }, { enabled: dir !== null && dir.source === 'crew' });
+
   /** (G16) Archive (`to` true) or restore an app; the list is read again after it, and the line says what happened. */
   const setTileArchived = async (t: AppTileData, to: boolean, undoable: boolean): Promise<void> => {
     if (framed || acting !== null) return;
@@ -138,6 +149,7 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
       const r = await setArchived(t.slug, to);
       if (!r.ok) { setLine({ text: `${to ? 'Not archived' : 'Not restored'}: ${r.message}`, undo: null, fail: true }); return; }
       setLine({ text: to ? `Archived “${t.name}”. It is under Archived; nothing was deleted.` : `Restored “${t.name}” to Apps.`, undo: undoable ? { tile: t, to: !to } : null, fail: false });
+      update.covered();
       setAttempt((n) => n + 1);
       // The card (and the control that was focused) leaves this list: the focus goes to the line that says so.
       requestAnimationFrame(() => lineRef.current?.focus());
@@ -203,6 +215,7 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
       {skipped > 0 && (
         <p className="wk-apps-dash-line" data-testid="apps-skipped">{skipped === 1 ? 'One app crew lists has' : `${skipped} apps crew lists have`} an address studio can’t open, so {skipped === 1 ? 'it is' : 'they are'} not shown.</p>
       )}
+      <WaitingUpdate update={update} />
       {dir !== null && dir.source === 'sample' && (
         <p className="wk-apps-dash-line" data-testid="apps-samples-note">This daemon has no app store yet: these are two sample apps, with made-up rows. Nothing reaches a source.</p>
       )}
@@ -215,7 +228,7 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
         </div>
       )}
       {apps.length > 0 && (
-        <div className="wk-apps-grid" data-testid="apps-grid">
+        <div ref={update.ref} className="wk-apps-grid" data-testid="apps-grid">
           {apps.map((t) => t.archived != null ? (
             // (G16) An archived app: open it to look (read-only), or Restore it to Apps. No Edit, Share or menu.
             <AppCard key={t.slug} tile={t} editor={editor} navigate={navigate} scheduler={dir?.source === 'crew' && queriesOn ? scheduler : null} origin={carry}
