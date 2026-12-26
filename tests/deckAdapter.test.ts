@@ -37,6 +37,26 @@ const move = { selector: 's-a', type: 'deck' as const, op: { type: 'slide-move' 
 beforeEach(() => { api.posted = []; api.answer = null; api.events = []; });
 
 describe('InteractiveDocAdapter: deck ops', () => {
+  it('checks the current engine before sending every multi-section edit and never sends a partial field', async () => {
+    const { getVersions } = await import('../src/api/interactive.js');
+    const a = new InteractiveDocAdapter('notes', 'q3', 'Q3', 'deck');
+    const edit = { selector: 's-a', type: 'deck' as const, op: { type: 'notes-set' as const, slide: 's-a', text: 'Edited\nKeep', allSections: true as const } };
+    const current = { head: 1, versions: [], notes_sections: true as const };
+    vi.mocked(getVersions).mockResolvedValueOnce(current);
+    await a.refresh();
+    expect(await a.write(1, [edit])).toMatchObject({ error: 'unsupported' });
+    vi.mocked(getVersions).mockRejectedValueOnce(new Error('offline'));
+    expect(await a.write(1, [edit])).toMatchObject({ error: 'unsupported' });
+    expect(api.posted).toHaveLength(0);
+    vi.mocked(getVersions).mockResolvedValueOnce(current);
+    api.answer = { version: 2, parent: 1 };
+    expect(await a.write(1, [edit])).toMatchObject({ version: 2 });
+    expect(api.posted).toStrictEqual([{ expectHead: 1, op: { type: 'notes-set', slide: 's-a', all_notes_text: 'Edited\nKeep' } }]);
+    vi.mocked(getVersions).mockResolvedValueOnce({ ...current, head: 3 });
+    expect(await a.write(2, [edit])).toMatchObject({ error: 'head_moved', head: 3 });
+    expect(api.posted).toHaveLength(1);
+  });
+
   it('posts the op with expect_head = base; the version it answers is the write, undoable', async () => {
     const heads: number[] = [];
     const a = new InteractiveDocAdapter('notes', 'q3', 'Q3', 'deck', (h) => heads.push(h));

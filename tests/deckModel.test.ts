@@ -20,6 +20,25 @@ describe('deckOf — the engine’s slides, in document order', () => {
     expect(d[1]!.notes).toBe('Plain notes.\nKeep this line.\n\nAfter a pause.');
   });
 
+  it('reads all the slide’s notes in order, including sections without a notes class', () => {
+    const html = '<section data-slide-id="a"><h2>A</h2>'
+      + '<aside class="notes" data-notes-for="a" hidden>First<br>line</aside>'
+      + '<aside data-notes-for="a" hidden>  </aside>'
+      + '<div><aside data-notes-for="a" hidden><p>Second</p><p>detail</p></aside></div>'
+      + '<aside class="notes" data-notes-for="a" hidden>Last</aside></section>'
+      + slide('b', 'section-1', 'B', '', 'Other');
+    const [a, b] = deckOf(html);
+    expect(a!.notes).toBe('First\nline\nSecond\ndetail\nLast');
+    expect(a!.text).toBe('A');
+    expect(b!.notes).toBe('Other');
+  });
+
+  it('counts nested note content once and leaves a nested slide’s own notes alone', () => {
+    const html = '<section><h2>A</h2><aside data-notes-for="a">One <aside data-notes-for="a">two</aside></aside>'
+      + '<section><aside data-notes-for="inner">Nested</aside></section></section>';
+    expect(deckOf(html)[0]!.notes).toBe('One two');
+  });
+
   it.each([
     ['paragraphs on their own lines', '<p>A</p>\n<p>B</p>', 'A\nB'],
     ['indented paragraphs', '\n    <p>A</p>\n    <p>B</p>\n  ', 'A\nB'],
