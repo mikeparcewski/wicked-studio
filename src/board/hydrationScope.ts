@@ -24,6 +24,9 @@ const requested = new Set<string>();
 let known = new Map<string, SessionView>();
 /** The API base the held list was read from: a list read from another daemon is not this page's list. */
 let knownBase = '';
+let knownList: readonly SessionView[] = [];
+const NO_RUNS: readonly SessionView[] = [];
+const runWatchers = new Set<() => void>();
 
 /** The first `EAGER_RUNS` waiting runs, in the order given (the daemon's actionable-first order). */
 export function eagerRuns(waiting: readonly string[]): Set<string> {
@@ -34,7 +37,20 @@ export function eagerRuns(waiting: readonly string[]): Set<string> {
 export function noteRunsKnown(runs: readonly SessionView[]): void {
   known = new Map(runs.map((v) => [v.session.id, v]));
   knownBase = apiBase();
+  knownList = runs;
   for (const id of requested) if (!known.has(id)) requested.delete(id);
+  for (const w of [...runWatchers]) w();
+}
+
+/** The newest `GET /runs` list this page holds, for a surface App does not hand its runs to (`useKnownRuns`): the same
+ *  views App passes the Desk. Empty until one was read, and when it was read from another daemon. */
+export function knownRunList(): readonly SessionView[] {
+  return knownBase === apiBase() ? knownList : NO_RUNS;
+}
+
+export function watchKnownRuns(fn: () => void): () => void {
+  runWatchers.add(fn);
+  return () => { runWatchers.delete(fn); };
 }
 
 /**
@@ -91,6 +107,7 @@ export function scopedElicitationRuns(runs: readonly SessionView[], eager: Reado
 export function resetHydrationScopeForTest(): void {
   requested.clear();
   known = new Map();
+  knownList = NO_RUNS;
   knownBase = '';
   wireRead = null;
 }

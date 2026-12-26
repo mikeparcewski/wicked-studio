@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import type { CoreEvent, GateDecision, WorkUnit } from '../../api/types.js';
-import { commitGateDecision } from '../../board/gateActions.js';
+import { commitGateDecision, sameGateShown } from '../../board/gateActions.js';
 import {
   CARD_REASON, INITIAL_PICK, chosenLine, classifyRowGate, pickKey, type RowChoice, type RowPick,
 } from '../../board/questionRow.js';
 import { secondsLeft, takeRestoredNote, useUndoQueue } from '../../board/undoQueue.js';
-import { useGateStore } from '../../store/gates.js';
+import { useGateStore, type OpenGate } from '../../store/gates.js';
 import { DecisionPreview } from './DecisionPreview.js';
 
 /**
@@ -33,7 +33,14 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
   // Everything this row knows is about ONE gate: a new gate on the run (or the row reused for
   // another run) starts clean — closed, unread, unchosen (codex: never classify a new gate on the
   // previous gate's event log).
-  const gateKey = `${runId}:${gate?.ord ?? 'none'}`;
+  // A run can ask again at the same step, so the key is the OPENING (the batch path's own `sameGateShown`), never the run
+  // and step alone; a read that only adds to the same opening keeps the row as it is.
+  const opening = useRef<{ gate: OpenGate; n: number } | null>(null);
+  const last = opening.current;
+  if (gate !== undefined && last?.gate !== gate) {
+    opening.current = { gate, n: last === null ? 0 : sameGateShown(last.gate, gate) ? last.n : last.n + 1 };
+  }
+  const gateKey = gate === undefined ? `${runId}:none` : `${runId}:${gate.ord}:${opening.current!.n}`;
   const keyRef = useRef(gateKey);
   keyRef.current = gateKey;
   const [open, setOpen] = useState(false);
@@ -67,10 +74,12 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
   // S18a: a mouse click on Reject opens an OPTIONAL one-line reason that upgrades the decision to
   // {approve:false, amend}. The keyboard fast path (a digit, or Enter on a moved-to choice) still
   // commits the bare reject at once (questionRow.ts stays the default) — the reason is mouse-only.
-  const [reason, setReason] = useState<{ choice: RowChoice } | null>(null);
+  const [typed, setReason] = useState<{ key: string; choice: RowChoice } | null>(null);
+  // The words belong to the opening they were typed for: a new one never shows or sends them.
+  const reason = typed?.key === gateKey ? typed : null;
   const [reasonText, setReasonText] = useState('');
   const reasonRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (reason !== null) reasonRef.current?.focus(); }, [reason]);
+  useEffect(() => { if (typed !== null) reasonRef.current?.focus(); }, [typed]);
   const recommended = cls.kind === 'answer' ? cls.recommended : null;
   useEffect(() => {
     if (open) setPick(INITIAL_PICK(recommended));
@@ -84,7 +93,7 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
     setChosen({ key, label: c.label, sent: false });
     const settle = (next: { key: string; label: string; sent: boolean } | null): void =>
       setChosen((cur) => (cur !== null && cur.key === key ? next : cur));
-    void commitGateDecision(runId, c.decision, gate === undefined ? {} : { expect: { ord: gate.ord, receivedAt: gate.receivedAt } }).then(
+    void commitGateDecision(runId, c.decision, gate === undefined ? {} : { expect: gate }).then(
       (outcome) => {
         if (outcome === 'sent') settle({ key, label: c.label, sent: true });
         else {
@@ -103,7 +112,7 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
   const onChoiceClick = (c: RowChoice): void => {
     if (c.key === 'reject') {
       setReasonText(takeRestoredNote(runId) || '');
-      setReason({ choice: c });
+      setReason({ key: gateKey, choice: c });
       return;
     }
     commit(c);

@@ -44,9 +44,8 @@ export function NeedsRanked({ snapshot, runs, needRows, navigate, now, setup = [
   navigate: Navigate;
   now: number;
 }): React.ReactElement {
-  const starting = useSeatImageRebuild((s) => s.phase === 'starting');
   useSpendFocus(snapshot);
-  const rebuilding = snapshot.infra.find((r) => r.key === 'seat_images')?.rebuild?.running === true;
+  const moves = useRankedMoves(snapshot, navigate);
   const items = snapshot.attention;
   const { several, single } = rankedSections(items);
   const byId = new Map(runs.map((v) => [v.session.id, v]));
@@ -56,15 +55,6 @@ export function NeedsRanked({ snapshot, runs, needRows, navigate, now, setup = [
   const toReview = snapshot.toReview ?? needRows.filter((r) => needSection(r) === 'review').length;
   const worthCount = worth.length + toReview;
   const go = (path: string) => (e: React.MouseEvent): void => { e.preventDefault(); navigate(path); };
-  // Sign in opens that helper's own sign-in here (operator 2026-10-27: never a settings page).
-  const signIn = useSignInHere();
-  const act = (a: SystemAttention): void => {
-    if (a.action?.kind === 'rebuild-seat-images') { void useSeatImageRebuild.getState().start(); return; }
-    const path = actionPath(a.action);
-    if (path !== null) { navigate(path); return; }
-    if (a.action?.kind === 'sign-in') { signIn.open(a.action.target); return; }
-    window.dispatchEvent(new Event(HEALTH_RECHECKED));
-  };
   const unresolved = snapshot.unresolved ?? [];
   // One folded line for everything worth a look but not blocking: proposals, unresolved work (with its spend),
   // studio's own setup and the fold's other rows.
@@ -81,18 +71,7 @@ export function NeedsRanked({ snapshot, runs, needRows, navigate, now, setup = [
         {several.length > 0 && (
           <section className="wk-home-sec wk-needs-sec" aria-labelledby="needs-several" data-testid="needs-several">
             <h2 id="needs-several" className="wk-home-label">Blocking several jobs</h2>
-            {several.map((a) => (
-              <article key={a.id} className="wk-needs-card" data-testid="needs-item" data-id={a.id} data-kind={a.kind ?? undefined} data-blocks={a.blockedRunIds?.length ?? 0}>
-                <span aria-hidden className="wk-needs-dot" data-level={a.level} data-tone={needTone(a)} />
-                <span className="wk-needs-card-body">
-                  <span className="wk-needs-card-title">{rowHeadline(a, causes.get(a.id) ?? null)}</span>
-                  {rowLead(a, causes.get(a.id) ?? null) !== null && <span className="wk-needs-card-line">{rowLead(a, causes.get(a.id) ?? null)}</span>}
-                  {a.remedy !== null && a.remedy !== 'Re-check.' && <span className="wk-needs-card-remedy">{a.remedy}</span>}
-                </span>
-                {a.snooze != null && <RankedSnooze key={a.snooze.key} snooze={a.snooze} now={now} />}
-                {a.action !== null && <button type="button" className="wk-home-btn wk-home-btn--primary" data-testid="needs-item-act" disabled={a.action?.kind === 'rebuild-seat-images' && (starting || rebuilding)} onClick={() => act(a)}>{a.action.label ?? rowVerb(a, null)}</button>}
-              </article>
-            ))}
+            {several.map((a) => <RankedCardItem key={a.id} item={a} cause={causes.get(a.id) ?? null} moves={moves} now={now} />)}
           </section>
         )}
 
@@ -100,32 +79,9 @@ export function NeedsRanked({ snapshot, runs, needRows, navigate, now, setup = [
           <section className="wk-home-sec wk-needs-sec wk-needs-sec--rows" aria-labelledby="needs-single" data-testid="needs-single">
             <h2 id="needs-single" className="wk-home-label">Waiting on your decision</h2>
             <ul className="wk-needs-rows">
-              {single.map((a) => {
-                const v = a.runId != null ? byId.get(a.runId) : undefined;
-                const path = actionPath(a.action) ?? (a.runId != null ? sessionPath(`run:${a.runId}`) : null);
-                // The muted line: why (crew's plain words), where, and how long it has waited.
-                const cause = causes.get(a.id) ?? null;
-                // A hand-over QE refused is not offered as "Deliver": the row says the refusal and its move is Decide.
-                const gateKind = cause !== QE_REFUSED_DELIVER && a.reason !== null && /deliver/i.test(a.reason) ? 'deliver' : null;
-                const meta = [rowLead(a, cause), v?.session.repo_ref ?? null, a.waitedSince != null ? `waiting ${waitWords(a.waitedSince, now)}` : null].filter((x): x is string => x !== null && x !== '').join(' · ');
-                return (
-                  // The whole row opens its run (the action link goes to the decision itself, `#gate`).
-                  <li key={a.id} className="wk-needs-row wk-needs-row--go" data-testid="needs-item" data-id={a.id} data-kind={a.kind ?? undefined} data-blocks={a.blockedRunIds?.length ?? 0}
-                    onClick={(e) => { if ((e.target as HTMLElement).closest('a, button') !== null) return; const to = a.runId != null ? sessionPath(`run:${a.runId}`) : path; if (to !== null) navigate(to); }}>
-                    <span aria-hidden className="wk-needs-dot wk-needs-dot--sm" data-level={a.level} data-tone={needTone(a)} />
-                    <span className="wk-needs-row-body">
-                      {a.runId != null
-                        ? <a href={sessionPath(`run:${a.runId}`)} onClick={go(sessionPath(`run:${a.runId}`))} data-testid="needs-item-run" className="wk-needs-row-title wk-needs-row-link">{rowHeadline(a, cause)}</a>
-                        : <span className="wk-needs-row-title">{rowHeadline(a, cause)}</span>}
-                      <span className="wk-needs-row-line">{meta}</span>
-                    </span>
-                    {a.snooze != null && <RankedSnooze key={a.snooze.key} snooze={a.snooze} now={now} />}
-                    {path !== null
-                      ? <a href={path} onClick={go(path)} className="wk-home-link wk-needs-row-act" data-testid="needs-item-act">{rowVerb(a, gateKind)} <span aria-hidden>→</span></a>
-                      : a.action !== null && <button type="button" className="wk-home-btn wk-home-btn--secondary" data-testid="needs-item-act" disabled={a.action?.kind === 'rebuild-seat-images' && (starting || rebuilding)} onClick={() => act(a)}>{rowVerb(a, null)}</button>}
-                  </li>
-                );
-              })}
+              {single.map((a) => (
+                <RankedRowItem key={a.id} item={a} cause={causes.get(a.id) ?? null} view={a.runId != null ? byId.get(a.runId) : undefined} moves={moves} navigate={navigate} now={now} />
+              ))}
             </ul>
           </section>
         )}
@@ -178,9 +134,78 @@ export function NeedsRanked({ snapshot, runs, needRows, navigate, now, setup = [
             </div>
           </details>
         )}
-        {signIn.modal}
+        {moves.modal}
       </div>
     </div>
+  );
+}
+
+/** The moves a ranked item has (open its gate or run, sign in here, rebuild the seat images, re-check), for every surface
+ *  that lists them: this page and the chat's Needs you. */
+export interface RankedMoves { act: (a: SystemAttention) => void; rebuilding: boolean; modal: React.ReactElement | null }
+
+export function useRankedMoves(snapshot: SystemSnapshot, navigate: Navigate): RankedMoves {
+  const starting = useSeatImageRebuild((s) => s.phase === 'starting');
+  const running = snapshot.infra.find((r) => r.key === 'seat_images')?.rebuild?.running === true;
+  // Sign in opens that helper's own sign-in here (operator 2026-10-27: never a settings page).
+  const signIn = useSignInHere();
+  const act = (a: SystemAttention): void => {
+    if (a.action?.kind === 'rebuild-seat-images') { void useSeatImageRebuild.getState().start(); return; }
+    const path = actionPath(a.action);
+    if (path !== null) { navigate(path); return; }
+    if (a.action?.kind === 'sign-in') { signIn.open(a.action.target); return; }
+    window.dispatchEvent(new Event(HEALTH_RECHECKED));
+  };
+  return { act, rebuilding: starting || running, modal: signIn.modal };
+}
+
+/** One cause holding several jobs (or the system itself): a card with the one move that helps. */
+export function RankedCardItem({ item: a, cause, moves, now }: { item: SystemAttention; cause: string | null; moves: RankedMoves; now: number }): React.ReactElement {
+  return (
+    <article className="wk-needs-card" data-testid="needs-item" data-id={a.id} data-kind={a.kind ?? undefined} data-blocks={a.blockedRunIds?.length ?? 0}>
+      <span aria-hidden className="wk-needs-dot" data-level={a.level} data-tone={needTone(a)} />
+      <span className="wk-needs-card-body">
+        <span className="wk-needs-card-title">{rowHeadline(a, cause)}</span>
+        {rowLead(a, cause) !== null && <span className="wk-needs-card-line">{rowLead(a, cause)}</span>}
+        {a.remedy !== null && a.remedy !== 'Re-check.' && <span className="wk-needs-card-remedy">{a.remedy}</span>}
+      </span>
+      {a.snooze != null && <RankedSnooze key={a.snooze.key} snooze={a.snooze} now={now} />}
+      {a.action !== null && <button type="button" className="wk-home-btn wk-home-btn--primary" data-testid="needs-item-act" disabled={a.action?.kind === 'rebuild-seat-images' && moves.rebuilding} onClick={() => moves.act(a)}>{a.action.label ?? rowVerb(a, null)}</button>}
+    </article>
+  );
+}
+
+/** One item waiting on one decision, as a row. */
+export function RankedRowItem({ item: a, cause, view, moves, navigate, now }: {
+  item: SystemAttention;
+  cause: string | null;
+  view: SessionView | undefined;
+  moves: RankedMoves;
+  navigate: Navigate;
+  now: number;
+}): React.ReactElement {
+  const go = (path: string) => (e: React.MouseEvent): void => { e.preventDefault(); navigate(path); };
+  const path = actionPath(a.action) ?? (a.runId != null ? sessionPath(`run:${a.runId}`) : null);
+  // The muted line: why (crew's plain words), where, and how long it has waited.
+  // A hand-over QE refused is not offered as "Deliver": the row says the refusal and its move is Decide.
+  const gateKind = cause !== QE_REFUSED_DELIVER && a.reason !== null && /deliver/i.test(a.reason) ? 'deliver' : null;
+  const meta = [rowLead(a, cause), view?.session.repo_ref ?? null, a.waitedSince != null ? `waiting ${waitWords(a.waitedSince, now)}` : null].filter((x): x is string => x !== null && x !== '').join(' · ');
+  return (
+    // The whole row opens its run (the action link goes to the decision itself, `#gate`).
+    <li className="wk-needs-row wk-needs-row--go" data-testid="needs-item" data-id={a.id} data-kind={a.kind ?? undefined} data-blocks={a.blockedRunIds?.length ?? 0}
+      onClick={(e) => { if ((e.target as HTMLElement).closest('a, button') !== null) return; const to = a.runId != null ? sessionPath(`run:${a.runId}`) : path; if (to !== null) navigate(to); }}>
+      <span aria-hidden className="wk-needs-dot wk-needs-dot--sm" data-level={a.level} data-tone={needTone(a)} />
+      <span className="wk-needs-row-body">
+        {a.runId != null
+          ? <a href={sessionPath(`run:${a.runId}`)} onClick={go(sessionPath(`run:${a.runId}`))} data-testid="needs-item-run" className="wk-needs-row-title wk-needs-row-link">{rowHeadline(a, cause)}</a>
+          : <span className="wk-needs-row-title">{rowHeadline(a, cause)}</span>}
+        <span className="wk-needs-row-line">{meta}</span>
+      </span>
+      {a.snooze != null && <RankedSnooze key={a.snooze.key} snooze={a.snooze} now={now} />}
+      {path !== null
+        ? <a href={path} onClick={go(path)} className="wk-home-link wk-needs-row-act" data-testid="needs-item-act">{rowVerb(a, gateKind)} <span aria-hidden>→</span></a>
+        : a.action !== null && <button type="button" className="wk-home-btn wk-home-btn--secondary" data-testid="needs-item-act" disabled={a.action?.kind === 'rebuild-seat-images' && moves.rebuilding} onClick={() => moves.act(a)}>{rowVerb(a, null)}</button>}
+    </li>
   );
 }
 
@@ -365,19 +390,20 @@ function holdFocus(control: Element, places: readonly string[]): { landed: () =>
 }
 
 /** Spend the intent on the first snapshot committed after the change landed (an answer a later read superseded never
- *  commits); it moves focus only if focus went with the control. Leaving the page drops it. */
-function useSpendFocus(snapshot: SystemSnapshot): void {
+ *  commits); it moves focus only if focus went with the control. Leaving the page drops it. `fallback`: where focus goes
+ *  when none of the places is there (this page's heading). */
+export function useSpendFocus(snapshot: SystemSnapshot | null, fallback = '#desk-inbox-title'): void {
   useEffect(() => () => { focusIntent?.drop(); }, []);
   useEffect(() => {
     const intent = focusIntent;
     if (intent === null || !intent.ready) return;
     intent.drop();
     if (!focusLost()) return;
-    for (const sel of [...intent.places, '#desk-inbox-title']) {
+    for (const sel of [...intent.places, fallback]) {
       const to = document.querySelector<HTMLElement>(sel);
       if (to !== null) { to.focus(); return; }
     }
-  }, [snapshot]);
+  }, [snapshot, fallback]);
 }
 
 /** Re-read /system after a snooze or a wake: crew moved the item, so the list, its number and every count follow. */

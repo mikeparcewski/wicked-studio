@@ -3973,6 +3973,78 @@
       ]
     },
     {
+      "testId": "chat-needs",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-checking",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-count",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-desk",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-live",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-more",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-panel",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-partial",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-retry",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-title",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-title-count",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-toggle",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
       "testId": "chat-plan",
       "files": [
         "src/components/session/RunConversation.tsx"
