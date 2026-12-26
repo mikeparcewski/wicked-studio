@@ -191,7 +191,7 @@ export function PluginArtifact({ projectId, docId, title, composerKey, size, mor
     const r = await host.undo(version);
     if (!live.current) return;
     if ('error' in r) setLine(r.error === 'head_moved' ? { kind: 'not-undone', head: r.head ?? adapter.head } : { kind: 'failed', text: `Could not undo: ${r.message}` });
-    else setLine({ kind: 'undone', version: adapter.head });
+    else setLine({ kind: 'undone', version: r.moved?.made ?? adapter.head });
     setBusy(false);
   };
 

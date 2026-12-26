@@ -84,12 +84,13 @@ function docFeedbackEnvelope(event: CoreEvent, projectId: string, docId: string)
   return { type: e['event_type'] ?? e['type'], correlation: e['correlation_id'], payload: p };
 }
 
-/** Decode the result for this document and base. Ownership also requires the request's correlation ID. */
-export function processedOf(event: CoreEvent, projectId: string, docId: string, base: number, before: ReadonlySet<number>): FeedbackProcessed | null {
+/** Decode the result for this document and base. Ownership also requires the request's correlation ID. `base` is null
+ *  for a correlated result: the engine applies an edit to its current head, which can be newer than the edit's base. */
+export function processedOf(event: CoreEvent, projectId: string, docId: string, base: number | null, before: ReadonlySet<number>): FeedbackProcessed | null {
   const frame = docFeedbackEnvelope(event, projectId, docId);
   if (frame?.type !== PROCESSED) return null;
   const p = frame.payload;
-  if (typeof p['base_version'] === 'number' && p['base_version'] !== base) return null;
+  if (base !== null && typeof p['base_version'] === 'number' && p['base_version'] !== base) return null;
   if (typeof p['version'] === 'number' && before.has(p['version'])) return null;
   const rejected = Array.isArray(p['rejected'])
     ? (p['rejected'] as unknown[]).flatMap((x) => (typeof x === 'object' && x !== null && typeof (x as { reason?: unknown }).reason === 'string'
@@ -113,8 +114,10 @@ const POLL_FOR_MS = 20_000;
  *  manifest read arrive on two roads, so either can come first. */
 const SETTLE_MS = 1_500;
 
-type FeedbackOutcome = FeedbackProcessed | { conflict: number } | { denied: string };
-type FeedbackLanding = { version: number; head: number } | { ambiguous: number[]; head: number } | { other: number } | { refused: FeedbackRefusal } | { conflict: number } | { denied: string } | null;
+type FeedbackOutcome = FeedbackProcessed | { denied: string };
+/** This edit's own outcome, and the versions that other requests' outcomes name. */
+interface FeedbackReceipts { mine(): FeedbackOutcome | undefined; others(): ReadonlySet<number> }
+type FeedbackLanding = { version: number; parent: number; head: number } | { ambiguous: number[]; head: number } | { other: number } | { refused: FeedbackRefusal } | { denied: string } | null;
 
 /**
  * The `interactive-doc` adapter (DES-EDITOR-PLUGINS-001 §4, EP-P2): the host's one road from a plugin's
@@ -269,34 +272,52 @@ export class InteractiveDocAdapter implements HostAdapter {
   /**
    * A receipt-capable bridge identifies the exact version, which must also exist in the manifest.
    * Older bridges expose only the manifest and uncorrelated frames, so retain their single-child
-   * detection when no receipt was advertised.
+   * detection when no receipt was advertised. The same detection is the fallback when the receipt
+   * has not come `settleMs` after a version it could name appeared, minus what other receipts claim.
+   * When another person's receipt is lost too, it can name their version, as it can with an older bridge.
    */
-  private async waitForLanded(base: number, before: ReadonlySet<number>, refused: () => FeedbackRefusal | null, receipt?: () => FeedbackOutcome | undefined): Promise<FeedbackLanding> {
+  private async waitForLanded(base: number, before: ReadonlySet<number>, refused: () => FeedbackRefusal | null, receipts?: FeedbackReceipts): Promise<FeedbackLanding> {
     const until = Date.now() + this.pollForMs;
     let moved: number | null = null;
+    let seen = '';
+    let seenAt = 0;
     while (Date.now() < until) {
       // The engine said no (e2e-1105: a whole-<li> edit that would drop nested anchors): that is the answer, said now —
       // never "no new version appeared" after the window.
-      const answer = receipt?.();
-      if (answer && ('conflict' in answer || 'denied' in answer)) return answer;
-      const no = receipt ? (answer?.landed === false ? answer : null) : refused();
+      const answer = receipts?.mine();
+      if (answer && 'denied' in answer) return answer;
+      const no = receipts ? (answer?.landed === false ? answer : null) : refused();
       if (no !== null) return { refused: no };
       try {
         const m = await getVersions(this.projectId, this.docId);
-        const fresh = (this.rememberManifest(m) ? m.versions : [])
-          .filter((v) => v.parent === base && v.feedback_file !== null && !before.has(v.version)
-            && (!receipt || v.version === answer?.version))
-          .map((v) => v.version)
-          .sort((a, b) => a - b);
-        if (fresh.length === 1) return { version: fresh[0]!, head: m.head };
-        if (fresh.length > 1) return { ambiguous: fresh, head: m.head };
+        const added = (this.rememberManifest(m) ? m.versions : []).filter((v) => v.feedback_file !== null && !before.has(v.version));
+        let fresh = added.filter((v) => v.parent === base);
+        const own = receipts?.mine();
+        if (own !== undefined) {
+          fresh = added.filter((v) => 'landed' in own && own.landed && v.version === own.version);
+        } else if (receipts) {
+          const others = receipts.others();
+          const open = added.filter((v) => !others.has(v.version));
+          fresh = open.filter((v) => v.parent === base);
+          // Another person's edit can land first, and then this one branches off theirs. A version whose parent nobody
+          // accounts for (a helper's) is not taken: it can be another person's edit made after this one was refused.
+          // Nor is one whose parent is older than the base: a helper's work can branch off the version it was asked at.
+          const [only] = open;
+          if (fresh.length === 0 && open.length === 1 && only!.parent !== null && only!.parent > base && (others.has(only!.parent) || before.has(only!.parent))) fresh = open;
+          // The wait starts again when the candidate changes, so another person's version never uses it up.
+          const names = fresh.map((v) => v.version).join();
+          if (names !== seen) { seen = names; seenAt = Date.now(); }
+          if (Date.now() - seenAt < this.settleMs) fresh = [];
+        }
+        if (fresh.length === 1) return { version: fresh[0]!.version, parent: fresh[0]!.parent ?? base, head: m.head };
+        if (fresh.length > 1) return { ambiguous: fresh.map((v) => v.version).sort((a, b) => a - b), head: m.head };
         if (m.head > base) moved = m.head;
       } catch { /* re-read on the next tick */ }
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
-    const answer = receipt?.();
-    if (answer && ('conflict' in answer || 'denied' in answer)) return answer;
-    const no = receipt ? (answer?.landed === false ? answer : null) : refused();
+    const answer = receipts?.mine();
+    if (answer && 'denied' in answer) return answer;
+    const no = receipts ? (answer?.landed === false ? answer : null) : refused();
     if (no !== null) return { refused: no };
     return moved === null ? null : { other: moved };
   }
@@ -379,10 +400,13 @@ export class InteractiveDocAdapter implements HostAdapter {
     let expectsReceipt: boolean;
     try {
       const m = await getVersions(this.projectId, this.docId);
-      const moved = this.checkBase(m, base);
+      // A refresh can see another person's save during this read. The edit is still sent: the engine applies it to its
+      // current head and leaves out a part that changed, so both edits are kept.
+      const moved = m.head === base ? null : this.checkBase(m, base);
       if (moved) return { error: 'head_moved', message: `The page changed (version ${moved.head}) before your edit was sent; nothing was changed.`, head: moved.head, moved };
-      before = new Set(m.versions.map((v) => v.version));
-      // An older bridge can refuse expect_head without identifying the losing edit.
+      this.rememberManifest(m);
+      this.moveHead(m.head);
+      before = new Set([...m.versions, ...this.entries].map((v) => v.version));
       expectsReceipt = m.feedback_receipt === true;
     } catch {
       return { error: 'unavailable', message: 'The page could not be read before sending, so nothing was changed.' };
@@ -397,10 +421,10 @@ export class InteractiveDocAdapter implements HostAdapter {
       const p = processedOf(ev, this.projectId, this.docId, base, before);
       const frame = docFeedbackEnvelope(ev, this.projectId, this.docId);
       if (typeof frame?.correlation === 'string') {
-        if (p !== null) outcomes.set(frame.correlation, p);
+        const outcome = processedOf(ev, this.projectId, this.docId, null, before);
+        if (outcome !== null) outcomes.set(frame.correlation, outcome);
         else if (frame.type === 'wicked.interactive.status.posted') {
-          const { code, head, message } = frame.payload;
-          if (code === 'head_moved' && typeof head === 'number') outcomes.set(frame.correlation, { conflict: head });
+          const { code, message } = frame.payload;
           if (code === 'cut_document' && typeof message === 'string') outcomes.set(frame.correlation, { denied: message });
         }
       }
@@ -414,22 +438,29 @@ export class InteractiveDocAdapter implements HostAdapter {
     try {
       const ack = await postEvent(this.projectId, {
         event_type: FEEDBACK_EVENT,
-        payload: { document_id: this.docId, version: base, ...(expectsReceipt ? { expect_head: base } : {}), author: 'studio', items },
+        payload: { document_id: this.docId, version: base, author: 'studio', items },
+      }).catch((e: unknown) => {
+        // A lost reply (or a gateway's 5xx) leaves the outcome unknown: the edit may have been saved.
+        if (e instanceof ApiError && e.status < 500) throw e;
+        return null;
       });
       // Once promised, never infer ownership from a peer's version if the bridge changes mid-write.
       if (ack?.ok !== true || (expectsReceipt && ack.feedback_receipt !== true)
         || (ack.feedback_receipt === true && (typeof ack.correlation_id !== 'string' || !ack.correlation_id.trim()))) {
         return unconfirmed;
       }
-      const receipt = ack.feedback_receipt === true ? () => outcomes.get(ack.correlation_id) : undefined;
-      landed = await this.waitForLanded(base, before, () => refusal, receipt);
+      const receipts: FeedbackReceipts | undefined = ack.feedback_receipt !== true ? undefined : {
+        mine: () => outcomes.get(ack.correlation_id),
+        others: () => new Set([...outcomes].flatMap(([id, o]) => (id !== ack.correlation_id && 'landed' in o && o.landed && o.version !== null ? [o.version] : []))),
+      };
+      landed = await this.waitForLanded(base, before, () => refusal, receipts);
       // The edit's version is in the manifest: its frame says whether every item of it landed (a partly refused batch
       // lands the rest). It is waited for briefly; an engine whose frame never comes is taken at its version.
       if (landed !== null && 'version' in landed) {
         const mine = landed.version;
         const until = Date.now() + this.settleMs;
-        while (!receipt && !landedFrames.has(mine) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
-        const frame = receipt ? receipt() : landedFrames.get(mine);
+        while (!receipts && !landedFrames.has(mine) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+        const frame = receipts ? receipts.mine() : landedFrames.get(mine);
         notApplied = frame && 'landed' in frame ? notAppliedOf(frame) : null;
       }
     } finally {
@@ -439,11 +470,6 @@ export class InteractiveDocAdapter implements HostAdapter {
     // versions only count up, so the head never goes back to the poll's snapshot (xreview r2).
     if (landed !== null && 'head' in landed && this.head > landed.head) landed = { ...landed, head: this.head };
     if (landed === null) return unconfirmed;
-    if ('conflict' in landed) {
-      const head = Math.max(this.head, landed.conflict);
-      const moved = this.movedTo(head);
-      return { error: 'head_moved', message: `The page changed (version ${landed.conflict}) before your edit arrived. Your edit was not saved.`, head, moved };
-    }
     if ('denied' in landed) return { error: 'refused', message: landed.denied };
     if ('refused' in landed) return { error: 'refused', message: `${editRefusalWords(landed.refused)}.` };
     if ('other' in landed) {
@@ -458,7 +484,7 @@ export class InteractiveDocAdapter implements HostAdapter {
     if ('ambiguous' in landed) {
       return { error: 'unavailable', message: `Two edits landed from version ${base} at once (versions ${landed.ambiguous.join(' and ')}); which is yours cannot be told, so nothing here offers to undo it.`, head: landed.head, ...(moved !== undefined ? { moved } : {}) };
     }
-    this.writes.set(landed.version, base);
+    this.writes.set(landed.version, landed.parent);
     this.made.add(landed.version);
     return { version: landed.version, ...(notApplied !== null ? { notApplied } : {}), ...(moved !== undefined ? { moved } : {}) };
   }
@@ -482,7 +508,7 @@ export class InteractiveDocAdapter implements HostAdapter {
       const r = await postFork(this.projectId, this.docId, parent, undefined, version);
       this.made.add(r.version);
       const head = this.moveHead(r.version);
-      return { undone: true, moved: { head, kind: head === r.version ? 'fork' : this.kindOf(head, r.version) } };
+      return { undone: true, moved: head === r.version ? { head, kind: 'fork' } : { head, kind: this.kindOf(head, r.version), made: r.version } };
     } catch (e: unknown) {
       if (e instanceof HeadMovedError) {
         // The manifest is re-read so `moved` can say HOW the head came to be (a helper's version, a fork);
