@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceRoot } from '../src/components/voice/VoiceRoot.js';
 import type { MicFrame, MicSource } from '../src/voice/io.js';
-import { hear, openVoice, resetVoice, resetVoiceDeps, setVoiceDeps } from '../src/voice/controller.js';
+import { chooseMode, hear, openVoice, resetVoice, resetVoiceDeps, setVoiceDeps } from '../src/voice/controller.js';
 import { resetDashStore } from '../src/voice/dashboardStore.js';
 import { useVoiceStore } from '../src/store/voice.js';
 import { useGateStore } from '../src/store/gates.js';
@@ -79,6 +79,7 @@ async function enterFull(): Promise<void> {
   await act(async () => { await openVoice(); });
   await act(async () => { await hear('yes', 'typed'); });
   await waitFor(() => expect(screen.getByTestId('voice-full')).toBeTruthy());
+  clock += 300;
 }
 
 /** Room sound for `ms`, in 100 ms frames, with the partial timer advanced alongside. */
@@ -284,6 +285,7 @@ describe('push-to-talk keeps nothing unless Space is held (studio#1400)', () => 
     await tapMode('Streaming');
     await settle();
     sent = [];
+    clock += 300;
     await room(600, 'me');
     expect(mic.kept).not.toBeNull();
     await act(async () => { useVoiceStore.setState({ speaking: 'it' }); });
@@ -297,6 +299,36 @@ describe('push-to-talk keeps nothing unless Space is held (studio#1400)', () => 
     const finals = sent.filter((tags) => tags.includes('quiet'));
     expect(finals.length).toBe(1);
     expect(finals[0]!.filter((t) => t !== 'quiet' && t !== 'next')).toEqual([]);
+  });
+
+  it('keeps queued speech and speaker echo out of the first real streaming turn', async () => {
+    await enterFull();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const ended: Array<() => void> = [];
+    setVoiceDeps({
+      speaker: { available: true, say: () => new Promise<void>((resolve) => ended.push(resolve)), cancel: () => undefined },
+    });
+    await tapMode('Streaming');
+    await act(async () => { chooseMode('stream'); });
+    expect(ended).toHaveLength(2);
+    await room(600, 'first prompt');
+    await act(async () => { ended[0]!(); });
+    await room(600, 'second prompt');
+    expect(mic.kept).toBeNull();
+    expect(sent).toEqual([]);
+
+    await act(async () => { ended[1]!(); });
+    await room(200, 'speaker echo');
+    expect(mic.kept).toBeNull();
+    expect(sent).toEqual([]);
+
+    reply = () => 'what is running';
+    await room(600, 'person');
+    for (let t = 0; t <= 1000; t += 100) await act(async () => { clock += 100; mic.frame('quiet', 0.001); });
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(new Set(sent[0])).toEqual(new Set(['person', 'quiet']));
+    expect(youLines()).toMatchObject([{ text: 'what is running' }]);
   });
 
   it('the mic button held: only its own audio, never what came before the press', async () => {
