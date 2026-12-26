@@ -1,2 +1,2 @@
 category: changed
-Choosing a repository for a new project uses the same menu as the rest of Studio, and Escape closes the menu before it closes the window.
+The new-project window uses Studio’s menu for repository selection. When the menu has focus, Escape closes it first.
