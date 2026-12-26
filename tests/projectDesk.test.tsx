@@ -122,7 +122,12 @@ describe("a project's home (no ?tab=, the approved ui-v2-projects mockup)", () =
     expect(screen.getByTestId('project-week')).toHaveTextContent('This week: 1 job finished');
     fireEvent.click(screen.getByTestId('project-week-report'));
     expect(navigate).toHaveBeenLastCalledWith('/projects/p1?tab=report');
-    // Every tabbed view stays one link away.
+    // Every tabbed view stays one link away, directly under the project's name and before everything else.
+    const views = screen.getByTestId('project-views');
+    const follows = (a: HTMLElement, b: HTMLElement): boolean => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(screen.getByTestId('project-title'), views)).toBe(true);
+    expect(follows(views, screen.getByTestId('project-ask'))).toBe(true);
+    expect(follows(views, screen.getByTestId('project-home-needs'))).toBe(true);
     expect(screen.getAllByTestId('project-view').map((a) => a.getAttribute('href'))).toEqual([
       '/projects/p1?tab=work', '/projects/p1?tab=runs', '/projects/p1?tab=repositories', '/projects/p1?tab=report', '/projects/p1?tab=understand',
       '/projects/p1?tab=steer', '/projects/p1?tab=memory', '/projects/p1?tab=agents', '/projects/p1?tab=evaluate', '/projects/p1?tab=settings']);
