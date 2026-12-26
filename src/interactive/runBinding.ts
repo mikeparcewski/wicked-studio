@@ -22,7 +22,7 @@
  * narrowed to the thread's project (the DTO's `project_id`, when the daemon joins it).
  */
 
-import { api } from '../api/client.js';
+import { runsFromPage } from '../board/hydrationScope.js';
 import type { SessionView } from '../api/types.js';
 import { LIVE_RUN, threadKey, useDocThreadStore } from '../store/docThread.js';
 
@@ -93,11 +93,14 @@ export async function restoreDocRun(projectId: string, docId: string): Promise<v
   restored.add(key);
   let runs: SessionView[];
   try {
-    ({ runs } = await api.listRuns());
+    runs = await runsFromPage();
   } catch {
     restored.delete(key); // nothing learned — the next open may try again
     return;
   }
   const run = docRunOf(runs, projectId, docId);
-  if (run !== null) useDocThreadStore.getState().adoptRun(key, run);
+  // A list with no run for this document may simply be older than the run (the page list is kept by lifecycle frames):
+  // not latched, so the next open looks again.
+  if (run === null) restored.delete(key);
+  else useDocThreadStore.getState().adoptRun(key, run);
 }
