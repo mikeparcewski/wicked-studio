@@ -130,7 +130,7 @@ export function InsightsPage({ navigate }: { navigate: Navigate }): React.ReactE
     const sentence =
       phase.kind === 'loading' ? 'Reading the reviews…'
         : phase.kind === 'unsupported' ? 'This version of crew does not review runs yet. Upgrade crew to see Run insights.'
-          : phase.kind === 'no-plugin' ? 'The Run insights plugin is not installed or is turned off. Turn it on under Build & settings → Plugins.'
+          : phase.kind === 'no-plugin' ? 'The Run insights plugin is not installed or is turned off. Turn it on in Plugins.'
             : `The reviews could not be read: ${phase.message}`;
     return (
       <CalmPage data-testid="insights-page">
