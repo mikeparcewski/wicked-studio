@@ -7,7 +7,7 @@ import {
   unchangedBaseSha,
   type DeliverLiftView,
 } from './deliverLiftModel.js';
-import { checkOutcome, checkTails, formatDuration, shortId, splitBackticks } from './gateVerdictModel.js';
+import { checkOutcome, checkTails, formatDuration, noChecksRan, shortId, splitBackticks } from './gateVerdictModel.js';
 
 /**
  * The deliver lift ON the card (wicked-core#431 / F-3R2-013, api-types 0.33.0): what the engine
@@ -42,6 +42,7 @@ export function DeliverLift({ view, omitFailure = false }: { view: DeliverLiftVi
   const short7 = (id: string | null): string => (id === null ? '?' : shortId(id, 7));
   const base = view.baseRef ?? 'the remote default branch';
   const floor = view.reverify;
+  const noChecks = noChecksRan(floor);
   const changedTree = floor !== null && reverifyChangedTree(floor);
   // `null` = the card must name no base commit for this `unchanged` lift (F1).
   const unchangedSha = unchangedBaseSha(view);
@@ -139,10 +140,10 @@ export function DeliverLift({ view, omitFailure = false }: { view: DeliverLiftVi
       )}
 
       {floor !== null && (
-        <div data-testid="deliver-lift-floor" data-floor={floor.passed ? 'pass' : 'fail'} className="flex flex-col gap-0.5">
+        <div data-testid="deliver-lift-floor" data-floor={noChecks ? 'not_run' : floor.passed ? 'pass' : 'fail'} className="flex flex-col gap-0.5">
           <p>
-            <span className="font-semibold" style={{ color: floor.passed ? 'var(--status-done)' : 'var(--status-fail)' }}>
-              repository checks re-run on the tree that would ship — {floor.passed ? 'pass' : 'fail'}
+            <span className="font-semibold" style={{ color: noChecks ? 'var(--ink-muted)' : floor.passed ? 'var(--status-done)' : 'var(--status-fail)' }}>
+              {noChecks ? 'No repository checks ran on the tree that would ship' : `repository checks re-run on the tree that would ship — ${floor.passed ? 'pass' : 'fail'}`}
             </span>
             {floor.criterion !== '' && <span style={{ color: 'var(--ink-muted)' }}> · {floor.criterion}</span>}
           </p>
@@ -155,7 +156,7 @@ export function DeliverLift({ view, omitFailure = false }: { view: DeliverLiftVi
           {floor.checks.length === 0 ? (
             <p style={{ color: 'var(--ink-muted)' }}>
               {floor.passed
-                ? 'no detectable check in this repository — a disclosed vacuous pass, not a green suite'
+                ? (floor.skipped.length === 0 ? 'The engine detected no repository checks for this tree.' : 'No repository check gave a result for this tree.')
                 : 'the re-verify failed before any check ran'}
             </p>
           ) : (

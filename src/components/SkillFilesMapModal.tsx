@@ -22,10 +22,11 @@ import { readErrorKind } from '../api/errors.js';
  * (review round 2).
  */
 
-/** The frontmatter-name charset, echoed client-side; the daemon is the authority. */
-const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+/** The daemon's name rule (its prefix with something after it, then the charset), echoed here so a name it would
+ *  refuse is said before sending; the daemon is the authority. */
+const NAME_RE = /^wicked-garden-[A-Za-z0-9_-]+$/;
 
-const PLACEHOLDER = '{\n  "SKILL.md": "---\\nname: my-skill\\n---\\n…"\n}';
+const PLACEHOLDER = '{\n  "SKILL.md": "---\\nname: wicked-garden-my-team-skill\\n---\\n…"\n}';
 
 export function SkillFilesMapModal({ mode, name, writer, onClose, onDone }: {
   mode: 'add' | 'replace';
@@ -48,7 +49,7 @@ export function SkillFilesMapModal({ mode, name, writer, onClose, onDone }: {
 
   const target = mode === 'add' ? newName.trim() : name ?? '';
   const nameIssue = mode === 'add' && target !== '' && !NAME_RE.test(target)
-    ? 'name: letters, digits, "-" and "_" only, starting with a letter or digit'
+    ? 'Skill name: use wicked-garden- followed by letters, digits, dashes or underscores.'
     : null;
   const parsed = text.trim() === '' ? null : parseFilesMap(text);
   const issue = nameIssue ?? (parsed === null ? null : parsed.issue);
@@ -112,7 +113,7 @@ export function SkillFilesMapModal({ mode, name, writer, onClose, onDone }: {
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="my-team-skill"
+              placeholder="wicked-garden-my-team-skill"
               spellCheck={false}
               aria-invalid={nameIssue !== null}
               className="wk-field"

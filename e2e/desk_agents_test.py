@@ -6,7 +6,7 @@ Against the in-process fixture, with GET /roster, /diagnostics and /roster/recor
 `e2e/fixtures/agents_wire.json` (a scrubbed rig-shaped wire: Claude Code signed out, Codex kept off
 repository jobs, Pi unconfirmed, Copilot out of quota with writes kept in the repository, opencode
 opt-in on an unapproved version, and a reviewer-only Claude Code). Every non-GET is aborted and must
-stay at zero (the page is read-only).
+stay at zero (the page is read-only, but for the named helpers of step 9).
 
   1. THE TABLE: one row per agent (the reviewer-only seat folds into Claude Code), the summary count,
      each row's readiness word, and quality checks "not reported" (crew does not send it yet).
@@ -24,6 +24,10 @@ stay at zero (the page is read-only).
   7. 0 page errors.
   8. FIRST USE: a fresh install (no `studio.setup`) opened at `/` lands on /agents?setup=1 with the
      setup steps; an agent's sign-in opens its modal over them and closing returns to the steps.
+  9. NAMED HELPERS: "Add a helper" adds a second Claude Code with its own name, model and effort; a double name and a
+     lost connection keep the entries, the retry adds it once; its Sign in opens Claude Code's dialog; a rename keeps
+     its key; an observer gets no button; the form fits a phone. A helper on Codex takes its model from the open list, and
+     the chat then offers it by its name and model; the one on Claude Code, signed out, is not offered there.
 
 Captures: e2e/shots/desk-agents-*.png. Env: FEEDBACK_PORT (default 4391).
 """
@@ -322,6 +326,191 @@ with sync_playwright() as p:
     check("first-use", first["landed"] == "/agents?setup=1" and first["count"] == "No helper can take new jobs yet."
           and "Sign in Pi CLI" in first["moves"] and first["modal_at"] == "/agents?setup=1&fix=pi"
           and first["back_at"] == "/agents?setup=1" and first["still_steps"] == 1, **first)
+
+    # ── 9. NAMED HELPERS: a stand-in for crew's `/seat-defaults` (kept in memory) over the same roster ──
+    NAMED = "claude#studio_" + "0" * 31 + "1"
+    seats: list[dict] = []
+    seat_api = {"lose": False, "trust": "operator", "writes": [], "hold": False, "held": []}
+
+    def seat_defaults_get(rt) -> None:
+        rt.fulfill(status=200, json={"providers": [
+            {"key": "claude", "name": "Claude Code", "ready": False, "modelCatalog": True, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+            {"key": "codex", "name": "Codex", "ready": True, "modelCatalog": True, "efforts": ["low", "medium", "high", "xhigh"]},
+            {"key": "pi", "name": "Pi CLI", "ready": True, "modelCatalog": True, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+            {"key": "copilot", "name": "GitHub Copilot CLI", "ready": True, "modelCatalog": False, "efforts": []},
+            {"key": "opencode", "name": "opencode", "ready": False, "modelCatalog": True, "efforts": []}]})
+
+    def wire_seats(pg) -> None:
+        wire(pg)
+
+        def named_roster(rt):
+            r = fill_times(copy.deepcopy(WIRE["roster"]))
+            base = {s["key"]: s for s in r}
+            # Crew has no named helpers for Antigravity: the form says so.
+            r.append({**copy.deepcopy(base["codex"]), "key": "agy", "display_name": "Antigravity", "binary": "agy"})
+            drop = ("login_invocation", "logout_invocation", "sign_in", "sign_in_on")
+            for s in seats:
+                b = base[s["defaults"]["provider"]["key"]]
+                r.append({**{k: v for k, v in b.items() if k not in drop}, "key": s["key"], "display_name": s["defaults"]["name"], "seat_defaults": s["defaults"]})
+            rt.fulfill(status=200, json={"roster": r})
+
+        def seat_defaults(rt):
+            if rt.request.method == "GET":
+                if seat_api["hold"]:
+                    seat_api["held"].append(rt)
+                    return None
+                return seat_defaults_get(rt)
+            seat_api["writes"].append(rt.request.method)
+            body = rt.request.post_data_json
+            key = urllib.parse.unquote(urllib.parse.urlparse(rt.request.url).path.rsplit("/", 1)[1])
+            if rt.request.method == "POST":
+                key = f"{body['provider']['key']}#studio_{len(seats) + 1:032x}"
+                seats.append({"key": key, "defaults": body})
+            else:
+                next(s for s in seats if s["key"] == key)["defaults"] = body
+            # The save landed, and the answer never came back.
+            if seat_api["lose"]:
+                seat_api["lose"] = False
+                return rt.abort()
+            rt.fulfill(status=201 if rt.request.method == "POST" else 200, json={"key": key, "defaults": body})
+        # Playwright asks the newest route first, so these answer before the read-only guard.
+        pg.route(lambda url: urllib.parse.urlparse(url).path.endswith("/api/v1/roster"), named_roster)
+        pg.route("**/api/v1/seat-defaults**", seat_defaults)
+        pg.route("**/api/v1/rigor/models/**", lambda rt: rt.fulfill(status=200, json={"defaultModel": "m-small", "models": [
+            {"id": "m-small", "label": "Small"}, {"id": "m-large", "label": "Large"}]}))
+        pg.route("**/api/v1/rigor", lambda rt: rt.fulfill(status=200, json={"profiles": [], "jobProfiles": [], "chatModelClis": ["claude", "codex"],
+            "modelCatalogClis": ["claude", "codex"], "modelsAtOpen": True, "handoff": {"supported": True, "modes": ["next_safe"]}}))
+        pg.route("**/api/v1/whoami", lambda rt: rt.fulfill(status=200, json={"actor": {"id": "local", "kind": "human", "trust": seat_api["trust"]}, "authMode": "off"}))
+
+    def pick(pg, field: str, item: str) -> None:
+        pg.get_by_test_id(f"agents-seat-{field}-button").click()
+        pg.locator(f'[data-testid="agents-seat-{field}-list"] [data-item="{item}"]').click()
+
+    def tools_read(pg) -> None:
+        pg.wait_for_function("() => document.querySelector('[data-testid=\"agents-seat-tool-button\"]')?.textContent.startsWith('Choose a tool')", timeout=5000)
+
+    FOCUS = "() => document.activeElement?.dataset?.testid ?? null"
+    pn = ctx.new_page()
+    pn.on("pageerror", lambda e: errors.append(str(e)))
+    wire_seats(pn)
+    pn.goto(f"{origin}/agents", wait_until="networkidle")
+    pn.get_by_test_id("agents-add").click()
+    pn.get_by_test_id("agents-seat-form").wait_for(state="visible", timeout=5000)
+    nh = {"focus_open": pn.evaluate(FOCUS)}
+    pn.get_by_test_id("agents-seat-name").fill("codex")
+    tools_read(pn)
+    nh["once"] = pn.get_by_test_id("agents-seat-once").inner_text()
+    pick(pn, "tool", "claude")
+    # Model and effort are what the form is for: both on screen at this window's 700 pixels, with no scrolling.
+    nh["seen"] = pn.evaluate("""() => ['agents-seat-model-button', 'agents-seat-effort-button'].map((id) => {
+      const r = document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; })""")
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-form-700.png"))
+    nh["shared"] = pn.get_by_test_id("agents-seat-shared").inner_text()
+    nh["not_ready"] = pn.get_by_test_id("agents-seat-not-ready").inner_text()
+    pick(pn, "model", "type")
+    pn.get_by_test_id("agents-seat-model-id").fill("m-large")
+    pick(pn, "effort", "high")
+    pn.get_by_test_id("agents-seat-save").click()
+    nh["double"] = pn.get_by_test_id("agents-seat-error").inner_text()
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-error.png"), full_page=True)
+    pn.get_by_test_id("agents-seat-name").fill("Claude for reviews")
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-form.png"), full_page=True)
+    seat_api["lose"] = True
+    pn.get_by_test_id("agents-seat-save").click()
+    pn.get_by_test_id("agents-seat-error").wait_for(state="visible", timeout=5000)
+    nh["lost"] = pn.get_by_test_id("agents-seat-error").inner_text()
+    nh["kept"] = [pn.get_by_test_id("agents-seat-name").input_value(), pn.get_by_test_id("agents-seat-model-id").input_value(), pn.get_by_test_id("agents-seat-effort-button").inner_text()]
+    pn.get_by_test_id("agents-seat-save").click()
+    pn.get_by_test_id("agents-seat-form").wait_for(state="detached", timeout=5000)
+    named = pn.locator(f'[data-testid="agents-row"][data-agent="{NAMED}"]')
+    nh["row"] = named.inner_text()
+    nh["writes"] = list(seat_api["writes"])
+    nh["saved"] = pn.get_by_test_id("agents-seat-saved").inner_text()
+    pn.wait_for_timeout(100)
+    nh["focus_back"] = pn.evaluate(FOCUS)
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-added.png"))
+    named.scroll_into_view_if_needed()
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-list.png"))
+    named.get_by_test_id("agents-fix").click()
+    pn.get_by_test_id("agents-modal").wait_for(state="visible", timeout=5000)
+    nh["signin"] = pn.get_by_test_id("agents-modal").get_attribute("data-agent")
+    pn.keyboard.press("Escape")
+    pn.get_by_test_id("agents-modal").wait_for(state="detached", timeout=5000)
+    named.get_by_test_id("calm-row-details").click()
+    # A quick Enter, before the tools are read: the form says it is reading, sends nothing, then saves by itself.
+    seat_api["hold"] = True
+    named.get_by_test_id("agents-seat-edit").click()
+    pn.get_by_test_id("agents-seat-name").fill("Second Claude")
+    pn.keyboard.press("Enter")
+    pn.wait_for_function("() => document.querySelector('[data-testid=\"agents-seat-save\"]')?.textContent.startsWith('Reading')", timeout=5000)
+    nh["early_writes"] = list(seat_api["writes"])
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-early-enter.png"))
+    seat_api["hold"] = False
+    for rt in seat_api["held"]:
+        seat_defaults_get(rt)
+    pn.get_by_test_id("agents-seat-form").wait_for(state="detached", timeout=5000)
+    pn.wait_for_timeout(100)
+    nh["renamed"] = named.get_by_test_id("agents-open").inner_text()
+    nh["focus_edit"] = pn.evaluate(FOCUS)
+    # A helper on a signed-in tool: its model comes from the list the tool gave.
+    pn.evaluate("() => document.documentElement.setAttribute('data-theme', 'light')")
+    pn.get_by_test_id("agents-add").click()
+    tools_read(pn)
+    pn.get_by_test_id("agents-seat-name").fill("Codex deep")
+    pick(pn, "tool", "codex")
+    pn.wait_for_function("() => document.querySelector('[data-testid=\"agents-seat-model-button\"]').textContent.includes('(Small)')", timeout=5000)
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-form-light.png"), full_page=True)
+    pn.get_by_test_id("agents-seat-model-button").click()
+    nh["models"] = [t.replace("✓", "").strip() for t in pn.locator('[data-testid="agents-seat-model-list"] [role="menuitemradio"]').all_inner_texts()]
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-models.png"), full_page=True)
+    pn.locator('[data-testid="agents-seat-model-list"] [data-item="model-m-large"]').click()
+    pn.get_by_test_id("agents-seat-save").click()
+    pn.get_by_test_id("agents-seat-form").wait_for(state="detached", timeout=5000)
+    # The chat offers it by name, and shows its model once picked.
+    DEEP = "codex#studio_" + "0" * 31 + "2"
+    set_fixture(origin, chat_workspace=True)
+    pn.goto(f"{origin}/", wait_until="networkidle")
+    pn.wait_for_function("() => document.querySelector('[data-testid=\"chat-cli\"]')?.disabled === false", timeout=15000)
+    pn.get_by_test_id("chat-cli").click()
+    nh["chat"] = pn.evaluate("() => Object.fromEntries([...document.querySelectorAll('[data-testid=\"chat-cli-option\"]')].map(b => [b.dataset.key, [b.querySelector('.wk-chatcli-label').textContent, !b.disabled]]))")
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-chat.png"))
+    pn.locator(f'[data-testid="chat-cli-option"][data-key="{DEEP}"]').click()
+    pn.wait_for_timeout(500)
+    nh["chat_picked"] = [pn.get_by_test_id("chat-cli").inner_text().strip(), pn.get_by_test_id("chatws-model-button").inner_text().replace("▾", "").strip()]
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-chat-picked.png"))
+    set_fixture(origin, chat_workspace=False)
+    seat_api["trust"] = "observer"
+    pn.goto(f"{origin}/agents", wait_until="networkidle")
+    pn.get_by_test_id("agents-manage-refused").wait_for(state="visible", timeout=5000)
+    nh["observer_moves"] = pn.get_by_test_id("agents-add").count() + pn.get_by_test_id("agents-seat-edit").count()
+    pn.close()
+    seat_api["trust"] = "operator"
+    phn = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1, is_mobile=True, has_touch=True)
+    pp = phn.new_page()
+    pp.on("pageerror", lambda e: errors.append(str(e)))
+    wire_seats(pp)
+    pp.goto(f"{origin}/agents", wait_until="networkidle")
+    pp.get_by_test_id("agents-add").click()
+    tools_read(pp)
+    pick(pp, "tool", "claude")
+    nh["phone"] = pp.evaluate("""() => ({ overflow: document.documentElement.scrollWidth > window.innerWidth,
+      low: Math.min(...[...document.querySelectorAll('[data-testid="agents-seat-form"] :is(input, select, button)')].map(e => e.getBoundingClientRect().height)) })""")
+    pp.screenshot(path=str(SHOTS / "desk-agents-seat-phone.png"), full_page=True)
+    pp.get_by_test_id("agents-seat-model-button").click()
+    nh["phone_list"] = pp.evaluate("""() => { const r = document.querySelector('[data-testid="agents-seat-model-list"]').getBoundingClientRect();
+      return [r.left >= 0, r.right <= window.innerWidth, document.documentElement.scrollWidth <= window.innerWidth]; }""")
+    pp.screenshot(path=str(SHOTS / "desk-agents-seat-phone-models.png"), full_page=True)
+    pp.keyboard.press("Escape")
+    pp.get_by_test_id("agents-seat-no-delete").scroll_into_view_if_needed()
+    pp.screenshot(path=str(SHOTS / "desk-agents-seat-phone-end.png"))
+    phn.close()
+    check("named-helpers", nh["focus_open"] == "agents-seat-name" and "never count as independent reviewers" in nh["shared"] and "signed out" in nh["not_ready"]
+          and "already have a helper called Codex" in nh["double"] and "lost its connection" in nh["lost"] and nh["kept"] == ["Claude for reviews", "m-large", "High ▾"]
+          and nh["writes"] == ["POST"] and nh["early_writes"] == ["POST"] and seat_api["writes"] == ["POST", "PUT", "POST"] and "Claude for reviews" in nh["row"] and "m-large · High effort" in nh["row"] and "is added. It can’t work until you sign in to Claude Code." in nh["saved"] and all(nh["seen"])
+          and nh["focus_back"] == "agents-add" and nh["signin"] == "claude" and "Second Claude" in nh["renamed"] and nh["focus_edit"] == "agents-seat-edit"
+          and nh["once"] == "Antigravity can’t be added a second time yet." and nh["models"] == ["Codex’s own default (Small)", "Small", "Large", "Type a model ID…"]
+          and nh["chat"].get(DEEP) == ["Codex deep", True] and not any(ok for key, (_, ok) in nh["chat"].items() if key.startswith("claude"))
+          and nh["chat_picked"] == ["Codex deep", "Large"] and all(nh["phone_list"]) and nh["observer_moves"] == 0 and not nh["phone"]["overflow"] and nh["phone"]["low"] >= 44, **nh)
 
     # ── 4. states: a failed roster read; an empty roster ──────────────────────────
     mode["roster"] = "error"

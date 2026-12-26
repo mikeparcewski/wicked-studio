@@ -1417,11 +1417,11 @@ describe('SkillsPage — the page verbs: Add, Refresh baseline, Analyze, Publish
     let added = false;
     wire({
       'GET /skills': () => Promise.resolve(added
-        ? catalog({ revision: REV_2, skills: { 'new-skill': entry({ dir: 'skills/new-skill', provenance: 'user-added' }) } })
+        ? catalog({ revision: REV_2, skills: { 'wicked-garden-new-skill': entry({ dir: 'skills/new-skill', provenance: 'user-added' }) } })
         : catalog()),
       'POST /skills': (init) => { posts.push(body(init)); added = true; return Promise.resolve(clear()); },
-      'GET /skills/new-skill/files': () => Promise.resolve(tree([treeFile('SKILL.md', 3)])),
-      'GET /skills/new-skill/files/SKILL.md': () => Promise.resolve(fileRead('SKILL.md', 'new')),
+      'GET /skills/wicked-garden-new-skill/files': () => Promise.resolve(tree([treeFile('SKILL.md', 3)])),
+      'GET /skills/wicked-garden-new-skill/files/SKILL.md': () => Promise.resolve(fileRead('SKILL.md', 'new')),
     });
     render(<Harness />);
     await screen.findAllByTestId('skills-row');
@@ -1431,16 +1431,24 @@ describe('SkillsPage — the page verbs: Add, Refresh baseline, Analyze, Publish
     expect(modal.dataset.mode).toBe('add');
     fireEvent.change(within(modal).getByTestId('skills-files-name'), { target: { value: 'bad name!' } });
     fireEvent.change(within(modal).getByTestId('skills-files-map'), { target: { value: '{"SKILL.md": "new"}' } });
-    expect(within(modal).getByTestId('skills-files-issue')).toHaveTextContent(/name:/);
+    expect(within(modal).getByTestId('skills-files-issue')).toHaveTextContent(/^Skill name: use wicked-garden-/);
     expect(within(modal).getByTestId('skills-files-save')).toBeDisabled();
-    fireEvent.change(within(modal).getByTestId('skills-files-name'), { target: { value: 'new-skill' } });
+    // The daemon refuses a name without its prefix, or with nothing after it: said here, and nothing is sent.
+    expect(within(modal).getByTestId('skills-files-name')).toHaveAttribute('placeholder', 'wicked-garden-my-team-skill');
+    for (const name of ['my-team-skill', 'wicked-garden-']) {
+      fireEvent.change(within(modal).getByTestId('skills-files-name'), { target: { value: name } });
+      expect(within(modal).getByTestId('skills-files-issue')).toHaveTextContent(/^Skill name: use wicked-garden-/);
+      expect(within(modal).getByTestId('skills-files-save')).toBeDisabled();
+    }
+    expect(posts).toHaveLength(0);
+    fireEvent.change(within(modal).getByTestId('skills-files-name'), { target: { value: 'wicked-garden-new-skill' } });
     fireEvent.click(within(modal).getByTestId('skills-files-save'));
 
     await waitFor(() => expect(screen.queryByTestId('skills-files-modal')).toBeNull());
-    expect(posts).toEqual([{ name: 'new-skill', files: { 'SKILL.md': 'new' }, expectedRevision: REV_1 }]);
-    expect(await screen.findByTestId('skills-note')).toHaveTextContent('Added new-skill');
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/skills?skill=new-skill'));
-    expect((await screen.findByTestId('skills-drawer')).dataset.skill).toBe('new-skill');
+    expect(posts).toEqual([{ name: 'wicked-garden-new-skill', files: { 'SKILL.md': 'new' }, expectedRevision: REV_1 }]);
+    expect(await screen.findByTestId('skills-note')).toHaveTextContent('Added wicked-garden-new-skill');
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/skills?skill=wicked-garden-new-skill'));
+    expect((await screen.findByTestId('skills-drawer')).dataset.skill).toBe('wicked-garden-new-skill');
     expect(screen.getByTestId('skills-kpis')).toHaveTextContent('5 skills');
   });
 
@@ -1676,7 +1684,7 @@ describe('SkillsPage — review round 2: a draft survives a skill switch, a moda
     let added = false;
     wire({
       'GET /skills': () => Promise.resolve(added
-        ? catalog({ revision, skills: { 'new-skill': entry({ dir: 'skills/new-skill', provenance: 'user-added' }) } })
+        ? catalog({ revision, skills: { 'wicked-garden-new-skill': entry({ dir: 'skills/new-skill', provenance: 'user-added' }) } })
         : catalog({ revision })),
       'POST /skills': (init) => {
         const b = body(init) as { expectedRevision: number };
@@ -1686,14 +1694,14 @@ describe('SkillsPage — review round 2: a draft survives a skill switch, a moda
         revision = REV_3;
         return Promise.resolve(clear(REV_3));
       },
-      'GET /skills/new-skill/files': () => Promise.resolve(tree([treeFile('SKILL.md', 3)])),
-      'GET /skills/new-skill/files/SKILL.md': () => Promise.resolve(fileRead('SKILL.md', 'new')),
+      'GET /skills/wicked-garden-new-skill/files': () => Promise.resolve(tree([treeFile('SKILL.md', 3)])),
+      'GET /skills/wicked-garden-new-skill/files/SKILL.md': () => Promise.resolve(fileRead('SKILL.md', 'new')),
     });
     render(<Harness />);
     await screen.findAllByTestId('skills-row');
     fireEvent.click(screen.getByTestId('skills-add-open'));
     const modal = screen.getByTestId('skills-files-modal');
-    fireEvent.change(within(modal).getByTestId('skills-files-name'), { target: { value: 'new-skill' } });
+    fireEvent.change(within(modal).getByTestId('skills-files-name'), { target: { value: 'wicked-garden-new-skill' } });
     fireEvent.change(within(modal).getByTestId('skills-files-map'), { target: { value: '{"SKILL.md": "new"}' } });
 
     // Another session moved the catalog to r2 after this page loaded it at r1.
@@ -1706,7 +1714,7 @@ describe('SkillsPage — review round 2: a draft survives a skill switch, a moda
     await waitFor(() => expect(calls('GET', '/skills')).toBe(2));
     await waitFor(() => expect(within(modal).getByTestId('skills-files-save')).toBeEnabled());
     expect(screen.getByTestId('skills-files-modal')).toBe(modal);
-    expect(within(modal).getByTestId('skills-files-name')).toHaveValue('new-skill');
+    expect(within(modal).getByTestId('skills-files-name')).toHaveValue('wicked-garden-new-skill');
     expect(within(modal).getByTestId('skills-files-map')).toHaveValue('{"SKILL.md": "new"}');
     expect(banner).toHaveTextContent('Your name and files map are kept and the catalog was reloaded — Add skill again');
     expect(within(modal).getByTestId('skills-files-save')).toHaveTextContent('Add skill');
@@ -1715,18 +1723,18 @@ describe('SkillsPage — review round 2: a draft survives a skill switch, a moda
     expect(within(modal).queryByTestId('skills-files-error')).toBeNull();
     expect(screen.queryByTestId('skills-note')).toBeNull();
     expect(navigate).not.toHaveBeenCalled();
-    expect(posts).toEqual([{ name: 'new-skill', files: { 'SKILL.md': 'new' }, expectedRevision: REV_1 }]);
+    expect(posts).toEqual([{ name: 'wicked-garden-new-skill', files: { 'SKILL.md': 'new' }, expectedRevision: REV_1 }]);
 
     // The retry: the same payload, now conditioned on r2 → applied; the modal closes; the new skill opens.
     fireEvent.click(within(modal).getByTestId('skills-files-save'));
     await waitFor(() => expect(screen.queryByTestId('skills-files-modal')).toBeNull());
     expect(posts).toEqual([
-      { name: 'new-skill', files: { 'SKILL.md': 'new' }, expectedRevision: REV_1 },
-      { name: 'new-skill', files: { 'SKILL.md': 'new' }, expectedRevision: REV_2 },
+      { name: 'wicked-garden-new-skill', files: { 'SKILL.md': 'new' }, expectedRevision: REV_1 },
+      { name: 'wicked-garden-new-skill', files: { 'SKILL.md': 'new' }, expectedRevision: REV_2 },
     ]);
-    expect(await screen.findByTestId('skills-note')).toHaveTextContent('Added new-skill');
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/skills?skill=new-skill'));
-    expect((await screen.findByTestId('skills-drawer')).dataset.skill).toBe('new-skill');
+    expect(await screen.findByTestId('skills-note')).toHaveTextContent('Added wicked-garden-new-skill');
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/skills?skill=wicked-garden-new-skill'));
+    expect((await screen.findByTestId('skills-drawer')).dataset.skill).toBe('wicked-garden-new-skill');
   });
 
   it('Replace → 409 shares the branch: the files map is kept, the catalog reloaded, and the retry rides the new revision', async () => {
@@ -1866,7 +1874,7 @@ describe('SkillsPage — review round 3 (closing sweep): unsafe map keys, a fail
     await screen.findAllByTestId('skills-row');
     fireEvent.click(screen.getByTestId('skills-add-open'));
     const modal = screen.getByTestId('skills-files-modal');
-    fireEvent.change(within(modal).getByTestId('skills-files-name'), { target: { value: 'new-skill' } });
+    fireEvent.change(within(modal).getByTestId('skills-files-name'), { target: { value: 'wicked-garden-new-skill' } });
 
     const refused: Array<[string, RegExp]> = [
       ['a//b', /an empty segment/],
@@ -1896,24 +1904,24 @@ describe('SkillsPage — review round 3 (closing sweep): unsafe map keys, a fail
       'GET /skills': () => {
         if (fail) return Promise.reject(new ApiError(500, 'store busy'));
         return Promise.resolve(added
-          ? catalog({ revision: REV_2, skills: { 'new-skill': entry({ dir: 'skills/new-skill', provenance: 'user-added' }) } })
+          ? catalog({ revision: REV_2, skills: { 'wicked-garden-new-skill': entry({ dir: 'skills/new-skill', provenance: 'user-added' }) } })
           : catalog());
       },
       // The write lands — and the daemon's very next catalog read fails.
       'POST /skills': () => { added = true; fail = true; return Promise.resolve(clear()); },
-      'GET /skills/new-skill/files': () => Promise.resolve(tree([treeFile('SKILL.md', 3)])),
-      'GET /skills/new-skill/files/SKILL.md': () => Promise.resolve(fileRead('SKILL.md', 'new')),
+      'GET /skills/wicked-garden-new-skill/files': () => Promise.resolve(tree([treeFile('SKILL.md', 3)])),
+      'GET /skills/wicked-garden-new-skill/files/SKILL.md': () => Promise.resolve(fileRead('SKILL.md', 'new')),
     });
     render(<Harness />);
     await screen.findAllByTestId('skills-row');
     fireEvent.click(screen.getByTestId('skills-add-open'));
     const modal = screen.getByTestId('skills-files-modal');
-    fireEvent.change(within(modal).getByTestId('skills-files-name'), { target: { value: 'new-skill' } });
+    fireEvent.change(within(modal).getByTestId('skills-files-name'), { target: { value: 'wicked-garden-new-skill' } });
     fireEvent.change(within(modal).getByTestId('skills-files-map'), { target: { value: '{"SKILL.md": "new"}' } });
     fireEvent.click(within(modal).getByTestId('skills-files-save'));
 
     await waitFor(() => expect(screen.queryByTestId('skills-files-modal')).toBeNull());
-    expect(await screen.findByTestId('skills-note')).toHaveTextContent('Added new-skill — publish to hand it to workers.');
+    expect(await screen.findByTestId('skills-note')).toHaveTextContent('Added wicked-garden-new-skill — publish to hand it to workers.');
     const stale = await screen.findByTestId('skills-stale');
     expect(stale).toHaveTextContent('Showing what we had');
     expect(stale).toHaveTextContent('store busy');
@@ -1930,11 +1938,11 @@ describe('SkillsPage — review round 3 (closing sweep): unsafe map keys, a fail
     fireEvent.click(within(stale).getByTestId('skills-stale-retry'));
     await waitFor(() => expect(screen.queryByTestId('skills-stale')).toBeNull());
     expect(screen.getByTestId('skills-kpis')).toHaveTextContent('5 skills');
-    expect(screen.getByTestId('skills-note')).toHaveTextContent('Added new-skill');
+    expect(screen.getByTestId('skills-note')).toHaveTextContent('Added wicked-garden-new-skill');
     expect(navigate).not.toHaveBeenCalled();
-    fireEvent.click(row('new-skill'));
-    expect(navigate).toHaveBeenCalledWith('/skills?skill=new-skill');
-    expect((await screen.findByTestId('skills-drawer')).dataset.skill).toBe('new-skill');
+    fireEvent.click(row('wicked-garden-new-skill'));
+    expect(navigate).toHaveBeenCalledWith('/skills?skill=wicked-garden-new-skill');
+    expect((await screen.findByTestId('skills-drawer')).dataset.skill).toBe('wicked-garden-new-skill');
   });
 
   it('switching BACK to Skill files while the list is still loading shows the loading state (nothing selected, no stray open, the Support tab still available); when the list lands, SKILL.md opens exactly once', async () => {

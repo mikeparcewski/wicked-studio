@@ -226,14 +226,14 @@ export function SystemSettings({ navigate = (p) => { history.pushState(null, '',
 
       {/* Theme section */}
       <section className="wk-card">
-        <SectionTitle>Theme</SectionTitle>
+        <SectionTitle id="set-theme">Theme</SectionTitle>
         <p>Choose your workspace colors, logo, and branding.</p>
         <a href={SETTINGS_THEME_PATH} data-testid="theme-page-link" className="wk-link" onClick={(e) => { e.preventDefault(); navigate(SETTINGS_THEME_PATH); }}>Open Theme</a>
       </section>
 
       {/* Build & settings (`/build`): the schedules, and the list of the pages behind Behaviors. */}
       <section className="wk-card">
-        <SectionTitle>Schedules</SectionTitle>
+        <SectionTitle id="set-schedules">Schedules</SectionTitle>
         <p>Work that starts by itself, and one list of skills, tools, plugins, workflows and data sources.</p>
         <a href={BUILD_PATH} data-testid="build-page-link" className="wk-link" onClick={(e) => { e.preventDefault(); navigate(BUILD_PATH); }}>Open {PAGE_NAMES.build}</a>
       </section>
@@ -243,7 +243,7 @@ export function SystemSettings({ navigate = (p) => { history.pushState(null, '',
 
       {/* View section */}
       <section data-testid="view-settings" className="wk-card">
-        <SectionTitle>View</SectionTitle>
+        <SectionTitle id="set-view">View</SectionTitle>
         <Switch label="Show technical details" data-testid="tech-details-toggle" checked={techDetails}
           onChange={(checked) => updateViewPrefs({ technical_details: checked })}
           hint="Shows the engine's own words and additional references beside your work. A path in your home folder always reads ~/…" />
@@ -256,7 +256,7 @@ export function SystemSettings({ navigate = (p) => { history.pushState(null, '',
 
       {/* Work section */}
       <section data-testid="runs-settings" className="wk-card">
-        <SectionTitle>Work</SectionTitle>
+        <SectionTitle id="set-work">Work</SectionTitle>
         {/* studio#724: plain words; the skill's identifier is Technical details. */}
         <SettingRow label="Helper guidance" description="The shared guidance helpers follow at each step.">
           <div data-testid="system-base-skill" data-present={baseSkill == null ? '' : String(baseSkill.present)}>
@@ -306,7 +306,7 @@ export function SystemSettings({ navigate = (p) => { history.pushState(null, '',
 
       {/* Code graph section */}
       <section className="wk-card">
-        <SectionTitle>Code graph</SectionTitle>
+        <SectionTitle id="set-graph">Code graph</SectionTitle>
         <SettingRow label="Graph node limit" description="The most symbols shown in a repository's code graph. Reopen the graph after changing this.">
           <input type="number" className="wk-field" aria-label="Graph node limit" min={20} max={500} step={10} value={merged.graphNodeLimit}
             onChange={(e) => { const n = Number(e.target.value); if (!Number.isNaN(n)) patch('graphNodeLimit', Math.max(20, Math.min(500, n))); }} />
@@ -315,7 +315,7 @@ export function SystemSettings({ navigate = (p) => { history.pushState(null, '',
 
       {/* w9-council (UI-CONTRACT §6): the Council size setting — its label, hint, control and save are that lane's. */}
       <section className="wk-card">
-        <SectionTitle>Reviews</SectionTitle>
+        <SectionTitle id="set-reviews">Reviews</SectionTitle>
         <SettingRow label="Council size" description="How many helpers review each decision; they are picked at random.">
           <Segmented
             label="Council size"
@@ -330,7 +330,7 @@ export function SystemSettings({ navigate = (p) => { history.pushState(null, '',
 
       {/* Helper configuration section */}
       <section className="wk-card">
-        <SectionTitle>Helper configuration</SectionTitle>
+        <SectionTitle id="set-helpers">Helper configuration</SectionTitle>
         <SettingRow label="Worker config root" description="The folder for helper configuration. Leave blank to use the default; changes apply when the next helper starts.">
           <input type="text" className="wk-field" aria-label="Worker config root" placeholder="~/.wicked-worker" value={workerRoot}
             onChange={(e) => { setWorkerRootError(null); patch('worker_config_root', e.target.value); }} />

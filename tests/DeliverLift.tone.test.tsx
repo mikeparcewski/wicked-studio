@@ -22,7 +22,7 @@ function view(over: Partial<DeliverLiftView> = {}): DeliverLiftView {
   };
 }
 
-const rcPass: GateFloorView = { passed: true, criterion: 'repo checks', attempt: 0, checks: [], skipped: [] };
+const rcPass: GateFloorView = { passed: true, criterion: 'repo checks', attempt: 0, checks: [{ name: 'test', exitCode: 0, durationMs: 1000, timedOut: false, spawnError: null, source: '' }] as unknown as GateFloorView['checks'], skipped: [] };
 const rcFail: GateFloorView = { passed: false, criterion: 'repo checks', attempt: 0, checks: [], skipped: [] };
 
 afterEach(cleanup);

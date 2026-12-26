@@ -277,6 +277,10 @@
 .wk-pg-repo-commits--capped:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
 .wk-pg-repo-allnote { margin: 0 0 var(--space-3); }
 /* Settings → Advanced (crew#2013): a number with its unit, the inherit warning, "Use default". */
+/* The jump links at the top of Settings' General and Advanced tabs. */
+.wk-set-jump { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); font-size: var(--text-body); }
+.wk-set-jump .wk-link { min-height: 24px; }
+.wk-section-title[id^="set-"] { scroll-margin-top: var(--space-4); }
 .wk-adv-number { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .wk-adv-number .wk-field { flex: 1 1 auto; min-width: 0; }
 .wk-adv-unit { margin: 0; flex: none; min-width: 4rem; }

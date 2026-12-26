@@ -222,3 +222,18 @@
 .wk-ue-judge-check { display: flex; gap: 10px; align-items: flex-start; font-size: var(--text-body); color: var(--ink-high); }
 .wk-ue-judge-check small { color: var(--ink-muted); }
 .wk-ue-judge-options .wk-ue-field { max-width: 320px; }
+
+/* Evaluate's summary, at the top of the page: the last run's two rates, and how many rules have an effect. */
+.wk-eval-overview { display: grid; align-items: start; grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); gap: var(--space-8); padding-bottom: var(--space-6); border-bottom: 1px solid var(--border-subtle); }
+.wk-eval-overview > div { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); min-width: 0; }
+.wk-eval-overview h2 { margin: 0; font-size: var(--text-lead); line-height: 1.4; font-weight: var(--weight-strong); color: var(--ink-high); }
+.wk-eval-overview p { margin: 0; font-size: var(--text-body); color: var(--ink-body); }
+.wk-eval-overview strong { font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
+.wk-eval-rate { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); width: 100%; font-size: var(--text-body); }
+.wk-eval-track { grid-column: 1 / -1; display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--border-subtle); }
+.wk-eval-track span { background: var(--status-ok); }
+.wk-eval-rules { border-inline-start: 1px solid var(--border-subtle); padding-inline-start: var(--space-6); }
+@media (max-width: 767px) {
+  .wk-eval-overview { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+  .wk-eval-rules { border-inline-start: 0; padding-inline-start: 0; }
+}

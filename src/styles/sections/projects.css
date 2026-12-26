@@ -42,7 +42,6 @@ a.wk-pj-chip--link:focus-visible { outline: 2px solid transparent; box-shadow: v
 .wk-pj-home-top { display: flex; flex-direction: column; gap: 10px; }
 .wk-pj-back { align-self: flex-start; display: inline-flex; gap: 6px; font-size: var(--text-body); text-decoration: none; }
 .wk-pj-home-desc { margin: 0; font-size: var(--text-body); line-height: 1.5; color: var(--ink-muted); }
-.wk-pj-home-foot { display: flex; flex-direction: column; gap: 12px; }
 .wk-pj-views { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--text-body); color: var(--ink-muted); }
 .wk-pj-views-label { color: var(--ink-muted); }
 /* "More info" beside a project's title on its home: a quiet link to the project page's first tab. */
@@ -69,6 +68,8 @@ a.wk-pj-chip--link:focus-visible { outline: 2px solid transparent; box-shadow: v
   .wk-pj-card-top { flex-wrap: wrap; row-gap: 4px; padding-right: 48px; }
   .wk-pj-card-name { white-space: normal; }
   .wk-pj-home-col { gap: 32px; }
+  .wk-pj-views { align-items: center; }
+  .wk-pj-views .wk-link { display: inline-flex; align-items: center; min-height: var(--tap-min); }
 }
 
 /* "Not in a project": one line instead of the ask box, and the move list it opens. */

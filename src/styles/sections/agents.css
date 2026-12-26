@@ -218,3 +218,20 @@
 /* (wicked-core#2202) A host sign-in's browser address, pasted back when its localhost page could not load. */
 .wk-agents-callback { margin-top: 10px; }
 .wk-agents-callback-input { flex: 1 1 0; min-width: 0; font-family: var(--font-mono); font-size: var(--text-code); }
+
+/* Add or change a named helper (SeatDefaultsForm): one column of labelled fields. */
+.wk-seat-form { display: flex; flex-direction: column; gap: var(--space-4); max-width: 30rem; min-width: 0; }
+.wk-seat-form .wk-field { display: block; width: 100%; min-width: 0; box-sizing: border-box; min-height: 44px; padding: 4px var(--control-px); font-size: var(--text-body); }
+.wk-seat-form .wk-field-label, .wk-seat-form .wk-field-note { font-size: var(--text-sm); }
+.wk-seat-form .wk-field-note { line-height: 1.5; overflow-wrap: anywhere; }
+.wk-seat-form .wk-field-note:empty { margin: 0; }
+.wk-seat-form .wk-field-note + .wk-calm-btn { margin-top: var(--space-2); }
+.wk-seat-form-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); color: var(--ink-muted); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.wk-seat-form-fixed { margin: 0; color: var(--ink-high); }
+.wk-seat-saved { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+/* The house picker as a field: full width, words on the left, its list under it (never past a phone's edge). */
+.wk-seat-form .wk-menu-wrap { display: flex; }
+.wk-seat-form .wk-menu-wrap.wk-menu-wrap > .wk-btn { width: 100%; min-width: 0; min-height: 44px; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; border-color: var(--border-input); color: var(--ink-high); font-size: var(--text-body); font-weight: var(--weight-normal); }
+.wk-seat-form .wk-menu.wk-menu { left: 0; right: auto; width: 100%; max-width: none; }
+/* Empty until a helper is saved: kept in the page so the words are announced, and out of the column's spacing. */
+.wk-seat-saved:empty { position: absolute; }

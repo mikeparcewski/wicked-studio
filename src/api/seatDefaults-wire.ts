@@ -21,6 +21,17 @@ export function seatDefaultsOf(seat: RosterSeat | undefined): SeatDefaults | und
   return seat?.seat_defaults as SeatDefaults | undefined;
 }
 
+/** What crew takes as a model ID (its `chatModelId`). */
+export const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+
+/**
+ * Whether crew lets the person asking add and change helpers: a human with operator rights or more. `true` when crew
+ * does not say, and then its 403 on the save does.
+ */
+export const readMayManageSeats = (signal: AbortSignal): Promise<boolean> =>
+  apiFetch<{ actor?: { kind?: string; trust?: string } }>('/whoami', { signal }).then(
+    (who) => (who?.actor?.kind ?? 'human') === 'human' && who?.actor?.trust !== 'observer', () => true);
+
 export const readSeatProviders = (signal: AbortSignal) =>
   apiFetch<{ providers: SeatProvider[] }>('/seat-defaults', { signal });
 

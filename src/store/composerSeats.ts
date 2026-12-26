@@ -31,6 +31,11 @@ export function isProfileKey(key: string): boolean {
   return /^[^#]+#studio_[0-9a-f]{32}$/u.test(key);
 }
 
+/** The helper whose sign-in `key` uses: a named profile shares its tool's; any other helper has its own. */
+export function signInKeyOf(key: string): string {
+  return isProfileKey(key) ? key.slice(0, key.indexOf('#')) : key;
+}
+
 /**
  * Whether a helper joins a send only when the person turned it on here. `pool` is the saved pick of helpers for new work
  * (Agents), and the rule is crew's for a job (`jobSeatPool`): with a pick, exactly the picked ones join by themselves, an

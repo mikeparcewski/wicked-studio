@@ -7,6 +7,7 @@ import {
   checkTails,
   denialSourceLabel,
   formatDuration,
+  noChecksRan,
   shortId,
   splitBackticks,
   type GateVerdictView, layerLine } from './gateVerdictModel.js';
@@ -45,11 +46,14 @@ export function GateVerdict({ view, phase }: { view: GateVerdictView; phase: str
   const { outcome } = view;
   const word = outcome === 'fail' ? 'DENIED' : outcome === 'pass' ? 'PASS' : 'UNGATED';
   const vacuous = view.evaluatorPolicies.length === 0 && view.evaluatorPass === true;
+  const noChecks = noChecksRan(view.floor);
+  const floorState = noChecks ? 'not_run' : view.floor?.passed === true ? 'pass' : 'fail';
   const step = phase;
   // studio#1384: the helper's own seat refused the step's writes (core#1850 `seat_refused`): no check stopped it. The
   // verdict names no creator seat, so the helper is said as that (coord r2: never the step as if it were the helper).
   const headline = outcome === 'fail' && view.denial?.source === 'seat_refused' ? 'The helper’s own sandbox blocked its writes'
     : outcome === 'fail' ? `${step} was stopped by a check`
+    : noChecks ? (outcome === 'pass' ? `Gate passed for ${step}. No repository checks ran.` : `No repository checks ran for ${step}, and no independent review ran`)
     : outcome === 'ungated' && view.hasDeterministicFloor
       ? `Repository checks ran for ${step} — no independent review ran`
       : outcome === 'ungated' && view.evaluatorPolicies.length > 0 ? `${step} passed its automatic checks — no independent review ran`
@@ -240,20 +244,20 @@ export function GateVerdict({ view, phase }: { view: GateVerdictView; phase: str
       {view.floor !== null && (
         <div
           data-testid="gate-verdict-floor"
-          data-floor={view.floor.passed ? 'pass' : 'fail'}
+          data-floor={floorState}
           className="text-xs flex flex-col gap-0.5"
           style={{ color: 'var(--ink-body)' }}
         >
           <p>
-            <span className="font-semibold" style={{ color: view.floor.passed ? 'var(--status-done)' : 'var(--status-fail)' }}>
-              repository checks — {view.floor.passed ? 'pass' : 'fail'}
+            <span className="font-semibold" style={{ color: noChecks ? 'var(--ink-muted)' : view.floor.passed ? 'var(--status-done)' : 'var(--status-fail)' }}>
+              {noChecks ? 'No repository checks ran' : `repository checks — ${floorState}`}
             </span>
             {view.floor.criterion !== '' && <span style={{ color: 'var(--ink-muted)' }}> · {showText(view.floor.criterion)}</span>}
           </p>
           {view.floor.checks.length === 0 ? (
             <p style={{ color: 'var(--ink-muted)' }}>
               {view.floor.passed
-                ? 'no detectable check in this repository — a disclosed vacuous pass, not a green suite'
+                ? (view.floor.skipped.length === 0 ? 'The engine detected no repository checks for this step.' : 'No repository check gave a result for this step.')
                 : 'the floor failed before any check ran (no write boundary could be armed, or the manifest could not be trusted)'}
             </p>
           ) : (
@@ -295,7 +299,7 @@ export function GateVerdict({ view, phase }: { view: GateVerdictView; phase: str
 
       {/* Which governance layers actually ran — the same never-overclaim line as VerdictDetail. */}
       <p className="text-xs" data-testid="gate-verdict-layers" style={{ color: 'var(--ink-muted)' }}>
-        {view.hasDeterministicFloor
+        {noChecks ? 'no repository check result' : view.hasDeterministicFloor
           ? `deterministic floor: ${view.deterministicPass ? 'pass' : 'fail'}`
           : 'no deterministic floor'}
         {' · '}
@@ -327,7 +331,7 @@ export function GateVerdict({ view, phase }: { view: GateVerdictView; phase: str
           {view.ungated
             ? <>
                 <span className="font-semibold">UNGATED — {showText(view.ungatedReason ?? 'the engine convened no judge')}</span>
-                {view.hasDeterministicFloor
+                {view.hasDeterministicFloor && !noChecks
                   ? ' · the repository checks above ran; no distinct judge reviewed the work, so evaluator ≠ creator is not held on this verdict'
                   : ' · no repository checks ran and no judge reviewed the work — approved by default, not verified'}
               </>

@@ -171,6 +171,14 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
           <CalmHead title={isDefault ? 'Not in a project' : project.name} titleTestId="project-title" sentenceTestId="project-sentence" sentence={sentence}
             {...(project.status === 'archived' ? { titleAside: <span className="wk-tag wk-pj-archived" data-testid="project-archived">Archived</span> } : {})}
             action={<a href={moreInfo} onClick={go(navigate, moreInfo)} className="wk-link wk-pj-more-info" data-testid="project-more-info">More info</a>} />
+          {/* Every view of the project, directly under its name: reached without scrolling past the lists. */}
+          <nav aria-label="Everything in this project" className="wk-pj-views" data-testid="project-views">
+            <span className="wk-pj-views-label">Everything in this project:</span>
+            {views.map((t) => {
+              const path = deskTabPath(t.id, undefined, base);
+              return <a key={t.id} href={path} onClick={go(navigate, path)} className="wk-link" data-testid="project-view" data-tab={t.id}>{t.id === 'work' ? 'Work and documents' : t.label}</a>;
+            })}
+          </nav>
           {project.description && !isDefault && <p className="wk-pj-home-desc" data-testid="project-desc" title={project.description}>{project.description}</p>}
         </div>
 
@@ -267,20 +275,11 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
           </CalmSection>
         )}
 
-        <div className="wk-pj-home-foot">
-          {known && (
-            <p className="wk-calm-foot" data-testid="project-week">
-              {weekWords(runs, now)} · <a href={report} onClick={go(navigate, report)} className="wk-link" data-testid="project-week-report">Project report</a>
-            </p>
-          )}
-          <nav aria-label="Everything in this project" className="wk-pj-views" data-testid="project-views">
-            <span className="wk-pj-views-label">Everything in this project:</span>
-            {views.map((t) => {
-              const path = deskTabPath(t.id, undefined, base);
-              return <a key={t.id} href={path} onClick={go(navigate, path)} className="wk-link" data-testid="project-view" data-tab={t.id}>{t.id === 'work' ? 'Work and documents' : t.label}</a>;
-            })}
-          </nav>
-        </div>
+        {known && (
+          <p className="wk-calm-foot" data-testid="project-week">
+            {weekWords(runs, now)} · <a href={report} onClick={go(navigate, report)} className="wk-link" data-testid="project-week-report">Project report</a>
+          </p>
+        )}
       </div>
     </div>
   );

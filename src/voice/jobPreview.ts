@@ -28,7 +28,7 @@ export function checksLine(events: readonly CoreEvent[] | null | undefined): { l
   if (last === undefined) return { line: 'none run yet', tone: 'idle' };
   const floor = floorOf(last);
   const total = floor.checks.length;
-  if (total === 0) return { line: floor.passed ? 'passed' : 'failed', tone: floor.passed ? 'ok' : 'fail' };
+  if (total === 0) return floor.passed ? { line: 'no repository checks ran', tone: 'idle' } : { line: 'failed', tone: 'fail' };
   const failed = floor.checks.filter((c) => !checkOutcome(c).ok);
   if (failed.length === 0) return { line: `all ${total} passed`, tone: 'ok' };
   return { line: `${total - failed.length} of ${total} passed · ${failed.map((c) => c.name).slice(0, 2).join(', ')} failed`, tone: 'fail' };

@@ -34,6 +34,16 @@ export function AssuranceReceipt({ receipt, passed = null, testId = 'assurance-r
   showRules?: boolean;
 }): React.ReactElement {
   const w = receiptWords(receipt, passed);
+  const showText = useDisplayText();
+  const standIns = (receipt.standIns ?? []).filter((s) => s.role === 'judge' || s.role === 'evaluator');
+  const standInLabels = [...new Set(standIns.flatMap((s) => (s.label === null ? [] : [s.label])))];
+  // A check a stand-in answered was not missed, nor one that does not apply; both keep their reason in Technical details.
+  const missing = receipt.skipped.filter((c) => c.reason !== 'not_applicable'
+    && (c.reason !== 'stand_in' || !standIns.some((s) => c.instrument === (s.role === 'judge' ? 'judge' : 'distinct_evaluator'))));
+  // Only when no gate in the receipt was checked on the creator's own seat (a delivery joins its gates).
+  const seats = (v: string | null): string[] => (v ?? '').split(', ').filter((x) => x !== '');
+  const ownSeat = receipt.skipped.some((c) => c.instrument === 'distinct_evaluator' && c.reason !== 'stand_in')
+    || (receipt.ran.includes('judge') && seats(receipt.judge).some((j) => seats(receipt.creator).includes(j)));
   const judged = (receipt.operatorJudges ?? []).filter((j) => j.floorOverride === undefined);
   // wicked-core#1318: a failed tool check the operator overrode at triage is its own record, said in its own label.
   const overrides = (receipt.operatorJudges ?? []).filter((j) => j.floorOverride !== undefined && !isToolCheckOverride(j.floorOverride));
@@ -55,7 +65,7 @@ export function AssuranceReceipt({ receipt, passed = null, testId = 'assurance-r
   // wicked-core#1318: nothing but the operator's judgment ran (a failed tool check counted at triage): never "automatic checks".
   const lead = w.kind === 'floor-only' && operatorOnly(receipt) ? w.label
     : w.kind === 'floor-only' ? 'Only automatic checks ran'
-    : w.kind === 'same-seat' ? 'The helper checked its own work'
+    : w.kind === 'same-seat' ? (standIns.length > 0 && !ownSeat ? 'Checked by a stand-in' : 'The helper checked its own work')
       : w.kind === 'unchecked' ? 'Nothing was verified'
         : w.kind === 'partial' ? 'Some checks ran independently' : w.label;
   return (
@@ -112,7 +122,8 @@ export function AssuranceReceipt({ receipt, passed = null, testId = 'assurance-r
         </p>
       )}
       {showRules && receipt.rules !== undefined && receipt.rules.length > 0 && <RulesChecked rows={receipt.rules} />}
-      {receipt.skipped.length > 0 && <p className="wk-assurance-line">{receipt.skipped.length} {receipt.skipped.length === 1 ? "check didn't" : "checks didn't"} run on this step.</p>}
+      {standInLabels.map((label) => <p key={label} data-testid="assurance-stand-in" className="wk-assurance-line">{showText(label)}</p>)}
+      {missing.length > 0 && <p className="wk-assurance-line">{missing.length} {missing.length === 1 ? "check didn't" : "checks didn't"} run on this step.</p>}
       {receipt.qe !== undefined && <p className="wk-assurance-line"><QeAcceptanceLabel qe={receipt.qe} testId="assurance-qe" /></p>}
       {tech === 'own' && (
         <details className="wk-tech-details">

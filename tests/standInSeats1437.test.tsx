@@ -38,7 +38,7 @@ import { ObjectSheet } from '../src/components/sheets/ObjectSheet.js';
 import { peekFact } from '../src/components/sheets/AltPeek.js';
 import { objectCommands } from '../src/components/sheets/objectCommands.js';
 import { GateUnderReview } from '../src/components/GateUnderReview.js';
-import { DeliveryAssuranceLines } from '../src/components/session/AssuranceReceipt.js';
+import { AssuranceReceipt as ReceiptCard, DeliveryAssuranceLines } from '../src/components/session/AssuranceReceipt.js';
 
 vi.mock('../src/api/client.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/api/client.js')>();
@@ -144,6 +144,25 @@ describe('studio#1437: a seated stand-in is named as one (run b0ade71f)', () => 
     expect(passedWord(r)).toBe('Passed, judged by a stand-in');
     const none: AssuranceReceipt = { mode: r.mode, required: r.required, ran: [], skipped: [], creator: 'claude', evaluator: null, judge: null, tree: null, attempt: 0 };
     expect(passedWord(none)).toBe('Nothing verified');
+  });
+
+  it('the receipt says a stand-in checked and which one, and counts only the checks that were missed', () => {
+    const r: AssuranceReceipt = {
+      mode: 'full', required: ['judge', 'repo_checks'], ran: [], creator: 'claude', evaluator: null, judge: null, tree: null, attempt: 0,
+      skipped: [{ instrument: 'judge', reason: 'stand_in', detail: JUDGE }, { instrument: 'repo_checks', reason: 'error', detail: null }],
+      standIns: [{ role: 'judge', seat: 'claude~2', label: JUDGE }],
+    };
+    const shown = render(<ReceiptCard receipt={r} passed />);
+    expect(screen.getByText('Checked by a stand-in')).toBeInTheDocument();
+    expect(screen.getByTestId('assurance-stand-in')).toHaveTextContent(JUDGE);
+    expect(screen.getByText("1 check didn't run on this step.")).toBeInTheDocument();
+    // A delivery one of whose gates was judged on the builder's own seat keeps saying so.
+    shown.rerender(<ReceiptCard receipt={{ ...r, ran: ['judge'], judge: 'pi, claude', aggregateKind: 'same-seat' }} passed />);
+    expect(screen.getByText('The helper checked its own work')).toBeInTheDocument();
+    // No stand-in: the words as before.
+    shown.rerender(<ReceiptCard receipt={{ mode: 'full', required: ['judge'], ran: ['judge'], skipped: [], creator: 'claude', evaluator: null, judge: 'claude', tree: null, attempt: 0 }} passed />);
+    expect(screen.getByText('The helper checked its own work')).toBeInTheDocument();
+    expect(screen.queryByTestId('assurance-stand-in')).toBeNull();
   });
 
   it('(studio#1484) a reservation let go before it ran is not a stand-in on the run; a failed stand-in still is', () => {
