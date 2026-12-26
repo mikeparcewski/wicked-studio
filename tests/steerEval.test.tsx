@@ -604,11 +604,41 @@ describe('studio#934 (J7): the import dialog states the format crew takes, and s
     await more(user, 'steer-import');
     const input = screen.getByTestId('steer-import-file').querySelector('input[type=file]') as HTMLInputElement;
     await user.upload(input, new File(['# tiny-math conventions\n\n## Rules\n\n- Every exported function has a JSDoc block.\n'], 'tiny-math-jsdoc.md', { type: 'text/markdown' }));
+    await user.selectOptions(screen.getByTestId('steer-import-type'), 'development');
     await user.click(screen.getByTestId('steer-import-go'));
     const notes = await screen.findByTestId('steer-import-notes');
     expect(notes).toHaveTextContent('tiny-math-jsdoc.md: 0 of 1 entry imported.');
     expect(notes).toHaveTextContent(`tiny-math-jsdoc.md skipped: it doesn’t start with the frontmatter block the format needs (see “The format” above). Studio’s service said: ${J7_REFUSAL}.`);
     expect(notes).not.toHaveTextContent('Studio’s service refused it');
+  });
+
+  it('studio#1570: with no type filter the person picks the type, and the result names it', async () => {
+    const user = userEvent.setup();
+    wire();
+    render(<SteerSurface pathname="/rules" search="" runs={[]} navigate={vi.fn()} />);
+    await screen.findAllByTestId('rules-row');
+    apiFetch.mockImplementation((path: unknown) => String(path) === '/governance/steering/import'
+      ? Promise.resolve({ results: [{ status: 'imported', ids: ['DEV-X-1'] }] })
+      : Promise.reject(new ApiError(404, 'Not Found')));
+    await more(user, 'steer-import');
+    const input = screen.getByTestId('steer-import-file').querySelector('input[type=file]') as HTMLInputElement;
+    await user.upload(input, new File(['---\nid: x\ntitle: X\n---\n'], 'dev.md', { type: 'text/markdown' }));
+    expect(screen.getByTestId('steer-import-type')).toHaveValue('');
+    expect(screen.getByTestId('steer-import-go')).toBeDisabled();
+    await user.selectOptions(screen.getByTestId('steer-import-type'), 'development');
+    await user.click(screen.getByTestId('steer-import-go'));
+    expect(await screen.findByTestId('steer-import-notes')).toHaveTextContent('Filed under Development, except a rule whose file sets its own steering_type.');
+    const sent = apiFetch.mock.calls.find(([p]) => p === '/governance/steering/import')![1] as { body: string };
+    expect(JSON.parse(sent.body)).toMatchObject({ type: 'development' });
+  });
+
+  it('studio#1570: a page showing one type starts the picker on it', async () => {
+    const user = userEvent.setup();
+    wire();
+    render(<SteerSurface pathname="/steering/policies" search="?type=security" runs={[]} navigate={vi.fn()} />);
+    await screen.findByTestId('steer-more-button');
+    await more(user, 'steer-import');
+    expect(screen.getByTestId('steer-import-type')).toHaveValue('security');
   });
 
   it('any other refusal is shown as crew said it', async () => {
@@ -656,6 +686,7 @@ describe('agy r1 fixes', () => {
     await more(user, 'steer-import');
     const input = screen.getByTestId('steer-import-file').querySelector('input[type=file]') as HTMLInputElement;
     await user.upload(input, new File(['[{"id":"N-1","statement":"s"}]'], 'batch.json', { type: 'application/json' }));
+    await user.selectOptions(screen.getByTestId('steer-import-type'), 'development');
     await user.click(screen.getByTestId('steer-import-go'));
     await screen.findByTestId('steer-import-notes');
     expect(screen.getByTestId('steer-import-go')).toBeDisabled();
