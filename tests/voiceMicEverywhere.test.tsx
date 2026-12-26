@@ -18,6 +18,8 @@ describe('the mic beside Send', () => {
     for (const [mic, send] of [['desk-composer-voice', 'desk-composer-send'], ['session-composer-voice', 'session-composer-send']] as const) {
       const m = screen.getByTestId(mic);
       expect(m.getAttribute('aria-keyshortcuts')).toBe('Alt+V');
+      expect(m.getAttribute('aria-label')).toBe('Voice mode (beta)');
+      expect(m.title).toBe('Voice mode, beta (⌥V)');
       expect(m.nextElementSibling).toBe(screen.getByTestId(send));
     }
   });

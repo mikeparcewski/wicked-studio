@@ -59,5 +59,8 @@ export function VoiceSetup(): React.ReactElement | null {
     }
   }
   if (rows.length === 0) return null;
+  if (status !== null && (!status.engine.found || status.engine.supported === false || !status.model.present)) {
+    rows.unshift(<p key="beta" data-testid="voice-setup-beta">Voice is in beta. You can type or tap instead of speaking.</p>);
+  }
   return <div className="wk-voice-setup" data-testid="voice-setup" role="status">{rows}</div>;
 }

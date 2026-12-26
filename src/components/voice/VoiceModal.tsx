@@ -5,6 +5,7 @@ import { useDialogFocus } from '../steer/useDialogFocus.js';
 import { ENTRY_ASK, answerEntry, closeVoice, hear } from '../../voice/controller.js';
 import { useShallow } from 'zustand/react/shallow';
 import { useVoiceStore, withoutWave } from '../../store/voice.js';
+import { VOICE_BETA_NOTE_ID, VoiceBetaNote } from './VoiceBetaNote.js';
 import { VoiceSetup } from './VoiceSetup.js';
 import { VoiceWave } from './VoiceWave.js';
 
@@ -28,6 +29,7 @@ export function VoiceModal(): React.ReactElement {
         role="dialog"
         aria-modal="true"
         aria-label="Voice mode"
+        aria-describedby={VOICE_BETA_NOTE_ID}
         data-testid="voice-modal"
         onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeVoice(); } }}
       >
@@ -36,6 +38,7 @@ export function VoiceModal(): React.ReactElement {
           <span data-testid="voice-mic-state">Voice · not listening yet</span>
           <button type="button" className="wk-voice-x" aria-label="Close voice mode" data-testid="voice-close" onClick={closeVoice}><X size={16} aria-hidden /></button>
         </div>
+        <VoiceBetaNote />
         <VoiceWave bars={[]} who="idle" />
         <p className="wk-voice-heard" data-testid="voice-heard" aria-live="polite">{v.heard ?? (asking ? 'Asking…' : '\u00a0')}</p>
         {v.modal.length > 0 && (

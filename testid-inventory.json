@@ -27978,6 +27978,12 @@
       ]
     },
     {
+      "testId": "voice-beta-note",
+      "files": [
+        "src/components/voice/VoiceBetaNote.tsx"
+      ]
+    },
+    {
       "testId": "voice-builder",
       "files": [
         "src/components/voice/WidgetPicker.tsx"
@@ -28256,6 +28262,12 @@
     },
     {
       "testId": "voice-setup",
+      "files": [
+        "src/components/voice/VoiceSetup.tsx"
+      ]
+    },
+    {
+      "testId": "voice-setup-beta",
       "files": [
         "src/components/voice/VoiceSetup.tsx"
       ]
