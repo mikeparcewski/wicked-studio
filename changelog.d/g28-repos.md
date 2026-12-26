@@ -1,2 +1,2 @@
 category: fixed
-When you leave a repository’s detail page during onboarding or learning, a late result no longer takes you back. Before you register a repository or capture learnings, Studio shows team members who can read the job.
+If you leave a repository’s page while onboarding or Capture learnings is starting, Studio no longer pulls you to the job once it has started. The job keeps running. When you are signed in, the Add a repository form and each repository’s page now say that people with job access can read the job.
