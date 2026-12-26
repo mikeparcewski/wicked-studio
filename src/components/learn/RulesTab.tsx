@@ -9,6 +9,7 @@ import type { ConformanceRule } from '../../api/types.js';
 import { rulesYouCareAbout, STARTER_RULES, starterAdoption, starterUpdate, type StarterRule } from '../../board/learnHub.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { useFirstRun } from '../../store/firstRun.js';
+import { usePageChat, usePageChatOpen } from '../../store/pageChat.js';
 import { AuthorPanel } from '../SteeringAuthorPanel.js';
 import { ImportDialog } from '../steer/SteerSurface.js';
 import { sharedKinds } from '../../api/shared-wire.js';
@@ -18,7 +19,7 @@ import { Skeleton, StateBanner, WaitingUpdate } from '../ui/index.js';
 /**
  * Rules (DES-LEARN §3.2): the steering rules the person cares about. Starter tiles are real steering rules —
  * picking one adds it in force, unpicking retires it. Below, the rules the person added or adopted (by hand,
- * a starter, a chat or a Learn run), with Steering's own ways in: Add with chat (the steering-author run) and
+ * a starter, a chat or a Learn run), with Steering's own ways in: Draft rules (the steering-author run) and
  * Import. Adopting a rule counts as using Learn (§3.0).
  */
 export function RulesTab({ navigate }: { navigate: Navigate }): React.ReactElement {
@@ -26,7 +27,26 @@ export function RulesTab({ navigate }: { navigate: Navigate }): React.ReactEleme
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ tone: 'ok' | 'fail'; text: string } | null>(null);
-  const [chat, setChat] = useState(false);
+  // Learn questions and governed drafts have different recipients. Keep unsent files and text
+  // here while the page chat uses its own draft, and exclude private drafts from page context.
+  const [author, setAuthor] = useState<'idle' | 'open' | 'held'>('idle');
+  const pageChat = usePageChatOpen('learn');
+  const showingAuthor = author === 'open' && !pageChat;
+  const authorRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const started = useRef(false);
+  const closeAuthor = (): void => {
+    setAuthor(started.current ? 'idle' : 'held');
+    started.current = false;
+    toggleRef.current?.focus();
+  };
+  const openAuthor = (): void => {
+    usePageChat.getState().setOpen('learn', false);
+    setAuthor('open');
+  };
+  useEffect(() => {
+    if (showingAuthor) authorRef.current?.querySelector<HTMLElement>('textarea, a')?.focus();
+  }, [showingAuthor]);
   const [importing, setImporting] = useState(false);
   const pageRef = useRef<HTMLDivElement | null>(null);
 
@@ -158,18 +178,26 @@ export function RulesTab({ navigate }: { navigate: Navigate }): React.ReactEleme
       <div className="wk-learn-res-head">
         <h2 className="wk-learn-h2">In force for you <span className="wk-learn-quiet" data-testid="learn-rules-count">· {mine.length}</span></h2>
         <div className="wk-learn-row">
-          <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="learn-rules-chat" onClick={() => setChat((c) => !c)} aria-expanded={chat}>Add with chat</button>
+          <button ref={toggleRef} type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="learn-rules-chat"
+            onClick={showingAuthor ? closeAuthor : openAuthor} aria-expanded={showingAuthor}>Draft rules</button>
           <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="learn-rules-import" onClick={() => setImporting(true)}>Import a doc…</button>
           <a href={DESK_VIEW_PATH.evaluate} className="wk-btn wk-btn--quiet wk-btn--sm" data-testid="learn-rules-evaluate" onClick={(e) => { e.preventDefault(); navigate(DESK_VIEW_PATH.evaluate); }}>Test these in Evaluate</a>
         </div>
       </div>
-      {chat && (
-        <div className="wk-learn-chat" data-testid="learn-rules-author">
-          <AuthorPanel type="development" onClose={() => setChat(false)} onAuthored={() => { void load(); void useFirstRun.getState().markLearnUsed(); }} />
+      {author !== 'idle' && (
+        <div ref={authorRef} className="wk-learn-chat" data-testid="learn-rules-author" hidden={!showingAuthor} data-page-chat-skip
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            e.stopPropagation();
+            closeAuthor();
+          }}>
+          <AuthorPanel type="development" navigate={navigate} onClose={closeAuthor} onStarted={() => { started.current = true; }}
+            onAuthored={() => { void load(); void useFirstRun.getState().markLearnUsed(); }} />
         </div>
       )}
       {mine.length === 0 ? (
-        <p className="wk-learn-quiet" data-testid="learn-rules-empty">None yet. Pick a starter above, add one with chat, or learn them from your team’s docs in Style.</p>
+        <p className="wk-learn-quiet" data-testid="learn-rules-empty">None yet. Pick a starter above, draft your own rules, or learn them from your team’s docs in Style.</p>
       ) : (
         <ul className="wk-learn-rules" data-testid="learn-rules-list">
           {mine.map((r) => (

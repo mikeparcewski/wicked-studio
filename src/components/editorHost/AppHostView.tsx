@@ -12,10 +12,13 @@ import { sampleApp } from '../../editors/apps/samples.js';
 import { archivedOf, isAppSlug, publishedOf, setArchived } from '../../editors/apps/appsDirectory.js';
 import { AppVersions } from '../apps/AppVersions.js';
 import { ShareSheet } from '../apps/ShareSheet.js';
-import { AppChat, appComposerKey } from '../apps/AppChat.js';
+import { AppConversation } from '../apps/AppConversation.js';
+import { appComposerKey } from '../apps/AppChat.js';
+import { AppStagedActions } from '../apps/AppStagedActions.js';
+import { stageAppAction } from '../../editors/apps/appStages.js';
 import { AppProperties } from '../apps/AppProperties.js';
 import { AppSidePanel, readCollapsed, readSeen, writeSeen, type PanelTab } from '../apps/AppSidePanel.js';
-import { turnsOf } from '../../editors/apps/appTurns.js';
+import { turnsOf, type CheckedAppDraft } from '../../editors/apps/appTurns.js';
 import { useTurnRulesHold } from '../../editors/apps/turnHold.js';
 import { addAboutChip, chipsOf, removeAboutChip, useComposerChips } from '../../store/composerChips.js';
 import { recordingPort } from '../../editors/apps/previewSnapshots.js';
@@ -60,6 +63,7 @@ export interface AppHostProps {
   runs?: readonly SessionView[];
   /** (DES-REPORT-DASHBOARDS-001 §2) Opened from a Report (`appOrigin.ts`): the crumb leads back there ("Report /"). */
   back?: { path: string; label: string } | null;
+  conversation?: string | null;
 }
 
 const NO_RUNS: readonly SessionView[] = [];
@@ -82,6 +86,7 @@ function receiptWords(app: AppDetail): string {
   const r = v?.receipt;
   if (r == null) return 'not accepted';
   if (r.kind === 'restored') return `restored from v${r.restoredFrom?.version ?? '?'}`;
+  if (String(r.kind) === 'accepted') return 'accepted by a person';
   return r.kind;
 }
 
@@ -123,7 +128,7 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-export function ActionCardView({ asking, onAnswer }: { asking: Asking; onAnswer: (yes: boolean) => void }): React.ReactElement {
+export function ActionCardView({ asking, onAnswer, approval = false, hold = null }: { asking: Asking; onAnswer: (yes: boolean) => void; approval?: boolean; hold?: string | null }): React.ReactElement {
   const { card, expiresAt } = asking.prepared;
   const [armed, setArmed] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -136,8 +141,8 @@ export function ActionCardView({ asking, onAnswer }: { asking: Asking; onAnswer:
   const left = Math.max(0, Math.round((expiresAt - now) / 1_000));
   useEffect(() => { if (left === 0) onAnswer(false); }, [left, onAnswer]);
   return (
-    <section className="wk-apps-card" data-testid="apps-card" aria-label={`Run ${card.action}?`} role="dialog">
-      <header className="wk-apps-card-head">Run “{card.action}”?</header>
+    <section className="wk-apps-card" data-testid="apps-card" aria-label={`${approval ? 'Approve' : 'Run'} ${card.action}?`} role="dialog">
+      <header className="wk-apps-card-head">{approval ? 'Approve' : 'Run'} “{card.action}”?</header>
       <p className="wk-apps-card-lock">Drawn by studio, outside the app: the app can’t change or click it.</p>
       {card.sample && <p className="wk-apps-card-sample" data-testid="apps-card-sample">Sample: nothing is written to a source.</p>}
       <dl className="wk-apps-card-rows">
@@ -154,16 +159,21 @@ export function ActionCardView({ asking, onAnswer }: { asking: Asking; onAnswer:
       <pre className="wk-apps-card-request" data-testid="apps-card-request">{card.request}</pre>
       {card.says !== null && <p className="wk-apps-card-says">The app says: “{card.says}”</p>}
       <p className="wk-apps-card-note">Asked every time. If anything else would change, nothing is written.</p>
+      {hold !== null && <p role="status">{hold}</p>}
       <footer className="wk-apps-card-foot">
-        <button type="button" className="wk-btn wk-btn--primary" data-testid="apps-card-run" data-armed={armed} disabled={!armed} onClick={() => onAnswer(true)}>Run it</button>
-        <button type="button" className="wk-btn wk-btn--secondary" data-testid="apps-card-cancel" onClick={() => onAnswer(false)}>Cancel</button>
+        <button type="button" className="wk-btn wk-btn--primary" data-testid="apps-card-run" data-armed={armed} disabled={!armed || left === 0 || hold !== null} onClick={() => onAnswer(true)}>{approval ? 'Approve action' : 'Run it'}</button>
+        <button type="button" className="wk-btn wk-btn--secondary" data-testid="apps-card-cancel" onClick={() => onAnswer(false)}>{approval ? 'Close preview' : 'Cancel'}</button>
         <span className="wk-apps-card-expiry">expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
       </footer>
     </section>
   );
 }
 
-export function AppHostView({ editor, version, sha, app: slug, sample, initialMode, navigate, caps: given, runs = NO_RUNS, back = null }: AppHostProps): React.ReactElement {
+export function AppHostView({ editor, version, sha, app: slug, sample, initialMode, navigate, caps: given, runs = NO_RUNS, back = null, conversation = null }: AppHostProps): React.ReactElement {
+  const [stagesRevision, setStagesRevision] = useState(0);
+  const [stagedPending, setStagedPending] = useState(0);
+  const [draftPreview, setDraftPreview] = useState<CheckedAppDraft | null>(null);
+  const draftRef = useRef<CheckedAppDraft | null>(null);
   const narrowWindow = useNarrow();
   // The runtime lays itself out by ITS frame's width (its media queries), so Edit is offered only when the frame
   // itself is wide enough, whatever the window is (codex r1: a 1000 px window leaves the frame under 640 px).
@@ -193,7 +203,7 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
   // Read before `shown`: an archived app is Preview only (crew refuses every change until it is restored).
   const [detail, setDetail] = useState<AppDetail | null>(null);
   const archived = archivedOf(detail) != null;
-  const shown = narrow || archived ? 'preview' : mode;
+  const shown = narrow || archived || draftPreview !== null ? 'preview' : mode;
   // When Edit was left: a field typed in Edit commits as the person clicks Preview, and that op is still Edit's.
   const editLeftRef = useRef(Number.NEGATIVE_INFINITY);
   // Only the person's own switch to Preview gets that grace; Edit taken away (a phone, an archived app) ends at once.
@@ -225,6 +235,12 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
   const [mountKey, setMountKey] = useState(0);
   const frameBox = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<EditorHost | null>(null);
+  const showDraft = useCallback((next: CheckedAppDraft | null) => {
+    if (next !== null) setMode('preview');
+    draftRef.current = next;
+    setDraftPreview(next);
+    hostRef.current?.appChangedByHost();
+  }, []);
   const sessionRef = useRef<AppSession | null>(null);
   const askingRef = useRef<Asking | null>(null);
   askingRef.current = asking;
@@ -294,12 +310,19 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
       // which is not a spec op), with the Chat tab only where crew runs turns.
       const hostProps = store.kind === 'crew';
       const port: AppHostPort = {
-        session, data, ...(hostProps ? { propsHost: true } : {}),
+        session, data, draft: () => draftRef.current, ...(hostProps ? { propsHost: true } : {}),
         framed: () => framed,
         mode: () => modeRef.current,
         editing: () => modeRef.current === 'edit' || Date.now() - editLeftRef.current < SPEC_EDIT_AFTER_FOCUS_MS,
         viewer: () => who,
         url: () => urlParamsOf(window.location.search),
+        ...(store.kind !== 'crew' || conversation === null ? {} : {
+          stage: async (base: number, action: string, params: Record<string, unknown>) => {
+            await stageAppAction(store.slug, conversation, base, action, params);
+            setStagesRevision((current) => current + 1);
+            setCollapsed(false);
+          },
+        }),
         confirm: (prepared) => new Promise<boolean>((resolve) => {
           setOutcome(null);
           setLink(null);
@@ -320,7 +343,7 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
         theme: readThemeTokens(),
         prefs: { reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, techDetails: false, locale: navigator.language },
         firstParty: editor.startsWith('wicked-'),
-        adapter: new AppAdapter(session, loaded.name),
+        adapter: new AppAdapter(session, loaded.name, () => draftRef.current),
         app: port,
         ui: {
           chips: (c) => {
@@ -361,7 +384,7 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
       sessionRef.current?.dispose();
       sessionRef.current = null;
     };
-  }, [editor, version, sha, slug, sample, framed, answer, settleLink, mountKey, given]);
+  }, [editor, version, sha, slug, sample, framed, answer, settleLink, mountKey, given, conversation]);
 
   // Changes the runtime was told are pending still land when the view closes (AppSession.dispose); a tab closed within
   // that second asks first, as a browser does for any unsaved change.
@@ -384,6 +407,9 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
   const publishStates = runs.filter((v) => v.session.id === publishRunId || (detail !== null && v.session.workflow_id === 'apps-publish' && v.session.repo_ref === detail.repoId))
     .map((v) => `${v.session.id}:${v.session.status}`).join('|');
   useEffect(() => { void sessionRef.current?.refresh(); }, [publishStates]);
+  useEffect(() => {
+    if (draftPreview !== null && detail?.turn?.runId !== draftPreview.runId) showDraft(null);
+  }, [detail?.turn?.runId, draftPreview, showDraft]);
 
   useEffect(() => {
     hostRef.current?.setAppMode(shown);
@@ -456,17 +482,26 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
   const turnRun = chatOn && detail?.turn != null ? detail.turn.runId : null;
   const turnHold = useTurnRulesHold(turnRun, turnRun === null ? null : runs.find((v) => v.session.id === turnRun) ?? null, { running: turnRun !== null, framed });
   const ruleHeld = turnHold.held;
-  const waitingCount = (asking !== null ? 1 : 0) + (link !== null ? 1 : 0) + (ruleHeld ? 1 : 0);
-  const idle = asking === null && link === null && outcome === null && !ruleHeld;
+  const turns = turnsOf(detail);
+  const reviewPending = chatOn && turns.at(-1)?.state === 'awaiting_acceptance';
+  const waitingCount = (reviewPending ? 1 : 0) + (asking !== null ? 1 : 0) + (link !== null ? 1 : 0) + (ruleHeld ? 1 : 0) + stagedPending;
+  const idle = waitingCount === 0 && outcome === null;
 
   return (
     <div className="wk-apps-host" data-testid="apps-host" data-mode={shown} data-framed={framed}>
       <header className="wk-apps-head">
         {navigate !== undefined
-          ? <a href={crumb.path} className="wk-apps-crumb wk-link" data-testid="apps-crumb" onClick={(ev) => { ev.preventDefault(); navigate(crumb.path); }}>{crumb.label} /</a>
+          ? <a href={crumb.path} className="wk-apps-crumb wk-link" data-testid="apps-crumb"
+              onClick={(ev) => {
+                if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+                ev.preventDefault();
+                navigate(crumb.path);
+              }}>
+              {phone ? <><span aria-hidden="true">← </span>{crumb.label}</> : <>{crumb.label} /</>}
+            </a>
           : <span className="wk-apps-crumb">Apps /</span>}
-        <span className="wk-apps-title" data-testid="apps-title">{detail?.name ?? 'App'}</span>
-        {detail !== null && (
+        <span className="wk-apps-title" data-testid="apps-title">{draftPreview?.spec.name ?? detail?.name ?? 'App'}</span>
+        {draftPreview !== null ? <span className="wk-apps-pill">Checked draft · read-only</span> : detail !== null && (
           <span className="wk-apps-pill" data-testid="apps-version"><span className="wk-apps-dot" aria-hidden="true" />v{detail.head.version} · {receiptWords(detail)}</span>
         )}
         {!phone && (
@@ -483,11 +518,15 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
         <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" data-testid="apps-share-open" disabled={detail === null} onClick={() => setSharing(true)}>Share</button>
         {!phone && (
           <span className="wk-seg" role="group" aria-label="Mode">
-            <button type="button" className={`wk-seg-btn${shown === 'edit' ? ' wk-seg-btn--on' : ''}`} data-testid="apps-mode-edit" aria-pressed={shown === 'edit'} disabled={narrow || framed || archived} title={framed ? 'Open studio on its own to change the app' : archived ? 'Restore the app to change it' : narrow ? 'Edit on a larger screen' : undefined} onClick={() => setMode('edit')}>Edit</button>
+            <button type="button" className={`wk-seg-btn${shown === 'edit' ? ' wk-seg-btn--on' : ''}`} data-testid="apps-mode-edit" aria-pressed={shown === 'edit'} disabled={narrow || framed || archived || draftPreview !== null} title={framed ? 'Open studio on its own to change the app' : archived ? 'Restore the app to change it' : narrow ? 'Edit on a larger screen' : undefined} onClick={() => setMode('edit')}>Edit</button>
             <button type="button" className={`wk-seg-btn${shown === 'preview' ? ' wk-seg-btn--on' : ''}`} data-testid="apps-mode-preview" aria-pressed={shown === 'preview'} onClick={() => setMode('preview')}>Preview</button>
           </span>
         )}
       </header>
+      {draftPreview !== null && <p className="wk-apps-line" role="status">
+        {draftPreview.acceptanceBlock ?? 'Review the checked draft here, then accept it in chat.'}
+        {' '}<button type="button" className="wk-btn wk-btn--link" onClick={() => showDraft(null)}>Show saved version</button>
+      </p>}
       {archived && (
         <p className="wk-apps-line wk-apps-line--note" data-testid="apps-archived-note">
           This app is archived: it is hidden from Apps and can’t be changed.
@@ -539,6 +578,15 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
         <aside className={`wk-apps-dock${narrow && waitingCount === 0 ? ' wk-apps-dock--quiet' : ''}${sideOn && idle ? ' wk-apps-dock--idle' : ''}`} aria-label="Needs you" data-testid="apps-dock">
           <h2 className="wk-apps-dock-title">Needs you <span className="wk-apps-dock-count" data-testid="apps-dock-count">{waitingCount === 0 ? 'nothing waiting' : `${waitingCount} waiting`}</span></h2>
           {ruleHeld && <p className="wk-apps-dock-hint" data-testid="apps-dock-rules-hold">A rule needs your call: answer it in the chat.</p>}
+          {slug !== null && conversation !== null && !framed && !archived && shown === 'preview' && draftPreview === null && (
+            <AppStagedActions key={slug + ':' + conversation} slug={slug} conversation={conversation} revision={stagesRevision}
+              onPendingCount={setStagedPending}
+              onApplied={(action) => hostRef.current?.appActionApplied(action)}
+              renderPreview={(preview, approve, dismiss, hold) => (
+                <ActionCardView key={preview.digest} approval hold={hold} asking={{ prepared: { ...preview, record: preview.digest }, resolve: () => {}, at: 0 }}
+                  onAnswer={(yes) => { if (yes) approve(); else dismiss(); }} />
+              )} />
+          )}
           {asking !== null && <ActionCardView asking={asking} onAnswer={answer} />}
           {link !== null && (
             <section className="wk-apps-card" data-testid="apps-link-confirm" role="dialog" aria-label="Open this link?">
@@ -563,23 +611,24 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
           // A sample app has no side panel: the dock is the body's second column, exactly as K4 drew it (xreview r1 on
           // K5: a wrapper changed the canvas's size there); a crew app's dock sits above the panel in one side column.
           if (!sideOn) return dock;
-          const turns = turnsOf(detail);
           const lastEnded = [...turns].reverse().find((t) => t.state !== 'running');
           const mark = lastEnded === undefined ? '' : `${lastEnded.runId}:${lastEnded.state}`;
-          const chatSeen = chatOn && !collapsed && tab === 'chat';
+          // A card or a link question waiting opens the panel: it must never wait unseen.
+          const waiting = asking !== null || link !== null || ruleHeld || reviewPending;
+          const folded = collapsed && !waiting;
+          const chatSeen = chatOn && !folded && tab === 'chat';
           if (chatSeen && mark !== '' && readSeen(slug) !== mark) writeSeen(slug, mark);
           const unread = chatOn && !chatSeen && mark !== '' && readSeen(slug) !== mark;
           const selectedId = chips.find((x) => x.anchor.kind === 'element')?.anchor;
           const selId = selectedId !== undefined && selectedId.kind === 'element' ? selectedId.id : null;
-          // A card or a link question waiting opens the panel: it must never wait unseen.
-          const waiting = asking !== null || link !== null || ruleHeld;
           return (
             <div className="wk-apps-side">
-              <AppSidePanel slug={slug} tab={tab} setTab={setPanelTab} collapsed={collapsed && !waiting} setCollapsed={setCollapsed}
+              <AppSidePanel slug={slug} tab={tab} setTab={setPanelTab} collapsed={folded} setCollapsed={setCollapsed}
                 busy={chatOn && detail.turn != null} unread={unread} dock={dock} phone={narrowWindow} selectedWhileCollapsed={collapsed && selId !== null}
                 chat={!chatOn ? null : (
-                  <AppChat typedInto={typedInto} slug={slug} detail={detail} runs={runs} publishRunId={publishRunId} framed={framed} navigate={navigate ?? ((p) => { window.location.assign(p); })}
+                  <AppConversation visible={chatSeen} typedInto={typedInto} slug={slug} detail={detail} runs={runs} publishRunId={publishRunId} framed={framed} navigate={navigate ?? ((p) => { window.location.assign(p); })}
                     onSent={() => { void sessionRef.current?.refresh(); }} prepareSend={prepareSend} pending={pending}
+                    draftPreview={draftPreview} showDraft={showDraft} conversation={conversation}
                     undoOff={phone || archived}
                     closedWhy={archived ? 'This app is archived: restore it to ask for changes.' : null}
                     onUndo={() => {
@@ -589,7 +638,8 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
                     }} />
                 )}
                 properties={(
-                  <AppProperties key={selId ?? ''} spec={sessionRef.current?.spec ?? detail.spec} selected={selId}
+                  <AppProperties key={selId ?? ''} spec={draftPreview?.spec ?? sessionRef.current?.spec ?? detail.spec} selected={selId}
+                    phonePreview={phone ? (draftPreview === null ? 'saved' : 'draft') : null}
                     app={phone ? null : <ShowOnReport slug={slug} name={detail.name} projectId={detail.projectId} variant="properties" framed={framed} {...(navigate !== undefined ? { navigate } : {})} />}
                     editable={shown === 'edit' && !framed && !narrow && !archived && detail.turn == null}
                     readOnlyWhy={framed ? 'This page is inside another page, so the app cannot be changed here.' : archived ? 'This app is archived: restore it to change it.' : narrow ? 'Edit on a larger screen: properties change in Edit.' : detail.turn != null ? 'A turn is changing the app: properties wait until it lands.' : shown !== 'edit' ? 'Open Edit, then select a component to change it here.' : null}

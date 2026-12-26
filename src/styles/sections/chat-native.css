@@ -32,11 +32,11 @@
 .wk-session-turn--helper .wk-session-text { white-space: normal; color: var(--ink-body); }
 
 /* The speaker: a small round mark with the helper's initial, then its name — who said it reads first. */
-.wk-session-thread .wk-who { font-size: var(--text-sm); gap: 8px; color: var(--ink-high); }
-.wk-session-thread .wk-who-dot { width: 22px; height: 22px; border-radius: var(--radius-full); background: var(--surface-raised); }
-.wk-session-thread .wk-who--seat .wk-who-dot { background: color-mix(in oklab, var(--accent) 22%, var(--surface-card)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent); }
-.wk-session-thread .wk-who--crew { color: var(--ink-high); font-weight: var(--weight-semi); }
-.wk-session-thread .wk-who-suffix { color: var(--ink-muted); font-weight: var(--weight-normal); }
+:is(.wk-session-thread, .wk-chatws-content) .wk-who { font-size: var(--text-sm); gap: 8px; color: var(--ink-high); }
+:is(.wk-session-thread, .wk-chatws-content) .wk-who-dot { width: 22px; height: 22px; border-radius: var(--radius-full); background: var(--surface-raised); }
+:is(.wk-session-thread, .wk-chatws-content) .wk-who--seat .wk-who-dot { background: color-mix(in oklab, var(--accent) 22%, var(--surface-card)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent); }
+:is(.wk-session-thread, .wk-chatws-content) .wk-who--crew { color: var(--ink-high); font-weight: var(--weight-semi); }
+:is(.wk-session-thread, .wk-chatws-content) .wk-who-suffix { color: var(--ink-muted); font-weight: var(--weight-normal); }
 
 .wk-chat-run { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .wk-chat-run-title { margin: 8px 0 -6px; font-size: var(--text-sm); color: var(--ink-muted); font-weight: var(--weight-semi); }
@@ -255,8 +255,8 @@
 .wk-md-pre > pre > code { margin: 0 !important; border-radius: 0 !important; background: none !important; }
 .wk-session-thread .wk-md-pre > pre > code { font-size: var(--text-sm); line-height: 1.6; }
 .wk-chat-md li, .wk-session-turn--helper .wk-session-text li { font-size: inherit; }
-.wk-session-thread .wk-who-dot { display: inline-flex; align-items: center; justify-content: center; }
-.wk-session-thread .wk-who-dot::after { content: attr(data-initial); font-size: var(--text-caption); font-weight: var(--weight-semi); color: var(--ink-high); line-height: 1; }
+:is(.wk-session-thread, .wk-chatws-content) .wk-who-dot { display: inline-flex; align-items: center; justify-content: center; }
+:is(.wk-session-thread, .wk-chatws-content) .wk-who-dot::after { content: attr(data-initial); font-size: var(--text-caption); font-weight: var(--weight-semi); color: var(--ink-high); line-height: 1; }
 .wk-session-thread .wk-md-pre pre { padding: 0; }
 .wk-md-pre > pre > code { padding: 12px 14px !important; }
 /* Operator 2026-10-17 (answer 1): an agent's turn is a BUBBLE — left-aligned, its speaker named above it with the

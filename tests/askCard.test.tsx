@@ -37,6 +37,18 @@ function renderAsk(ask: Ask, extra: Partial<React.ComponentProps<typeof AskCard>
 const opt = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-ask-option="${id}"]`)!;
 
 describe('choose', () => {
+  it('keeps the primary action visible in compact mode and reveals other choices on request', () => {
+    const { onAnswer } = renderAsk(PAUSE, { compact: true });
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.getByTestId('ask-consequence')).toHaveTextContent('Two jobs from here.');
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Other options' }));
+    expect(screen.getByRole('radio', { name: 'Ship to release' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Switch to phased' }));
+    fireEvent.click(screen.getByTestId('ask-confirm'));
+    expect(onAnswer).toHaveBeenCalledWith({ askId: 'p1', option: 'phased' });
+  });
+
   it('#1092: a gate choice is named by its visible label and describes every rendered hint', () => {
     renderAsk({ ...PAUSE, host: 'gate', options: [{
       id: 're check rules', token: 'recheck', label: 'Re-check the rules', sub: 'Run the rules again',

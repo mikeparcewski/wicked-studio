@@ -182,11 +182,36 @@ export function clearAdvisoryNotes(group: string): void {
 export const useOptionsOverFull = create<{ group: string | null }>(() => ({ group: null }));
 export function setOptionsOverFull(group: string | null): void { useOptionsOverFull.setState({ group }); }
 
+/**
+ * The options group whose artifact is being PRESENTED to an audience (the plugin's `ui.present`). It is a flag beside the
+ * panel's own state, never a change to it: the panel is hidden while it is set and shows again exactly as the person left
+ * it (folded or not, the tab, the open section), because nothing of that state was touched.
+ */
+export const usePresenting = create<{ by: Record<string, readonly string[]> }>(() => ({ by: {} }));
+/**
+ * `owner` is the card instance that says it: two cards of one artifact (same group) each own their own flag, so one
+ * unmounting (or going torn) clears only what it set, never the other's presentation. A group is presenting while any
+ * owner holds it.
+ */
+export function setPresenting(group: string, on: boolean, owner = ''): void {
+  usePresenting.setState((s) => {
+    const cur = s.by[group] ?? [];
+    if (on === cur.includes(owner)) return s;
+    const next = on ? [...cur, owner] : cur.filter((o) => o !== owner);
+    const by = { ...s.by };
+    if (next.length === 0) delete by[group]; else by[group] = next;
+    return { by };
+  });
+}
+/** Is this options group (one artifact of one editor) being presented? Read it with `usePresenting((s) => isPresenting(s, group))`. */
+export function isPresenting(s: { by: Record<string, readonly string[]> }, group: string): boolean { return (s.by[group]?.length ?? 0) > 0; }
+
 /** Test seam. */
 export function resetEditors(): void {
   useEditors.setState({ state: 'idle', editors: [], reason: null });
   useEditorPicks.setState({ picks: {} });
   useAdvisoryNotes.setState({ byGroup: {} });
   useOptionsOverFull.setState({ group: null });
+  usePresenting.setState({ by: {} });
   try { localStorage.removeItem(PICK_KEY); } catch { /* none kept */ }
 }

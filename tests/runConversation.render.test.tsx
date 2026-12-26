@@ -4,13 +4,13 @@
  *  #2 a step that ran again is read again (no cached words from the failed attempt);
  *  #3 the final message claims an approval only when the review's own words say it passed.
  */
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../src/api/client.js';
 import { teamPlanApi } from '../src/api/teamPlan.js';
 import type { WorkUnit } from '../src/api/types.js';
 import { IDLE_GATE_ACTION, useGateActionStore } from '../src/board/gateActions.js';
-import { RunBlock, resetStepOutputs } from '../src/components/session/RunConversation.js';
+import { RunBlock, StepMessageView, resetStepOutputs } from '../src/components/session/RunConversation.js';
 import { resetRunCoverage } from '../src/hooks/useRunCoverage.js';
 import { useRunEventStore } from '../src/store/events.js';
 import { useGateStore } from '../src/store/gates.js';
@@ -147,4 +147,23 @@ describe('the run as a conversation, rendered', () => {
     const plan = await screen.findByTestId('chat-plan');
     expect(within(plan).getByTestId('turn-who-at')).toHaveTextContent('· 14:15–14:20');
   });
+});
+
+it('opens the full sourced report in the same reply while retaining access to the recorded packet', async () => {
+  const report = '## Workshop totals\n\nAvery leads with 8 [C2].\n\n' + 'Checked.\n\n'.repeat(16) + 'Blake has 3.';
+  const packet = { schema: 1, question: 'Who leads?', lens: 'research', sources: [], claims: [], stopped: null, report };
+  outputs = { synthesize: 'Internal process notes.\n\n```json\n' + JSON.stringify(packet) + '\n```' };
+  const open = vi.fn();
+  render(<StepMessageView runId={RUN} step={{ ord: 2, key: 'synthesize', label: 'Synthesize', state: 'done',
+    cli: 'claude', version: 'v1', sourcedReport: true }} who={{ role: 'seat', cli: 'claude', name: 'Claude Code' }}
+    checkWord={null} onOpen={open} at={null} answer />);
+  const message = screen.getByTestId('chat-step');
+  await screen.findByText('Avery leads with 8 [C2].');
+  expect(message).not.toHaveTextContent('Internal process');
+  expect(message).not.toHaveTextContent('Blake');
+  fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+  expect(message).toHaveTextContent('Blake has 3.');
+  expect(message).not.toHaveTextContent('schema');
+  fireEvent.click(screen.getByRole('button', { name: 'What it did' }));
+  expect(open).toHaveBeenCalledOnce();
 });

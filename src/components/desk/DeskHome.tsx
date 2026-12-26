@@ -23,7 +23,7 @@ import { relTime } from '../../board/relTime.js';
 import { deskLiveCounts } from '../../board/statusWords.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { useNotificationStore } from '../../store/notifications.js';
-import { openLaunchWizard } from '../../store/launchWizard.js';
+import { seedNewChat } from '../../board/chatMoves.js';
 import { setRetryPrefill } from '../../store/retryPrefill.js';
 import { useHandoverProgress } from '../../store/visit.js';
 import { Skeleton, StateBanner } from '../ui/index.js';
@@ -123,7 +123,7 @@ export function DeskHome({
 
   const start = (e: React.FormEvent): void => {
     e.preventDefault();
-    openLaunchWizard({ intent: ask.trim(), projectId: null, composerKey: 'desk' });
+    seedNewChat(null, ask.trim());
   };
 
   const view = (row: NeedRow): SessionView | null => { const id = needRunId(row); return id === null ? null : runs.find((v) => v.session.id === id) ?? null; };
@@ -141,12 +141,12 @@ export function DeskHome({
             <p className="wk-home-state" data-testid="desk-story" data-phase={settled} data-count={known ? waiting : undefined}
               data-total={known ? needRows.length : undefined} aria-live="polite">{sentence}</p>
           </div>
-          <form className="wk-home-ask" role="search" aria-label="Start a job" onSubmit={start} data-testid="desk-ask">
+          <form className="wk-home-ask" role="search" aria-label="Continue in chat" onSubmit={start} data-testid="desk-ask">
             <label htmlFor={askId} className="wk-visually-hidden">What do you want done?</label>
             <input id={askId} type="text" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="What do you want done?"
               autoComplete="off" className="wk-home-ask-input" data-testid="desk-ask-input" />
             <VoiceMicButton size="xs" testId="desk-ask-voice" />
-            <button type="submit" className="wk-home-btn wk-home-btn--primary" data-testid="desk-ask-start">Start</button>
+            <button type="submit" className="wk-home-btn wk-home-btn--primary" data-testid="desk-ask-start">Continue in chat</button>
           </form>
         </header>
 

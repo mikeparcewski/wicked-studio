@@ -137,8 +137,8 @@ export function MaintenanceSettings({ navigate }: { navigate: Navigate }): React
                   <ul className="flex flex-col gap-1" data-testid="maintenance-active">
                     {state.active.map((a) => (
                       <li key={a.runId} className="wk-field-note">
-                        <a href={sessionPath(a.runId)} className="wk-link" data-testid="maintenance-active-run" data-run-id={a.runId}
-                          onClick={(e) => { e.preventDefault(); navigate(sessionPath(a.runId)); }}>{a.runId}</a>{' '}
+                        <a href={sessionPath('run:' + a.runId)} className="wk-link" data-testid="maintenance-active-run" data-run-id={a.runId}
+                          onClick={(e) => { e.preventDefault(); navigate(sessionPath('run:' + a.runId)); }}>{a.runId}</a>{' '}
                         <span>({a.status})</span>
                       </li>
                     ))}

@@ -67,8 +67,8 @@ export const usePageChat = create<PageChatState>((set) => ({
     saveOpen(kind, true);
     set((s) => ({
       open: { ...s.open, [kind]: true },
-      ...(opts.focus !== undefined ? { focus: { ...s.focus, [kind]: opts.focus } } : {}),
-      ...(opts.text !== undefined ? { seed: { ...s.seed, [kind]: { nonce: (nonce += 1), text: opts.text, send: opts.send === true } } } : {}),
+      ...(opts.focus !== undefined || opts.fresh === true ? { focus: { ...s.focus, [kind]: opts.focus ?? null } } : {}),
+      ...(opts.text !== undefined ? { seed: { ...s.seed, [kind]: { nonce: (nonce += 1), text: opts.text, send: opts.send === true } } } : opts.fresh === true ? { seed: { ...s.seed, [kind]: null } } : {}),
       ...(opts.fresh === true ? { gen: { ...s.gen, [kind]: (s.gen[kind] ?? 0) + 1 } } : {}),
     }));
   },
@@ -81,13 +81,13 @@ export const usePageChat = create<PageChatState>((set) => ({
   fresh: (kind) => {
     epochs[kind] = (epochs[kind] ?? 0) + 1;
     forgetAskSession(undefined, pageChatSessionKey(kind));
-    set((s) => ({ gen: { ...s.gen, [kind]: (s.gen[kind] ?? 0) + 1 }, focus: { ...s.focus, [kind]: null } }));
+    set((s) => ({ gen: { ...s.gen, [kind]: (s.gen[kind] ?? 0) + 1 }, focus: { ...s.focus, [kind]: null }, seed: { ...s.seed, [kind]: null } }));
   },
   resume: (kind, chatId, title) => {
     epochs[kind] = (epochs[kind] ?? 0) + 1;
     writeAskSession({ chatId, title, seeded: true }, pageChatSessionKey(kind));
     saveOpen(kind, true);
-    set((s) => ({ open: { ...s.open, [kind]: true }, gen: { ...s.gen, [kind]: (s.gen[kind] ?? 0) + 1 }, focus: { ...s.focus, [kind]: null } }));
+    set((s) => ({ open: { ...s.open, [kind]: true }, gen: { ...s.gen, [kind]: (s.gen[kind] ?? 0) + 1 }, focus: { ...s.focus, [kind]: null }, seed: { ...s.seed, [kind]: null } }));
   },
 }));
 

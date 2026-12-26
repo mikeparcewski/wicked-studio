@@ -186,6 +186,7 @@ with sync_playwright() as p:
     card = page.locator('[data-testid="plugin-card"][data-editor="wicked-page"]')
     card.get_by_test_id("plugin-card-options").click()
     page.get_by_test_id("host-panel").wait_for(state="visible", timeout=5000)
+    page.locator('[data-testid="host-panel-tab"][data-group="section"][data-tab="properties"]').click()
     page.locator('[data-testid="host-panel-tab"][data-group="host"][data-tab="checks"]').click()
     # ── 1. the checks panel: four reviewers, who reviewed, a finding pointed at ───────────
     panel = page.get_by_test_id("artifact-checks")

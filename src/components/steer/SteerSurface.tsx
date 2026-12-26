@@ -8,9 +8,7 @@ import { readErrorKind } from '../../api/errors.js';
 import { isMcpRule, MCP_POLICY_TEMPLATE, nextMcpPolicyId } from '../../api/mcp.js';
 import { isProposalsUnsupported, proposalKind } from '../../api/proposals.js';
 import {
-  authorSteeringRules,
   DEFAULT_STEERING_TYPE,
-  isSteeringUnsupported,
   nextRuleId,
   policiesPath,
   readMcpFilter,
@@ -18,7 +16,6 @@ import {
   STEERING_RULE_TEMPLATE,
   STEERING_TYPES,
   STEERING_TYPE_LABELS,
-  STEERING_UNSUPPORTED_COPY,
   steeringTypeOf,
   steerProposalsPath,
   type SteeringRule,
@@ -45,7 +42,7 @@ import { usePhone } from '../../hooks/usePhone.js';
 import { useNeedsSources } from '../../store/needsSources.js';
 import { useProjectsStore } from '../../store/projects.js';
 import { useSteerDraft } from '../../store/steerDraft.js';
-import { AssistDock, type AssistNote, type AssistVerbs } from '../AssistDock.js';
+import { AuthorPanel } from '../SteeringAuthorPanel.js';
 import { useModalEscape } from '../Modal.js';
 import { NotAcceptedList } from '../NotAcceptedList.js';
 import { ProposalsSection } from '../ProposalsSection.js';
@@ -292,7 +289,11 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
     if (seed === null) return;
     const s = useSteerDraft.getState().take();
     // The seed's type is the page's: Draft rules navigates to that type's address.
-    if (s !== null) { setDock({ text: s.text, key: s.at }); setDockOpen(true); }
+    if (s !== null) {
+      usePageChat.getState().setOpen('steering', false);
+      setDock({ text: s.text, key: s.at });
+      setDockOpen(true);
+    }
   }, [seed]);
 
   const pageType: SteeringType = type ?? DEFAULT_STEERING_TYPE;
@@ -451,7 +452,7 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
   // DES-LEARN §6.2: the page's own chat answers questions about the rules on screen; Add with chat stays the
   // steering assistant, which drafts rules. Opening the page chat steps the assistant aside.
   const pageChatOpen = usePageChatOpen('steering');
-  useEffect(() => { if (pageChatOpen) setDockOpen(false); }, [pageChatOpen]);
+  useEffect(() => { if (pageChatOpen && seed === null) setDockOpen(false); }, [pageChatOpen, seed]);
   const scrollText = useCallback(() => pageTextLines(scrollRef.current), []);
   usePageChatHostPage('steering', {
     knows: `Knows this page: ${read.kind === 'ok' ? `${live.length} ${live.length === 1 ? 'rule' : 'rules'} in force` : 'your rules'}${type !== null ? `, showing ${STEERING_TYPE_LABELS[type]}` : ''}, and the last evaluation.`,
@@ -464,22 +465,6 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
   // A dialog: focus in on open, back to the opener on close; on a phone it covers the page, so the
   // page behind is inert and Tab stays inside (codex r1 #8).
   useDialogFocus(dockOpen, dockRef, { modal: phone, background: scrollRef, prefer: 'textarea', key: dock?.key });
-
-  const dockVerbs: AssistVerbs = useMemo(() => ({
-    send: async (text, documents) => {
-      try {
-        return await authorSteeringRules({ instructions: text, type: pageType, ...(documents.length > 0 ? { documents } : {}) });
-      } catch (e) {
-        throw isSteeringUnsupported(e) ? new Error(STEERING_UNSUPPORTED_COPY) : e;
-      }
-    },
-    importDirect: async (doc) => {
-      const notes = await importRuleFile(doc, pageType);
-      void load();
-      return notes as AssistNote[];
-    },
-    onRunResolved: () => { void load(); },
-  }), [pageType, load]);
 
   const unseeded = meta !== null && meta.seeded === false && rules.length === 0 && read.kind === 'ok';
 
@@ -736,23 +721,8 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
         <div ref={dockRef} className="wk-se-dock" role="dialog" aria-label="Steering assistant" data-testid="steer-dock" hidden={!dockOpen}
           {...(phone ? { 'aria-modal': true } : {})}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); closeChat(); } }}>
-          <AssistDock
-            key={dock.key}
-            context={{
-              surface: 'steering',
-              title: 'Assistant',
-              contextLabel: `Steering · ${STEERING_TYPE_LABELS[pageType]}`,
-              placeholder: `Describe the ${STEERING_TYPE_LABELS[pageType]} rules you want…`,
-              hint: `Describe the ${STEERING_TYPE_LABELS[pageType]} rules you want, or drop .md or .json rule files to import them. A helper drafts the rules; nothing is saved until you approve them.`,
-            }}
-            verbs={dockVerbs}
-            importable={(name) => /\.(md|markdown|json)$/i.test(name)}
-            open={dockOpen}
-            onOpenChange={(o) => { if (o) setDockOpen(true); else closeChat(); }}
-            typeTarget="page"
-            initialText={dock.text}
-            fill
-          />
+          <AuthorPanel key={dock.key} type={pageType} initialText={dock.text} surface="steering" navigate={navigate}
+            onClose={closeChat} onAuthored={() => { void load(); }} />
         </div>
       )}
 

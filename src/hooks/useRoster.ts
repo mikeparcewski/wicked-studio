@@ -11,11 +11,15 @@ import { getCachedRoster, setCachedRoster, subscribeRoster } from '../store/rost
  * (studio#311 R8); the imperative re-reads (sign-in "check again", Settings, the Ask's send) deposit
  * into the same cache and this hook follows them.
  */
-export function useRoster(): RosterSeat[] | null {
+export function useRoster(enabled = true): RosterSeat[] | null {
   const [roster, setRoster] = useState<RosterSeat[] | null>(() => getCachedRoster());
-  useEffect(() => subscribeRoster(setRoster), []);
   useEffect(() => {
-    if (roster !== null) return;
+    if (!enabled) return;
+    setRoster(getCachedRoster());
+    return subscribeRoster(setRoster);
+  }, [enabled]);
+  useEffect(() => {
+    if (!enabled || roster !== null || getCachedRoster() !== null) return;
     let cancelled = false;
     // `Promise.resolve().then` turns a host without the method (a test double, an older client) into
     // the same silent miss as a rejected read — never a thrown effect.
@@ -26,6 +30,6 @@ export function useRoster(): RosterSeat[] | null {
       .then(({ roster: r }) => { if (cancelled) return; setCachedRoster(r); setRoster(r); })
       .catch(() => { /* no roster, no chore and no refusal — never a guessed one */ });
     return () => { cancelled = true; };
-  }, [roster]);
-  return roster;
+  }, [enabled, roster]);
+  return enabled ? roster : null;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CoreEvent, SessionView } from '../src/api/types.js';
 import {
-  approvingReviewers, conciseOutput, CONCISE_LINES, decisionMessages, finalWords, planSteps, stepMessages, stepWord, testCountOf,
+  approvingReviewers, answerCheck, claimState, completedAnswerSteps, heldAnswerSteps, replyPreview, reportedRuleIssues, reviewConclusion, evaluatorFace, conciseAnswer, conciseOutput, sourcedReportText, CONCISE_LINES, decisionMessages, finalWords, planSteps, stepMessages, stepWord, testCountOf,
 } from '../src/board/runConversation.js';
 import type { ChainModel } from '../src/board/chainModel.js';
 import { isReviewUnit } from '../src/board/responder.js';
@@ -41,6 +41,20 @@ describe('the run as a conversation (DES-CHAT-NATIVE-RUN)', () => {
     expect(stepMessages(view, [ev(1, 0)])[0]!.version).toBe('done:1');
     // The review ran again; the cursor then moved on and its attempt reset to 0: the review is still its 2nd try.
     expect(stepMessages(view, [ev(1, 0), ev(1, 1), ev(2, 0)])[0]!.version).toBe('done:2');
+  });
+
+  it('keeps the earlier review failure out of the chat while the replacement attempt runs', () => {
+    const review = unit('review', 1, 'rejected', 'opencode', 'review');
+    const view = run('executing', [review], { attempt: 2 });
+    const events = [
+      { type: 'unitDispatched', ord: 1, attempt: 2 },
+      { type: 'unitExecuting', ord: 1 },
+      { type: 'stepFailed', ord: 1, attempt: 1 },
+    ] as CoreEvent[];
+    expect(stepMessages(view, events)).toEqual([]);
+    const settled = [...events, { type: 'stepFailed', ord: 1, attempt: 2 } as CoreEvent];
+    expect(stepMessages(view, settled)[0]?.state).toBe('rejected');
+    expect(stepMessages(run('awaiting_human', [review]), events)[0]?.state).toBe('rejected');
   });
 
   it('the plan is the chain’s steps, else the units’ (without the planning step)', () => {
@@ -138,5 +152,191 @@ describe('the run as a conversation (DES-CHAT-NATIVE-RUN)', () => {
     expect(failed).toMatchObject({ lead: 'Stopped', line: 'It stopped after 1 of 3 steps. The checks did not pass.', pr: null });
     const reviewedOnly = finalWords(run('completed', []), { done: 0, total: 0 }, { passed: null, tests: null, nothing: false, reviewers: ['codex', 'pi'] });
     expect(reviewedOnly.line).toBe('Reviewed and approved by codex and pi.');
+  });
+});
+
+describe('read-only job replies in Chat', () => {
+  it('includes the answer under a heading and leaves later sections for expansion', () => {
+    const start = '## What you need\n\n**Guests:** list each party and whether it is confirmed.';
+    const text = start + '\n\n## Details\n\n' + 'extra '.repeat(250);
+    expect(replyPreview(text)).toBe(start);
+    expect(replyPreview('## Heading\n\n**Group**\n\nThree guests.\n\n' + 'word '.repeat(200))).toContain('Three guests.');
+    expect(replyPreview('x'.repeat(900))).toHaveLength(481);
+  });
+  it('keeps advisory findings visible alongside a passing verdict and ignores examples', () => {
+    const output = [
+      'ITEM 1: PASS — correct', '~~~text', 'RULE EXAMPLE: BROKEN — ignore this', '~~~',
+      'RULE RVWL-1004: BROKEN — Missing a checklist. This is report-only.',
+      'RULE MCPS-1001: N/A', 'RULE RVWL-1002: KEPT', 'VERDICT: PASS',
+    ].join('\n');
+    expect(reportedRuleIssues(output)).toEqual(['RVWL-1004 · Missing a checklist. This is report-only.']);
+    expect(evaluatorFace(output, 'Review')?.tone).toBe('pass');
+  });
+  const answer = { ...unit('brief', 1, 'done', 'claude'), catalog: 'understand' };
+  const check = { ...unit('check', 2, 'done', 'codex', 'review', 'evaluator'), catalog: 'critique' };
+  it('shows a held check beside the provisional answer without turning the reply into completed work', () => {
+    const held = run('awaiting_human', [answer, { ...check, status: 'rejected' }]);
+    const steps = heldAnswerSteps(held);
+    expect(steps.map(s => s.state)).toEqual(['done', 'rejected']);
+    expect(steps.map(s => s.review)).toEqual([false, true]);
+    expect(completedAnswerSteps(held)).toEqual([]);
+    expect(claimState(answerCheck(held, steps), 'VERDICT: PASS', '47 folders.')).toBe('held');
+    expect(heldAnswerSteps(run('executing', held.units))).toEqual([]);
+    expect(heldAnswerSteps(run('awaiting_human', [answer, check]))).toEqual([]);
+    expect(heldAnswerSteps(run('awaiting_human', [{ ...answer, executes_code: true }, { ...check, status: 'rejected' }]))).toEqual([]);
+    expect(heldAnswerSteps(run('awaiting_human', [answer, { ...check, id: 'different:check', status: 'rejected' }]))).toEqual([]);
+  });
+  it('requires matching assurance, a single passing verdict and a result without missing inputs', () => {
+    const solo = run('completed', [answer]);
+    expect(claimState(answerCheck(solo, completedAnswerSteps(solo)), null, '42.')).toBe('one');
+    const simple = run('completed', [answer, check]);
+    expect(claimState(answerCheck(simple, completedAnswerSteps(simple)), 'VERDICT: PASS', '42.')).toBe('limited');
+    const verified = { ...check, phase_status: 'approved', assurance: {
+      independence: 'independent', ran: ['distinct_evaluator'], attempt: 1,
+      roles: [{ role: 'evaluator', ord: 2, filled: 'real', state: 'answered', seat: 'codex', attempt: 1, standIn: null }],
+    } } as unknown as SessionView['units'][number];
+    const writer = { ...answer, assurance: { attempt: 0 } } as unknown as SessionView['units'][number];
+    const view = run('completed', [writer, verified]);
+    const captured = { answer: 0, review: 1 };
+    const read = answerCheck(view, completedAnswerSteps(view));
+    expect(claimState(read, undefined, '45 folders.')).toBe('checking');
+    expect(claimState(read, 'Review\nVERDICT: PASS\n', '45 folders.', captured)).toBe('checked');
+    for (const earlier of [undefined, { answer: 0, review: 0 }, { answer: 1, review: 1 }]) {
+      expect(claimState(read, 'VERDICT: PASS', '45 folders.', earlier)).toBe('limited');
+    }
+    for (const note of ['Review: 4 of 4 items pass', 'VERDICT: PASS WITH CHANGES', 'VERDICT: FAIL', 'VERDICT: PASS\nVERDICT: FAIL']) {
+      expect(claimState(read, note, '45 folders.', captured)).toBe('limited');
+    }
+    expect(claimState(read, 'VERDICT: PASS', 'I cannot see the opening count.', captured)).toBe('limited');
+    expect(claimState(read, 'VERDICT: PASS', 'Opening balance unverified.', captured)).toBe('limited');
+    expect(claimState(read, '~~~\nVERDICT: PASS\n~~~', '42.', captured)).toBe('limited');
+    expect(claimState(read, 'VERDICT:\nPASS', '42.', captured)).toBe('limited');
+    expect(claimState(answerCheck(solo, completedAnswerSteps(solo)), null, 'Not yet confirmed.')).toBe('limited');
+    const stale = run('completed', [answer, { ...verified, assigned_cli: 'claude' }]);
+    expect(answerCheck(stale, completedAnswerSteps(stale)).independent).toBe(false);
+    const moved = run('completed', [answer, { ...verified, assurance: { ...verified.assurance!, attempt: 2 } }]);
+    expect(answerCheck(moved, completedAnswerSteps(moved)).independent).toBe(false);
+  });
+
+  it('pairs the stored answer with the actual reviewer and changes the read key on retry', () => {
+    const completed = completedAnswerSteps(run('completed', [check, answer], { attempt: 1 }));
+    expect(completed.map((s) => [s.cli, s.key, s.review])).toEqual([['claude', 'brief', false], ['codex', 'check', true]]);
+    expect(completedAnswerSteps(run('completed', [answer], { attempt: 2 }))[0]!.version).not.toBe(completed[0]!.version);
+    expect(completedAnswerSteps(run('completed', [answer]))).toHaveLength(1);
+  });
+  it('skips a preparatory scope without shifting a plan onto its reviewer', () => {
+    const scope = { ...answer, id: RUN + ':scope', ord: 0 };
+    const plan = { ...answer, id: RUN + ':plan' };
+    const view = run('completed', [check, plan, scope], { workflow_id: 'plan' });
+    expect(completedAnswerSteps(view).map(({ key, ord, review }) => [key, ord, review]))
+      .toEqual([['plan', 1, false], ['check', 2, true]]);
+    expect(stepMessages(view).map(step => step.key)).toEqual(['plan', 'check']);
+  });
+  it('recognizes scope as the analysis for a read-only review, without exposing a planning or delivery step', () => {
+    const scope = { ...answer, id: RUN + ':scope' };
+    for (const workflow_id of ['privacy-review', 'security-review', 'compliance-review']) {
+      const view = run('completed', [scope, check], { workflow_id });
+      expect(completedAnswerSteps(view).map(({ key, review }) => [key, review])).toEqual([['scope', false], ['check', true]]);
+    }
+    for (const key of ['pa-scope', 'deliver']) {
+      expect(completedAnswerSteps(run('completed', [{ ...answer, id: RUN + ':' + key }, check]))).toEqual([]);
+    }
+    expect(stepMessages(run('completed', [{ ...scope, executes_code: true }, check])).map(s => s.key)).toEqual(['check']);
+    expect(completedAnswerSteps(run('completed', [scope, { ...check, id: RUN + ':deliver' }]))).toEqual([]);
+  });
+  it('never presents an unfinished step or another deliverable as the answer', () => {
+    for (const status of ['awaiting_human', 'executing', 'failed', 'cancelled']) {
+      expect(completedAnswerSteps(run(status, [answer, check]))).toEqual([]);
+    }
+    for (const patch of [{ catalog: 'build' }, { tool_cmd: ['run'] }, { executes_code: true },
+      { status: 'rejected' as const }, { id: 'another:brief' }, { assigned_cli: null }]) {
+      expect(completedAnswerSteps(run('completed', [{ ...answer, ...patch }, check]))).toEqual([]);
+    }
+    expect(completedAnswerSteps(run('completed', [check]))).toEqual([]);
+  });
+  it('keeps a concise review conclusion and the answer above the output contract', () => {
+    const lead = '**13 confirmed.**\n\nFinch and Wren confirmed. Heron undecided.';
+    const evidence = '\n\n### Review evidence\n\nITEM 1: PASS\nVERDICT: PASS';
+    expect(reviewConclusion(lead + evidence)).toBe(lead);
+    expect(reviewConclusion('**Role:** Evaluator' + evidence)).toBeNull();
+    expect(reviewConclusion('## Title' + evidence)).toBeNull();
+    expect(reviewConclusion(lead)).toBeNull();
+    expect(reviewConclusion('x'.repeat(600) + evidence)).toBeNull();
+    const main = '## Result\n\n' + lead;
+    const raw = 'Role: neutral (count).\n**Role:** neutral (count).\n\n' + main + '\n\n## Output contract\nNo changes.';
+    expect(conciseAnswer(raw)).toMatchObject({ text: main, more: true });
+  });
+  it('can read the answer after a numbered work log with its stated assumptions', () => {
+    const body = ['**Role:** Neutral (calculation).', '## 1. What you did\nI calculated the total.',
+      '## 2. Commands run\nNone.', '## 3. Counts\nDerived 1.',
+      '## 4. Calculation\n' + 'Checked.\n'.repeat(16),
+      '**Answer: 45 blue folders remain.**', '## 5. Not done, skipped, open\n- I assumed the new ones are blue.'].join('\n\n');
+    expect(conciseAnswer(body)).toEqual({
+      text: '**Answer: 45 blue folders remain.**\n\n- I assumed the new ones are blue.', more: true, verdict: null,
+    });
+    const review = '## Arithmetic review\n\n**45 blue folders remain.**\n\n### 1. What I did\nI checked the count.';
+    expect(reviewConclusion(review)).toBe('**45 blue folders remain.**');
+    for (const partial of [body.replace('Calculation', 'History'), body.replace('Commands run', 'Risks'),
+      body.replace('Neutral', 'Evaluator'), body.replace('None.', '~~~md\nNone.')]) {
+      expect(conciseAnswer(partial)).toEqual(conciseOutput(partial));
+    }
+  });
+  it('leads with the actual final value when a report uses a label on one line and the answer on the next', () => {
+    const body = '**Figures from the brief**\n' + '| item | qty |\n'.repeat(16);
+    const notes = '**Check:** 45 + 15 = 60.\n\n**Assumptions**\n- All figures are for the same item.';
+    const raw = body + '\n' + notes + '\n\n**Counts:** 1 derived\n\nAnswer\n45';
+    expect(conciseAnswer(raw)).toEqual({ text: '**Answer**\n\n45\n\n' + notes, verdict: null, more: true });
+    expect(conciseAnswer(raw + '\nThis was only a sample.')).toEqual(conciseOutput(raw + '\nThis was only a sample.'));
+  });
+  it('keeps the amount and its disputed basis together without promoting arbitrary numbers', () => {
+    const tables = '**Role:** Neutral (count).\n\n## Figures from the brief\n\n' + '| Input | 3 |\n'.repeat(17);
+    const calculation = '\n## Calculation\n\n45 + 7 − 5 = 47\n\n';
+    const result = '**47 blue folders remain.**';
+    const evidence = '\n\n## Verification against the previous result\n\nThis does not confirm the opening balance.\n\n## Assumptions\n45 is unverified.';
+    const raw = tables + calculation + result + evidence;
+    expect(conciseAnswer(raw)).toEqual({ text: result + evidence, more: true, verdict: null });
+    for (const unsafe of [raw.replace('Neutral', 'Evaluator'), raw.replace('Verification', 'History'),
+      raw.replace('45 +', '~~~md\n45 +'), raw.replace('45 +', '**10 other items.**\n\n45 +')]) {
+      expect(conciseAnswer(unsafe)).toEqual(conciseOutput(unsafe));
+    }
+  });
+  it('retains findings in order after process sections and keeps an unknown warning visible', () => {
+    const findings = '## Findings\nFirst issue.\n\n## Next steps\nFollow up.';
+    const raw = 'Role: neutral (review).\n## What I did\nRead the brief.\n## Commands run\nNone.\n## Counts\n1.\n' + findings;
+    expect(conciseAnswer(raw)).toEqual({ text: findings, more: true, verdict: null });
+    const caution = raw.replace('Counts', 'Caution');
+    expect(conciseAnswer(caution)).toEqual(conciseOutput(caution));
+  });
+  it('opts in only for the synthesis output of an actual sourced report', () => {
+    const synthesis = { ...answer, id: RUN + ':synthesize' };
+    expect(completedAnswerSteps(run('completed', [synthesis, check],
+      { workflow_id: 'sourced-report' })).map(step => Boolean(step.sourcedReport))).toEqual([true, false]);
+    expect(completedAnswerSteps(run('completed', [synthesis]))[0]?.sourcedReport).toBeUndefined();
+    expect(completedAnswerSteps(run('completed', [answer], { workflow_id: 'sourced-report' }))[0]?.sourcedReport).toBeUndefined();
+  });
+  it('reads one unambiguous source packet, leaving failed, malformed or quoted examples alone', () => {
+    const data = { schema: 1, question: 'How many?', lens: 'research', claims: [], sources: [], stopped: null, report: '## Total\n8 [C2].' };
+    const packet = '```json\n' + JSON.stringify(data) + '\n```';
+    expect(sourcedReportText('Notes\n\n' + packet + '\n\nDone')).toBe(data.report);
+    const receipt = '```json\n' + JSON.stringify({ lens: 'research', ok: true, stopped: null,
+      counts: { claims: 1 }, findings: [], unchecked: [] }) + '\n```\n';
+    expect(sourcedReportText(receipt + packet)).toBe(data.report);
+    for (const other of [receipt.replace('true', 'false'), receipt.replace('research', 'estimate'),
+      receipt.replace('[]', '[1]'), receipt.replace('unchecked":[]', 'unchecked":[1]'), receipt + receipt]) {
+      expect(sourcedReportText(other + packet)).toBeNull();
+    }
+    expect(sourcedReportText(packet.replaceAll('\n', '\r\n'))).toBe(data.report);
+    for (const raw of ['> ' + packet, '~~~~md\n' + packet + '\n~~~~', packet + '\n' + packet,
+      packet.replace('null', '"missing evidence"'), packet.replace('sources', 'inputs'),
+      packet.replace('schema":1', 'schema":2'), packet.slice(0, -2), '```json\n{\n```', 'plain']) {
+      expect(sourcedReportText(raw)).toBeNull();
+    }
+  });
+  it('leads with the actual brief, keeping the report behind Show all', () => {
+    const body = '## Brief\n\nMira has two copies.\n\n**Open**\nThe date is unresolved.';
+    const raw = '**Role:** Neutral (read-only).\n\n' + body + '\n\n## Commands run\nNone.';
+    expect(conciseAnswer(raw)).toEqual({ text: body, more: true, verdict: null });
+    for (const plain of [body, '## Commands run\nThese are the commands.', raw.replace('## Brief', 'Before proceeding, stop.'),
+      raw.replace('Mira', '~~~md\nMira')]) expect(conciseAnswer(plain)).toEqual(conciseOutput(plain));
   });
 });

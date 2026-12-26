@@ -281,19 +281,17 @@ describe('the card in the chat thread', () => {
     await waitFor(() => expect(posts.map((p) => p.body)).toStrictEqual([{ decision: 'go' }]));
   });
 
-  it('Enter in the composer with a card on screen sends a message, never an answer; the card never takes focus', async () => {
-    const asked: Array<[string, unknown]> = [];
-    page((text, opts) => asked.push([text, opts]));
+  it('a card on the job’s page never takes focus, and the way on is the chat, not a second message box', async () => {
+    page();
     await screen.findByTestId('artifact-proposal');
-    const box = screen.getByTestId('session-composer-input') as HTMLTextAreaElement;
-    box.focus();
-    fireEvent.change(box, { target: { value: 'actually, one more question' } });
-    fireEvent.keyDown(box, { key: 'Enter' });
-    // A proposal record arriving re-renders the card: focus stays in the composer.
+    expect(screen.queryByTestId('session-composer-input')).toBeNull();
+    const chat = screen.getByTestId('session-continue-chat');
+    expect(chat.getAttribute('href')).toMatch(/^\/\?workspace=chat&conversation=chat-ask/);
+    chat.focus();
+    // A proposal record arriving re-renders the card: focus stays where it was.
     act(() => useAskThreadStore.getState().ingest({ type: 'chatProposal', chat: 'chat-ask', turn_id: 't1', record: {} } as never));
     await new Promise((r) => setTimeout(r, 30));
-    expect(document.activeElement).toBe(box);
-    expect(asked.map(([t, o]) => [t, (o as { chatId?: string }).chatId])).toStrictEqual([['actually, one more question', 'chat-ask']]);
+    expect(document.activeElement).toBe(chat);
     expect(posts.filter((p) => p.path.includes('/proposals/'))).toStrictEqual([]);
     expect(screen.getByTestId('artifact-proposal').getAttribute('data-state')).toBe('open');
   });

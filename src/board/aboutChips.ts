@@ -10,12 +10,22 @@
  * Pure: the chip list, its edits and the message the chips ride on.
  */
 
+/** A user-picked attachment moving from a standalone editor to one chat composer. */
+interface QuestionSource {
+  projectId: string | null;
+  version: number | null;
+  /** The `data-wid` of each part selected in the document, as it stands in `version`. The message says which part it means. */
+  anchors?: string[];
+}
+
+export type QuestionChip = Extract<AboutChip, { kind: 'artifact' | 'about' }> & { origin: QuestionSource };
+
 export type AboutChip =
   /** A subject: the next message is about it. `label` is the words after "about: ". A part of an artifact (an element,
    *  a slide) keeps its artifact (`ref`, `<mount>/<doc>`) and its `data-wid` (`wid`), so the message can say which. */
-  | { kind: 'about'; key: string; label: string; ref?: string; wid?: string }
+  | { kind: 'about'; key: string; label: string; ref?: string; wid?: string; origin?: QuestionSource }
   /** DES-CHAT-ARTIFACTS-001 §6.3: the artifact itself ("Ask about this"): the next message carries it. One at a time. */
-  | { kind: 'artifact'; key: string; label: string; ref: string }
+  | { kind: 'artifact'; key: string; label: string; ref: string; origin?: QuestionSource }
   /** A destination: the project the message goes to. */
   | { kind: 'project'; key: string; label: string; projectId: string }
   /** S19a: the workflow this message STARTS (`label` is the card's title). One at a time. `entryId` (ux-tonight): the
@@ -28,6 +38,11 @@ export type AboutChip =
     kind: 'workflow'; key: string; label: string; workflowId: string; entryId?: string;
     job?: true; card?: string; option?: string | null; depth?: 'quick' | 'standard' | 'deep' | null;
   };
+
+/** A part picked in what is on screen here. A helper (`h:`) is who answers, and a chip with an origin came from elsewhere. */
+export function isSelectedPart(chip: AboutChip): boolean {
+  return chip.kind === 'about' && chip.origin === undefined && !chip.key.startsWith('h:');
+}
 
 /** The longest quote a selection becomes before it is cut with "…". */
 export const QUOTE_MAX = 42;
@@ -47,6 +62,7 @@ export function quoteLabel(selected: string): string | null {
 export function addChip(chips: readonly AboutChip[], chip: AboutChip): AboutChip[] {
   if (chip.kind === 'project') return [...chips.filter((c) => c.kind !== 'project'), chip];
   if (chip.kind === 'workflow') return [...chips.filter((c) => c.kind !== 'workflow'), chip];
+  if (chip.origin) return [...chips.filter(c => c.key !== chip.key && c.kind !== 'artifact' && !(c.kind === 'about' && c.origin)), chip];
   if (chip.kind === 'artifact') return [...chips.filter((c) => c.kind !== 'artifact'), chip];
   if (chips.some((c) => c.kind === 'about' && c.key === chip.key)) {
     return chips.map((c) => (c.kind === 'about' && c.key === chip.key ? chip : c));
@@ -68,6 +84,11 @@ export function backspaceChips(chips: readonly AboutChip[], text: string): About
 export function chipText(chip: AboutChip): string {
   if (chip.kind === 'project') return `in: ${chip.label}`;
   if (chip.kind === 'workflow') return chip.label;
+  if (chip.kind === 'about' && chip.origin) return 'about: ' + chip.label + ' (title only)';
+  if (chip.origin?.version != null) {
+    const parts = chip.origin.anchors?.length ?? 0;
+    return 'about: ' + chip.label + ' · v' + chip.origin.version + (parts === 0 ? '' : parts === 1 ? ' · 1 part selected' : ` · ${parts} parts selected`);
+  }
   return `about: ${chip.label}`;
 }
 

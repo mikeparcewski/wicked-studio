@@ -104,6 +104,7 @@ function initializeRuntime(cfg: { editor: string; surfaces: unknown }, connectio
   let version = 0;
   let spec: AppSpec | null = null;
   let readonly = false;
+  let draftDigest: string | null = null;
   let pageId: string | null = null;
   let selected: string | null = null;
   const filters = dict<string | DateRange>();
@@ -234,6 +235,14 @@ function initializeRuntime(cfg: { editor: string; surfaces: unknown }, connectio
     version = typeof r.payload['version'] === 'number' ? r.payload['version'] : 0;
     spec = c['spec'] as unknown as AppSpec;
     readonly = c['readonly'] === true;
+    const nextDraft = typeof c['draftDigest'] === 'string' ? c['draftDigest'] : null;
+    const changedDraft = nextDraft !== draftDigest;
+    if (changedDraft) {
+      draftDigest = nextDraft;
+      results.clear();
+      resultKey.clear();
+      compGen.clear();
+    }
     if (pageId === null || !spec.pages.some((pg) => pg.id === pageId)) pageId = spec.pages[0]?.id ?? null;
     if (selected !== null && !components().some((x) => x.id === selected)) selected = null;
     notice = null;
@@ -242,7 +251,7 @@ function initializeRuntime(cfg: { editor: string; surfaces: unknown }, connectio
     // A result read for another binding (a refused edit put an older spec back at the same version) is dropped.
     const stale = invalidate();
     draw();
-    if (before !== version || stale || results.size === 0) queryAll();
+    if (changedDraft || before !== version || stale || results.size === 0) queryAll();
   };
 
   /** Drop every result whose component now reads another query or other parameters. True when one was dropped. */
@@ -349,7 +358,7 @@ function initializeRuntime(cfg: { editor: string; surfaces: unknown }, connectio
 
   // ── actions ─────────────────────────────────────────────────────────────────────────────
   const runAction = async (owner: string, b: AppActionBinding, ctx: { row?: Record<string, AppCell>; form?: string }): Promise<void> => {
-    if (framed || mode !== 'preview' || !grants.has('data.write')) return;
+    if (framed || draftDigest !== null || mode !== 'preview' || !grants.has('data.write')) return;
     // A table or a form has room for its line; a one-row button says it at the top of the page.
     const roomy = components().find((x) => x.id === owner)?.type !== 'button';
     const say = (text: string): void => { if (roomy) { lines.set(owner, text); redraw(owner); } else flash(`${lineOf(b.label, 60)}: ${text}`); };
@@ -357,6 +366,7 @@ function initializeRuntime(cfg: { editor: string; surfaces: unknown }, connectio
     const r = await request('data.action', { action: b.action, params: resolve(b.params, ctx, spec?.actions.find((x) => x.id === b.action)?.params) });
     const state = r.ok ? String(r.payload['state']) : 'refused';
     const reason = r.ok ? lineOf(r.payload['reason'], 200) : r.message;
+    if (state === 'staged') { say('Staged for your decision in Studio'); return; }
     say(state === 'succeeded' ? `Done${reason !== '' ? `: ${reason}` : ''}` : state === 'cancelled' ? 'Not run' : state === 'unknown' ? `Not known whether it ran: ${reason}` : `Not run: ${reason}`);
   };
 
@@ -365,10 +375,10 @@ function initializeRuntime(cfg: { editor: string; surfaces: unknown }, connectio
     const btn = el('button', cls, lineOf(b.label, 60));
     btn.type = 'button';
     btn.setAttribute('data-action', b.action);
-    if (tile || mode !== 'preview' || !grants.has('data.write')) {
+    if (tile || draftDigest !== null || mode !== 'preview' || !grants.has('data.write')) {
       // Inert, but not `disabled`: a disabled button gets no double-click, and Edit renames a button by its label.
       btn.setAttribute('aria-disabled', 'true');
-      btn.title = tile ? '' : mode === 'edit' ? 'Actions run in Preview' : 'This app may not ask to run actions here';
+      btn.title = tile ? '' : draftDigest !== null ? 'Actions are disabled in the checked draft' : mode === 'edit' ? 'Actions run in Preview' : 'This app may not ask to run actions here';
     } else btn.addEventListener('click', (e) => { e.stopPropagation(); void runAction(owner, b, ctx); });
     return btn;
   };

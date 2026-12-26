@@ -1,3 +1,4 @@
+import { chatWorkspaceReady, useCapabilities } from '../../store/capabilities.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Project } from '../../api/types.js';
 import { createByChat } from '../../editors/apps/appTurns.js';
@@ -7,7 +8,9 @@ import { useProjectsStore } from '../../store/projects.js';
 import type { ComposerSuggestion } from '../session/Composer.js';
 import { stashDraft } from './AppChat.js';
 import { appPath } from './AppCard.js';
-import { AppComposer } from './AppComposer.js';
+import { Folder } from 'lucide-react';
+import { OverflowMenu } from '../ui/OverflowMenu.js';
+import { AppComposer, AppReviewChoice } from './AppComposer.js';
 
 /**
  * "Make a new app" by chat (DES-APPS-001 §6.2, moved out of the Apps page so Report's Build sheet shares it,
@@ -26,11 +29,12 @@ import { AppComposer } from './AppComposer.js';
 const NOT_A_HOME = (p: Project): boolean => p.id === 'default' || p.status !== 'active';
 
 export function NewAppChat({
-  navigate, framed, projectOfApps = null, composerKey = 'apps:new', heading = true, lock = null, eligibleOnly = false,
+  focusComposer = false, navigate, framed, projectOfApps = null, composerKey = 'apps:new', heading = true, lock = null, eligibleOnly = false,
   suggestions: given, onProject, onGrounds, onSend, onFailed, onMade, before = null, blocked = null, placeholder = 'Describe the app you want…', ariaLabel = 'Describe the app you want', testId = 'apps-new-chat',
 }: {
   navigate: (p: string) => void;
   framed: boolean;
+  focusComposer?: boolean;
   /** (Apps page) The project the listed apps are in: the default choice. */
   projectOfApps?: string | null;
   composerKey?: string;
@@ -65,10 +69,12 @@ export function NewAppChat({
   const projectsError = useProjectsStore((s) => s.error);
   useEffect(() => { if (useProjectsStore.getState().projects.length === 0) void useProjectsStore.getState().load(); }, []);
   const projects = eligibleOnly || lock !== null ? all.filter((p) => !NOT_A_HOME(p)) : all;
+  const ready = useCapabilities(chatWorkspaceReady);
   const [text, setText] = useState('');
   const [project, setProject] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [oneSeat, setOneSeat] = useState(false);
   const chosen = lock !== null ? lock
     : eligibleOnly ? (project !== null && projects.some((p) => p.id === project) ? project : projects.length === 1 ? projects[0]!.id : null)
       : project ?? projectOfApps ?? projects[0]?.id ?? null;
@@ -123,7 +129,7 @@ export function NewAppChat({
     onSend?.();
     let r: Awaited<ReturnType<typeof createByChat>>;
     try {
-      r = await createByChat(words, chosen);
+      r = await createByChat(words, chosen, oneSeat);
     } catch (e) {
       // createByChat answers its refusals; anything it throws still ends this send (never a Build stuck "making").
       r = { ok: false, code: 'unavailable', message: e instanceof Error ? e.message : String(e) };
@@ -145,30 +151,36 @@ export function NewAppChat({
     return false;
   };
   const noHome = (eligibleOnly || lock !== null) && !projectsLoading && projectsError === null && projects.length === 0 && lock === null;
+  const projectName = projects.find((p) => p.id === chosen)?.name;
   const lockedName = lock !== null ? all.find((p) => p.id === lock)?.name ?? null : null;
   return (
     <section className="wk-newapp" data-testid={testId} aria-label="Make a new app">
       {heading && (
         <div className="wk-newapp-head">
           <h2 className="wk-newapp-title">Make a new app</h2>
-          <span className="wk-newapp-sub">Say what it should show: the data sources its project may use{knows ? ', or what this project knows (its documents, memories, steering rules and data shapes)' : ''}. A source in no project needs one first, on Data sources. A helper builds it, another reviews it, and it opens here.</span>
+          <span className="wk-newapp-sub">Describe what to build from your data sources{knows ? ' or what this project knows' : ''}. {oneSeat ? 'You can accept or discard the checked draft.' : 'A second seat reviews the work.'}</span>
         </div>
       )}
       {before}
-      <AppComposer composerKey={composerKey} text={text} setText={setText} onSubmit={(t) => send(t)} placeholder={placeholder} ariaLabel={ariaLabel}
-        suggestions={busy || blocked !== null ? [] : suggestions} busy={busy} testId="apps-new-composer"
-        readOnly={framed ? 'This page is inside another page, so no app can be made here: open studio on its own.' : busy ? null : blocked} />
+      <div className="wk-chatws-compose">
+        <AppComposer focusOnOpen={focusComposer} composerKey={composerKey} text={text} setText={setText} onSubmit={(t) => send(t)}
+          placeholder={placeholder} ariaLabel={ariaLabel} suggestions={busy || blocked !== null ? [] : suggestions} busy={busy} testId="apps-new-composer"
+          readOnly={framed ? 'This page is inside another page, so no app can be made here: open studio on its own.' : busy ? null : blocked}
+          controls={<div className="wk-chatws-tools">
+            {lock !== null && <span className="wk-newapp-project" data-testid="apps-new-project-locked">In project {lockedName ?? lock}</span>}
+            {lock === null && projects.length > 1 && (
+              <OverflowMenu label="Project" text={projectName ?? 'Choose a project'} icon={<Folder size={15} aria-hidden />}
+                data-testid="apps-new-project" items={projects.map((p) => ({
+                  id: p.id, label: p.name, testId: 'apps-new-project-' + p.id, checked: chosen === p.id,
+                  disabled: framed ? 'Open Studio on its own to choose a project.' : busy ? 'Wait for the app to be created.' : null,
+                  onSelect: () => setProject(p.id),
+                }))} />
+            )}
+            {lock === null && projects.length === 1 && <span className="wk-newapp-project" data-testid="apps-new-project-one">In project {projects[0]!.name}</span>}
+            {ready && !framed && <AppReviewChoice oneSeat={oneSeat} onChange={setOneSeat} busy={busy} />}
+          </div>} />
+      </div>
       <p className="wk-newapp-foot">
-        {lock !== null && <span className="wk-newapp-project" data-testid="apps-new-project-locked">In project {lockedName ?? lock}</span>}
-        {lock === null && projects.length > 1 && (
-          <label className="wk-newapp-project">In project{' '}
-            <select data-testid="apps-new-project" value={chosen ?? ''} onChange={(e) => setProject(e.target.value === '' ? null : e.target.value)} disabled={framed}>
-              {eligibleOnly && chosen === null && <option value="">Choose a project</option>}
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
-        )}
-        {lock === null && projects.length === 1 && <span className="wk-newapp-project" data-testid="apps-new-project-one">In project {projects[0]!.name}</span>}
         {noHome && (
           <span className="wk-newapp-note" data-testid="apps-new-noproject">
             Make a project first: an app belongs to a project.{' '}

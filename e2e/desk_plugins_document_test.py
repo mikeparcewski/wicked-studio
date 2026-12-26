@@ -12,7 +12,7 @@ page-style doc `launch-page`, an unstyled doc `loose-notes` and a written doc `q
   2. OPEN: a click on launch-page opens THAT document full size (the `open=` address opens full screen)
      in the plugin frame (the hash-pinned bundle, kind `page`), on the Made list's `open=` address — not the editor test page's sample;
      picking version 1 in its version list shows version 1 (no address to write there).
-  3. ESC from full screen comes back to the card (DES §7.3); Esc on the card closes it back to the list.
+  3. Escape closes Options, returns to the card and then closes the card back to the list.
   4. NOT SOON (Plugins): no "coming soon" card and no "Coming soon" text (Apps shipped as the built-in App plugin).
   5. NOT SOON (New job, an older daemon with no catalog): studio adds no "Apps · Coming soon" tile of its own.
   6. 0 page errors.
@@ -118,6 +118,7 @@ with sync_playwright() as p:
     page.get_by_test_id("full-shell").wait_for(state="detached", timeout=5000)
     art.get_by_test_id("plugin-card-options").click()
     page.get_by_test_id("host-panel").wait_for(state="visible", timeout=5000)
+    page.locator('[data-testid="host-panel-tab"][data-group="section"][data-tab="properties"]').click()
     page.locator('[data-testid="host-panel-tab"][data-group="host"][data-tab="versions"]').click()
 
     # ── 2b. its versions work here too: picking version 1 shows version 1 (codex r1) ───────────
@@ -132,6 +133,19 @@ with sync_playwright() as p:
     page.get_by_test_id("host-panel-close").click()
     art.get_by_test_id("plugin-card-full").click()
     page.get_by_test_id("full-shell").wait_for(state="visible", timeout=5000)
+    # Options owns the first Escape. The same editor must fill the screen before Escape returns to the card.
+    panel_close = page.get_by_test_id("host-panel-close")
+    panel_close.wait_for(state="visible", timeout=5000)
+    expanded = art.element_handle()
+    before_escape = page.url
+    docked = expanded.evaluate("a => [a.dataset.surface, Math.round(a.getBoundingClientRect().width)]")
+    page.keyboard.press("Escape")
+    panel_close.wait_for(state="hidden", timeout=5000)
+    page.wait_for_function("""a => a.isConnected && a.dataset.surface === 'full'
+        && Math.round(a.getBoundingClientRect().width) === window.innerWidth""", arg=expanded, timeout=5000)
+    width = expanded.evaluate("a => Math.round(a.getBoundingClientRect().width)")
+    check("esc-undocks-document", docked[0] == "full" and 0 < docked[1] < width == W
+          and page.get_by_test_id("full-shell").is_visible() and page.url == before_escape, docked=docked, width=width)
     page.keyboard.press("Escape")
     page.get_by_test_id("full-shell").wait_for(state="detached", timeout=5000)
     page.keyboard.press("Escape")

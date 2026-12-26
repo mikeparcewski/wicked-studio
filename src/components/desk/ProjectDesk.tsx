@@ -7,12 +7,12 @@ import type { Project, ProjectDetail, ProjectMember, RepoEntry, SessionView } fr
 import { ApiError } from '../../api/errors.js';
 import type { NeedRow } from '../../board/needsYou.js';
 import { projectMeta, projectRuns, reposUsed } from '../../board/projectModel.js';
-import { sessionPath, sessionTitle } from '../../board/sessionModel.js';
+import { readingPath, sessionPath, sessionTitle } from '../../board/sessionModel.js';
 import { relTime } from '../../board/relTime.js';
 import { useMembershipStore } from '../../store/membership.js';
 import { fetchReposCached, getCachedRepos } from '../../store/repoCache.js';
 import { openLaunchWizard } from '../../store/launchWizard.js';
-import { openAskDock } from '../../store/askDock.js';
+import { seedNewChat } from '../../board/chatMoves.js';
 import { projectDetailPath, type Navigate } from '../../hooks/useRoute.js';
 import { sharedChangeOf } from '../../api/shared-wire.js';
 import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
@@ -54,7 +54,7 @@ function OtherMemberRow({ member, onDetach, navigate }: { member: ProjectMember;
     }, () => undefined);
     return () => { live = false; };
   }, [isChat, member.member_ref]);
-  const href = sessionPath(member.member_ref);
+  const href = isChat ? readingPath(member.member_ref) : sessionPath(member.member_ref);
   return (
     <li data-testid="project-member-row" data-kind={member.member_kind} className="wk-list-row wk-pg-proj-row">
       <div>
@@ -227,7 +227,7 @@ export function ProjectDesk({ projectId, navigate, runs, needRows, now, search, 
   const failure = failures.find((f) => readErrorKind(f.error) === 'offline') ?? failures[0];
   const go = (path: string) => (e: React.MouseEvent): void => { e.preventDefault(); navigate(path); };
   const newJob = (workflowId: string | null = null): void => openLaunchWizard({ projectId: isDefault ? null : projectId, workflowId, composerKey: 'desk' });
-  const chatHere = (): void => openAskDock({ projectId: isDefault ? null : projectId });
+  const chatHere = (): void => seedNewChat(isDefault ? null : projectId);
   const attachedRepos = used.filter((u) => u.attached && u.repo !== null);
   const title = isDefault ? 'Not in a project' : project?.name ?? 'Project';
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { listEditors } from '../../api/editors.js';
+import { conversationPath } from '../../board/sessionModel.js';
 import type { AppsCapabilities, SessionView } from '../../api/types.js';
 import { useOriginTarget } from '../../editors/apps/appOrigin.js';
 import { isAppSlug, sampleKeyOf } from '../../editors/apps/appsDirectory.js';
@@ -41,8 +42,12 @@ export function AppRoutePage({ slug, search, navigate, runs }: { slug: string; s
   const mode: AppMode = new URLSearchParams(search).get('mode') === 'edit' ? 'edit' : 'preview';
   // Opened from a Report (`from=`, appOrigin.ts): every way back leads there.
   const origin = useOriginTarget(search);
-  const backTo = origin?.path ?? '/apps';
-  const back = <a href={backTo} className="wk-link" data-testid="apps-route-back" onClick={(ev) => { ev.preventDefault(); navigate(backTo); }}>{origin !== null ? `Back to ${origin.label}` : 'Back to Apps'}</a>;
+  // Opened from a conversation (`conversation=`): the way back leads to that chat.
+  const linked = new URLSearchParams(search).get('conversation');
+  const conversation = linked !== null && /^[A-Za-z0-9._:-]{1,128}$/u.test(linked) ? linked : null;
+  const parent = conversation === null ? origin : { path: conversationPath({ conversation }), label: 'Conversation' };
+  const backTo = parent?.path ?? '/apps';
+  const back = <a href={backTo} className="wk-link" data-testid="apps-route-back" onClick={(ev) => { ev.preventDefault(); navigate(backTo); }}>{parent !== null ? `Back to ${parent.label}` : 'Back to Apps'}</a>;
   if (!valid) {
     return <div className="wk-apps-route wk-apps-route--msg" data-testid="apps-route-unknown"><p>“{slug.slice(0, 80)}” is not an app’s address.</p>{back}</div>;
   }
@@ -66,7 +71,7 @@ export function AppRoutePage({ slug, search, navigate, runs }: { slug: string; s
   return (
     <div className="wk-editor-page wk-editor-page--app wk-apps-route" data-testid="apps-route">
       <AppHostView key={`${slug}:${mode}`} editor={APPS_EDITOR} version={state.editor.version} sha={state.editor.sha}
-        app={store ? slug : null} sample={sample} initialMode={mode} navigate={navigate} caps={state.caps} back={origin} {...(runs !== undefined ? { runs } : {})} />
+        app={store ? slug : null} sample={sample} initialMode={mode} navigate={navigate} caps={state.caps} back={parent} conversation={conversation} {...(runs !== undefined ? { runs } : {})} />
     </div>
   );
 }

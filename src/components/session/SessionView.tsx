@@ -7,29 +7,28 @@ import { useRunningFloor } from '../../hooks/useRunningFloor.js';
 import { floorBadge, floorWords } from '../../board/floorRun.js';
 import { scriptedWords } from '../../board/scriptedStep.js';
 import { useScriptedStep } from '../../hooks/useScriptedStep.js';
-import { beginChatOpen, chatOpened, useChatFlow, usePageSendFailure } from '../../store/chatFlow.js';
-import { moveOf, useJobMoves } from '../../store/jobMoves.js';
 import { useProjectsStore } from '../../store/projects.js';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ApiError, api } from '../../api/client.js';
 import type { ChatPathView, SessionView as RunView } from '../../api/types.js';
 import { needsByRun } from '../../board/deskModel.js';
 import type { NeedRow } from '../../board/needsYou.js';
-import { CLOSED_LINE, MESSAGE_JOB_LABEL, MESSAGE_STEP_LABEL, composerScopeNote, conversationOf, headlinePool, parseSessionId, runChatIdOf, sessionPath, runState, sessionTitle, type Conversation, type SessionState } from '../../board/sessionModel.js';
+import { CLOSED_LINE, MESSAGE_JOB_LABEL, MESSAGE_STEP_LABEL, chatComposerKey, composerScopeNote, conversationOf, conversationPath, headlinePool, parseSessionId, runChatIdOf, sessionPath, runState, sessionTitle, type Conversation, type SessionState } from '../../board/sessionModel.js';
 import type { Navigate } from '../../hooks/useRoute.js';
-import { proposalIsStub, useCapabilities } from '../../store/capabilities.js';
+import { chatWorkspaceReady, proposalIsStub, useCapabilities } from '../../store/capabilities.js';
 import { useConnectionStore } from '../../store/connection.js';
 import { useSessionDrafts } from '../../store/sessionDrafts.js';
 import { isChatScopeProblem, plainRunTitle } from '../../board/deskWords.js';
 import type { ChatCitations } from '../../api/chat-wire.js';
+import { GATE_HASH } from '../../board/gateActions.js';
+import { namesExactPlace } from '../../hooks/useSessionTarget.js';
 import { useGateStore } from '../../store/gates.js';
 import { useRunChain } from './ChainLine.js';
 import { ProposalCard } from './ProposalCard.js';
 import { ArtifactProposalCard } from '../chat/ArtifactProposalCard.js';
-import { JobPassage } from './JobPassage.js';
-import { chatHoldsOnlyJob, foldJobLineages, jobTicks, type JobLineage, type JobTick } from '../../board/jobStream.js';
-import { useTeamPlanStore } from '../../store/teamPlan.js';
-import { jobRunId } from '../../hooks/useJobStream.js';
+import { JobPassage, JobTickLine } from './JobPassage.js';
+import { chatHoldsOnlyJob, foldJobLineages, type JobLineage } from '../../board/jobStream.js';
+import { jobRunId, useJobHistory } from '../../hooks/useJobStream.js';
 import { useJobBinding } from '../../store/jobBinding.js';
 import { foldChatProposals, reconcileProposals, type ProposalEntry } from '../../board/artifactProposal.js';
 import { ArtifactAddressProvider, useArtifactMissing } from './ArtifactAddress.js';
@@ -41,9 +40,9 @@ import { NeedsBanner } from './NeedsBanner.js';
 import { statusWord } from '../../board/statusWords.js';
 import { arrivals, atEnd, headerBadge, heldArrivals, jumpLabel, newEntries, QUESTION_KINDS, readDetailsOpen, needsForSession, writeDetailsOpen, type WaitingItem } from '../../board/runHeader.js';
 import { needsSource } from '../../board/attention.js';
-import { Composer, type ComposerSend, type ComposerSuggestion } from './Composer.js';
+import { Composer, JobBoundComposer, type ComposerSend, type ComposerSuggestion } from './Composer.js';
 import { quoteLabel } from '../../board/aboutChips.js';
-import { addAboutChip } from '../../store/composerChips.js';
+import { addAboutChip, chipsOf, clearAboutChips, useComposerChips } from '../../store/composerChips.js';
 import { claimSessionSheet, openSheet, stopRun, useSheets } from '../../store/sheets.js';
 import { stepLabelOf } from '../../board/chainModel.js';
 import { OverflowMenu } from '../ui/OverflowMenu.js';
@@ -99,7 +98,7 @@ import { useConsentDecline } from './RunRecord.js';
 import { useInstallOutcome } from './outcomeReads.js';
 import { DecisionDockFrame, type DockItem, type DockReply } from './DecisionDock.js';
 import { takeRestoredNote, useUndoQueue } from '../../board/undoQueue.js';
-import { switchWords, useReplyRoute } from '../../board/replyRoute.js';
+import { switchWords, useReplyRoute, type ReplyRoute } from '../../board/replyRoute.js';
 import { useDraftRouter } from '../../hooks/useDraftRouter.js';
 import { useElicitationStore } from '../../store/elicitations.js';
 import { useSystemPoll, useSystemStore } from '../../store/systemSnapshot.js';
@@ -123,9 +122,11 @@ export const GOVERNANCE_HASH = '#governance';
 
 /**
  * A SESSION (`/s/:id`, DES-STUDIO-REBUILD-001 §5.4, slice S6a): the goal sentence, the thread (the
- * chat's turns and the runs launched from it, in time order), each run's chain line, and the
- * session's composer.
+ * chat's turns and the runs launched from it, in time order), each run's chain line, and a job's composer.
  *
+ *  - A conversation is read and written in the chat (ChatWorkspace). A chat's address comes here only for an exact
+ *    target inside it (a decision, a moment, a version, an artifact): its decisions and the replies its jobs ask for
+ *    are answered here, and anything else is "Continue in chat". App sends a plain chat address to the chat.
  *  - The runs are `GET /runs` filtered by `chat_id` (C1). Without `capabilities.runChatId` the only
  *    sessions are single runs (`run:<id>`), so a chat id finds none and says so.
  *  - A chat the daemon reclaimed renders its runs under one honest line (§5.3), never an empty
@@ -134,7 +135,7 @@ export const GOVERNANCE_HASH = '#governance';
  *  - The header is the title and one state badge, with Stop (a destructive control) while work is live. What waits on
  *    the operator is a banner directly below it (operator 2026-10-18), and a thread scrolled up from its newest
  *    message offers a jump back to it.
- *  - The composer (S7) hands the message to the Ask dock (as the Desk's does), led by its
+ *  - A job's composer (S7) hands a question to the chat, led by its
  *    about-chips; its `/` adds a step to the newest live run as a plan draft, and a selection in
  *    the thread becomes an "about: “…”" chip.
  *  - ASK-S1 (DES-ASK-TEAM-CHAT-001 §4.8): under `capabilities.askPath` an ask is a team PATH — the
@@ -226,6 +227,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
 }): React.ReactElement {
   const ref = useMemo(() => parseSessionId(sessionId), [sessionId]);
   const runChatId = useCapabilities((s) => s.runChatId);
+  const chatReady = useCapabilities(chatWorkspaceReady);
   // studio#675: a run: address the live index lacks (crew#265 leaves archived runs out of GET /runs) is
   // read through GET /runs/:id. The read belongs to its address; while the index holds the run there is
   // no read, so a run that later leaves the index (archived) is read afresh.
@@ -239,20 +241,33 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   // it (followed while `/health` was still loading) is replaced by the chat's (Copilot).
   useEffect(() => {
     if (ref.kind !== 'run' || !runChatId) return;
-    // studio#888: an archived run (left out of GET /runs, crew#265) is found through its detail read.
-    const v = runs.find((r) => r.session.id === ref.runId) ?? detailRun ?? undefined;
+    // An archived run (left out of GET /runs, crew#265) is found only through its detail read, which its chat does not
+    // have: it keeps its record here. Only a named moment (`?jump=`) of it still opens on its chat's thread (studio#888).
+    const jumps = new URLSearchParams(window.location.search).has('jump');
+    const v = runs.find((r) => r.session.id === ref.runId) ?? (jumps ? detailRun ?? undefined : undefined);
     const chat = v === undefined ? null : runChatIdOf(v);
     // The address's search and hash ride along (a Watchtower `?jump=`, a `#gate`), so the moment the
     // operator was sent to survives the move onto the chat's thread.
     if (chat === null) return;
-    // A jump names a moment of THIS run: on the chat's thread (many runs) it is pinned to the run.
     const q = new URLSearchParams(window.location.search);
-    if (q.has('jump')) q.set('jumpRun', ref.runId);
+    // Nothing exact to land on (a run the live list left out): its chat opens with the job in view. On a crew that
+    // cannot serve the chat, the job keeps this page.
+    if (!namesExactPlace(window.location.search, window.location.hash) && artifactKey === null) {
+      if (chatReady) navigate(conversationPath({ conversation: chat, job: ref.runId }), { replace: true });
+      return;
+    }
+    // A jump, a decision or Governance names a moment of THIS run: on the chat's thread (many runs) it is pinned to it.
+    if (q.has('jump') || window.location.hash === GOVERNANCE_HASH || window.location.hash === GATE_HASH) q.set('jumpRun', ref.runId);
     const search = q.toString();
     // S16a-4a: a grown artifact's segment rides along too (`/a/<key>`).
     const grownAt = artifactKey !== null ? `/a/${encodeURIComponent(artifactKey)}` : '';
     navigate(`${sessionPath(chat)}${grownAt}${search !== '' ? `?${search}` : ''}${window.location.hash}`, { replace: true });
-  }, [ref, runChatId, runs, detailRun, navigate, artifactKey]);
+  }, [ref, runChatId, chatReady, runs, detailRun, navigate, artifactKey]);
+
+  // A copied address must still focus the original run after its address became the chat's. An id of another chat's
+  // run selects nothing here.
+  const addressRun = ref.kind === 'run' ? ref.runId : new URLSearchParams(window.location.search).get('jumpRun');
+  const linkedGate = window.location.hash === GATE_HASH ? addressRun : null;
 
   const mine = useMemo(() => {
     const fromIndex = ref.kind === 'run'
@@ -286,44 +301,16 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   const chatDetail = mineChat !== null && 'detail' in mineChat ? mineChat.detail : null;
   const chatError = mineChat !== null && 'error' in mineChat ? mineChat.error : null;
   const chatLoaded = ref.kind !== 'chat' || mineChat !== null;
-  // The chat flow (2026-10-16): a chat `openChatFlow` started and nothing has been sent yet — its page is
-  // "New chat" with its composer; the first Send opens it on the daemon under this id.
-  const fresh = useChatFlow((s) => (ref.kind === 'chat' ? s.fresh[ref.chatId] ?? null : null));
-  const freshProjectName = useProjectsStore((s) => (fresh?.projectId == null ? null : s.projects.find((p) => p.id === fresh.projectId)?.name ?? null));
   // The project a live chat is filed in, as crew recorded its scope (`ChatScope.projectId`).
   const chatScope = chatDetail?.scope;
   const chatProjectId = typeof chatScope === 'object' && chatScope !== null && typeof (chatScope as { projectId?: unknown }).projectId === 'string' && (chatScope as { projectId: string }).projectId !== 'default'
     ? (chatScope as { projectId: string }).projectId : null;
   const chatProjectName = useProjectsStore((s) => (chatProjectId === null ? null : s.projects.find((p) => p.id === chatProjectId)?.name ?? null));
   const trackerLinks = useTrackerLinksSupported();
-  const freshOpening = useChatFlow((s) => (ref.kind === 'chat' && s.opening[ref.chatId] === true));
-  // crew-0183: a send from this page runs headless (no floating window to say why it failed), so the reason shows here.
-  const sendFailure = usePageSendFailure((s) => (ref.kind === 'chat' ? s.failed[ref.chatId] ?? null : null));
-  // Opened on the daemon: read the chat again, and until THAT read answers the page stays the new chat
-  // (codex r1: the read from before the open said "closed", which is not what the page now is).
-  const [openedAt, setOpenedAt] = useState<number | null>(null);
   // studio#663: a kickoff line longer than its one line opens in full on a click / Enter (the run's
   // goal and instructions are one step away, not only on hover).
   const [kickoffOpen, setKickoffOpen] = useState<string | null>(null);
-  const wasFresh = useRef(fresh !== null);
-  const chatTryRef = useRef(chatTry);
-  chatTryRef.current = chatTry;
-  useEffect(() => {
-    if (wasFresh.current && fresh === null) {
-      const next = chatTryRef.current + 1;
-      setOpenedAt(next);
-      setChatTry(next);
-    }
-    wasFresh.current = fresh !== null;
-  }, [fresh]);
-  useEffect(() => { setOpenedAt(null); }, [sessionId]);
-  const awaitingOpenRead = openedAt !== null && (mineChat === null || mineChat.at < openedAt);
-  // codex r1: a fresh mark another tab (or a lost answer) left behind never outranks the daemon — a read
-  // that finds the chat held retires it, and the page is that conversation.
-  const readLive = ref.kind === 'chat' && chatDetail !== null && conversationOf(ref, chatDetail) === 'live';
-  useEffect(() => { if (fresh !== null && readLive && ref.kind === 'chat') chatOpened(ref.chatId); }, [fresh, readLive, ref]);
-  const conversation: Conversation | 'pending' | 'unreadable' | 'fresh' = ref.kind === 'run' ? 'none'
-    : (fresh !== null && !readLive) || awaitingOpenRead ? 'fresh'
+  const conversation: Conversation | 'pending' | 'unreadable' = ref.kind === 'run' ? 'none'
     : chatError !== null ? 'unreadable'
       : chatDetail === null ? 'pending' : conversationOf(ref, chatDetail);
   const messages = useMemo(() => chatDetail?.messages ?? [], [chatDetail]);
@@ -402,22 +389,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   const slotRunIds = useMemo(() => new Set([...slots.values()].map((x) => x.run.session.id)), [slots]);
   // The ticks: the job's states and the person's acts, each from its record (the run's team record is the one the
   // passage folds), in time order among the messages.
-  const teamByRun = useTeamPlanStore((s) => s.byRun);
-  const rosterForTicks = useRoster();
-  // Every run a lineage launched (a reshape's predecessor included): their team records are kept while this page shows them.
-  const tickRuns = useMemo(() => [...new Set(jobLineages.flatMap((l) => [...l.decisions.map((d) => d.runId), jobRunId(l, mine)]).filter((x): x is string => x !== null))], [jobLineages, mine]);
-  const ticks = useMemo<JobTick[]>(() => jobLineages.flatMap((l) => {
-    const ids = [...new Set([...l.decisions.map((d) => d.runId), jobRunId(l, mine)].filter((x): x is string => x !== null))];
-    const lead = l.head.proposal.seats?.lead ?? null;
-    // Each run's lead is the one of the version that launched it (a reshape may name another).
-    const leadOf = (runId: string): string | undefined => {
-      const d = l.decisions.find((x) => x.runId === runId);
-      const ver = d === undefined ? undefined : l.versions.find((x) => x.pid === d.pid);
-      const key = ver?.proposal.seats?.lead ?? null;
-      return key === null ? undefined : seatResponder(key, rosterForTicks).name;
-    };
-    return jobTicks(l, ids.map((runId) => ({ runId, rows: teamByRun[runId]?.rows ?? [], ...(leadOf(runId) !== undefined ? { lead: leadOf(runId)! } : {}) })), lead !== null ? seatResponder(lead, rosterForTicks).name : 'The lead');
-  }), [jobLineages, mine, teamByRun, rosterForTicks]);
+  const { ticks, tickRuns } = useJobHistory(jobLineages, mine);
   // The change marks under the person's messages (rev 6 §2.7.1): "↳ Changed the job to v2: a move".
   const jobMarks = useMemo(() => {
     const out = new Map<string, string[]>();
@@ -437,19 +409,18 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     }
     wasConnected.current = now;
   }, [wsStatus, proposalsOn, ref]);
-  // studio#606 (4): on a live chat's own session the text replies into that chat; anywhere else a
-  // live run here is NOT what Send reaches (it starts a separate Ask), and the composer says so.
-  const scopeNote = composerScopeNote(mine, ref.kind === 'chat' && conversation === 'live');
+  // studio#606 (4): a live run here is NOT what a job page's Send reaches (it asks in the chat), and the composer
+  // says so.
+  const scopeNote = composerScopeNote(mine, false);
 
   // ── ASK-S1: the ask path behind this chat ──────────────────────────────────────────────────
   const askPathOn = useCapabilities((s) => s.askPath);
   const chatId = ref.kind === 'chat' ? ref.chatId : null;
   const liveTurns = useAskThreadStore((s) => (chatId === null ? undefined : s.turns[chatId]));
-  // A chat whose transcript has not been read back yet (just opened from its fresh page) is titled by
-  // the operator's first live words; a fresh chat with nothing said is "New chat".
+  // A chat whose transcript has not been read back yet is titled by the operator's first live words.
   const firstLiveWords = messages.length === 0 && mine.length === 0 ? liveTurns?.find((t) => t.who === 'you' && t.text.trim() !== '')?.text ?? null : null;
   // Privacy (e2e-1105): a title cut from crew's intent never names a home folder.
-  const title = displayText(firstLiveWords !== null ? plainRunTitle(firstLiveWords) : fresh !== null && messages.length === 0 && mine.length === 0 ? 'New chat' : sessionTitle(messages, mine));
+  const title = displayText(firstLiveWords !== null ? plainRunTitle(firstLiveWords) : sessionTitle(messages, mine));
   const replySeq = useAskThreadStore((s) => (chatId === null ? 0 : s.replySeq[chatId] ?? 0));
   const linkedRun = useAskThreadStore((s) => (chatId === null ? undefined : s.runByChat[chatId]));
   const askRunsKnown = useAskThreadStore((s) => s.runs);
@@ -1083,13 +1054,14 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   // reading there) a run of this session with an open gate brings its block — the card leads it — into
   // view once, and the thread stops following: a block that grows below (a plan pane, the step list)
   // never pulls the question off screen. The thread's own scroll, so it is never saved as their place.
-  const gatedRunId = useGateStore((s) => mine.find((v) => s.gates[v.session.id] !== undefined)?.session.id ?? null);
+  // An address that names a run's decision brings THAT run's, also to a returning reader's saved place.
+  const gatedRunId = mine.find(({ session: { id } }) => (linkedGate === null || linkedGate === id) && gates[id] !== undefined)?.session.id ?? null;
   const shownGate = useRef<string | null>(null);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!ready || gatedRunId === null || el === null) return;
     const key = `${sessionId}:${gatedRunId}`;
-    if (shownGate.current === key || useSessionDrafts.getState().scroll[sessionId] !== undefined) return;
+    if (shownGate.current === key || (linkedGate === null && useSessionDrafts.getState().scroll[sessionId] !== undefined)) return;
     const block = [...el.querySelectorAll<HTMLElement>('[data-testid="session-run"], [data-testid="job-passage"]')].find((b) => b.dataset['runId'] === gatedRunId);
     if (block === undefined) return;
     shownGate.current = key;
@@ -1102,7 +1074,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     const at = asking.getBoundingClientRect().top;
     if (at < view.top || at > view.bottom - 160) scrollThread(el, Math.max(0, el.scrollTop + at - view.top - 8));
     syncEnd(el);
-  }, [ready, gatedRunId, sessionId, entries]);
+  }, [ready, gatedRunId, linkedGate, sessionId, entries]);
 
   // Where a source's passage can be read from: the session's runs with a worktree, newest first.
   const readers = useMemo(() => [...mine].reverse().map((v) => ({
@@ -1171,16 +1143,21 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
       if (claim.current.narrow) hp.setOverlay(true); else hp.setFolded(false);
     },
   }), [sessionId]);
-  // S16a-2c: a run address with `#governance` (the MCP usage page's link) opens that run's Governance on arrival — in
-  // the run panel, after its closed default above, once the run is here to hold it (until then it is the sheet's).
+  // S16a-2c: a run address with `#governance` (the MCP usage page's link) opens that run's Governance once, a direct
+  // reload included, in the run panel, after its closed default above. An old chat link with no run id is
+  // unambiguous for a chat of one run.
   const governed = useRef<string | null>(null);
-  const runHere = ref.kind === 'run' && mine.some((v) => v.session.id === ref.runId);
+  const governanceRun = window.location.hash !== GOVERNANCE_HASH ? null
+    : addressRun ?? (mine.length === 1 ? mine[0]!.session.id : null);
+  const hasGovernanceRun = governanceRun !== null && mine.some((v) => v.session.id === governanceRun);
   useEffect(() => {
-    if (ref.kind !== 'run' || window.location.hash !== GOVERNANCE_HASH || governed.current === ref.runId) return;
-    if (!runHere && !runsLoaded) return;
-    governed.current = ref.runId;
-    openSheet({ kind: 'session', sessionId: `run:${ref.runId}` }, 'governance');
-  }, [ref, runHere, runsLoaded]);
+    if (governanceRun === null) { governed.current = null; return; }
+    if (!hasGovernanceRun && (ref.kind !== 'run' || !runsLoaded)) return;
+    const key = `${sessionId}:${governanceRun}`;
+    if (governed.current === key) return;
+    governed.current = key;
+    openSheet({ kind: 'session', sessionId: `run:${governanceRun}` }, 'governance');
+  }, [sessionId, ref.kind, governanceRun, hasGovernanceRun, runsLoaded]);
   // studio#1552: `?publish=<run>` (a PM source sheet's "Plans ready to publish" link) opens that run's panel at Changes
   // and delivery, where its "Publish the plan" block is (closed by default on a narrow screen), once this page holds the
   // run: its own page, or the chat's page a run launched from a chat moves to (the address's search rides along). Once
@@ -1242,8 +1219,11 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
       const el = elicitations[ref.chatId];
       if (g !== undefined || el !== undefined) out.push({ key: ref.chatId, who: null, since: g?.receivedAt ?? null, question: g !== undefined ? plainGateQuestion(g.prompt, g.gateKind) : el!.message, tone: 'waiting' });
     }
+    // The decision the address names comes first.
+    const target = linkedGate === null ? -1 : out.findIndex((item) => item.key === linkedGate);
+    if (target > 0) out.unshift(...out.splice(target, 1));
     return out;
-  }, [mine, gates, elicitations, roster, attention, askBlockHidden, askRunId, ref, pauses, jobRunIds]);
+  }, [mine, gates, elicitations, roster, attention, askBlockHidden, askRunId, ref, pauses, jobRunIds, linkedGate]);
   const dockWho = dockItems[0]?.who ?? null;
 
   // studio#1442 (round 1): the job's working step to message, beside the note: the newest job here with an executing
@@ -1272,9 +1252,8 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   const composerProps = {
     suggestions,
     composerKey: sessionId,
-    // DES-CATALOG-002 §4.6 (Lane E2): a job picked here is posted into this chat while it is live on the daemon; a fresh
-    // chat's page (nothing opened yet) seeds a new chat instead.
-    jobChatId: ref.kind === 'chat' && (conversation === 'live' || awaitingOpenRead) ? ref.chatId : null,
+    // DES-CATALOG-002 §4.6 (Lane E2): a job picked on a job's page seeds a new chat.
+    jobChatId: null,
     // studio#1483: a helper chip re-versioned the job card; read the transcript again, as the card's own edits do.
     onJobChanged: () => setChatTry((n) => n + 1),
     jobRev: chatTry,
@@ -1290,30 +1269,27 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     ) : null,
     text: draft,
     setText: (t: string) => setDraft(sessionId, t),
-    // S16a-4e: on a live chat's own session the composer replies into THAT chat.
-    // The chat flow: a fresh chat's first Send opens it under this page's id, in the project it started in.
-    // codex r1: one open per fresh chat — a Send while it is opening waits (the page says so); once it is
-    // open (even before its read lands) a Send replies into it.
-    onSend: (text: string, opts: ComposerSend) => {
-      if (ref.kind === 'chat' && fresh !== null && conversation === 'fresh') {
-        if (!beginChatOpen(ref.chatId)) return;
-        onAsk(text, { ...opts, fresh: true, openChatId: ref.chatId, ...(opts.projectId === undefined && fresh.projectId !== null ? { projectId: fresh.projectId } : {}) });
-        return;
-      }
-      onAsk(text, ref.kind === 'chat' && (conversation === 'live' || awaitingOpenRead) && opts.fresh !== true && opts.projectId === undefined ? { ...opts, chatId: ref.chatId } : opts);
-    },
+    // Words from a chat's own address go into THAT chat's box; a question on a job's page goes to the chat (App).
+    onSend: (text: string, opts: ComposerSend) => onAsk(text, ref.kind === 'chat' ? { ...opts, chatId: ref.chatId } : opts),
     runs: mine,
     started: entries.length > 0,
     // A run launched in the chat (its kickoff) fixes the seats as a first message does.
     chatHasPersonMessage: mine.length > 0 || entries.some((e) => e.kind === 'turn' && e.who === 'you'),
     navigate,
-    // ux-tonight: a card started on this chat's composer files its job in the chat's project: the fresh mark before
-    // the daemon knows the chat, then the scope crew answered with (codex r1 on #982).
-    contextProjectId: fresh?.projectId ?? chatScopeProject(chatDetail?.scope) ?? null,
+    // ux-tonight: a card started here files its job in the chat's project, the scope crew answered with.
+    contextProjectId: chatScopeProject(chatDetail?.scope),
     ariaLabel: 'Ask or tell studio what to do next',
     placeholder: "Ask about this, or say what's next — / adds a step, @ a helper",
     variant: 'session' as const,
   };
+  // A chat's address has no message box of its own: the chat is where the conversation goes on, with this job in view.
+  // `boxShown`: an answer's own box is on screen and holds the draft.
+  const chatFoot = (boxShown: boolean): React.ReactElement | null => ref.kind === 'chat' ? (
+    <ContinueInChat chatId={ref.chatId} kept={boxShown ? '' : draft.trim()} onCarried={() => setDraft(sessionId, '')}
+      jobId={addressRun !== null && mine.some((v) => v.session.id === addressRun) ? addressRun : [...mine].reverse().find((v) => !isAskPathRun(v.session))?.session.id ?? null}
+      sourceKey={sessionId} navigate={navigate} suggestions={suggestions}
+      onMessageJob={messageJob === null ? null : () => openSheet({ kind: 'step', runId: messageJob.runId, ord: messageJob.ord }, undefined, { compose: true })} />
+  ) : null;
   const renderArtifactProposal = (e: Extract<ThreadEntry, { kind: 'artifact' }>): React.ReactNode => ref.kind === 'chat'
     ? <ArtifactProposalCard chatId={ref.chatId} entry={e.entry} seatName={whoOfEntry(e).name} stub={proposalIsStub(proposalsStub, proposalsStubOps, e.entry.proposal.kind)} onChanged={() => setChatTry((n) => n + 1)}
         run={slots.get(e.entry.pid)?.run ?? null} />
@@ -1345,7 +1321,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
           typed character it forwards, land here while the drawer is the composer in view (DES §7.3). */}
       {drawerBinding !== null
         ? <JobBoundComposer binding={drawerBinding} composerProps={composerProps} className="wk-run-chat-composer" />
-        : <Composer {...composerProps} className="wk-run-chat-composer" />}
+        : chatFoot(false) ?? <Composer {...composerProps} className="wk-run-chat-composer" />}
     </div>
   );
   const runHost = useRunHostValue(mine, renderChat);
@@ -1363,7 +1339,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
         <div className="wk-session-head-body">
           {/* Audit row 62: until the session's reads settle, the title is a skeleton and no state word
               is said — never the placeholder "A session · Quiet · Loading…". */}
-          {ready || mine.length > 0 || conversation === 'fresh'
+          {ready || mine.length > 0
             ? <h1 data-testid="session-title" className="wk-session-title">{title}</h1>
             : <div data-testid="session-title-loading" className="wk-session-title-skeleton"><Skeleton rows={1} variant="line" /></div>}
           {powerRun !== null && power !== null && <PowerSwitchButton view={powerRun} power={power} />}
@@ -1375,12 +1351,6 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
             </span>
           )}
           {powerRun !== null && power !== null && <RigorChipButton view={powerRun} power={power} />}
-          {conversation === 'fresh' && mine.length === 0 && (
-            <span data-testid="session-status" data-tone="quiet" className="wk-state-badge wk-state-badge--quiet">
-              <span data-testid="session-fresh-status">{freshOpening || awaitingOpenRead || (fresh === null) ? 'Starting the chat…'
-                : fresh.projectId !== null ? `New · in ${freshProjectName ?? 'a project'}` : 'New · not in a project'}</span>
-            </span>
-          )}
         </div>
         {/* S16a-4e: a chat off the ask path promotes into Build from its own session (the retired chat page's door). */}
         {ref.kind === 'chat' && !askPathOn && conversation === 'live' && messages.some((m) => m.kind === 'user') && (
@@ -1434,10 +1404,10 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
       <DecisionDockFrame items={dockItems} composer={(reply, docked) => (
         // The measure sits on a wrapper: the composer's own box (its `/` and `@` menus anchor to it) stays the input's width.
         <div className="wk-session-composer-wrap wk-measure wk-measure--thread">
-          {/* crew-0183: why this page's last send failed, beside the box whatever the box's own footer is (a docked
-              decision replaces that footer; codex r3). */}
-          {sendFailure !== null && <p data-testid="session-send-failed" role="alert" className="wk-composer-hint wk-composer-hint--bad">That wasn’t sent: {sendFailure}</p>}
-          <DockedComposer reply={reply} docked={docked} composerProps={composerProps} who={dockWho} />
+          {ref.kind !== 'chat' || reply !== null || drawerBinding !== null
+            ? <DockedComposer reply={reply} docked={docked} composerProps={composerProps} who={dockWho} replyOnly={ref.kind === 'chat'} />
+            : null}
+          {chatFoot(reply !== null || drawerBinding !== null)}
         </div>
       )}>
       <div className="wk-session-body">
@@ -1479,9 +1449,6 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
             if (label !== null) addAboutChip(sessionId, { kind: 'about', key: `q:${label}`, label });
           }}
         >
-          {conversation === 'fresh' && liveTurns === undefined && mine.length === 0 && (
-            <p data-testid="session-fresh" className="wk-session-grey wk-session-fresh">Ask anything, or say what you want done. Your first message starts this chat; a job starts only when you choose one.</p>
-          )}
           {conversation === 'closed' && mine.length > 0 && (
             // DES-CHAT-NATIVE-RUN: a quiet divider, not a speaker — what follows is rebuilt from the work itself.
             <p data-testid="session-closed-line" role="note" className="wk-chat-divider">{CLOSED_LINE}</p>
@@ -1558,7 +1525,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
                 </Fragment>
               )
               : e.kind === 'proposal'
-                ? <AskProposalBlock key={e.key} view={e.view} ask={e.ask} onBringBack={() => setDraft(sessionId, 'Go ahead with the plan you proposed.')} />
+                ? <AskProposalBlock key={e.key} view={e.view} ask={e.ask} onBringBack={() => (ref.kind === 'chat' ? composerProps.onSend('Go ahead with the plan you proposed.', {}) : setDraft(sessionId, 'Go ahead with the plan you proposed.'))} />
               : e.kind === 'artifact' && ref.kind === 'chat'
                 ? (
                   <Fragment key={e.key}>
@@ -1733,56 +1700,61 @@ function TrackTeamFold({ runId }: { runId: string }): null {
 }
 
 /**
- * The composer while a job's reply binds it (the thread's and full screen's chat drawer alike): "Answering: …" with ×,
- * and Send hands the typed words alone to the job, only while its target is what the binding was made on and its
- * reply can still be pressed. A refused Send keeps the words in the box and says why.
+ * What a chat's own address offers instead of a message box: the way into the chat, with the job in view and whatever
+ * was picked here (a selection, an artifact) carried to its box; the job's working step to message; and what this
+ * conversation could make next. Nothing is sent.
  */
-function JobBoundComposer({ binding, composerProps, className }: {
-  binding: NonNullable<ReturnType<typeof useJobBinding.getState>['binding']>;
-  composerProps: React.ComponentProps<typeof Composer>;
-  className: string;
+function ContinueInChat({ chatId, jobId, sourceKey, kept, onCarried, navigate, suggestions, onMessageJob }: {
+  chatId: string;
+  jobId: string | null;
+  /** The composer key this page's selections are held under. */
+  sourceKey: string;
+  /** Words an answer handed back (a refused reply, an Undo) with no box here to hold them: they go along, unsent. */
+  kept: string;
+  onCarried: () => void;
+  navigate: Navigate;
+  suggestions: readonly ComposerSuggestion[];
+  onMessageJob: (() => void) | null;
 }): React.ReactElement {
-  const [refused, setRefused] = useState<string | null>(null);
-  const leave = (): void => { useJobBinding.getState().clear(); setRefused(null); };
-  // A binding is made by a press in the passage: the box it becomes takes the caret (it is a new box).
-  const box = useRef<HTMLTextAreaElement | null>(null);
-  useEffect(() => { box.current?.focus(); setRefused(null); }, [binding.replyKey]);
+  const chips = useComposerChips((s) => chipsOf(s, sourceKey));
+  const picked = chips.filter((c) => c.kind === 'about' || c.kind === 'artifact');
+  const href = conversationPath({ conversation: chatId, job: jobId });
   return (
-    <Composer {...composerProps} inputRef={box} answerOnly answerOptional={binding.optional === true} placeholder={binding.placeholder}
-      footer={(
-        <p data-testid="job-binding" role="note" className="wk-composer-hint wk-reply-switch">
-          {/* One stable polite region: a refused Send is announced, not only drawn. */}
-          <span role="status" aria-live="polite" className="wk-reply-why">{refused !== null && <span data-testid="job-binding-moved">{refused} · </span>}</span>
-          <span data-testid="job-binding-label">{binding.label}{binding.optional === true ? ' (words optional)' : ''}</span>{' '}
-          <button type="button" data-testid="job-binding-leave" aria-label="Stop answering the job" onClick={leave} className="wk-reply-flip">×</button>
-        </p>
-      )}
-      onSend={(text) => {
-        if (binding.current() !== binding.instance) {
-          setRefused('Not sent: the job changed since you began. Read it, then answer again, or leave with ×');
-          return;
+    <div data-testid="session-chat-foot" className="wk-page-actions">
+      <a href={href} data-testid="session-continue-chat" className="wk-btn wk-btn--secondary wk-btn--sm" onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        for (const chip of picked) addAboutChip(chatComposerKey(chatId), chip);
+        if (picked.length > 0) clearAboutChips(sourceKey);
+        if (kept !== '') {
+          const key = chatComposerKey(chatId);
+          const { drafts, setDraft } = useSessionDrafts.getState();
+          const typed = (drafts[key] ?? '').trimEnd();
+          setDraft(key, typed === '' ? kept : `${typed}\n\n${kept}`);
+          onCarried();
         }
-        if (!binding.send(text)) {
-          setRefused('Not sent: the job can’t take this answer now. Read it, then answer again, or leave with ×');
-          return;
-        }
-        setRefused(null);
-        composerProps.setText?.('');
-        useJobBinding.getState().clear(binding.replyKey);
-      }}
-      className={className} />
+        navigate(href);
+      }}>Continue in chat</a>
+      {picked.length > 0 && <span data-testid="session-continue-about" className="wk-composer-hint">about {picked.map((c) => c.label).join(' and ')}</span>}
+      {kept !== '' && <span data-testid="session-continue-kept" className="wk-composer-hint">Not sent: “{kept}”</span>}
+      {onMessageJob !== null && <button type="button" data-testid="session-composer-message-job" className="wk-link" onClick={onMessageJob}>{MESSAGE_JOB_LABEL}</button>}
+      {suggestions.map((s) => <button key={s.id} type="button" data-testid="composer-suggestion" data-id={s.id} title={s.title} className="wk-link" onClick={s.onPick}>{s.label}</button>)}
+    </div>
   );
 }
 
-function DockedComposer({ reply, docked, composerProps, who }: {
+function DockedComposer({ reply, docked, composerProps, who, replyOnly = false }: {
   reply: DockReply | null;
   /** A decision is docked: with no note choice to reply through, the box says plainly that Send asks separately. */
   docked: boolean;
   composerProps: React.ComponentProps<typeof Composer>;
   who: string | null;
+  /** A chat's address: this box only answers the decision. A question goes on in the chat. */
+  replyOnly?: boolean;
 }): React.ReactElement {
   const router = useDraftRouter();
-  const { route, flip } = useReplyRoute(reply === null ? '' : composerProps.text ?? '', router);
+  const { route: picked, flip } = useReplyRoute(reply === null ? '' : composerProps.text ?? '', router);
+  const route: ReplyRoute = replyOnly ? { to: 'reply', why: 'instruction' } : picked;
   // studio#992 (xreview r1): a note an Undo handed back returns to the box while it is empty (never over a new draft).
   const restoreKey = reply?.restoreKey ?? null;
   const restored = useUndoQueue((s) => (restoreKey === null ? '' : s.restoredNotes[restoreKey] ?? ''));
@@ -1820,13 +1792,13 @@ function DockedComposer({ reply, docked, composerProps, who }: {
       {moved && <span data-testid="session-reply-moved" className="wk-reply-why">Not sent: this decision changed since you began typing. Read it, then Send again. · </span>}
       <span data-testid="session-reply-dest">{words.dest}</span>
       {words.why !== null && <span className="wk-reply-why"> · {words.why}</span>}
-      {' · '}
-      <button type="button" data-testid="session-reply-flip" onClick={flip} className="wk-reply-flip">{words.flip}</button>
+      {!replyOnly && <>{' · '}<button type="button" data-testid="session-reply-flip" onClick={flip} className="wk-reply-flip">{words.flip}</button></>}
     </p>
   );
   return (
     <Composer
       {...composerProps}
+      answerOnly={replyOnly}
       placeholder={reply.placeholder ?? `Or tell ${who ?? 'the job'} what to do…`}
       footer={footer}
       onSend={(text, opts) => {
@@ -1846,13 +1818,4 @@ function DockedComposer({ reply, docked, composerProps, who }: {
       className="wk-session-composer"
     />
   );
-}
-
-/** One tick of a job's history. A Not now whose job was moved to a new chat (F39/F41) says where it went instead of
- *  "You chose Not now". */
-function JobTickLine({ text, at, notNowPid }: { text: string; at: number; notNowPid: string | undefined }): React.ReactElement {
-  const moved = useJobMoves((s) => (notNowPid === undefined ? null : moveOf(s.moves, notNowPid)));
-  const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  // The way there is the passage's own "Open it" (one link per move, pi r7).
-  return <p data-testid="job-tick" {...(moved !== null ? { 'data-moved': 'true' } : {})} className="wk-pass-tick">{moved !== null ? `You moved this job to ${moved.where}` : text} · {time}</p>;
 }

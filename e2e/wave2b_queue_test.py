@@ -171,24 +171,27 @@ with sync_playwright() as p:
     # W2B_R2 (optional, e.g. "2,3"; 4 = R2-3b) runs a subset of the round-2 steps — each is independent.
     only = {x.strip() for x in os.environ.get("W2B_R2", "1,2,3,4").split(",")}
 
-    # R2-1. A selected queue row must not steal focus back from Ask on a run event.
+    # R2-1. A selected queue row must not steal focus back from a new chat on a run event.
     if "1" in only:
+        set_fixture(origin, chat_workspace=True, reset_chat_posts=True)
         fresh_home()
         page.get_by_test_id("needs-you-queue").focus()
         page.keyboard.press("Alt+j")
         check("r2-queue-row-selected", page.evaluate(SELECTED) == "group:approval")
         page.keyboard.press("Control+Shift+A")
-        page.get_by_test_id("assist-input").wait_for(state="visible", timeout=10000)
-        page.get_by_test_id("assist-input").click()
+        page.get_by_test_id("session-composer-input").wait_for(state="visible", timeout=10000)
+        page.get_by_test_id("session-composer-input").click()
         page.keyboard.type("hello there")
         set_fixture(origin, extra_frames=[{"type": "unitExecuting", "session": "e1", "ord": 0},
                                           {"type": "resumed", "session": "b1", "ord": 0}])
         page.wait_for_timeout(2500)
         page.keyboard.type(" again")
         focus = page.evaluate("() => { const a = document.activeElement; return a ? (a.dataset.testid || a.tagName) : null; }")
-        typed = page.get_by_test_id("assist-input").input_value()
-        check("r2-ask-keeps-focus-through-run-event", focus == "assist-input" and typed == "hello there again",
+        typed = page.get_by_test_id("session-composer-input").input_value()
+        check("r2-chat-keeps-focus-through-run-event", focus == "session-composer-input" and typed == "hello there again",
               focus=focus, typed=typed)
+
+        set_fixture(origin, chat_workspace=False)
 
     # R2-2. Wall selection on card A + queue focus on gate B: `a` must decide NOTHING.
     if "2" in only:

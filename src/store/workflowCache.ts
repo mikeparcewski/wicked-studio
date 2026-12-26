@@ -136,10 +136,10 @@ export function isSystemWorkflowIn(
 }
 
 /** The cached defs, subscribed — and the one fetch, if nobody has made it. */
-export function useWorkflowDefs(): WorkflowDef[] | null {
+export function useWorkflowDefs(warm = true): WorkflowDef[] | null {
   useEffect(() => {
-    fetchWorkflowsCached();
-  }, []);
+    if (warm) fetchWorkflowsCached();
+  }, [warm]);
   return useSyncExternalStore(subscribeWorkflows, getCachedWorkflows);
 }
 

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-desk_chat_moves_test.py — S16a-4e: a chat IS its session, and a new chat starts from the Desk's
-Chat (concept A: the Ask dock). X1 (operator ruling 2026-10-09): the old chat addresses no longer redirect. At 1440x700
-on the Desk, against the in-process fixture.
+desk_chat_moves_test.py — a chat has one place, `/?workspace=chat`, and every saved address of one leads there.
+At 1440x700, against the in-process fixture's capable crew (`chat_workspace`).
 
-  1. RETIRED: /chat/new, /p/upload-endpoint/chat, /chat/<id> and /p/upload-endpoint/chat/r-pay-2
-     each show the not-found page with the typed address kept; nothing is POSTed.
-  3. FIRST SEND: the Desk's Chat send opens exactly ONE chat (POST /chats) and one message.
-  4. CHAT ADDRESS: /s/<id>?q=1#t is the chat's session; a reply from the session composer posts to
-     THAT chat — one POST /chats/<id>/messages, no second POST /chats.
+  1. SAVED LINKS: /chat/new and /p/upload-endpoint/chat open an empty chat, keeping an explicit project; /chat/<id> and
+     /s/<id> open that chat; /p/upload-endpoint/chat/r-pay-2 opens the job's chat with that job in view. Nothing is POSTed.
+  2. X1 (operator ruling 2026-10-09) stands for the rest: a retired address that is not a chat's, and a malformed chat
+     path, show the not-found page with the typed address kept.
+  3. FIRST SEND: the sidebar's New chat sends exactly ONE chat open (POST /chats) and one message.
+  4. EXACT TARGET: /s/<id>?size=pane#t keeps its own address; "Continue in chat" there leads to THAT chat, and a reply posts
+     one message to it, with no second POST /chats.
   6. 0 page errors.
 
 The needs-you stalled-chat row's link (`/s/<chat>`) is pinned in tests/needsYou.test.ts: the
@@ -69,56 +70,73 @@ with sync_playwright() as p:
     page.add_init_script(
         "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
         f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
-    set_fixture(origin, repo=True, chat_scope=True, chat_transcripts=True, sessions=True)
+    set_fixture(origin, repo=True, sessions=True, run_chat_id=True, chat_workspace=True, reset_chat_posts=True)
 
-    # ── 1. the retired chat addresses are dead: not-found, the typed address kept ─────
-    for step, path in (("retired-chat-new", "/chat/new"), ("retired-project-chat", f"/p/{PID}/chat"),
-                       ("retired-chat-id", "/chat/chat-pay"), ("retired-chat-run", f"/p/{PID}/chat/r-pay-2")):
+    # ── 1. a saved chat address opens the chat; it never creates one or sends for its owner ─────
+    for step, path, want in (
+        ("chat-new", "/chat/new", {"workspace": "chat", "draft": "new"}),
+        ("project-chat", f"/p/{PID}/chat", {"workspace": "chat", "draft": "new", "project": PID}),
+        ("chat-id", "/chat/chat-pay", {"workspace": "chat", "conversation": "chat-pay"}),
+        ("session-id", "/s/chat-pay", {"workspace": "chat", "conversation": "chat-pay"}),
+        ("chat-run", f"/p/{PID}/chat/r-pay-2", {"workspace": "chat", "conversation": "chat-pay", "job": "r-pay-2"}),
+    ):
         page.goto(f"{origin}{path}", wait_until="networkidle")
         try:
-            page.get_by_test_id("not-found").wait_for(timeout=15000)
+            page.wait_for_function("() => location.pathname === '/' && !!document.querySelector('[data-testid=\"session-composer-input\"]')", timeout=15000)
+            if want.get("conversation"):
+                page.get_by_text("fix the double charge on checkout, then show me").first.wait_for(timeout=15000)
         except Exception as e:  # noqa: BLE001
             page.screenshot(path=str(SHOTS / f"desk-chat-moves-{step}-miss.png"))
             fail(step, f"{e} at {page.url}")
+        got = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(page.url).query).items()}
+        # The chat adds the project it knows to its own address.
+        check(step, {k: got.get(k) for k in want} == want and page.locator(".wk-chatws").count() == 1
+              and chat_posts(posts) == {"opens": [], "sends": []}, url=page.url, want=want, posts=posts)
+    page.screenshot(path=str(SHOTS / "desk-chat-moves-saved.png"))
+
+    # ── 2. every other retired address, and a malformed one, stays where it was typed ───────────
+    for step, path in (("retired-work", "/work"), ("retired-run", "/runs/r-pay-2"), ("retired-project", f"/p/{PID}"), ("malformed-chat", "/chat/new/unknown")):
+        page.goto(f"{origin}{path}", wait_until="networkidle")
+        page.get_by_test_id("not-found").wait_for(timeout=15000)
         check(step, urllib.parse.urlparse(page.url).path == path
               and page.get_by_test_id("not-found-path").inner_text().strip() == path
               and chat_posts(posts) == {"opens": [], "sends": []}, url=page.url, posts=posts)
-    page.screenshot(path=str(SHOTS / "desk-chat-moves-retired.png"))
 
     # ── 3. the first send opens one chat ───────────────────────────────────────────────
-    page.goto(f"{origin}/", wait_until="networkidle")
-    # Concept A: the Desk's Chat opens the Ask dock — the one chat surface — and its Send opens the chat.
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").click()
-    composer = page.get_by_test_id("assist-input")
+    composer = page.get_by_test_id("session-composer-input")
     composer.wait_for(timeout=15000)
     composer.fill("summarize the last 10 commits as release notes")
-    page.get_by_test_id("assist-send").click()
+    page.get_by_test_id("session-composer-send").click()
     try:
-        page.wait_for_function("() => !!JSON.parse(sessionStorage.getItem('wicked.ask.session') || '{}').chatId", timeout=15000)
+        page.get_by_text("Answer 1: summarize the last 10 commits").wait_for(timeout=15000)
     except Exception as e:  # noqa: BLE001
         page.screenshot(path=str(SHOTS / "desk-chat-moves-send-miss.png"))
         fail("first-send", str(e))
-    chat_id = page.evaluate("() => JSON.parse(sessionStorage.getItem('wicked.ask.session') || '{}').chatId || ''")
-    page.wait_for_timeout(600)
+    chat_id = page.evaluate("() => new URLSearchParams(location.search).get('conversation') || ''")
     first = chat_posts(posts)
     check("first-send", chat_id not in ("", "new") and len(first["opens"]) == 1 and len(first["sends"]) == 1,
           chat=chat_id, **first)
 
-    # ── 4. /s/<id> is the chat's session; a reply goes to that chat ────────────────────
+    # ── 4. an address with a target of its own keeps it; the way on is that chat ────────────────────
     posts.clear()
-    page.goto(f"{origin}/s/{urllib.parse.quote(chat_id)}?q=1#t", wait_until="networkidle")
+    page.goto(f"{origin}/s/{urllib.parse.quote(chat_id)}?size=pane#t", wait_until="networkidle")
     landed = urllib.parse.urlparse(page.url)
-    check("chat-is-its-session", landed.path == "/s/" + urllib.parse.quote(chat_id) and landed.query == "q=1"
+    check("exact-target-kept", landed.path == "/s/" + urllib.parse.quote(chat_id) and landed.query == "size=pane"
           and landed.fragment == "t" and page.get_by_test_id("not-found").count() == 0, landed=landed.geturl())
+    page.get_by_test_id("session-continue-chat").click()
     reply = page.get_by_test_id("session-composer-input")
     try:
         reply.wait_for(timeout=15000)
+        page.get_by_text("Answer 1: summarize the last 10 commits").wait_for(timeout=15000)
     except Exception as e:  # noqa: BLE001
         page.screenshot(path=str(SHOTS / "desk-chat-moves-reply-miss.png"))
         fail("reply-goes-to-the-chat", str(e))
     reply.fill("and group them by area")
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled")
     reply.press("Enter")
-    page.wait_for_timeout(1500)
+    page.get_by_text("Answer 2: and group them by area").wait_for(timeout=15000)
     page.screenshot(path=str(SHOTS / "desk-chat-moves-reply.png"))
     got = chat_posts(posts)
     want_send = f"/api/v1/chats/{urllib.parse.quote(chat_id)}/messages"

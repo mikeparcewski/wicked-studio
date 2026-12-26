@@ -81,8 +81,8 @@ function ok(body: unknown): Promise<Response> {
   return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }));
 }
 
-function page() {
-  return render(<SessionPage sessionId="chat-ask" runs={[ASK_RUN]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
+function page(onAsk: (text: string, opts: { chatId?: string }) => void = () => {}) {
+  return render(<SessionPage sessionId="chat-ask" runs={[ASK_RUN]} runsLoaded needRows={[]} navigate={() => {}} onAsk={onAsk} />);
 }
 
 let lastCard: HTMLElement | null = null;
@@ -145,15 +145,16 @@ describe('the proposal card in the thread', () => {
     expect('plan' in (gate[0]!.body as object)).toBe(false);
   });
 
-  it('Not now posts the ACCEPTED rev’s steps (no build); the card keeps the proposal and Bring it back prefills the composer', async () => {
-    page();
+  it('Not now posts the ACCEPTED rev’s steps (no build); the card keeps the proposal and Bring it back puts the words in the chat, unsent', async () => {
+    const asked: Array<[string, string | undefined]> = [];
+    page((text, opts) => asked.push([text, opts.chatId]));
     await card();
     takeProposal('session-proposal-not-now');
     const gate = await gatePosts(1);
     expect(gate[0]!.body).toMatchObject({ approve: true, plan: { steps: [{ catalog: 'understand', id: 'answer-1' }] } });
     await waitFor(() => expect(screen.getByTestId('session-proposal-no').textContent).toContain('Not now — the conversation goes on'));
     fireEvent.click(screen.getByTestId('session-proposal-bring-back'));
-    expect(useSessionDrafts.getState().drafts['chat-ask']).toBe('Go ahead with the plan you proposed.');
+    expect(asked).toStrictEqual([['Go ahead with the plan you proposed.', 'chat-ask']]);
   });
 
   it('End posts ONE reject', async () => {

@@ -377,3 +377,73 @@ export function standInLine(s: SeatedStandIn): string {
   const role = s.role !== null ? (STOOD_FOR[s.role] ?? s.role.replace(/_/g, ' ')) : null;
   return role !== null ? `${s.name} stood in for ${role}` : s.name;
 }
+
+// ── Set up versus used ───────────────────────────────────────────────────────────────────────────────────
+
+export interface StandInUse {
+  /** The person allowed stand-ins for this job (`session.assurance.standIn`, the consent the launch recorded). */
+  allowed: { scope: string | null } | null;
+  /** Stand-in seats the run reserved (`session.assurance.standIns[]`): what the consent set up. */
+  configured: SeatedStandIn[];
+  /** Stand-in seats the record shows as having answered a role or taken a step. */
+  used: SeatedStandIn[];
+  /** The run has not ended: "none used" may still change. */
+  live: boolean;
+}
+
+const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
+
+/**
+ * Which stand-ins were SET UP and which are RECORDED as used. A consent names seats the job MAY use; saying the set-up as
+ * if it were the use overstates the stand-ins, and saying "none used" says only what the record holds. Used = the wire's
+ * `standIns[]` binding with `state: 'answered'`, a session or unit `roles[]` entry `filled: 'stand_in'` + `state: 'answered'`,
+ * or a completed unit assigned to a stand-in seat. Pure; absence stays absent (no consent, no reserved seat and no use: no row).
+ */
+export function standInUse(view: { session: unknown; units: readonly unknown[] } | null | undefined, roster?: readonly SeatNameInput[] | null): StandInUse {
+  const seats = seatedStandIns(view, roster);
+  const session = rec(view?.session);
+  const assurance = rec(session?.['assurance']);
+  const consent = rec(assurance?.['standIn']);
+  const configured: SeatedStandIn[] = [];
+  const usedKeys = new Set<string>();
+  for (const s of list(assurance?.['standIns'])) {
+    const r = rec(s);
+    const key = text(r?.['key']);
+    if (key === null || r?.['abandoned'] === true || !seats.has(key)) continue;
+    if (!configured.some((c) => c.key === key)) configured.push(seats.get(key)!);
+    if (r?.['state'] === 'answered') usedKeys.add(key);
+  }
+  const fromRoles = (roles: unknown): void => {
+    for (const role of list(roles)) {
+      const r = rec(role);
+      if (r === null || r['filled'] !== 'stand_in' || r['state'] !== 'answered') continue;
+      const key = text(rec(r['standIn'])?.['cli']) ?? text(r['seat']);
+      if (key !== null && seats.has(key)) usedKeys.add(key);
+    }
+  };
+  fromRoles(assurance?.['roles']);
+  for (const u of view?.units ?? []) {
+    const unit = rec(u);
+    fromRoles(rec(unit?.['assurance'])?.['roles']);
+    const assigned = text(unit?.['assigned_cli']);
+    // Crew distributes all assignments before preflight. A blocked or rejected step may never have dispatched.
+    if (assigned !== null && seats.has(assigned) && unit?.['status'] === 'done') usedKeys.add(assigned);
+  }
+  const used = [...usedKeys].map((k) => seats.get(k)!);
+  const status = text(session?.['status']);
+  return { allowed: consent === null ? null : { scope: text(consent['scope']) }, configured, used, live: status === null || !ENDED.has(status) };
+}
+
+/** The run panel's Stand-ins row: what was set up, and what is recorded as used (never one for the other). `null` when neither. */
+export function standInUseWords(u: StandInUse): { setUp: string | null; used: string } | null {
+  if (u.allowed === null && u.configured.length === 0 && u.used.length === 0) return null;
+  // One entry per seat (three reservations on one base are three), each with the role it was reserved for when known.
+  const seatWords = (s: SeatedStandIn): string => (s.role !== null ? `${s.name} for ${STOOD_FOR[s.role] ?? s.role.replace(/_/g, ' ')}` : s.name);
+  const scope = u.allowed?.scope ?? null;
+  const setUp = u.configured.length > 0
+    ? `Set up: ${u.configured.length} ${u.configured.length === 1 ? 'stand-in' : 'stand-ins'} (${u.configured.map(seatWords).join('; ')})`
+    : u.allowed !== null ? (scope === 'job' ? 'Allowed for this job' : scope === 'always' ? 'Allowed for every job' : 'Allowed') : null;
+  const used = u.used.length > 0 ? `Used: ${[...new Set(u.used.map(standInLine))].join(' · ')}`
+    : u.live ? 'Used: none so far' : 'Used: none recorded';
+  return { setUp, used };
+}

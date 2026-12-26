@@ -342,17 +342,25 @@ export function useRoute(): Route & {
   /** The current pathname — the rail's route→heading map (DES-FEEDBACK-003
    *  §3.2) reads it to derive which primary path owns the route. */
   pathname: string;
+  /** The current fragment (`#gate`, `#governance`): a link with one keeps its exact target. */
+  hash: string;
 } {
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [search, setSearch] = useState(() => window.location.search);
+  const [hash, setHash] = useState(() => window.location.hash);
 
   useEffect(() => {
     const handler = (): void => {
       setPathname(window.location.pathname);
       setSearch(window.location.search);
+      setHash(window.location.hash);
     };
     window.addEventListener('popstate', handler);
-    return () => window.removeEventListener('popstate', handler);
+    window.addEventListener('hashchange', handler);
+    return () => {
+      window.removeEventListener('popstate', handler);
+      window.removeEventListener('hashchange', handler);
+    };
   }, []);
 
   const navigate = useCallback<Navigate>((path, opts) => {
@@ -368,10 +376,11 @@ export function useRoute(): Route & {
     const url = new URL(path, window.location.origin);
     setPathname(url.pathname);
     setSearch(url.search);
+    setHash(url.hash);
     announceHistoryChange();
   }, []);
 
   const panelPath = useCallback((p: Panel) => (p === 'home' ? '/' : `/${p}`), []);
 
-  return { ...parse(pathname), navigate, panelPath, search, pathname };
+  return { ...parse(pathname), navigate, panelPath, search, pathname, hash };
 }

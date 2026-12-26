@@ -168,4 +168,18 @@ describe('card and Options instances of one artifact', () => {
     await options.request('artifact.read', {});
     expect(screen.getByTestId('page-line').textContent).toBe('Choose a slide to edit its notes.');
   });
+
+  it.each(['card', 'options'])('keeps a save conflict from %s visible when the plugin shows the newer version', async (surface) => {
+    const { adapter, card, openOptions } = await openCard();
+    const plugin = surface === 'card' ? card : connect(openOptions());
+    vi.spyOn(adapter, 'write').mockResolvedValueOnce({ error: 'head_moved', message: 'Version 2 already exists.', head: 2 });
+    const change = { base: 1, ops: [{ op: 'notes-set', slide: 's-staff', text: 'New notes' }], summary: 'notes' };
+    expect((await plugin.request('version.write', change)).ok).toBe(false);
+    plugin.port.postMessage(env('ui.status', { line: 'Showing version 2.' }));
+    await plugin.request('artifact.read', {});
+    expect(screen.getByTestId('page-line')).toHaveTextContent('Version 2 already exists.');
+    expect(screen.queryByTestId('page-undo')).toBeNull();
+    expect((await plugin.request('version.write', change)).ok).toBe(true);
+    expect(screen.getByTestId('page-undo')).toBeEnabled();
+  });
 });

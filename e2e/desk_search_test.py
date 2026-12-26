@@ -148,13 +148,15 @@ with sync_playwright() as p:
     check("no-match", "Nothing matches “zzqx nothing”." in empty, empty=empty)
 
     # ── 6. New job and Chat from the rail, on General ────────────────────────────────────
+    set_fixture(origin, chat_workspace=True, reset_chat_posts=True)
     page.goto(f"{origin}/system", wait_until="networkidle")
     page.get_by_test_id("desk-rail-new-job").click()
-    page.get_by_test_id("launch-wizard").wait_for(state="visible", timeout=5000)
-    page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
+    page.get_by_test_id("composer-menu-item").first.wait_for(state="visible", timeout=8000)
+    page.goto(f"{origin}/system", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").click()
-    page.get_by_test_id("ask-panel").wait_for(state="visible", timeout=5000)
+    page.get_by_test_id("session-composer-input").wait_for(state="visible", timeout=8000)
+    check("chat-address", "/?workspace=chat&draft=" in page.url and page.get_by_test_id("session-composer-input").input_value() == "", url=page.url)
+    set_fixture(origin, chat_workspace=False)
     check("rail-new-job-and-chat", True)
 
     # ── 7. the phone: the top bar's Search opens the same modal ──────────────────────────

@@ -1,4 +1,6 @@
+import { closingAnswer } from './answerContext.js';
 import type { CoreEvent, SessionView } from '../api/types.js';
+import { liveExecutingOrd } from '../api/run-state.js';
 import { deliveryOf, hasDeliveredRef, prNumberOf } from '../components/delivery.js';
 import type { ChainModel } from './chainModel.js';
 
@@ -24,6 +26,8 @@ export interface StepMessage {
   state: 'done' | 'rejected';
   /** Which attempt's words these are: a step that ran again (a resume, a retry) is read again (codex r1 #2). */
   version: string;
+  /** The completed synthesis step of a sourced report can carry its Markdown in a packet. */
+  sourcedReport?: boolean;
 }
 
 export interface DecisionMessage {
@@ -67,6 +71,7 @@ function isPlanningUnit(key: string): boolean {
  */
 export function stepMessages(view: SessionView, events: readonly CoreEvent[] | null | undefined = null): StepMessage[] {
   const id = view.session.id;
+  const active = liveExecutingOrd(view.session, view.units, events ?? []);
   const tries = new Map<number, number>();
   for (const raw of events ?? []) {
     const e = raw as Ev;
@@ -75,16 +80,149 @@ export function stepMessages(view: SessionView, events: readonly CoreEvent[] | n
     tries.set(e.ord, Math.max(tries.get(e.ord) ?? 0, attempt + 1));
   }
   return [...view.units]
-    .filter((u) => u.status === 'done' || u.status === 'rejected')
+    .filter((u) => u.status === 'done' || (u.status === 'rejected' && u.ord !== active))
     .sort((a, b) => a.ord - b.ord)
     .map((u) => ({ u, key: unitKeyOf(id, u) }))
-    .filter(({ key }) => !isPlanningUnit(key) && key.replace(/#\d+$/, '') !== 'deliver')
+    .filter(({ u, key }) => {
+      if (!isPlanningUnit(key)) return key.replace(/#\d+$/, '') !== 'deliver';
+      // A privacy, compliance or security review calls the actual analysis
+      // "scope". A plan's preparatory scope, and pa-scope, stay in the plan.
+      return key === 'scope' && u.catalog === 'understand' && isAnswerRun(view) &&
+        !view.units.some(other => other.catalog === 'understand' && other.ord > u.ord);
+    })
     .map(({ u, key }) => ({
       ord: u.ord, key, label: /^u\d+$/.test(key) ? stepWord(String(u.stage)) : stepWord(key),
       cli: typeof u.assigned_cli === 'string' && u.assigned_cli !== '' ? u.assigned_cli : null,
       state: u.status === 'rejected' ? 'rejected' : 'done',
       version: `${String(u.status)}:${tries.get(u.ord) ?? 0}`,
     }));
+}
+
+/** All steps in this run are read-only answers or a check of those answers. */
+export function isAnswerRun(view: SessionView): boolean {
+  return view.units.some((unit) => unit.catalog === 'understand') && view.units.every((unit) =>
+    unit.executes_code !== true && unit.tool_cmd == null && (
+      (unit.catalog === 'understand' && unit.role === 'neutral') ||
+      (unit.catalog === 'critique' && unit.role === 'evaluator')
+    ));
+}
+
+/**
+ * Some jobs have no file to open: the last read-only response is the work.
+ * Keep its actual reviewer(s) beside it. A live job, failed check, or a
+ * different kind of deliverable stays with the existing passage and gates.
+ */
+export function completedAnswerSteps(view: SessionView): Array<StepMessage & { review: boolean }> {
+  if (view.session.status !== 'completed' || !isAnswerRun(view)) return [];
+  const units = [...view.units].sort((a, b) => a.ord - b.ord);
+  if (units[0]?.catalog !== 'understand' || units.some((unit) =>
+    unit.status !== 'done' || !unit.id.startsWith(view.session.id + ':') || !unit.assigned_cli)) return [];
+  const answer = units.map((unit) => unit.catalog).lastIndexOf('understand');
+  if (answer < 0) return [];
+  // Match the recorded answer and each following review by their real IDs.
+  // Step messages omit preparation, so their index need not be the unit index.
+  const result = units.slice(answer);
+  const steps = stepMessages(view).slice(-result.length);
+  if (steps.length !== result.length || steps.some((step, i) =>
+    step.ord !== result[i]!.ord || view.session.id + ':' + step.key !== result[i]!.id)) return [];
+  const finish = [(view.session as { attempt?: number }).attempt, view.session.finished_at].join(':');
+  return steps.map((step, i) => ({
+    ...step, version: step.version + ':' + finish, review: i > 0,
+    ...(i === 0 && view.session.workflow_id === 'sourced-report' && step.key === 'synthesize'
+      ? { sourcedReport: true } : {}),
+  }));
+}
+
+
+/** Only expose a preliminary result when the final review of a read-only
+ * answer has been rejected and a real decision is waiting. Never treat
+ * provisional steps as completed answers or as reusable input. */
+export function heldAnswerSteps(view: SessionView): Array<StepMessage & { review: boolean }> {
+  if (view.session.status !== 'awaiting_human' || !isAnswerRun(view)) return [];
+  const units = [...view.units].sort((a, b) => a.ord - b.ord);
+  const reviewer = units.at(-1);
+  if (units[0]?.catalog !== 'understand' || reviewer?.catalog !== 'critique' || reviewer.status !== 'rejected') return [];
+  if (units.some(unit => !unit.id.startsWith(view.session.id + ':') || !unit.assigned_cli ||
+    (unit !== reviewer && unit.status !== 'done'))) return [];
+  const tail = units.slice(units.map(unit => unit.catalog).lastIndexOf('understand'));
+  const steps = stepMessages(view).slice(-tail.length);
+  if (steps.length !== tail.length || steps.some((step, i) =>
+    step.ord !== tail[i]!.ord || view.session.id + ':' + step.key !== tail[i]!.id)) return [];
+  return steps.map((step, i) => ({
+    ...step, version: step.version + ':held:' + ((view.session as { attempt?: number }).attempt ?? 0), review: i > 0,
+  }));
+}
+
+export type ClaimState = 'checked' | 'one' | 'limited' | 'held' | 'checking';
+export interface AnswerCheck {
+  held: boolean;
+  review?: StepMessage;
+  independent: boolean;
+  authorAttempt?: number;
+  reviewAttempt?: number;
+}
+
+/** Bind a review to this answer, its actual evaluator and its recorded attempt.
+ * A checklist total or a completed workflow alone never warrants a check mark. */
+export function answerCheck(view: SessionView, steps: readonly (StepMessage & { review: boolean })[]): AnswerCheck {
+  const last = steps.at(-1);
+  const review = last?.review ? last : undefined;
+  const reviewer = review ? view.units.find(u => u.ord === review.ord && u.id === view.session.id + ':' + review.key) : undefined;
+  const author = steps.find(step => !step.review);
+  const authorAttempt = author ? view.units.find(u => u.ord === author.ord &&
+    u.id === view.session.id + ':' + author.key)?.assurance?.attempt : undefined;
+  const receipt = reviewer?.assurance;
+  const independent = !!(view.session.status === 'completed' && reviewer?.catalog === 'critique' &&
+    reviewer.status === 'done' && reviewer.phase_status === 'approved' && receipt?.independence === 'independent' &&
+    receipt.ran?.includes('distinct_evaluator') && receipt.roles?.some(role =>
+      role.role === 'evaluator' && role.filled === 'real' && role.state === 'answered' &&
+      role.ord === reviewer.ord && role.seat === reviewer.assigned_cli && role.standIn == null && role.attempt === receipt.attempt));
+  return { held: view.session.status === 'awaiting_human', independent, ...(review ? { review } : {}),
+    ...(authorAttempt !== undefined ? { authorAttempt } : {}),
+    ...(receipt ? { reviewAttempt: receipt.attempt } : {}) };
+}
+
+export const confidenceLabel: Record<ClaimState, string> = {
+  checked: 'Independently checked', one: 'Single answer', limited: 'Limited evidence',
+  held: 'Review unresolved', checking: 'Checking the record…',
+};
+
+export function missingEvidence(text: string): boolean {
+  return /\b(?:unverified|unconfirmed|not (?:yet )?(?:verified|confirmed|visible|provided|known|available)|(?:cannot|can['’]t|could not|couldn['’]t|unable to) (?:see|locate|find|confirm|verify|determine|access|calculate|give (?:a |the )?final)|(?:missing|no) (?:opening|starting) (?:balance|stock|count)|(?:opening|starting) (?:balance|stock|count) (?:is )?missing)\b/iu.test(text);
+}
+
+function recordedPass(text: string | null): boolean {
+  if (!text) return false;
+  const verdicts = text.match(/^[ \t]*VERDICT:[^\r\n]*$/gimu);
+  return verdicts?.length === 1 && /^VERDICT:[ \t]*PASS$/iu.test(verdicts[0]!.trim()) &&
+    !/^(?: {4}|\t)/u.test(verdicts[0]!) && !/^\s*(?:~~~|\x60{3})/mu.test(text);
+}
+
+export function claimState(
+  check: AnswerCheck, verdictText: string | null | undefined, answer: string,
+  captured?: { answer: number | undefined; review: number | undefined },
+): ClaimState {
+  if (check.held || check.review?.state === 'rejected') return 'held';
+  // A passing process review cannot replace missing source data.
+  if (missingEvidence(answer)) return 'limited';
+  if (!check.review) return 'one';
+  if (verdictText === undefined) return 'checking';
+  // A retried unit can still serve bytes from an earlier attempt.
+  if (captured?.answer === undefined || captured.review === undefined ||
+    captured.answer !== check.authorAttempt || captured.review !== check.reviewAttempt) return 'limited';
+  return check.independent && recordedPass(verdictText) ? 'checked' : 'limited';
+}
+
+export function confidenceNotes(state: ClaimState, hasReview: boolean): string {
+  switch (state) {
+    case 'checked': return 'The job records a separate evaluator and a passing verdict for this answer. Open the review for its scope and any caveats.';
+    case 'held': return 'The reviewer did not accept this answer. The job is waiting for a decision. Check the disputed point before relying on the result.';
+    case 'limited': return hasReview
+      ? 'The answer has a qualification or the review record is incomplete. Check the source and reviewer’s notes before using this result.'
+      : 'The reply identifies a gap in its evidence. No separate review is recorded.';
+    case 'checking': return 'Reading the saved review for this answer.';
+    case 'one': return 'One helper produced this answer. No separate review of it is recorded.';
+  }
 }
 
 /** The plan's steps, in plain words: the chain's (a team run's proposal or its accepted plan), else the units'. */
@@ -195,6 +333,39 @@ export function evaluatorFace(raw: string, label: string): EvaluatorFace | null 
       : `${label} did not pass (${counted} passed)`;
   return { sentence, verdictLine, tone: ok ? 'pass' : 'fail' };
 }
+/** Process issues can accompany a passing item review. Attribute them to
+ *  the reviewer, never promote them to engine decisions. Ignore examples. */
+export function reportedRuleIssues(raw: string): string[] {
+  const notes = new Map<string, string>();
+  let fence = '';
+  for (const line of raw.replace(ANSI, '').split(/\r?\n/u)) {
+    const delimiter = /^ {0,3}(\x60{3,}|~{3,})(.*)$/u.exec(line);
+    if (delimiter) {
+      if (!fence) fence = delimiter[1]!;
+      else if (delimiter[1]!.startsWith(fence) && !delimiter[2]!.trim()) fence = '';
+    }
+    if (fence) continue;
+    const issue = /^RULE ([A-Za-z0-9_.-]{1,80}): BROKEN\b\s*(?:[-—–]\s*)?(.*)$/u.exec(line);
+    if (!issue) continue;
+    const detail = issue[2]!.trim();
+    const sentence = /^(.+?[.!?])(?:\s|$)/u.exec(detail)?.[1] ?? detail;
+    const note = detail.length <= 200 ? detail : sentence;
+    notes.set(issue[1]!, note.length > 200 ? note.slice(0, 197) + '…' : note);
+  }
+  return [...notes].map(([id, detail]) => detail ? id + ' · ' + detail : id);
+}
+
+/** A short reviewer conclusion above a clearly labeled evidence section
+ *  belongs next to the count. Leave other formats to the full report. */
+export function reviewConclusion(raw: string): string | null {
+  const text = raw.replace(ANSI, '').replace(/\r\n?/g, '\n').trim();
+  const boundary = /\n\n#{1,4} (?:Review(?: evidence)?|1[.)] What (?:I|you) did)[ \t]*\n/i.exec(text);
+  if (!boundary || boundary.index > 420) return null;
+  const lead = text.slice(0, boundary.index).trim().replace(/^#{1,4} [^\n]*review\n\n/i, '');
+  if (!lead || lead.split('\n').length > 4 || /^\s*(?:#|~~~|\x60\x60\x60|[|>]|[-*] |(?:\*\*)?(?:role|verdict|item \d+):|RULE )/im.test(lead)) return null;
+  return lead;
+}
+
 /** A step output's own verdict header ("VERDICT: PASS") — said by the message in words, not shouted. */
 const VERDICT = /^\s*VERDICT:\s*(PASS|FAIL|NOT PASS)\s*$/im;
 
@@ -210,6 +381,118 @@ export interface ConciseOutput {
 /** At most this many lines (or characters) of a step's output are the message; the rest opens on demand. */
 export const CONCISE_LINES = 14;
 export const CONCISE_CHARS = 1200;
+
+/**
+ * The synthesis step can put its human-readable report inside the saved
+ * source packet. Read just that field. Ambiguous, stopped or incomplete
+ * packets stay as the seat wrote them. The original always stays in the sheet.
+ */
+export function sourcedReportText(raw: string): string | null {
+  if (raw.length > 2_000_000) return null;
+  let fence = '';
+  let start = -1;
+  let result: string | null = null;
+  let checkedLens: string | null = null;
+  for (const match of raw.matchAll(/^ {0,3}(\x60{3,}|~{3,})([^\r\n]*)/gm)) {
+    const marker = match[1]!;
+    const info = match[2]!.trim();
+    if (!fence) {
+      fence = marker;
+      start = info.toLowerCase() === 'json' && !match[0].startsWith(' ') ? match.index + match[0].length : -1;
+    } else if (marker.startsWith(fence) && !info) {
+      fence = '';
+      if (start < 0) continue;
+      if (result !== null) return null;
+      try {
+        const packet: unknown = JSON.parse(raw.slice(start, match.index));
+        if (!packet || typeof packet !== 'object') return null;
+        const p = packet as Record<string, unknown>;
+        // Some seats include the successful packet validation receipt first.
+        // Never skip a failed validation, an unchecked claim or a second report.
+        if (checkedLens === null && p.ok === true && typeof p.lens === 'string' && !('report' in p) &&
+            p.stopped === null && Array.isArray(p.unchecked) && !p.unchecked.length &&
+            Array.isArray(p.findings) && !p.findings.length && p.counts && typeof p.counts === 'object') {
+          checkedLens = p.lens;
+          continue;
+        }
+        if (checkedLens !== null && checkedLens !== p.lens) return null;
+        if (p.schema !== 1 || typeof p.lens !== 'string' || typeof p.question !== 'string'
+          || !Array.isArray(p.claims) || !Array.isArray(p.sources) || p.stopped !== null
+          || typeof p.report !== 'string' || !p.report.trim()) return null;
+        result = p.report.trim();
+      } catch { return null; }
+    }
+  }
+  return fence ? null : result;
+}
+
+/** Keep actual findings ahead of the worker's required process sections.
+ * Only recognize this layout in a neutral report with a known preamble. */
+function reportResult(text: string): string | null {
+  if (!/^(?:(?:Role: neutral|Neutral role\.)[^\n]*\n)?(?:# [^\n]+\n\n)?(?:\*\*Role:\*\* neutral\b[^\n]*\n+|(?=## (?:1[.)] )?What (?:I|you) did\n))/i.test(text)) return null;
+  const headings = [...text.matchAll(/^## (?:\d+[.)] )?([^\n]+)$/gm)];
+  const resultAt = headings.findIndex(m => /^(?:Findings(?: by control)?|Calculation|Answer|Result|Recommendation|Conclusion)$/i.test(m[1]!));
+  // A calculation may lead with its input table. Move its exact closing
+  // sentence to the front only when the complete verification follows it.
+  // Keep the author's qualifications in place, including any disputed input.
+  if (resultAt === 1 && /^Figures from the brief$/i.test(headings[0]![1]!) &&
+      /^Calculation$/i.test(headings[1]![1]!) && /^Verification\b/i.test(headings[2]?.[1] ?? '') &&
+      !/^ {0,3}(?:\x60{3,}|~{3,})/m.test(text)) {
+    const section = text.slice(headings[1]!.index, headings[2]!.index).trim();
+    const sentence = /\n\n(\*\*(?:Answer:\s*)?\d[^\n*]{1,160}\.\*\*)$/i.exec(section);
+    if (sentence && !/\n\n\*\*\d[^\n*]*\.\*\*\n/i.test(section)) {
+      const tail = text.slice(headings[2]!.index).trim();
+      if (tail.split('\n').some(line => line.trim() && !line.startsWith('#'))) return sentence[1]! + '\n\n' + tail;
+    }
+  }
+  if (resultAt <= 0) return null;
+  const process = headings.slice(0, resultAt).map(m => m[1]!.trim());
+  if (!process.some(h => /^Commands run$/i.test(h)) ||
+      !process.every(h => /^(?:What (?:I|you) did|Commands run|Counts)$/i.test(h))) return null;
+  const start = headings[resultAt]!.index;
+  const end = headings[resultAt + 1]?.index ?? text.length;
+  if (/^ {0,3}(?:\x60{3,}|~{3,})/m.test(text.slice(0, end))) return null;
+  const section = text.slice(start, end).trim();
+  if (!section.includes('\n')) return null;
+  // A long derivation can put even a one-line answer below the fold.
+  // Only lift a final, standalone answer. Keep the author's caveats with it.
+  const answer = /\n\n(\*\*Answer:(?:\*\* [^\n]+| [^\n]+\*\*))$/i.exec(section);
+  if (answer) {
+    const rest = text.slice(end).trim();
+    const caveats = /^## (?:\d+[.)] )?Not done[^\n]*\n/i.test(rest)
+      ? rest.split('\n').filter(line => /^[-*] (?:I |We )?(?:assum\w*|open|missing|uncertain|unknown|unresolved)\b/i.test(line)) : [];
+    return [answer[1]!, caveats.join('\n')].filter(Boolean).join('\n\n');
+  }
+  return text.slice(start);
+}
+
+/**
+ * Lead with the deliverable for a read-only chat answer. Only collapse a
+ * recognizable worker report. The full, unmodified text stays a click away.
+ */
+export function conciseAnswer(raw: string): ConciseOutput {
+  const text = raw.replace(ANSI, '').replace(/\r\n?/g, '\n').trim();
+  // Some helpers put a standalone, labelled final value after the work
+  // log. Keep its original qualifications and the cross-check in view.
+  const closing = closingAnswer(text);
+  if (closing && closing.leading && (closing.leading.length > 480 || closing.leading.split('\n').length > CONCISE_LINES)) {
+    const notes = closing.leading.split(/\n{2,}/u).filter(block =>
+      /^(?:\*{2}|#{1,3} )?(?:check|verification|assumptions?|caveats?|limits?|limitations?|open questions?|warnings?|risks?|uncertainties)\b/im.test(block) ||
+      missingEvidence(block));
+    const focus = ['**' + closing.heading + '**', closing.quote, ...notes].join('\n\n');
+    return { ...conciseOutput(focus), more: true };
+  }
+  const result = reportResult(text);
+  if (result) return { ...conciseOutput(result), more: true };
+  // Some seats emit a progress line immediately before their signed report.
+  const role = /^(?:Role: neutral\b[^\n]*\n)?\*\*Role:\*\* neutral\b[^\n]*\n\n(?=##? )/i.exec(text);
+  if (!role) return conciseOutput(raw);
+  const report = text.slice(role[0].length);
+  const boundary = /\n## (?:Commands run|Output contract)\s*\n/i.exec(report);
+  if (!boundary || /^\s*(?:```|~~~)/m.test(report.slice(0, boundary.index))) return conciseOutput(raw);
+  const main = report.slice(0, boundary.index).trim();
+  return main ? { ...conciseOutput(main), more: true } : conciseOutput(raw);
+}
 
 /**
  * A step's captured output as a chat message: ANSI and a leading verdict header out, then the first
@@ -251,6 +534,28 @@ export function conciseOutput(raw: string): ConciseOutput {
 /** A line that only names the section after it: an ATX heading (`## Commands run`) or a bold-only
  *  label (`**Commands run:**`). */
 const SECTION_HEADING = /^ {0,3}(?:#{1,6}(?:\s|$)|(?:\*\*|__)[^*_]+(?:\*\*|__):?\s*$)/;
+
+// Include the first useful paragraph even when the answer begins with a
+// section title. Leave complete later sections behind the disclosure.
+export function replyPreview(text: string): string {
+  const blocks = text.trim().split(/\n\s*\n/u);
+  let preview = '';
+  let hasBody = false;
+  for (const block of blocks) {
+    const joined = preview ? preview + '\n\n' + block : block;
+    if (hasBody && joined.length > 420) break;
+    preview = joined;
+    const lines = preview.split('\n');
+    hasBody = withoutTrailingHeadings(lines, lines.length) > 0;
+    if (preview.length >= 320 || lines.length >= 7) break;
+  }
+  const lines = preview.split('\n');
+  const end = withoutTrailingHeadings(lines, lines.length);
+  if (end > 0) preview = lines.slice(0, end).join('\n');
+  if (preview.length <= 480) return preview;
+  const limited = preview.slice(0, 480);
+  return (limited.replace(/\s+\S*$/u, '').trimEnd() || limited) + '…';
+}
 
 /** The cut `end` moved back past trailing blank lines and section headings, so a heading whose body
  *  was cut off is dropped with it. `0` when nothing but headings precedes the cut. */

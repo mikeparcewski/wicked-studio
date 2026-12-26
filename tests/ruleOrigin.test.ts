@@ -100,7 +100,7 @@ describe('ruleOrigin — ORIGIN only from the ledger', () => {
     expect(o?.actor).toBe('operator');
     expect(o?.at).toBe(1_700_000_000_000);
     expect(o?.how).toBe('auto');
-    expect(o?.where).toEqual({ kind: 'chat', chatId: 'chat-pay', turnId: 'd1', href: '/s/chat-pay' });
+    expect(o?.where).toEqual({ kind: 'chat', chatId: 'chat-pay', turnId: 'd1', href: '/?workspace=chat&conversation=chat-pay' });
     expect(o?.approvedProposal).toBe(false);
     expect(o?.edited).toBeNull();
   });
@@ -142,7 +142,7 @@ describe('ruleHistory — the outcomes in time order', () => {
       'Restated in your words — already in force, so nothing new was remembered',
       'Made to apply everywhere',
     ]);
-    expect(rows[1]?.href).toBe('/s/chat-pay');
+    expect(rows[1]?.href).toBe('/?workspace=chat&conversation=chat-pay');
   });
   it('an undone rule says it was retired, never deleted', () => {
     expect(ruleHistory(rule(), [decision({ state: 'undone' })]).map((r) => r.text)).toEqual(['Remembered from your words, then undone — retired, never deleted']);
@@ -170,7 +170,7 @@ describe('whereConsidered — what studio has read that names the rule', () => {
   it('one row per turn or step, with the strongest verdict and a link', () => {
     const rows = whereConsidered('proposal:pr-auto', [turn, unit, aside], ctx);
     expect(rows.map((r) => [r.kind, r.label, r.verdict, r.href])).toEqual([
-      ['chat', 'A conversation', 'cited', '/s/chat-pay'],
+      ['chat', 'A conversation', 'cited', '/?workspace=chat&conversation=chat-pay'],
       ['unit', 'Fix the double charge · Build', 'considered', '/s/run%3Ar-pay-2'],
       ['unit', 'A run · step 1', 'set-aside', '/s/run%3Ar-other'],
     ]);
@@ -212,8 +212,8 @@ describe('whereConsidered — a conversation is one row, named by its title, how
   it('folds the turns of one conversation, keeps the strongest verdict, counts the turns', () => {
     const rows = whereConsidered('proposal:pr-auto', [turnOf('d1', false), turnOf('d2', true), turnOf('d3', false), turnOf('e1', false, 'chat-other')], ctx);
     expect(rows.map((r) => [r.kind, r.label, r.verdict, r.href])).toEqual([
-      ['chat', 'Find why checkout charges twice · 3 turns', 'cited', '/s/chat-pay'],
-      ['chat', 'A conversation', 'considered', '/s/chat-other'],
+      ['chat', 'Find why checkout charges twice · 3 turns', 'cited', '/?workspace=chat&conversation=chat-pay'],
+      ['chat', 'A conversation', 'considered', '/?workspace=chat&conversation=chat-other'],
     ]);
   });
 });

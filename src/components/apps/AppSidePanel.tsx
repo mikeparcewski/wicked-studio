@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronsLeft, ChevronsRight, MessageCircle, SlidersHorizontal } from 'lucide-react';
+import { MessageCircle, SlidersHorizontal } from 'lucide-react';
+import { PanelRail, railBackground, type RailPanel } from '../ui/PanelRail.js';
 
 /**
  * THE APP'S SIDE PANEL (operator 2026-11-04: "chat/properties should be in same panel just tabs in the panel with chat
@@ -55,75 +56,43 @@ export function AppSidePanel({ slug, tab, setTab, collapsed, setCollapsed, busy,
    *  would move the canvas under the pointer). */
   selectedWhileCollapsed?: boolean;
 }): React.ReactElement {
-  const tabRefs = useRef<Record<PanelTab, HTMLButtonElement | null>>({ chat: null, properties: null });
-  const tabs = chat === null ? TABS.filter((t) => t.id !== 'chat') : TABS;
+  const tabs = chat === null ? TABS.filter(t => t.id !== 'chat') : TABS;
+  const selected = chat === null ? 'properties' : tab;
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const [focusNext, setFocusNext] = useState<PanelTab | null>(null);
-  // After a switch to Chat the focus goes to its composer (the person came to type), else to the tab.
+  const [focusChat, setFocusChat] = useState(false);
   useEffect(() => {
-    if (focusNext === null || collapsed) return;
-    if (focusNext === 'chat') panelRef.current?.querySelector<HTMLTextAreaElement>('[data-testid="app-composer-input"]')?.focus();
-    else tabRefs.current[focusNext]?.focus();
-    setFocusNext(null);
-  }, [focusNext, collapsed, tab]);
-  const open = (t: PanelTab, focus = true): void => {
-    setTab(t);
-    if (collapsed) { setCollapsed(false); writeCollapsed(false); }
-    if (focus) setFocusNext(t);
-  };
+    if (!focusChat || collapsed || selected !== 'chat') return;
+    panelRef.current?.querySelector<HTMLTextAreaElement>('[data-testid="app-composer-input"]')?.focus();
+    setFocusChat(false);
+  }, [focusChat, collapsed, selected]);
   const collapse = (v: boolean): void => { setCollapsed(v); writeCollapsed(v); };
   const dot = (t: PanelTab): React.ReactNode => (t === 'chat' && busy ? <span className="wk-apppanel-dot wk-apppanel-dot--busy" data-testid="app-panel-busy" aria-label="a change is being made" />
     : t === 'chat' && unread ? <span className="wk-apppanel-dot wk-apppanel-dot--unread" data-testid="app-panel-unread" aria-label="new in the chat" />
       : t === 'properties' && selectedWhileCollapsed ? <span className="wk-apppanel-dot wk-apppanel-dot--sel" data-testid="app-panel-selected" aria-label="a component is selected" /> : null);
-  const onKey = (e: React.KeyboardEvent, i: number): void => {
-    const n = tabs.length;
-    const to = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (i + 1) % n : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (i - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
-    if (to < 0) return;
-    e.preventDefault();
-    const t = tabs[to]!.id;
-    setTab(t);
-    tabRefs.current[t]?.focus();
-  };
-  // Collapsed, the panes stay MOUNTED (hidden): the chat's draft, a kept message and a send in flight survive a
-  // collapse (xreview r4 on K5). The rail stands in front of them.
+  const panels: RailPanel[] = tabs.map(({ id, label }) => ({
+    key: id, label, icon: id === 'chat' ? MessageCircle : SlidersHorizontal,
+    active: selected === id, badge: collapsed || selected !== id ? dot(id) : null,
+    id: `app-tab-${slug}-${id}`, controls: `app-tabpanel-${slug}-${id}`,
+    testId: collapsed ? `app-panel-rail-${id}` : `app-panel-tab-${id}`,
+    select: byKeyboard => {
+      setTab(id);
+      if (collapsed) collapse(false);
+      setFocusChat(!byKeyboard && id === 'chat');
+    },
+  }));
+  // Drafts and turns in progress survive both a switch and a collapse.
   return (
-    <aside className={`wk-apppanel${collapsed ? ' wk-apppanel--collapsed' : ''}${phone ? ' wk-apppanel--sheet' : ''}`} data-testid="app-panel" data-collapsed={collapsed ? 'true' : 'false'} data-tab={tab} aria-label="Chat and properties">
-      {collapsed && (
-        <>
-          <button type="button" className="wk-apppanel-rail-btn wk-apppanel-toggle" data-testid="app-panel-toggle" aria-expanded={false} aria-controls={`app-panel-body-${slug}`}
-            title="Open the panel" aria-label="Open the panel" onClick={() => open(tab, false)}>
-            <ChevronsLeft size={16} aria-hidden className={phone ? 'wk-apppanel-rot' : undefined} />
-          </button>
-          {tabs.map((t) => (
-            <button key={t.id} type="button" className={`wk-apppanel-rail-btn${tab === t.id ? ' is-on' : ''}`} data-testid={`app-panel-rail-${t.id}`} aria-label={`Open ${t.label}`} title={t.label} onClick={() => open(t.id)}>
-              {t.id === 'chat' ? <MessageCircle size={18} aria-hidden /> : <SlidersHorizontal size={18} aria-hidden />}
-              {phone && <span className="wk-apppanel-rail-label">{t.label}</span>}
-              {dot(t.id)}
-            </button>
-          ))}
-        </>
-      )}
-      {!collapsed && dock}
-      <div className="wk-apppanel-head" hidden={collapsed}>
-        <div className="wk-apppanel-tabs" role="tablist" aria-label="Chat and properties">
-          {tabs.map((t, i) => (
-            <button key={t.id} ref={(el) => { tabRefs.current[t.id] = el; }} type="button" role="tab" id={`app-tab-${slug}-${t.id}`} aria-selected={tab === t.id}
-              aria-controls={`app-tabpanel-${slug}-${t.id}`} tabIndex={tab === t.id ? 0 : -1} data-testid={`app-panel-tab-${t.id}`}
-              className={`wk-apppanel-tab${tab === t.id ? ' is-on' : ''}`} onClick={() => { setTab(t.id); setFocusNext(t.id); }} onKeyDown={(e) => onKey(e, i)}>
-              {t.label}{tab !== t.id && dot(t.id)}
-            </button>
-          ))}
+    <aside className={`wk-apppanel wk-apppanel--rail${collapsed ? ' wk-apppanel--collapsed' : ''}${phone ? ' wk-apppanel--sheet' : ''}`}
+      data-testid="app-panel" data-collapsed={collapsed} data-tab={selected} aria-label="Chat and properties"
+      onClick={event => { if (collapsed && railBackground(event)) collapse(false); }}>
+      <PanelRail panels={panels} name="Chat and properties" bodyId={`app-panel-body-${slug}`} sheet={phone} collapsed={collapsed}
+        triggerTestId="app-panel-toggle" toggle={() => collapse(!collapsed)} />
+      <div className="wk-apppanel-content" hidden={collapsed}>
+        {!collapsed && dock}
+        <div className="wk-apppanel-body" id={`app-panel-body-${slug}`} ref={panelRef}>
+          {chat !== null && <div role="tabpanel" id={`app-tabpanel-${slug}-chat`} aria-labelledby={`app-tab-${slug}-chat`} hidden={selected !== 'chat'} className="wk-apppanel-pane" data-testid="app-panel-chat">{chat}</div>}
+          <div role="tabpanel" id={`app-tabpanel-${slug}-properties`} aria-labelledby={`app-tab-${slug}-properties`} hidden={selected !== 'properties'} className="wk-apppanel-pane wk-apppanel-pane--props" data-testid="app-panel-properties">{properties}</div>
         </div>
-        {!collapsed && (
-          <button type="button" className="wk-apppanel-toggle" data-testid="app-panel-toggle" aria-expanded aria-controls={`app-panel-body-${slug}`}
-            title={phone ? 'Minimise' : 'Collapse the panel'} aria-label={phone ? 'Minimise the panel' : 'Collapse the panel'} onClick={() => collapse(true)}>
-            <ChevronsRight size={16} aria-hidden className={phone ? 'wk-apppanel-rot' : undefined} />
-          </button>
-        )}
-      </div>
-      <div className="wk-apppanel-body" id={`app-panel-body-${slug}`} ref={panelRef} hidden={collapsed}>
-        {chat !== null && <div role="tabpanel" id={`app-tabpanel-${slug}-chat`} aria-labelledby={`app-tab-${slug}-chat`} hidden={tab !== 'chat'} className="wk-apppanel-pane" data-testid="app-panel-chat">{chat}</div>}
-        <div role="tabpanel" id={`app-tabpanel-${slug}-properties`} aria-labelledby={`app-tab-${slug}-properties`} hidden={tab !== 'properties'} className="wk-apppanel-pane wk-apppanel-pane--props" data-testid="app-panel-properties">{properties}</div>
       </div>
     </aside>
   );

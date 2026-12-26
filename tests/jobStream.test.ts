@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foldJobLineages, foldLine, jobView, NO_RUN, progressOf, sentenceParts, settledLine, type JobProposal, type JobRunInputs } from '../src/board/jobStream.js';
+import { foldJobLineages, originalJobRequest, foldLine, jobView, NO_RUN, progressOf, sentenceParts, settledLine, type JobProposal, type JobRunInputs } from '../src/board/jobStream.js';
 import { unitStepName } from '../src/board/chainModel.js';
 import { makeUnit, makeView } from './factories.js';
 import { CHAT, jobProposal } from './jobFixtures.js';
@@ -16,6 +16,24 @@ const v2 = (over: Partial<JobProposal> = {}): JobProposal => jobProposal({
 });
 const rec = (at: number, kind: string, body: Record<string, unknown>, turnId = 't1'): Record<string, unknown> => ({ at, turnId, kind, ...body });
 const NAME = { stepName: unitStepName };
+
+describe('the request that opened a job in Chat', () => {
+  const request = jobProposal({
+    seat: 'person', turnId: null, words: 'Summarize the notes and check the dates.',
+    shape: { card: 'brief', option: null, depth: null, by: 'person', source: 'command' },
+  });
+  it('keeps the original words and time when a proposal is revised', () => {
+    const [job] = foldJobLineages([rec(8, 'proposal', { proposal: request }, 'person:1'),
+      rec(10, 'proposal', { proposal: v2({ words: 'Revised by a helper.' }) }, 't2')]);
+    expect(originalJobRequest(job!)).toEqual({ text: request.words, at: 8 });
+  });
+  it('does not duplicate an ordinary message or attribute helper words to the person', () => {
+    for (const patch of [{ turnId: 't1' }, { seat: 'claude' }, { words: ' ' }, { shape: jobProposal().shape }]) {
+      const [job] = foldJobLineages([rec(5, 'proposal', { proposal: { ...request, ...patch } })]);
+      expect(originalJobRequest(job!)).toBeNull();
+    }
+  });
+});
 
 describe('foldJobLineages', () => {
   it('folds a lineage across a typed correction: revising holds it, the revision supersedes, the mark names the change', () => {
@@ -128,6 +146,19 @@ describe('jobView', () => {
     plan: { ord: 1, planRev: 2, steps: ['Plan', 'Port', 'Deliver'].map((label) => ({ id: label, label, detail: null, asks: null, floor: false, added: false, controls: [] })), fresh: true }, ...over,
   });
 
+  it('keeps the catalog reminder until Start succeeds and retains the scope afterwards', () => {
+    const notes = ['The catalog changed since this was proposed: check it again before starting.', 'Keep the source read-only.'];
+    const proposal = jobProposal({ sentence: { ...jobProposal().sentence!, notes } });
+    const records = [rec(2, 'proposal', { proposal })];
+    expect(jobView(lineage(records), NO_RUN, NAME).notes).toEqual(notes);
+    const accepted = lineage([...records, rec(3, 'proposal_decided', {
+      pid: proposal.pid, decision: 'go', result: { runId: 'run-1', artifactRef: null, adopted: false, stub: false },
+    })]);
+    expect(jobView(accepted, held(), NAME).notes).toEqual(['Keep the source read-only.']);
+    expect(jobView(accepted, { ...NO_RUN, view: runView('running') }, NAME).notes).toEqual(['Keep the source read-only.']);
+    expect(proposal.sentence!.notes).toEqual(notes);
+  });
+
   it('Plan held: Approve names the plan version and is bound to run, ord and planRev; the margin says "plan v2"', () => {
     const v = jobView(started, held(), NAME);
     expect(v.phase).toBe('planHeld');
@@ -170,13 +201,19 @@ describe('jobView', () => {
     const actions = ['approve', 'request_changes', 'reject', 'new_answer'].map((action) => ({ action, intent: action, note: 'none' as const }));
     const holds: Array<[Partial<JobRunInputs>, string]> = [
       [{ plan: { ord: 1, planRev: 2, steps: [], fresh: false } }, 'reading the plan…'],
-      [{ pending: { id: 1, queuedAt: 0, dueAt: 10_000, verb: 'approve' } }, 'your answer is queued'],
+      [{ answering: true }, 'your answer is being sent'],
     ];
     for (const [over, reason] of holds) {
       const replies = jobView(started, held({ actions, ...over }), NAME).replies;
       expect(replies).toHaveLength(4);
       expect(replies.every((r) => !r.enabled && r.held === reason && r.target === 'plan:run-1:1:2')).toBe(true);
     }
+    // a queued answer holds every reply, but only ITS reply says it is queued; the others are disabled with no text.
+    const queued = jobView(started, held({ actions, pending: { id: 1, queuedAt: 0, dueAt: 10_000, verb: 'approve' } }), NAME).replies;
+    expect(queued).toHaveLength(4);
+    expect(queued.every((r) => !r.enabled && r.target === 'plan:run-1:1:2')).toBe(true);
+    expect(queued.filter((r) => r.held === 'your answer is queued').map((r) => r.id)).toEqual(['approve']);
+    expect(queued.filter((r) => r.id !== 'approve').every((r) => r.held === undefined)).toBe(true);
   });
 
   it('a plan read not made for this gate, a queued answer, and re-planning all hold Approve', () => {
@@ -195,6 +232,9 @@ describe('jobView', () => {
     expect(running.phase).toBe('running');
     expect(running.replies.map((r) => r.id)).toEqual(['stop']);
     expect(jobView(started, { ...NO_RUN, view: runView('completed') }, NAME).phase).toBe('delivered');
+    const unsaved = runView('completed');
+    unsaved.session.landing_failed = { reason: 'The source packet changed.', at: 10 };
+    expect(jobView(started, { ...NO_RUN, view: unsaved }, NAME).phase).toBe('failed');
     expect(jobView(started, { ...NO_RUN, view: runView('cancelled') }, NAME).phase).toBe('stopped');
     expect(jobView(started, { ...NO_RUN, view: runView('failed') }, NAME).phase).toBe('failed');
     expect(jobView(started, { ...NO_RUN, view: runView('awaiting_human'), gate: { ord: 2, receivedAt: 1, gateKind: 'run_level', prompt: '' } }, NAME).phase).toBe('gate');
@@ -304,10 +344,11 @@ describe('review round 1 folds', () => {
     expect(v.phase).toBe('replanning');
     expect(v.replies.every((r) => !r.enabled)).toBe(true);
   });
-  it('a waiting run whose gate kind is not known yet fails closed as a plan being read (never a gate without planRev)', () => {
+  it('holds all replies while reading a decision whose gate kind is still unknown', () => {
     const v = jobView(started, { ...NO_RUN, view: run('awaiting_human'), gate: { ord: 1, receivedAt: 1, prompt: '' }, planUnknown: true }, NAME);
     expect(v.phase).toBe('planHeld');
-    expect(v.replies[0]).toMatchObject({ id: 'approve', enabled: false, held: 'reading the plan…' });
+    expect(v.status).toBe('reading the decision');
+    expect(v.replies).toEqual([]);
   });
   it('an answer being sent holds the plan and every offer', () => {
     const offer = { id: 'o2', kind: 'reshape', runId: 'run-1', pid: `${CHAT}:t1`, ord: 1, planRev: 2, text: 'Start again as a move?', choices: [{ label: 'Start again', action: 'reshape' }] };
@@ -318,6 +359,20 @@ describe('review round 1 folds', () => {
     expect(jobView(l, { ...inputs, answering: true }, NAME).offerHeld).toBe('your answer is being sent');
     expect(jobView(l, { ...inputs, pending: { id: 1, queuedAt: 0, dueAt: 1, verb: 'approve' } }, NAME).offerHeld).toBe('your answer is queued');
     expect(jobView(l, { ...inputs, reshapeOn: false }, NAME).reshapeHeld).not.toBeNull();
+  });
+  it('no reply says its answer is queued or being sent until the person has acted', () => {
+    const l = lineage([rec(2, 'proposal', { proposal: jobProposal() }),
+      rec(4, 'proposal_decided', { pid: `${CHAT}:t1`, decision: 'go', result: { runId: 'run-1', artifactRef: null, adopted: false, stub: false } })]);
+    const inputs = { ...NO_RUN, view: run('awaiting_human'), gate: { ord: 1, receivedAt: 1, gateKind: 'plan_approval', prompt: '' }, plan: { ord: 1, planRev: 2, steps: [], fresh: true } };
+    const idle = jobView(l, inputs, NAME);
+    expect(idle.replies.length).toBeGreaterThan(0);
+    for (const r of idle.replies) expect(r.held ?? '').not.toMatch(/being sent|queued/u);
+    // Once an answer is queued, then in flight, they say so.
+    // Once an answer is queued only ITS reply says so (the others are disabled without text); in flight, every reply says so.
+    const queued = jobView(l, { ...inputs, pending: { id: 1, queuedAt: 0, dueAt: 1, verb: 'approve' } }, NAME);
+    expect(queued.replies.filter((r) => /queued/u.test(r.held ?? '')).map((r) => r.id)).toEqual(['approve']);
+    expect(queued.replies.every((r) => !r.enabled)).toBe(true);
+    for (const r of jobView(l, { ...inputs, answering: true }, NAME).replies) expect(r.held).toMatch(/being sent/u);
   });
   it('a launch crew recorded is drawn even while the proposal still reads accepting', () => {
     const accepting = lineage([rec(2, 'proposal', { proposal: jobProposal() }), rec(3, 'proposal_accepting', { pid: `${CHAT}:t1`, resolution: jobProposal(), identity: { runId: 'run-1', artifactRef: null } })]);
@@ -353,6 +408,34 @@ describe('review round 3 folds', () => {
   });
 });
 
+describe('held plan: a step never claims independence before the check is known (review identity wording)', () => {
+  it('rewrites the role word "(independent evaluator)" and "(independent architect)" in the step detail and instructions', async () => {
+    const { enrichPlan, plainStepWords } = await import('../src/board/jobStream.js');
+    const rows = [
+      { event_id: 1, event_type: 'wicked.team.plan.proposed', payload: { asks: [], steps: [
+        { id: 'verify', catalog: 'verify', instructions: 'Phase 2/2 VERIFY (independent evaluator): re-check each finding\nmore' },
+        { id: 'score', catalog: 'score', instructions: 'Phase 2/2 SCORE (independent architect): score each option' },
+        { id: 'plain', catalog: 'build', instructions: 'Build the thing' }] } },
+      { event_id: 2, event_type: 'wicked.team.gate.opened', payload: { kind: 'plan_approval', gate_id: 'g1', ord: 1, plan_rev: 1 } },
+    ];
+    const steps = [['verify', 'verify', 'Verify'], ['score', 'score', 'Score'], ['plain', 'build', 'Build']].map(([id, catalog, label]) => ({ id: id!, catalog: catalog!, label: label! }));
+    const p = enrichPlan(steps, rows, 1);
+    const [verify, score, plain] = p.steps;
+    // The card keeps its 90-character detail bound, so the longer wording trims the tail of the line, never the label.
+    expect(verify!.detail).toBe('Phase 2/2 VERIFY (checked by a different helper where one is available): re-check each fi…');
+    expect(verify!.instructions).toContain('(checked by a different helper where one is available)');
+    expect(score!.detail).toBe('Phase 2/2 SCORE (scored by a different helper where one is available): score each option');
+    expect(plain!.detail).toBe('Build the thing');
+    // The old claim is gone from everything the plan card shows.
+    for (const s of p.steps) {
+      expect(`${s.detail ?? ''} ${s.instructions ?? ''}`).not.toMatch(/independent evaluator|independent architect/i);
+    }
+    // Pure and idempotent: an unrelated sentence is returned untouched, and a second pass changes nothing.
+    expect(plainStepWords('Check the dates (independent recheck of sources)')).toBe('Check the dates (independent recheck of sources)');
+    expect(plainStepWords(plainStepWords('VERIFY (independent evaluator): x'))).toBe('VERIFY (checked by a different helper where one is available): x');
+  });
+});
+
 describe('follow-up: plan outline, re-plan on record, ticks', () => {
   it('enriches the held plan from the record: detail, asks you, the floor, and what is new against the revision before', async () => {
     const { enrichPlan } = await import('../src/board/jobStream.js');
@@ -373,6 +456,8 @@ describe('follow-up: plan outline, re-plan on record, ticks', () => {
       ['Deliver', null, 'always', false, true],
       ['Review', null, null, true, true],
     ]);
+    expect(p.steps[0]!.instructions).toBe('reporting-api to .NET 8\nmore');
+    expect(p.steps[1]!.instructions).toBeUndefined();
     expect(p.changed).toBe('Plan v2: added Roll back if parity fails, Deliver, Review');
     expect(enrichPlan(steps.slice(0, 2), rows.slice(0, 1), 1).changed).toBeNull();
     // A proposal crew refused never describes the plan either.

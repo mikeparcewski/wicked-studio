@@ -6,12 +6,16 @@ import type { AppSpec } from '../src/api/types.js';
 import { readKnowledgeSummary, type KnowledgeSummary } from '../src/api/knowledgeSummary.js';
 import { BuildDashboardSheet, resetBuildRun } from '../src/components/report/BuildDashboardSheet.js';
 import { AppChat } from '../src/components/apps/AppChat.js';
+import { AppConversation } from '../src/components/apps/AppConversation.js';
 import { AppsPage } from '../src/components/apps/AppsPage.js';
 import { anyAppReadable, dataSourcesFor } from '../src/editors/apps/appSeeds.js';
 import { suggestionsFor } from '../src/editors/apps/appTurns.js';
 import { knowledgeAddition, knowledgeSeeds } from '../src/editors/apps/knowledgeSeeds.js';
 import { SAMPLE_APPS } from '../src/editors/apps/samples.js';
 import { useProjectsStore } from '../src/store/projects.js';
+
+/** The chat's own thread, and the earlier one that is kept as a component. */
+const CHATS = [['AppConversation', AppConversation], ['AppChat', AppChat]] as const;
 
 /**
  * DES-KNOWLEDGE-DATA-001 §9.1 (operator 2026-11-04: "apps focus on the data sources, but not knowledge in the
@@ -185,7 +189,8 @@ describe('review r2 folds (codex)', () => {
     render(<AppsPage navigate={vi.fn()} />);
     await waitFor(() => expect(screen.getAllByTestId('apps-new-composer-suggestion').length).toBe(4), { timeout: 4000 });
     await waitFor(() => expect(screen.getByTestId('apps-new-project')).toBeTruthy(), { timeout: 4000 });
-    fireEvent.change(screen.getByTestId('apps-new-project'), { target: { value: 'q' } });
+    fireEvent.click(screen.getByTestId('apps-new-project-button'));
+    fireEvent.click(screen.getByTestId('apps-new-project-q'));
     const chips = screen.getAllByTestId('apps-new-composer-suggestion').map((b) => b.textContent ?? '').join(' ');
     expect(chips).not.toMatch(/support-pg|steering|know/iu);
     (resolveQ as ((r: Response) => void) | null)?.(new Response(JSON.stringify(EMPTY), { status: 200 }));
@@ -200,13 +205,13 @@ describe('review r2 folds (codex)', () => {
     }
   });
 
-  it('(codex r3) the app chat names only a source the current project\'s summary lists, never one its spec reads', async () => {
+  it.each(CHATS)('(codex r3) the app chat names only a source the current project\'s summary lists, never one its spec reads (%s)', async (_name, Chat) => {
     const d = { slug: 'desk', name: 'Desk', projectId: 'p', repoId: 'desk', createdAt: 1, head: { version: 3, tree: 't', receipt: 'reviewed' }, turn: null,
       spec: { ...structuredClone(SAMPLE_APPS['escalations']!.spec), pages: [{ id: 'p1', title: 'P', components: [] }], queries: [{ id: 'q', source: 'withdrawn-pg', kind: 'sql', output: [{ name: 'n', type: 'integer' }] }] },
       lock: { schema: 'wicked.apps.lock/v1', sources: {}, queries: {}, actions: {}, uploads: {} }, queryText: {}, versions: [], history: { states: [1], pointer: 0, canUndo: false, canRedo: false }, turns: [] };
     mockFetch((path) => (path === '/knowledge/summary' ? { body: { ...EMPTY, sources: [{ name: 'support-pg', described: true, query: false, shapes: 0 }] } }
       : path === '/mcp/servers' ? { body: { servers: [server('support-pg'), server('withdrawn-pg')], discovered: [] } } : null));
-    render(<AppChat slug="desk" detail={d as never} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    render(<Chat slug="desk" detail={d as never} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
     await waitFor(() => expect(screen.getAllByTestId('app-composer-suggestion').map((b) => b.textContent).join(' ')).toContain('support-pg'), { timeout: 4000 });
     expect(screen.getAllByTestId('app-composer-suggestion').map((b) => b.textContent).join(' ')).not.toContain('withdrawn-pg');
   });
@@ -241,12 +246,12 @@ describe('(ak-fix P2) a data suggestion names only a source an app query can rea
     expect(chips.filter((c) => c.includes('tb-pg'))).toEqual(['What we know about tb-pg: its tables, their data shapes and joins']);
   });
 
-  it("an app's chat: no KPI ask names a Toolbox-runtime source; the knowledge addition still can", async () => {
+  it.each(CHATS)("an app's chat: no KPI ask names a Toolbox-runtime source; the knowledge addition still can (%s)", async (_name, Chat) => {
     const d = { slug: 'desk', name: 'Desk', projectId: 'p', repoId: 'desk', createdAt: 1, head: { version: 3, tree: 't', receipt: 'reviewed' }, turn: null,
       spec: { ...structuredClone(SAMPLE_APPS['escalations']!.spec), pages: [{ id: 'p1', title: 'P', components: [] }], queries: [] },
       lock: { schema: 'wicked.apps.lock/v1', sources: {}, queries: {}, actions: {}, uploads: {} }, queryText: {}, versions: [], history: { states: [1], pointer: 0, canUndo: false, canRedo: false }, turns: [] };
     mockFetch((path) => (path === '/knowledge/summary' ? { body: TOOLBOX } : path === '/mcp/servers' ? { body: { servers: [server('tb-pg', 'toolbox-source')], discovered: [] } } : null));
-    render(<AppChat slug="desk" detail={d as never} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    render(<Chat slug="desk" detail={d as never} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
     await waitFor(() => expect(screen.getAllByTestId('app-composer-suggestion').map((b) => b.textContent)).toContain("Add a table of what we know about tb-pg's tables"), { timeout: 4000 });
     const chips = screen.getAllByTestId('app-composer-suggestion').map((b) => b.textContent ?? '');
     // No source an app query can read (codex r2): no data ask for the empty app, only the knowledge addition.
@@ -339,13 +344,16 @@ describe('(ak-fix, codex r3) no ask the project cannot build; a picked suggestio
     const input = (): HTMLTextAreaElement => screen.getByTestId('apps-new-composer-input') as HTMLTextAreaElement;
     fireEvent.click(screen.getAllByTestId('apps-new-composer-suggestion').find((b) => b.textContent === 'What we know about billing-pg: its tables and their columns')!);
     expect(input().value).toBe('What we know about billing-pg: its tables and their columns');
-    fireEvent.change(screen.getByTestId('apps-new-project'), { target: { value: 'q' } });
+    fireEvent.click(screen.getByTestId('apps-new-project-button'));
+    fireEvent.click(screen.getByTestId('apps-new-project-q'));
     await waitFor(() => expect(input().value).toBe(''));
-    fireEvent.change(screen.getByTestId('apps-new-project'), { target: { value: 'p' } });
+    fireEvent.click(screen.getByTestId('apps-new-project-button'));
+    fireEvent.click(screen.getByTestId('apps-new-project-p'));
     await waitFor(() => expect(screen.getAllByTestId('apps-new-composer-suggestion').length).toBeGreaterThan(0), { timeout: 4000 });
     fireEvent.click(screen.getAllByTestId('apps-new-composer-suggestion')[0]!);
     fireEvent.change(input(), { target: { value: 'What we know about billing-pg, by owner' } });
-    fireEvent.change(screen.getByTestId('apps-new-project'), { target: { value: 'q' } });
+    fireEvent.click(screen.getByTestId('apps-new-project-button'));
+    fireEvent.click(screen.getByTestId('apps-new-project-q'));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(input().value).toBe('What we know about billing-pg, by owner');
   });

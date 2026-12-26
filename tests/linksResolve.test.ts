@@ -9,6 +9,8 @@ import { everythingPath, SESSION_FILTERS } from '../src/board/everythingModel.js
 import { madeOpenAddress } from '../src/board/madeMoves.js';
 import { sessionPath } from '../src/board/sessionModel.js';
 import { projectTestsPath, testingPath } from '../src/api/testing.js';
+import { chatBookmarkTarget } from '../src/board/bookmarks.js';
+import { formerPath } from '../src/board/formerPaths.js';
 import { parseRoute, projectDetailPath, RETIRED_ADDRESSES, runEventsPath, runFilesPath } from '../src/hooks/useRoute.js';
 import { routeTargets } from '../src/palette/routeTargets.js';
 import { makeView } from './factories.js';
@@ -84,5 +86,38 @@ describe('X1 — every link studio generates resolves', () => {
       }).map((t) => t.href),
     ];
     expect(built.filter((t) => dead(t) !== null)).toStrictEqual([]);
+  });
+});
+
+describe('saved addresses of the earlier chat open the chat; every other retired address stays not found (X1)', () => {
+  const run = makeView({ id: 'run1', chat_id: 'chat1', status: 'completed', project_id: 'notes' } as never);
+  const to = (path: string): string | null => {
+    const url = new URL(path, 'https://studio.test');
+    const old = formerPath(url.pathname);
+    return old === null ? null : chatBookmarkTarget(old, url.search, url.hash, [run], true);
+  };
+  it.each([
+    ['/chat/chat1', '/?workspace=chat&conversation=chat1'],
+    ['/p/notes/chat/chat1', '/?workspace=chat&conversation=chat1'],
+    ['/chat/run1', '/s/run%3Arun1'],
+    ['/chat/chat1?jump=7&jumpRun=run1&submit=1#gate', '/s/chat1?jump=7&jumpRun=run1#gate'],
+    ['/chat/new', '/?workspace=chat&draft=new'],
+    ['/vibe', '/?workspace=chat&draft=new'],
+    ['/p/notes/chat', '/?workspace=chat&draft=new&project=notes'],
+    ['/p/notes/chat/new', '/?workspace=chat&draft=new&project=notes'],
+    ['/chats', '/?workspace=chat&history=1'],
+  ])('%s', (path, target) => {
+    expect(to(path)).toBe(target);
+    expect(dead(new URL(target, 'https://studio.test').pathname)).toBeNull();
+  });
+  it('carries no action, and never opens another project’s chat', () => {
+    expect(to('/chat/chat1?action=deliver&redirect=https://other.test/')).toBe('/?workspace=chat&conversation=chat1');
+    expect(to('/p/other/chat/chat1')).toBeNull();
+    expect(to('/p/other/chat/run1')).toBeNull();
+  });
+  it('leaves every retired address that is not a chat’s dead', () => {
+    for (const shape of RETIRED_ADDRESSES.filter((a) => !/\/chats?(\/|$)|^\/vibe$/.test(a))) {
+      expect(to(shape.replace(':id', 'notes').replace(':id', 'run1')), shape).toBeNull();
+    }
   });
 });

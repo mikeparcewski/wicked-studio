@@ -121,7 +121,7 @@ with sync_playwright() as p:
     page.screenshot(path=str(SHOTS / "desk-no-evidence.png"))
 
     # ── 3. chain sentence in the session thread ─────────────────────────────────────
-    page.goto(f"{origin}/s/chat-pay", wait_until="networkidle")
+    page.goto(f"{origin}/s/chat-pay?size=pane", wait_until="networkidle")
     try:
         page.wait_for_function(
             "() => !!document.querySelector('[data-testid=\"session-run\"][data-run-id=\"r-pay-1\"] [data-testid=\"chain-sentence\"]')",

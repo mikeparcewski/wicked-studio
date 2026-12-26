@@ -149,7 +149,7 @@ with sync_playwright() as p:
     report["steps"]["ask-sent"]["seats"] = detail.get("seats")
 
     # ── 3. the session: one voice, the quiet lines, the turn gate ─────────────────
-    page.goto(f"{STUDIO_ORIGIN}/s/{chat_id}", wait_until="networkidle")
+    page.goto(f"{STUDIO_ORIGIN}/s/{chat_id}?size=pane", wait_until="networkidle")
     page.get_by_test_id("session").wait_for(state="visible", timeout=30000)
     page.screenshot(path=str(SHOTS / "live-ask-path-thinking.png"))
     try:

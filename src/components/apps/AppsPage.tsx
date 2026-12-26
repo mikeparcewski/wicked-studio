@@ -1,3 +1,4 @@
+import type { Navigate } from '../../hooks/useRoute.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { listEditors } from '../../api/editors.js';
@@ -65,7 +66,7 @@ export function projectFilterOf(search: string): string | null {
   return v !== null && /^[A-Za-z0-9_-]{1,128}$/u.test(v) ? v : null;
 }
 
-export function AppsPage({ navigate, search = '' }: { navigate: (path: string) => void; search?: string }): React.ReactElement {
+export function AppsPage({ navigate, search = '' }: { navigate: Navigate; search?: string }): React.ReactElement {
   const filter = projectFilterOf(search);
   const origin = originOf(search);
   const back = useOriginTarget(search);
@@ -162,6 +163,16 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
   };
   // What shows on Report: the cards' "On Report" pill and their ⋯ menu's switch read it.
   const crewDir = dir !== null && dir.source === 'crew';
+  // `?new=1` (Create an app): the box for a new app takes the focus once this page can offer it; the address drops it.
+  const startApp = new URLSearchParams(search).get('new') === '1';
+  useEffect(() => {
+    if (!startApp) return;
+    if (scope !== 'active') { setScope('active'); setLine(null); return; }
+    if (!turnsOn || !crewDir) return;
+    const params = new URLSearchParams(search);
+    params.delete('new');
+    navigate('/apps' + (params.size === 0 ? '' : '?' + params.toString()), { replace: true });
+  }, [startApp, search, scope, turnsOn, crewDir, navigate]);
   useEffect(() => { if (crewDir) void useReportShown.getState().loadShown(); }, [crewDir]);
   const apps = dir !== null && dir.source !== 'error' ? dir.apps : [];
   // Archive is offered only where crew says it archives (its records carry `archived`, read from the whole list, so the
@@ -207,7 +218,7 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
         </p>
       )}
       {turnsOn && dir !== null && dir.source === 'crew' && scope === 'active' && (
-        <NewAppChat onProject={setChosenProject} onGrounds={setGrounds} navigate={navigate} projectOfApps={filter ?? dir.apps.find((a) => a.detail !== null)?.detail?.projectId ?? null} framed={framed} />
+        <NewAppChat focusComposer={startApp} onProject={setChosenProject} onGrounds={setGrounds} navigate={navigate} projectOfApps={filter ?? dir.apps.find((a) => a.detail !== null)?.detail?.projectId ?? null} framed={framed} />
       )}
       {dir === null && <div className="wk-apps-grid" data-testid="apps-loading">{[0, 1, 2].map((i) => <div key={i} className="wk-appcard wk-appcard--ghost" />)}</div>}
       {dir !== null && dir.source === 'error' && (

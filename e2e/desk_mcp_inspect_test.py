@@ -147,12 +147,20 @@ with sync_playwright() as p:
     page.get_by_test_id("plugin-card-options").click()
     panel = page.get_by_test_id("host-panel")
     panel.wait_for(state="visible")
-    check("options-without-run", panel.get_by_role("tab", name="Run", exact=True).count() == 0)
-    panel.get_by_role("tab", name="Resources", exact=True).click()
+    sections = panel.get_by_test_id("host-panel-tab")
+    check("options-without-run", panel.get_by_role("tab", name="Run", exact=True).count() == 0
+          and sections.filter(has_text="Run").count() == 0)
+    resources = panel.get_by_role("button", name="Resources", exact=True)
+    if resources.get_attribute("aria-expanded") != "true":
+        resources.click()
+    check("resources-open", resources.get_attribute("aria-expanded") == "true")
     options = panel.frame_locator('[data-testid="editor-frame"]')
     options.locator('[data-testid="plugin-status"][data-state="ready"]').wait_for(state="visible")
     options.locator('[data-item]').first.wait_for(state="visible")
-    panel.get_by_role("tab", name="Log", exact=True).click()
+    toggle = panel.get_by_role("button", name="Log", exact=True)
+    toggle.click()
+    check("log-open", toggle.get_attribute("aria-expanded") == "true"
+          and resources.get_attribute("aria-expanded") == "false")
     log = options.locator('[data-testid="plugin-log"]')
     log.wait_for(state="visible")
     text = log.inner_text()
