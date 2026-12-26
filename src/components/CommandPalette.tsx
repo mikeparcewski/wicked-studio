@@ -104,6 +104,8 @@ interface Entry {
   keepOpen?: boolean;
   /** A hit from the previous query, shown while the next answer is on its way: it does not open. */
   stale?: boolean;
+  /** Why this person may not use the row: it is shown disabled with the reason, and does nothing. */
+  refused?: string | null;
   /** Group-internal rank: lower first (gates before active before terminal). */
   rank: number;
   /** A search hit: its type (the icon), its title spans and snippet. */
@@ -411,6 +413,7 @@ export function CommandPalette({
   const liveChats = useLiveChatsStore((s) => s.sessions);
   const campaigns = useCampaignsStore((s) => s.campaigns);
   const runChatId = useCapabilities((s) => s.runChatId);
+  const terminalRefused = useCapabilities((s) => s.terminalRefused ?? null);
   const projectName = useCallback((id: string): string | null => projects.find((p) => p.id === id)?.name ?? null, [projects]);
 
   // GO TO's rows, rebuilt only when what they are made of changes — never per keystroke.
@@ -491,7 +494,7 @@ export function CommandPalette({
     });
 
     // Verbs (§1.3's table — each names its existing mechanism, none invents one).
-    const verbs: Array<{ name: string; action: () => void }> = [
+    const verbs: Array<{ name: string; action: () => void; refused?: string | null }> = [
       {
         // The launch wizard (operator 2026-10-11): a new job opens the one modal where you are — it
         // asks for the kind of job first; a session page's composer is the one it launches from.
@@ -503,7 +506,7 @@ export function CommandPalette({
         },
       },
       {
-        // S16a-4e: a new chat — the Ask dock, in the ambient project when there is one.
+        // A new chat, in the ambient project when there is one. Nothing is sent.
         name: 'New Chat',
         action: () => {
           onClose();
@@ -542,14 +545,14 @@ export function CommandPalette({
           useAppearanceStore.getState().chooseTheme(toggledTheme(cur));
         },
       },
-      { name: 'Open Terminal', action: () => setShowTerminal(true) },
+      { name: 'Open Terminal', action: () => setShowTerminal(true), refused: terminalRefused },
       // Wave 1: the daemon's configuration surface, one verb away (a route — Back returns). The page is
       // "General" since the rail restructure (2026-10-13); the verb still starts "Configure", so `>config`
       // finds it, and the GO TO row ("General — settings for …") answers "settings".
       { name: `Configure studio — ${PAGE_NAMES.system}`, action: () => navigate('/system') },
     ];
     verbs.forEach((v, i) => {
-      entries.push({ id: `verb-${v.name}`, group: 'verbs', label: v.name, context: 'command', action: v.action, rank: i });
+      entries.push({ id: `verb-${v.name}`, group: 'verbs', label: v.name, context: 'command', action: v.action, rank: i, refused: v.refused ?? null });
     });
 
     // GO TO — every route the router serves, so each is reachable by ⌘K (the skin contract;
@@ -648,7 +651,7 @@ export function CommandPalette({
     const localAsWritten = local.filter((r) => readsAsWritten(needle, r.en.label));
     const localScattered = local.filter((r) => !readsAsWritten(needle, r.en.label));
     return [...capped, ...localAsWritten, ...scattered, ...localScattered];
-  }, [runs, projects, repos, gates, attachedAtByRun, goTargets, object, scope, needle, searching, recent, found, tab, runPath, navigate, projectId, onClose, projectName, openAs, loadTab, daemonAnswers, staleAnswer]);
+  }, [runs, projects, repos, gates, attachedAtByRun, goTargets, object, scope, needle, searching, recent, found, tab, runPath, navigate, projectId, onClose, projectName, openAs, loadTab, daemonAnswers, staleAnswer, terminalRefused]);
 
   // Clamp the selection whenever the row set changes.
   const selIx = Math.min(sel, Math.max(0, rows.length - 1));
@@ -660,7 +663,7 @@ export function CommandPalette({
   }, [selIx, rows]);
 
   const activate = (row: Row | undefined): void => {
-    if (row === undefined || row.en.stale === true) return;
+    if (row === undefined || row.en.stale === true || (row.en.refused ?? null) !== null) return;
     if (row.en.keepOpen === true) {
       row.en.action?.();
       inputRef.current?.focus();
@@ -831,6 +834,7 @@ export function CommandPalette({
                   'data-group': row.en.group,
                   'data-selected': i === selIx ? 'true' : 'false',
                   ...(row.en.stale === true ? { 'data-stale': 'true', 'aria-disabled': true } : {}),
+                  ...((row.en.refused ?? null) !== null ? { 'data-refused': 'true', 'aria-disabled': true } : {}),
                   role: 'option',
                   'aria-selected': i === selIx,
                   onClick: (e: React.MouseEvent) => {
@@ -870,6 +874,7 @@ export function CommandPalette({
                       )}
                       {row.en.context !== '' && <span className="shrink-0 wk-palette-meta">{row.en.context}</span>}
                     </span>
+                    {(row.en.refused ?? null) !== null && <span data-testid="palette-row-refused" className="wk-palette-refused block w-full">{row.en.refused}</span>}
                     {/* The matched words in context — muted, the match marked. */}
                     {hit !== undefined && hit.snippet !== null && (
                       <span data-testid="search-snippet" className="wk-palette-snippet block w-full truncate">

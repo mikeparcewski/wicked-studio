@@ -97,6 +97,34 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetDecisionsForTest(); });
 
+it('fits a hidden draft on reveal and rewraps on width changes without sending or changing the text', () => {
+  let notify = (): void => {};
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private readonly onResize: () => void) {}
+    observe(el: Element): void { if (el instanceof HTMLTextAreaElement) notify = this.onResize; }
+    disconnect(): void {}
+  });
+  const send = vi.fn();
+  render(<Harness runs={[]} onSend={send} />);
+  const box = screen.getByTestId('session-composer-input') as HTMLTextAreaElement;
+  let width = 0;
+  Object.defineProperties(box, {
+    offsetWidth: { get: () => width },
+    scrollHeight: { get: () => width === 0 ? 0 : width < 400 ? 70 : 36 },
+  });
+  const words = 'Which point belongs in the workshop summary?';
+  type(words);
+  expect(box.style.height).toBe('auto');
+  width = 342;
+  act(() => notify());
+  expect(box.style.height).toBe('70px');
+  width = 640;
+  act(() => notify());
+  expect(box.style.height).toBe('36px');
+  expect(box.value).toBe(words);
+  expect(send).not.toHaveBeenCalled();
+});
+
 describe('/ with a plan gate open: a draft on the gate card, never a POST from the composer', () => {
   it.each(['revision', 'both', 'new sequence', 'new revision', 'new team gate'] as const)('keeps /review only on the verified opening after late detail (%s)', async change => {
     const team = structuredClone(TEAM_AT_PLAN_GATE);

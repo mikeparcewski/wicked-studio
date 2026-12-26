@@ -18,6 +18,7 @@ import { setPickedForNewWork, useAgentRows } from './useAgentRows.js';
 import { api } from '../../api/client.js';
 import { ApiError } from '../../api/errors.js';
 import { displayText, homeDirsIn } from '../../board/homePath.js';
+import { useCapabilities } from '../../store/capabilities.js';
 import { Switch } from '../ui/Switch.js';
 import { Terminal } from '../Terminal.js';
 import { Command } from './CommandLine.js';
@@ -187,6 +188,7 @@ export function AgentModal({ agentKey, onClose, intent }: {
   const titleId = useId();
   const { rows, rosterState } = useAgentRows();
   const newWorkSeats = useNewWorkSeats();
+  const terminalRefused = useCapabilities((c) => c.terminalRefused ?? null);
   const row: AgentRow | undefined = rowForKey(rows, agentKey);
   const [ownOutcome, setOutcome] = useState<Outcome>({ kind: 'idle' });
   const live = useRef(true);
@@ -369,15 +371,20 @@ export function AgentModal({ agentKey, onClose, intent }: {
   const topResult = (from === 'card' && settledOutcome) || (from === 'foot' && cardChecks && outcome.kind !== 'idle');
   const geminiKeyLogin = row?.key === 'agy' && row.seat.sign_in === 'container'
     && row.seat.sign_in_on !== 'host' && row.seat['sign_in_method'] !== 'google_oauth';
+  // pi signs in inside its own program on the host, which can run shell commands: crew refuses it to a person it
+  // refuses a terminal. Every other helper's sign-in runs one fixed command, and needs none.
+  const signInRefused = row?.key === 'pi' && row.seat.sign_in_on === 'host' ? terminalRefused : null;
   const signInButton = hookSignIn && row !== undefined ? (
     <div>
       {geminiKeyLogin && <p>Open Google AI Studio and finish Google sign-in in your browser. Copy a Gemini API key there, then return here to open the key prompt.</p>}
       <div className="wk-agents-check-row">
         {geminiKeyLogin && <a className="wk-btn wk-btn--primary" href={GOOGLE_AI_STUDIO_KEY_URL} target="_blank" rel="noopener noreferrer">Open Google AI Studio</a>}
-        <button type="button" data-testid="agents-signin" className={`wk-btn ${geminiKeyLogin ? 'wk-btn--secondary' : 'wk-btn--primary'}`} disabled={busy !== null} onClick={() => runAuth('in', row.key)}>
+        <button type="button" data-testid="agents-signin" className={`wk-btn ${geminiKeyLogin ? 'wk-btn--secondary' : 'wk-btn--primary'}`} disabled={busy !== null || signInRefused !== null}
+          {...(signInRefused !== null ? { 'aria-describedby': `${titleId}-signin-refused` } : {})} onClick={() => runAuth('in', row.key)}>
           {geminiKeyLogin ? 'Open Gemini key prompt' : `Sign in to ${name}`}
         </button>
       </div>
+      {signInRefused !== null && <p id={`${titleId}-signin-refused`} data-testid="agents-signin-refused" className="wk-agents-safe">{`${name}’s sign-in opens a program that can run commands, so it needs a terminal. ${signInRefused}`}</p>}
     </div>
   ) : null;
   const signInCheckHint = hookSignIn

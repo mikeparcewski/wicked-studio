@@ -68,3 +68,11 @@ export function useNewWorkSeats(): NewWorkSeatsStore {
   }, []);
   return value;
 }
+
+/** The helpers new work may add by itself, for a send: waits for a read still out. `known: false`: it could not be read,
+ *  so nobody may be added without the person's word (their pick could leave any helper out). */
+export async function newWorkPool(): Promise<{ known: boolean; seats: string[] | null }> {
+  if (!useNewWorkSeatsStore.getState().loaded) await useNewWorkSeatsStore.getState().load();
+  const { loaded, seats } = useNewWorkSeatsStore.getState();
+  return loaded ? { known: true, seats } : { known: false, seats: [] };
+}

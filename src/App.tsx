@@ -3,17 +3,21 @@ import { EditorHostPage } from './components/editors/EditorHostPage.js';
 import { AppsPage } from './components/apps/AppsPage.js';
 import { AppRoutePage } from './components/apps/AppRoutePage.js';
 import { useHostChrome } from './editors/hostApi.js';
-import { AskDock } from './components/AskDock.js';
+import { ChatNeedsCrewUpdate } from './components/chat/ChatNeedsCrewUpdate.js';
+import { ChatWorkspace } from './components/chat/ChatWorkspace.js';
 import { PageChatColumn } from './components/chat/PageChat.js';
-import { endSystemChat, useAskDock, type AskRequest } from './store/askDock.js';
+import { useAskDock } from './store/askDock.js';
+import { readAskSession } from './store/askSession.js';
+import { storedOpen, usePageChat, usePageChatHost } from './store/pageChat.js';
 import { useSearchModal } from './store/searchModal.js';
 import { usePhone } from './hooks/usePhone.js';
 import { useAskThreadStore } from './store/askThread.js';
-import { pageSendFailed, useChatFlow } from './store/chatFlow.js';
+import { conversationPath, handToChat, seedNewChat } from './board/chatMoves.js';
+import { freshChat, openChat, useChatFlow } from './store/chatFlow.js';
+import { useFirstRun } from './store/firstRun.js';
+import { firstRunOpen } from './board/learnHub.js';
 import { useSessionDrafts } from './store/sessionDrafts.js';
 import { AskLauncher } from './components/AskLauncher.js';
-import { ChatWindow } from './components/chat/ChatWindow.js';
-import { setSystemChatOpen as setAskOpen, toggleSystemChat, useChatWindow } from './store/chatWindow.js';
 import { CommandPalette, paletteShortcutEntries } from './components/CommandPalette.js';
 import { GateNotifications } from './components/GateNotifications.js';
 import { NotFoundPage } from './components/NotFoundPage.js';
@@ -55,8 +59,7 @@ import { DeskHostedPage, DeskV2, deskTabPath, type HostedTab } from './component
 import { BuildPage } from './components/BuildPage.js';
 import { legacyDeskTarget } from './board/navModel.js';
 import { useDeskStream } from './store/deskStream.js';
-import { railWidthPx, SessionRail } from './components/desk/SessionRail.js';
-import { useSidebar } from './store/sidebar.js';
+import { SessionRail } from './components/desk/SessionRail.js';
 import { RailDrawer } from './components/ui/RailDrawer.js';
 import { PhoneNeedsBadge } from './components/ui/PhoneNeedsBadge.js';
 import { SessionPage } from './components/session/SessionView.js';
@@ -77,13 +80,15 @@ import { ingestEditorGrantsChanged } from './store/runPlugins.js';
 import { useVisitClock } from './hooks/useVisitClock.js';
 import { useProjectVisits } from './hooks/useProjectVisits.js';
 import { usePeekJump } from './hooks/usePeekJump.js';
-import { usePlacePanel } from './hooks/usePlacePanel.js';
 import { altChord, setShortcutsPaletteOpen, useGlobalShortcuts } from './hooks/useGlobalShortcuts.js';
-import { takeTypedSeed, typeInto, typeTarget, useTypeToComposer } from './hooks/useTypeToComposer.js';
+import { takeTypedSeed, useTypeToComposer } from './hooks/useTypeToComposer.js';
 import { legacySteeringTarget, useRetiredSettingsRedirect, useTestingRedirect } from './hooks/useLegacyRedirect.js';
 import { EverythingPage } from './components/everything/EverythingPage.js';
 import { ProjectsPage } from './components/everything/ProjectsPage.js';
 import { productRedirectPath, useRoute } from './hooks/useRoute.js';
+import { jobDestination, useSessionTarget } from './hooks/useSessionTarget.js';
+import { formerPath } from './board/formerPaths.js';
+import { chatBookmarkTarget } from './board/bookmarks.js';
 import { useRuns } from './hooks/useRuns.js';
 import { useAnnotationStore } from './store/annotations.js';
 import { useCampaignsStore } from './store/campaigns.js';
@@ -95,11 +100,12 @@ import { useStallEscalationStore } from './store/stallEscalations.js';
 import { useRuntimeStore } from './store/runtime.js';
 import { useRunEventStore } from './store/events.js';
 import { useDocThreadStore } from './store/docThread.js';
-import { useCapabilities } from './store/capabilities.js';
+import { chatCrewState, useCapabilities } from './store/capabilities.js';
 import { useDecisionsStore } from './store/decisions.js';
 import { useTeamPlanStore } from './store/teamPlan.js';
 import { useWatchStore } from './store/watch.js';
 import { useWatchHydrate } from './hooks/useWatchFeed.js';
+import { changesRunList, useSharedStores } from './hooks/useSharedStores.js';
 import { WatchtowerPage } from './components/watch/WatchtowerPage.js';
 import { SteerSurface } from './components/steer/SteerSurface.js';
 import { useNeedsNumber } from './hooks/useRankedNeeds.js';
@@ -113,7 +119,7 @@ import { useViewPrefsStore } from './store/viewPrefs.js';
 import { useDeliveryFreezeStore } from './store/deliveryFreeze.js';
 import { POWER_CHANGED } from './hooks/usePower.js';
 import { notifyGateIfUnfocused } from './board/desktopNotify.js';
-import { parseSessionId, sessionIdOf, sessionPath } from './board/sessionModel.js';
+import { chatComposerKey, parseSessionId, runChatIdOf, sessionIdOf, sessionPath } from './board/sessionModel.js';
 import { sizeOf, versionOf } from './board/artifactAddress.js';
 import { useAmbientMood } from './hooks/useAmbientMood.js';
 
@@ -141,22 +147,9 @@ const LIFECYCLE_EVENTS: ReadonlySet<string> = new Set([
   'powerToggled',
 ]);
 
-/** The Desk's Start row + composer band (skin `desk`): the Ask panel opens above it. */
-const DESK_COMPOSER_PX = 96;
-
-/** What a failed page send last put back into a chat's box (so a second failure appends rather than gives way). */
-const restoredDrafts = new Map<string, string>();
-
-/** The chat id of the session page on screen (`/s/<id>`), read at send time like the dock's `stepAside`; else null. */
-function chatOnScreen(): string | null {
-  if (typeof window === 'undefined') return null;
-  const m = /^\/s\/([^/?#]+)/.exec(window.location.pathname);
-  if (m === null) return null;
-  try { return decodeURIComponent(m[1]!); } catch { return null; }
-}
-
 export function App(): React.ReactElement {
-  const { panel, repoId, projectId, artifactId, showLaunch, campaignId, testingPage, artifactKey, navigate, search, pathname } = useRoute();
+  const route = useRoute();
+  const { panel, repoId, projectId, artifactId, showLaunch, campaignId, testingPage, artifactKey, navigate, search, pathname } = route;
   const { runs, refresh, loaded: runsLoaded, error: runsError } = useRuns();
   // This page changed a run's power state (a flip, a raise, a pause answered): re-read the run list.
   useEffect(() => {
@@ -166,8 +159,6 @@ export function App(): React.ReactElement {
   }, [refresh]);
   const navCollapsed = useHostChrome((s) => s.navCollapsed);
   const phone = usePhone();
-  // The rail folded to its icons is narrower: the full-size chat window starts at its edge.
-  const railIcons = useSidebar((s) => s.icons);
   const ingestGate = useGateStore((s) => s.ingest);
   const ingestCampaign = useCampaignsStore((s) => s.ingest);
   const ingestAnnotation = useAnnotationStore((s) => s.ingest);
@@ -215,7 +206,7 @@ export function App(): React.ReactElement {
       // Slice L (DES-FEEDBACK-002 §8.2): the desktop layer folds off the SAME
       // subscription — hidden-tab-only, opt-in, permission-gated, never prompts.
       notifyGateIfUnfocused(event);
-      if (LIFECYCLE_EVENTS.has(event.type)) refresh();
+      if (LIFECYCLE_EVENTS.has(event.type) || changesRunList(event)) refresh();
     },
     [ingestGate, ingestCampaign, ingestAnnotation, ingestElicitation, ingestNotif, ingestRuntime, ingestRunEvent, ingestDocThread, ingestLiveChat, ingestStallEscalation, refresh],
   );
@@ -271,6 +262,7 @@ export function App(): React.ReactElement {
   // TR-W8: finished and delivered runs are Watchtower rows, from the run list studio already reads.
   useEffect(() => { useWatchStore.getState().runs(runs); }, [runs]);
   useWatchHydrate();
+  useSharedStores();
 
   // Wave 2b: the operator's visit clock — an absence past the threshold opens a handover.
   useVisitClock();
@@ -313,9 +305,9 @@ export function App(): React.ReactElement {
   // (the nav-reorg's renamed section home; Campaigns moved into the project shell).
   useTestingRedirect(panel, testingPage, pathname, navigate);
 
-  // X1 (operator ruling 2026-10-09): the S15c / S16a moved addresses (`/work`, `/projects`,
-  // `/runs/:id`, `/p/:id/…`, `/chat/…`, …) no longer redirect — each parses to `not-found`, which
-  // keeps the typed URL and offers the way out. Studio never generates one (tests/linksResolve).
+  // X1 (operator ruling 2026-10-09): the S15c / S16a moved addresses (`/work`, `/runs/:id`, `/p/:id/…`, …) no
+  // longer redirect — each parses to `not-found`, which keeps the typed URL and offers the way out. Only the old
+  // chat addresses open the same conversation in the chat. Studio never generates one (tests/linksResolve).
 
   // S16a-2d: a run opens its session thread (the run page retired); S16a-4f: never a `/p/` address.
   const runPath = useCallback((id: string) => sessionPath(`run:${id}`), []);
@@ -343,6 +335,34 @@ export function App(): React.ReactElement {
 
   // The project on screen (its page, or a page carrying `?project=`): the rail's New job and Chat start there.
   const ambientProject = projectId ?? ambientProjectId(pathname, search);
+  const crewState = useCapabilities(chatCrewState);
+  const runChatIdCap = useCapabilities((s) => s.runChatId);
+  // A chat has one place: `/` (`?workspace=chat`). A plain chat address, and a plain link to a chat's job, open it
+  // there. On a crew that cannot serve the chat a job keeps its own page.
+  const linkedJob = crewState === 'ready' && runChatIdCap ? jobDestination(route, runs) : null;
+  const sessionTarget = useSessionTarget(linkedJob === null ? route : { ...route, artifactId: linkedJob.conversation }, crewState !== 'checking');
+
+  // What `/` shows: the Desk when asked for, the chat when the address names it, else the chat once the connected
+  // crew serves it. A new install's setup opens on the Desk first, under the same conditions as the Desk's own.
+  const homeQuery = useMemo(() => new URLSearchParams(search), [search]);
+  const chatAsked = homeQuery.get('workspace') === 'chat' || homeQuery.has('conversation') || homeQuery.has('draft');
+  const bareHome = panel === 'home' && homeQuery.get('workspace') !== 'desk' && !chatAsked;
+  const firstRun = useFirstRun((s) => s.state);
+  const firstRunRead = useFirstRun((s) => s.read);
+  useEffect(() => { if (bareHome && firstRunRead === 'idle') void useFirstRun.getState().load(); }, [bareHome, firstRunRead]);
+  const setupPending = firstRunRead === 'idle' || firstRunRead === 'loading'
+    || (firstRunRead === 'ok' && firstRunOpen(firstRun) && firstRun.answers === undefined && !runsLoaded && runsError === null);
+  const setupOpen = firstRunRead === 'ok' && firstRunOpen(firstRun) && (firstRun.answers !== undefined || (runsLoaded && runs.length === 0));
+  // Setup that opened here stays until the person goes elsewhere: finishing or ignoring it (with its Undo) never
+  // swaps the page under them.
+  const setupHeld = useRef(false);
+  if (!bareHome) setupHeld.current = false;
+  else if (setupOpen) setupHeld.current = true;
+  const homeView: 'desk' | 'chat' | 'update' | 'waiting' = panel !== 'home' || homeQuery.get('workspace') === 'desk' ? 'desk'
+    : chatAsked ? (crewState === 'checking' ? 'waiting' : crewState === 'ready' ? 'chat' : 'update')
+    : crewState === 'checking' ? 'waiting'
+    : setupHeld.current || crewState !== 'ready' ? 'desk'
+    : setupPending ? 'waiting' : 'chat';
 
   // ── DES-FEEDBACK-002 §1.2 (slice G): shortcut registry + command palette ────
   // Cmd/Ctrl+K and Ctrl/Cmd+P open the palette (the unconditional, safe action
@@ -360,88 +380,93 @@ export function App(): React.ReactElement {
     setShortcutsPaletteOpen(paletteOpen);
   }, [paletteOpen]);
 
-  // ASK — the app-wide assist dock (AskDock): opened from the floating launcher
-  // bubble (AskLauncher) or Ctrl/⌘+Shift+A; collapsing the dock closes it entirely.
-  // DES-SYSTEM-CHAT: the dock sits in the floating chat window (`useChatWindow`); it stays mounted
-  // while minimized, so the conversation keeps running behind the tray.
-  const chatMode = useChatWindow((s) => s.mode);
-  const askOpen = chatMode !== 'closed';
-  const askBubble = phone && panel !== 'session' && chatMode !== 'minimized';
+  // The phone's chat bubble: a new chat in the project on screen. It stands down where a message box is already on
+  // screen: the chat, a page's own chat, a job.
+  const pageChatKind = usePageChatHost((s) => s.host?.kind ?? null);
+  const pageChatOpen = usePageChat((s) => (pageChatKind === null ? false : s.open[pageChatKind] ?? storedOpen(pageChatKind)));
+  const chatShown = panel === 'home' && homeView !== 'desk';
+  const askBubble = phone && panel !== 'session' && !chatShown && !pageChatOpen;
+  const newChat = useCallback(() => seedNewChat(ambientProject), [ambientProject]);
 
-  // The Desk composer's send (skin `desk`, S4): the message rides to the Ask dock, which sends it
-  // as the operator's own question. `askKey` remounts the dock for each handoff; the text is spent
-  // the moment the dock takes it (`onHandoffTaken`), and again whenever the dock closes, so no
-  // reopen or re-render can send it twice or shadow letters typed to open the dock.
-  const [askKey, setAskKey] = useState(0);
-  const [askHandoff, setAskHandoff] = useState<{ text: string } & ComposerSend | null>(null);
-  useEffect(() => {
-    if (!askOpen) setAskHandoff(null);
-  }, [askOpen]);
-  // crew-0183 (operator: "opens ask, then redirects to inline chat"): a send whose chat is the session page on screen —
-  // a fresh chat's first message (`openChatId`) or a reply into it (`chatId`) — runs the same engine HEADLESS beside the
-  // page: the floating window never mounts and the page's thread shows the turn. Everything else is the dock's.
-  // Each send is its own engine, kept mounted until ITS send settles (codex + pi r1: a newer send to the same chat was
-  // unmounted by the older one's close, and a reply could be dropped).
-  const pageSendSeq = useRef(0);
-  const [pageSends, setPageSends] = useState<Array<{ key: number; text: string; target: string } & ComposerSend>>([]);
+  // A question from a job's page goes to the chat of that job, or to a new chat with the job as its context.
+  // `handedJob`: the job the chat opens on, for the one open that follows.
+  const handedJob = useRef<{ chat: string; job: string } | null>(null);
   const handToAsk = useCallback((text: string, opts: ComposerSend = {}) => {
-    const target = opts.openChatId ?? opts.chatId;
-    if (target !== undefined && chatOnScreen() === target) {
-      pageSendFailed(target, null);
-      const key = (pageSendSeq.current += 1);
-      setPageSends((cur) => [...cur, { key, text, target, ...opts }]);
-      return;
-    }
-    setAskKey((k) => k + 1);
-    setAskHandoff({ text, ...opts });
-    setAskOpen(true);
-  }, []);
-  const takeHandoff = useCallback(() => setAskHandoff(null), []);
-  // Concept A (DES-frontdoor): "Chat", ⌘K "New chat" and a project's "Chat in this project" open
-  // the dock through `openAskDock` — a fresh chat in the project when one is named.
+    const ref = artifactId === null ? null : parseSessionId(artifactId);
+    const jobId = ref?.kind === 'run' ? ref.runId : new URLSearchParams(search).get('jumpRun');
+    const view = jobId === null ? undefined : runsRef.current.find((v) => v.session.id === jobId);
+    // A project the person named wins over the job they were on: that job, and a document only on screen beside it,
+    // stay behind when they belong to another project. A document they picked goes along, and the chat checks it.
+    const projectOf = (id: string | null | undefined): string => id || 'default';
+    const elsewhere = opts.projectId !== undefined && projectOf(opts.projectId) !== projectOf(view?.session.project_id);
+    // An explicit new chat, or one in another project, is never put into this job's conversation.
+    const own = opts.fresh === true || opts.projectId !== undefined ? undefined
+      : opts.chatId ?? (view === undefined || !runChatIdCap ? undefined : runChatIdOf(view) ?? undefined);
+    const project = opts.projectId ?? view?.session.project_id ?? undefined;
+    handedJob.current = own !== undefined && jobId !== null ? { chat: own, job: jobId } : null;
+    const { artifact, ...rest } = opts;
+    handToChat(text, {
+      ...rest,
+      ...(artifact !== undefined && !(elsewhere && artifact.beside === true) ? { artifact } : {}),
+      ...(own !== undefined ? { chatId: own } : {}),
+      ...(project !== undefined ? { projectId: project } : {}),
+      ...(jobId !== null && !elsewhere ? { jobId } : {}),
+    });
+  }, [artifactId, search, runChatIdCap]);
+
+  // Whatever still asks for the app-wide chat (`openAskDock`) opens a new chat with its words, or the saved
+  // conversation it names (`reopenSystemChat`).
   const askRequest = useAskDock((s) => s.request);
-  const [askStart, setAskStart] = useState<AskRequest | null>(null);
-  // A layout effect, not a passive one: the request opens the window in the same store update, so the dock first
-  // mounts under the OLD key; this remount must land before the browser takes any input, or the first letters typed
-  // (or filled) into the fresh dock are dropped by it (desk_ask_team: Send stayed disabled after a fill).
-  useLayoutEffect(() => {
-    if (askRequest === null) return;
-    setAskKey((k) => k + 1);
-    setAskHandoff(null);
-    setAskStart(askRequest);
-    setAskOpen(true);
-  }, [askRequest]);
+  const seenAsk = useRef(askRequest?.nonce ?? 0);
   useEffect(() => {
-    if (!askOpen) setAskStart(null);
-  }, [askOpen]);
-  // The chat flow (operator 2026-10-16): New job's "Start with chat" — and New job itself once "start in
-  // chat" is saved — open a new chat on its own page (`openChatFlow`), never the dock.
+    if (askRequest === null || askRequest.nonce === seenAsk.current) return;
+    seenAsk.current = askRequest.nonce;
+    const saved = askRequest.fresh || askRequest.seedText !== '' ? null : readAskSession();
+    if (saved !== null) openChat(saved.chatId);
+    else seedNewChat(askRequest.projectId ?? ambientProject, askRequest.seedText !== '' ? askRequest.seedText : takeTypedSeed());
+  }, [askRequest, ambientProject]);
+  // The chat flow (operator 2026-10-16): every way into a chat asks for one here, a draft with its project or a
+  // conversation, and App goes to its address once per request.
   const chatFlow = useChatFlow((s) => s.request);
   const seenChatFlow = useRef(chatFlow?.nonce ?? 0);
-  useEffect(() => {
+  // Before the next paint: the new address never stands over the box of the chat it left, where typed words would go.
+  useLayoutEffect(() => {
     if (chatFlow === null || chatFlow.nonce === seenChatFlow.current) return;
     seenChatFlow.current = chatFlow.nonce;
-    // codex r1: a new chat is its own page — an Ask panel left open (another conversation) closes.
-    setAskOpen(false);
-    setAskHandoff(null);
-    setAskStart(null);
-    navigate(sessionPath(chatFlow.chatId));
+    const id = chatFlow.chatId;
+    const draft = freshChat(id);
+    const job = handedJob.current?.chat === id ? handedJob.current.job : null;
+    handedJob.current = null;
+    navigate(conversationPath(draft === null ? { conversation: id, job } : { draft: id, project: draft.projectId }));
   }, [chatFlow, navigate]);
-  // §5.6 rule 4 (S2b): letters always type — into the open Ask dock, else the page's
-  // composer, else the Ask dock opened with them (opening it only reads).
+  // §5.6 rule 4 (S2b): letters always type — into the box on screen, else into a new chat opened with them
+  // (opening it only reads). A crew that cannot serve the chat keeps the person where they are.
+  const typedInto = useRef<string | null>(null);
   useTypeToComposer(useCallback(() => {
-    // A minimized chat is already mounted, so it never takes the seed at mount: once it is back on
-    // screen, the letters that brought it back go into its box.
-    const wasMinimized = useChatWindow.getState().mode === 'minimized';
-    setAskOpen(true);
-    if (wasMinimized) {
-      requestAnimationFrame(() => {
-        const letters = takeTypedSeed();
-        const target = typeTarget();
-        if (letters !== '' && target !== null && target !== 'busy') typeInto(target.into, letters);
-      });
+    const letters = takeTypedSeed();
+    if (crewState === 'update' || crewState === 'unread') return;
+    // A fast typist outruns the new chat's box: the next letters join the draft that is opening, never a second one.
+    const asked = useChatFlow.getState().request;
+    const query = new URLSearchParams(window.location.search);
+    const opening = asked !== null && asked.nonce !== seenChatFlow.current ? asked.chatId : query.get('draft');
+    if (opening !== null && freshChat(opening) !== null) {
+      const { drafts, setDraft } = useSessionDrafts.getState();
+      setDraft(opening, (drafts[opening] ?? '') + letters);
+      return;
     }
-  }, []));
+    // A chat's own address (a decision, a moment in it) has no message box: the letters go on in that conversation.
+    const conversation = panel === 'session' && artifactId !== null && parseSessionId(artifactId).kind === 'chat' ? artifactId
+      : typedInto.current !== null && (opening === typedInto.current || query.get('conversation') === typedInto.current) ? typedInto.current : null;
+    typedInto.current = conversation;
+    if (conversation !== null) {
+      const { drafts, setDraft } = useSessionDrafts.getState();
+      const key = chatComposerKey(conversation);
+      setDraft(key, (drafts[key] ?? '') + letters);
+      if (panel === 'session') openChat(conversation);
+      return;
+    }
+    seedNewChat(ambientProject, letters);
+  }, [ambientProject, crewState, panel, artifactId]));
   // THE search modal opens from the rail's Search and the phone top bar (`openSearch`), besides ⌘K.
   const searchRequest = useSearchModal((s) => s.request);
   useEffect(() => {
@@ -469,15 +494,15 @@ export function App(): React.ReactElement {
           setPaletteOpen(true);
         },
       }),
-      // Ctrl/⌘+Shift+A — the ASK toggle, documented in the shortcut overlay via the registry.
+      // Ctrl/⌘+Shift+A — a new chat, documented in the shortcut overlay via the registry.
       {
         id: 'ask-dock',
         chord: { key: 'a', ctrlOrMeta: true, shift: true },
         group: 'panels' as const,
-        description: 'Ask — governed answers about your projects, repos, and this studio',
+        description: 'New chat',
         handler: (e: KeyboardEvent) => {
           e.preventDefault();
-          toggleSystemChat();
+          newChat();
         },
       },
       // ⌥W — Nerve Center (the dashboard and the Watchtower feed, S14), from anywhere.
@@ -492,7 +517,7 @@ export function App(): React.ReactElement {
         },
       },
     ],
-    [navigate],
+    [navigate, newChat],
   );
   useGlobalShortcuts(shortcutEntries);
 
@@ -516,7 +541,6 @@ export function App(): React.ReactElement {
 
   // ── Studio wave 2a: peek (P), jump (G), back (B) — and the panels "back" reopens ──
   const peek = usePeekJump(runs, navigate, needRows);
-  usePlacePanel('ask-dock', askOpen, setAskOpen);
 
   // ── Repo graph modal — opened from RepoDetailPage via onOpenGraph ───────────
   const [graphModalRepo, setGraphModalRepo] = useState<RepoEntry | null>(null);
@@ -538,14 +562,14 @@ export function App(): React.ReactElement {
 
   // studio#735: the runs of the session on screen — their gates are asked in its own thread, so the
   // notice strip above the page does not repeat them.
-  const runChatIdCap = useCapabilities((s) => s.runChatId);
   const viewedRunIds = useMemo((): ReadonlySet<string> => {
-    if (panel !== 'session' || artifactId === null) return new Set();
-    const ref = parseSessionId(artifactId);
-    const ids = new Set(shownRuns.filter((v) => sessionIdOf(v, runChatIdCap) === artifactId).map((v) => v.session.id));
+    const current = panel === 'session' ? artifactId : panel === 'home' ? homeQuery.get('conversation') : null;
+    if (current === null) return new Set();
+    const ref = parseSessionId(current);
+    const ids = new Set(shownRuns.filter((v) => sessionIdOf(v, runChatIdCap) === current).map((v) => v.session.id));
     if (ref.kind === 'run') ids.add(ref.runId);
     return ids;
-  }, [panel, artifactId, shownRuns, runChatIdCap]);
+  }, [panel, artifactId, shownRuns, runChatIdCap, homeQuery]);
 
   // S16a-3: the run page retired — a run lives in its session thread (`/s/run%3A<id>`), so the run
   // surface is only the launch form (`/runs/new`, `/p/:pid/build/new`, `/chat/new`).
@@ -560,6 +584,38 @@ export function App(): React.ReactElement {
 
   // Center panel content based on route
   function renderCenter(): React.ReactElement {
+    if (panel === 'home') {
+      // An old `/?tab=…[&at=…]` address lands on its page (replace, so Back skips it).
+      const legacy = legacyDeskTarget(search, true);
+      if (legacy !== null) return <RouteRedirect to={legacy} navigate={navigate} />;
+      if (homeView === 'waiting') return <p className="wk-field-note" role="status">Connecting to Studio…</p>;
+      if (homeView === 'update' && crewState !== 'ready' && crewState !== 'checking') {
+        // A conversation whose jobs this crew can still show opens its newest job instead.
+        // An address that names a job opens that job or says it is missing, never another one.
+        const named = homeQuery.get('job');
+        if (named) return <RouteRedirect to={runPath(named)} navigate={navigate} />;
+        const chat = homeQuery.get('conversation');
+        const own = chat === null ? [] : runs.filter((v) => runChatIdOf(v) === chat);
+        const job = [...own].sort((a, b) => (b.session.created_at ?? 0) - (a.session.created_at ?? 0))[0];
+        if (job !== undefined) return <RouteRedirect to={runPath(job.session.id)} navigate={navigate} />;
+        return <ChatNeedsCrewUpdate state={crewState} navigate={navigate} />;
+      }
+      if (homeView === 'chat') {
+        const draft = homeQuery.has('conversation') ? null : homeQuery.get('draft');
+        const draftId = draft !== null && /^[a-zA-Z0-9_-]{1,128}$/u.test(draft) && freshChat(draft) !== null ? draft : null;
+        // A first send replaces the draft address in place. Opening another conversation mounts a clean composer.
+        const savedKey: unknown = (window.history.state as { chatEntry?: unknown } | null)?.chatEntry;
+        const entryKey = typeof savedKey === 'string' ? savedKey : search || 'home';
+        return <ChatWorkspace key={entryKey} entryKey={entryKey} draftId={draftId} navigate={navigate} runs={shownRuns} runsLoaded={runsLoaded} runChatId={runChatIdCap}
+          initialProject={ambientProject ?? ''}
+          initialInsight={homeQuery.get('view') === 'knowledge' ? 'knowledge' : null}
+          renderComparison={(scope: string | null) => {
+            const compared = scope === null ? shownRuns : shownRuns.filter((v) => v.session.project_id === scope);
+            return <DeskV2 comparisonOnly view="understand" runs={compared} runsLoaded={runsLoaded} needRows={needRows}
+              now={needsNow} navigate={navigate} {...(scope === null ? {} : { projectId: scope })} />;
+          }} />;
+      }
+    }
     // A dead address (usability review #4): the honest not-found view. Checked
     // FIRST — no redirect hook fires for this panel, so the typed URL stays.
     // The sidebar's Agents page (`/agents[?fix=|?setup=1]`; deeper `/agents/...` spellings land on it too).
@@ -567,6 +623,17 @@ export function App(): React.ReactElement {
       return <DeskHostedPage view="agents">{renderHosted('agents', pathname + search, null)}</DeskHostedPage>;
     }
     if (panel === 'not-found') {
+      // An old chat address opens the same conversation in the chat. Nothing is sent and no chat is created. Every
+      // other retired address stays not found (X1).
+      const former = formerPath(pathname);
+      if (former !== null && /\/chats?(?:\/|$)|^\/vibe$/u.test(former.shape)) {
+        // An id can name a job: resolve it once the jobs are read (or their read failed).
+        if (former.ids.length > 0 && !runsLoaded && runsError === null) {
+          return <p className="wk-field-note" role="status">Opening saved link…</p>;
+        }
+        const to = chatBookmarkTarget(former, search, window.location.hash, runs, runChatIdCap);
+        if (to !== null) return <RouteRedirect to={to} navigate={navigate} />;
+      }
       return (
         <div className="flex-1 overflow-y-auto">
           <NotFoundPage pathname={pathname} navigate={navigate} />
@@ -606,8 +673,16 @@ export function App(): React.ReactElement {
     if (panel === 'editors' && (artifactId === 'dev' || artifactId === 'conformance')) {
       return <EditorHostPage mode={artifactId} navigate={navigate} />;
     }
-    // `/s/:id` (S6a): a session — under every skin (a route is not a skin concern).
+    // `/s/:id`: a job's page, and the exact targets inside a chat (a decision, a moment, a version, an artifact).
+    // A plain chat address, and a chat's job, open in the chat.
     if (panel === 'session' && artifactId !== null) {
+      if (sessionTarget === 'checking') return <p className="wk-field-note" role="status">Opening conversation…</p>;
+      if (sessionTarget === 'redirect') {
+        const draft = freshChat(artifactId);
+        const to = linkedJob !== null ? conversationPath(linkedJob)
+          : conversationPath(draft === null ? { conversation: artifactId } : { draft: artifactId, project: draft.projectId });
+        return <RouteRedirect to={to} navigate={navigate} />;
+      }
       return (
         <SessionPage
           sessionId={artifactId}
@@ -624,13 +699,7 @@ export function App(): React.ReactElement {
         />
       );
     }
-    // `/` is the orchestrator board (§1.4, slice 5); the flat run list it replaced is
-    // still at `/runs`, which the `panel === 'runs'` fallback below keeps rendering.
     if (panel === 'home' || panel === 'needs' || panel === 'jobs' || panel === 'report' || panel === 'understand') {
-      // The ui-v2 nav regroup: the Desk's old tabs are pages in the sidebar. An old `/?tab=…[&at=…]`
-      // address lands on its page (replace, so Back skips it).
-      const legacy = panel === 'home' ? legacyDeskTarget(search) : null;
-      if (legacy !== null) return <RouteRedirect to={legacy} navigate={navigate} />;
       const view = panel === 'jobs' ? 'runs' : panel === 'home' ? 'work' : panel === 'needs' ? 'inbox' : panel;
       // The Desk (S4) — the one shell since the classic skins retired (S18d): Home, Jobs, Report, Understand.
       return <DeskV2 view={view} hosted={renderHosted} runs={shownRuns} runsLoaded={runsLoaded} runsError={runsError} onRetryRuns={refresh} needRows={needRows} now={needsNow} navigate={navigate} search={search} />;
@@ -810,7 +879,7 @@ export function App(): React.ReactElement {
       <SkipLink />
       {/* UI-CONTRACT §3 (studio#680): the rail as before on desktop; a drawer behind a top bar on a phone. */}
       <RailDrawer pathname={pathname} search={search} ambientProject={ambientProject} badge={<PhoneNeedsBadge needRows={needRows} runsKnown={runsLoaded} runsFailed={runsError !== null} />}>
-        <SessionRail runs={shownRuns} needRows={needRows} navigate={navigate} pathname={pathname} runsKnown={runsLoaded} runsFailed={runsError !== null} ambientProject={ambientProject} />
+        <SessionRail search={search} runs={shownRuns} needRows={needRows} navigate={navigate} pathname={pathname} runsKnown={runsLoaded} runsFailed={runsError !== null} ambientProject={ambientProject} />
       </RailDrawer>
 
       {/* studio#722: the gate notice is a strip IN the main column's flow, above the page — it pushes
@@ -822,7 +891,7 @@ export function App(): React.ReactElement {
         {panel !== 'home' && (
           <GateNotifications onSelect={selectRun} projectId={projectId} runs={shownRuns} hideRuns={viewedRunIds} />
         )}
-        <div className="flex flex-1 overflow-hidden min-h-0">
+        <div className="wk-workspace-frame flex flex-1 overflow-hidden min-h-0">
           {renderCenter()}
           {/* DES-LEARN §6.2: the chat of the page on screen (Report, Nerve Center, Evaluate, Steering, Memory,
               Learn), beside it from 1200 px and a bottom sheet below. Understand draws its own in the page. */}
@@ -830,80 +899,8 @@ export function App(): React.ReactElement {
         </div>
       </div>
 
-      {/* ASK — the floating chat bubble bottom-right (studio#323 R1) and, while open,
-          the app-wide assist dock as a panel anchored to it — an overlay, never a
-          layout column. The dock renders only while open; NOTHING launches until the
-          user sends. Its session persists across close/reopen (AskDock, R3). */}
-      <AskLauncher
-        open={chatMode === 'floating' || chatMode === 'full'}
-        onToggle={toggleSystemChat}
-        bottomOffsetPx={panel === 'session' ? DESK_COMPOSER_PX : 0}
-        // Chat is in the rail on every page; the bubble is the phone's way in (the rail is a drawer
-        // there), and stands down on a session, whose composer holds this corner.
-        bubble={askBubble}
-      />
-      <ChatWindow phone={phone} railPx={railWidthPx(railIcons, phone)} onEnd={endSystemChat}>
-        {askOpen && (
-          <AskDock
-            key={askKey}
-            runs={shownRuns}
-            pathname={pathname}
-            navigate={navigate}
-            onClose={() => setAskOpen(false)}
-            {...(askHandoff !== null ? {
-              sendText: askHandoff.text,
-              onHandoffTaken: takeHandoff,
-              ...(askHandoff.projectId !== undefined ? { sendProjectId: askHandoff.projectId } : {}),
-              ...(askHandoff.fresh === true ? { sendFresh: true } : {}),
-              ...(askHandoff.primary !== undefined ? { sendPrimary: askHandoff.primary } : {}),
-              ...(askHandoff.chatId !== undefined ? { sendChatId: askHandoff.chatId } : {}),
-              ...(askHandoff.openChatId !== undefined ? { sendOpenChatId: askHandoff.openChatId } : {}),
-              ...(askHandoff.workflow !== undefined ? { sendWorkflow: askHandoff.workflow } : {}),
-              ...(askHandoff.repos !== undefined ? { sendRepos: askHandoff.repos } : {}),
-              ...(askHandoff.artifact !== undefined ? { sendArtifact: askHandoff.artifact } : {}),
-            } : {})}
-            {...(askHandoff === null && askStart !== null ? {
-              ...(askStart.projectId !== null ? { startProjectId: askStart.projectId } : {}),
-              ...(askStart.seedText !== '' ? { startText: askStart.seedText } : {}),
-              ...(askStart.fresh ? { startFresh: true } : {}),
-            } : {})}
-          />
-        )}
-      </ChatWindow>
-
-      {/* crew-0183: a chat page's own send, headless (no window, nothing drawn); the page's thread shows the turn. */}
-      {pageSends.map((pageSend) => (
-        <AskDock
-          key={`page-send-${pageSend.key}`}
-          headless={{ onDone: (failed) => {
-            if (failed === null) return;
-            pageSendFailed(pageSend.target, failed);
-            // The words go back into the page's box unless the person has typed something since (codex r1); a box holding
-            // only words an earlier failure put back takes these too, so two failed sends never lose one (codex r2).
-            const drafts = useSessionDrafts.getState();
-            const now = drafts.drafts[pageSend.target] ?? '';
-            const restored = restoredDrafts.get(pageSend.target);
-            if (now.trim() === '' || now === restored) {
-              const next = now.trim() === '' ? pageSend.text : `${now}\n\n${pageSend.text}`;
-              drafts.setDraft(pageSend.target, next);
-              restoredDrafts.set(pageSend.target, next);
-            }
-          } }}
-          runs={shownRuns}
-          pathname={pathname}
-          navigate={navigate}
-          onClose={() => setPageSends((cur) => cur.filter((x) => x.key !== pageSend.key))}
-          sendText={pageSend.text}
-          {...(pageSend.projectId !== undefined ? { sendProjectId: pageSend.projectId } : {})}
-          {...(pageSend.fresh === true ? { sendFresh: true } : {})}
-          {...(pageSend.primary !== undefined ? { sendPrimary: pageSend.primary } : {})}
-          {...(pageSend.chatId !== undefined ? { sendChatId: pageSend.chatId } : {})}
-          {...(pageSend.openChatId !== undefined ? { sendOpenChatId: pageSend.openChatId } : {})}
-          {...(pageSend.workflow !== undefined ? { sendWorkflow: pageSend.workflow } : {})}
-          {...(pageSend.repos !== undefined ? { sendRepos: pageSend.repos } : {})}
-          {...(pageSend.artifact !== undefined ? { sendArtifact: pageSend.artifact } : {})}
-        />
-      ))}
+      {/* The phone's way into a new chat (the rail is a drawer there). Nothing is sent. */}
+      <AskLauncher open={false} onToggle={newChat} bubble={askBubble} />
 
       {/* S11: the open "look underneath" sheet (a step, a helper, a session, the Desk). */}
       <ObjectSheet runs={shownRuns} navigate={navigate} needCount={needsNumber} />

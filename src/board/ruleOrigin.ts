@@ -1,7 +1,7 @@
 import type { Consideration } from '../api/considered.js';
 import type { DecisionView } from '../api/decisions.js';
 import { STEERING_TYPE_LABELS, steeringTypeOf, type SteeringRule } from '../api/steering.js';
-import { sessionPath } from './sessionModel.js';
+import { readingPath, sessionPath } from './sessionModel.js';
 
 /**
  * The rule page's words (DES-DECISION-CAPTURE §3 B11, slice DC-S8): scope and effect as one
@@ -89,7 +89,7 @@ export function originDecisions(rule: SteeringRule, decisions: readonly Decision
 
 function whereOf(d: DecisionView): OriginWhere | null {
   const o = d.origin;
-  if (o.chat_id !== undefined) return { kind: 'chat', chatId: o.chat_id, turnId: o.turn_id ?? null, href: sessionPath(o.chat_id) };
+  if (o.chat_id !== undefined) return { kind: 'chat', chatId: o.chat_id, turnId: o.turn_id ?? null, href: readingPath(o.chat_id) };
   if (o.gate_id !== undefined) return { kind: 'gate', runId: o.run_id ?? null, gateId: o.gate_id, href: o.run_id !== undefined ? sessionPath(`run:${o.run_id}`) : null };
   if (o.elicitation_id !== undefined) return { kind: 'elicitation', runId: o.run_id ?? null, elicitationId: o.elicitation_id, href: o.run_id !== undefined ? sessionPath(`run:${o.run_id}`) : null };
   if (o.run_id !== undefined) return { kind: 'run', runId: o.run_id, ord: o.ord ?? null, href: sessionPath(`run:${o.run_id}`) };
@@ -216,7 +216,7 @@ export function whereConsidered(ruleId: string, considerations: readonly Conside
         if (VERDICT_RANK[verdict] > VERDICT_RANK[seen.row.verdict]) seen.row.verdict = verdict;
         continue;
       }
-      const row: WhereRow = { key: c.key, kind: 'chat', label: '', verdict, href: sessionPath(chatId), object: null };
+      const row: WhereRow = { key: c.key, kind: 'chat', label: '', verdict, href: readingPath(chatId), object: null };
       chats.set(chatId, { row, turns: 1 });
       rows.push(row);
     } else {

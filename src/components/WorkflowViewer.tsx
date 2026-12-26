@@ -1,3 +1,8 @@
+import type { WorkflowDraft } from '../board/workflowDraft.js';
+import { Modal } from './Modal.js';
+import { savedCommand } from '../board/slashCatalog.js';
+import { seedNewChat } from '../board/chatMoves.js';
+import { readCatalogV2 } from '../store/catalogV2.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import type { GateSpec, PhaseDef, PhaseExecutor, PresetStep, WorkflowDef } from '../api/types.js';
@@ -433,6 +438,7 @@ function PhaseEditor({
   total,
   allIds,
   entries,
+  editInstructions = false,
   onChange,
   onRemove,
   onMoveUp,
@@ -444,6 +450,8 @@ function PhaseEditor({
   allIds: string[];
   /** The engine's phase catalog (`GET /catalog`): a step is one of its entries. */
   entries: CatalogEntry[];
+  /** A suggested workflow is reviewed step by step, so each step shows what it tells the helper. */
+  editInstructions?: boolean;
   onChange: (p: BuilderPhase) => void;
   onRemove: () => void;
   onMoveUp: () => void;
@@ -478,6 +486,13 @@ function PhaseEditor({
       <label>Step type<select data-testid="builder-step-catalog" className="wk-field" value={phase.catalog} onChange={(e) => onChange(withCatalog(phase, e.target.value))}>
         {(entries.some((x) => x.id === phase.catalog) ? entries.map((x) => x.id) : [phase.catalog, ...entries.map((x) => x.id)]).map((id) => <option key={id} value={id}>{id}</option>)}
       </select></label>
+      {editInstructions && !toolEntry && (
+        <label className="wk-workflow-field"><span className="wk-field-label">Instructions</span>
+          <textarea className="wk-field" data-testid="builder-step-instructions" rows={5}
+            placeholder="Describe the work and what a good result looks like" value={phase.instructions ?? ''}
+            onChange={(e) => up('instructions', e.target.value === '' ? null : e.target.value)} />
+        </label>
+      )}
       {toolEntry && <>
         <Segmented label="Command source" value={phase.execMode} options={[
           { value: 'inherit', label: "Entry's command" }, { value: 'command', label: 'Command' }, { value: 'script', label: 'Script' },
@@ -520,6 +535,7 @@ function PhaseEditor({
 export type BuilderInitial = { name: string; steps: PresetStep[] } | { name: string; def: WorkflowDef };
 
 function WorkflowBuilder({
+  createOnly = false,
   initial,
   builtinNames,
   initialEntries,
@@ -527,12 +543,14 @@ function WorkflowBuilder({
   onCancel,
 }: {
   initial?: BuilderInitial;
+  /** Save as a new workflow only: a name already in use is refused, never overwritten. */
+  createOnly?: boolean;
   /** The built-in presets' names: read-only, so a save under one is refused before it is sent. */
   builtinNames: ReadonlySet<string>;
   /** The catalog the viewer last read: the editor shows inherited values from it until its own
    *  read answers, and keeps it if that read fails (codex r7). */
   initialEntries: CatalogEntry[];
-  onSaved: (name: string) => void;
+  onSaved: (name: string, preset: Preset) => void;
   onCancel: () => void;
 }): React.ReactElement {
   const [workflowId, setWorkflowId] = useState(initial?.name ?? '');
@@ -555,7 +573,11 @@ function WorkflowBuilder({
   const [previewJson, setPreviewJson] = useState('');
 
   const allIds = phases.map((p) => p.id).filter(Boolean);
-  const blocker = saveBlockerOf(workflowId.trim(), builtinNames);
+  const blocker = createOnly && builtinNames.has(workflowId.trim())
+    ? 'This workflow name is already in use. Choose a different name.'
+    : createOnly && workflowId.trim() !== '' && !/^[a-zA-Z0-9_.-]{1,64}$/u.test(workflowId.trim())
+      ? 'Use up to 64 letters, numbers, dots, dashes or underscores, with no spaces.'
+      : saveBlockerOf(workflowId.trim(), builtinNames);
 
   function updatePhase(i: number, p: BuilderPhase) {
     setPhases((prev) => prev.map((x, j) => (j === i ? p : x)));
@@ -591,8 +613,10 @@ function WorkflowBuilder({
     try {
       // X-MIG M11: the builder saves a PRESET (`PUT /presets/:name`); the engine composes its steps
       // over the catalog and refuses one that weakens its entry, in words (translateWireError).
-      await teamPlanApi.putPreset(name, { steps: await buildPresetSteps(phases) });
-      onSaved(name);
+      const steps = await buildPresetSteps(phases);
+      const saved = createOnly ? await teamPlanApi.createPreset(name, { steps })
+        : await teamPlanApi.putPreset(name, { steps });
+      onSaved(name, saved?.preset);
     } catch (e) { setErrorSource(e); setError(e instanceof Error ? e.message : String(e)); }
     finally { setSaving(false); }
   }
@@ -617,7 +641,7 @@ function WorkflowBuilder({
   }
 
   return (
-    <div className="wk-pg-set-stack">
+    <div className={createOnly ? 'wk-pg-set-stack wk-workflow-builder' : 'wk-pg-set-stack'}>
       {/* toolbar */}
       <div className="flex items-center gap-2 flex-wrap">
         <input
@@ -656,6 +680,7 @@ function WorkflowBuilder({
             total={phases.length}
             allIds={allIds}
             entries={entries}
+            editInstructions={createOnly}
             onChange={(updated) => updatePhase(i, updated)}
             onRemove={() => removePhase(i)}
             onMoveUp={() => moveUp(i)}
@@ -688,7 +713,7 @@ function WorkflowBuilder({
         disabled={saving || blocker !== null}
         className="wk-btn wk-btn--primary"
       >
-        {saving ? 'Saving…' : 'Save preset'}
+        {saving ? 'Saving…' : createOnly ? 'Save workflow' : 'Save preset'}
       </button>
     </div>
   );
@@ -849,5 +874,84 @@ export function WorkflowViewer(): React.ReactElement {
         </div>
       </div>
     </PageFrame>
+  );
+}
+
+/** A proposal is inert until a person opens the existing editor and saves it. */
+export function WorkflowDraftReview({ draft, projectId, receipt = null, onUse }: {
+  draft: WorkflowDraft; projectId: string | null; receipt?: string | null; onUse?: (command: string) => void;
+}): React.ReactElement {
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<{ entries: CatalogEntry[]; names: Set<string> } | null>(null);
+  // A receipt identifies the save from this turn. Never infer a save from a
+  // matching name. Only show Use if the server still has this exact revision.
+  const key = receipt === null ? null : 'wicked:workflow-save:' + receipt;
+  const [save, setSave] = useState<{ key: string | null; name: string } | null>(null);
+  const saved = save?.key === key ? save.name : null;
+  useEffect(() => {
+    if (key === null || saved !== null) return;
+    let stored: { name?: unknown; at?: unknown } | null;
+    try { stored = JSON.parse(localStorage.getItem(key) ?? 'null') as typeof stored; }
+    catch { return; }
+    if (!stored || typeof stored.name !== 'string' || typeof stored.at !== 'number') return;
+    const { name, at } = stored;
+    let live = true;
+    setChecking(true);
+    void teamPlanApi.presets(projectId).then(({ presets }) => {
+      if (live && presets.some((p) => p.name === name && p.updated_at === at &&
+        p.scope === 'global' && p.created_by !== 'builtin' && !p.system)) setSave({ key, name });
+    }).catch(() => { /* Keep the original draft if the saved version is unavailable. */ })
+      .finally(() => { if (live) setChecking(false); });
+    return () => { live = false; };
+  }, [key, saved, projectId]);
+  async function review(): Promise<void> {
+    setChecking(true);
+    setError(null);
+    try {
+      const [available, existing, registered] = await Promise.all([teamPlanApi.catalog(), teamPlanApi.presets(), api.listWorkflows()]);
+      if (draft.steps.some((step) => !available.entries.some((entry) => entry.id === step.catalog && entry.executor === 'agent'))) {
+        setError('One of these steps is unavailable. Ask for a revised workflow.');
+        return;
+      }
+      setCatalog({ entries: available.entries, names: new Set([
+        ...existing.presets.map((preset) => preset.name), ...registered.workflows.map((flow) => flow.id),
+      ]) });
+    } catch {
+      setError('Studio could not check the available steps and names. Try opening the draft again.');
+    } finally { setChecking(false); }
+  }
+  function onSaved(name: string, preset: Preset): void {
+    setCatalog(null);
+    setSave({ key, name });
+    if (key && preset?.name === name && preset.scope === 'global' && typeof preset.updated_at === 'number') {
+      try { localStorage.setItem(key, JSON.stringify({ name, at: preset.updated_at })); }
+      catch { /* A blocked browser store cannot prevent a workspace save. */ }
+    }
+    invalidatePresets();
+    void readCatalogV2(projectId);
+  }
+  return (
+    <section className="wk-workflow-draft" data-testid="workflow-draft" aria-label="Proposed workflow">
+      <div className="wk-workflow-draft-main">
+        <strong>{workflowLabel(saved ?? draft.name)}</strong>
+        {saved === null ? <>
+          <span>{draft.steps.map((step) => workflowLabel(step.id)).join(' → ')}</span>
+          <span>Draft · Review each instruction before saving to your workspace.</span>
+        </> : <span role="status">Saved in Workflows.</span>}
+      </div>
+      {saved === null
+        ? <button type="button" className="wk-btn wk-btn--secondary" data-testid="workflow-review" disabled={checking}
+          onClick={() => void review()}>{checking ? 'Checking…' : 'Review workflow'}</button>
+        : <button type="button" className="wk-btn wk-btn--secondary" onClick={() => onUse ? onUse(savedCommand(saved) + ' ') : seedNewChat(projectId, savedCommand(saved) + ' ')}>Use workflow</button>}
+      {error !== null && <p role="alert" className="wk-field-note wk-field-note--bad">{error}</p>}
+      {catalog !== null && <Modal title="Review workflow" className="wk-workflow-review" onClose={() => setCatalog(null)}>
+        <div className="wk-workflow-editor" data-testid="workflow-draft-editor">
+          <p>Check each step and choose when to ask for approval. You can run this workflow from chat after saving.</p>
+          <WorkflowBuilder createOnly initial={{ name: draft.name, steps: draft.steps }} builtinNames={catalog.names} initialEntries={catalog.entries}
+            onSaved={onSaved} onCancel={() => setCatalog(null)} />
+        </div>
+      </Modal>}
+    </section>
   );
 }

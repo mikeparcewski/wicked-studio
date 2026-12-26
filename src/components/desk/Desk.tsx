@@ -39,7 +39,7 @@ import { useCapabilities } from '../../store/capabilities.js';
 import { Plus } from 'lucide-react';
 import { openLaunchWizard } from '../../store/launchWizard.js';
 import { everythingPath } from '../../board/everythingModel.js';
-import { sessionIdOf, sessionPath } from '../../board/sessionModel.js';
+import { readingPath, sessionIdOf, sessionPath } from '../../board/sessionModel.js';
 import { displaySeats, seatLabel } from '../../board/seatNames.js';
 import { relTime } from '../../board/relTime.js';
 import { Segmented, Skeleton, StateBanner } from '../ui/index.js';
@@ -161,7 +161,7 @@ export function Desk({ runs: wireRuns, runsLoaded, runsError = null, onRetryRuns
     const seat = displaySeats(roster).find((s) => s.key === cli);
     return seat === undefined ? null : seatLabel(seat);
   }, [roster]);
-  const pathOf = useCallback((v: SessionView): string => sessionPath(sessionIdOf(v, runChatId)), [runChatId]);
+  const pathOf = useCallback((v: SessionView): string => readingPath(sessionIdOf(v, runChatId), v.session.id), [runChatId]);
   const lanes = useMemo(() => jobLanes(runs, now, { max: LANES_MAX, projectName, pathOf }), [runs, now, projectName, pathOf]);
   const feed = useMemo(() => stories(runs, { max: STORIES_MAX, helperName }), [runs, helperName]);
   const glances = useMemo(() => projectGlances([

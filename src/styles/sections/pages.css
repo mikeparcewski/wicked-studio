@@ -293,3 +293,25 @@
 .wk-adv-warning { padding: var(--space-2) var(--space-3); border-left: 2px solid var(--border-subtle); }
 .wk-adv-warning--on { border-left-color: var(--status-warn); color: var(--ink-high); background: color-mix(in oklab, var(--status-warn) 10%, transparent); }
 .wk-adv-default { display: inline-block; margin-top: var(--space-1); font-size: var(--text-xs); background: none; border: 0; padding: 0; cursor: pointer; }
+
+.wk-workflow-draft {
+  margin: var(--space-3) 0; padding: var(--space-4); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); display: flex; align-items: center;
+  flex-wrap: wrap; gap: var(--space-3); font-size: var(--text-sm);
+}
+.wk-workflow-draft-main { display: grid; gap: var(--space-1); flex: 1 1 270px; min-width: 0; overflow-wrap: anywhere; }
+.wk-workflow-draft-main strong { color: var(--ink-high); }
+.wk-workflow-draft-main span:last-child { color: var(--ink-muted); font-size: var(--text-xs); }
+.wk-workflow-editor { max-width: 780px; margin-inline: auto; color: var(--ink-body); }
+.wk-workflow-editor > p { color: var(--ink-muted); margin-bottom: var(--space-4); }
+.wk-workflow-review { max-width: 860px; max-height: 940px; }
+.wk-workflow-review h2 { font-family: inherit; font-size: var(--text-md); }
+.wk-workflow-review .wk-workflow-editor > p { margin-block: 0 var(--space-4); }
+.wk-workflow-field { display: grid; gap: var(--space-1); min-width: 0; }
+.wk-workflow-builder input.wk-field, .wk-workflow-builder textarea.wk-field {
+  width: 100%; min-width: 0; padding: 7px 10px; box-sizing: border-box; color: var(--ink-high);
+}
+.wk-workflow-builder textarea.wk-field { display: block; min-height: 7em; max-height: 15em; line-height: 1.55; resize: vertical; field-sizing: content; }
+@media (max-width: 560px) {
+  .wk-workflow-review { width: calc(100vw - 16px); height: calc(100dvh - 24px); }
+}

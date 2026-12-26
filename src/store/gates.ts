@@ -214,6 +214,9 @@ const recheck = new Set<string>();
 const noGateAt: Record<string, number> = {};
 /** studio#1023: crew's own receivedAt of the run's last applied gate read (a kept instance shows the earlier time). */
 const crewAt: Record<string, number> = {};
+/** Crew's own arrival time (its clock) of the run's gate, as its last applied read said; undefined before one. Only
+ *  meaningful beside a gate that came from a read (`actionsRead`): a live frame carries no time of crew's. */
+export const crewArrivalOf = (runId: string): number | undefined => crewAt[runId];
 export const hasNoGate = (runId: string): boolean => noGateAt[runId] === gateGen(runId);
 export const needsRecheck = (runId: string): boolean => recheck.has(runId);
 export function doneRecheck(runId: string): void { recheck.delete(runId); }
@@ -235,10 +238,13 @@ export interface GateReadTicket {
   gen: number;
   seq: number;
 }
+/** Raised on every change of the connection: a shared read is joined only within one (studio#1664). */
+export let connectionGen = 0;
 /** The socket connected or dropped: frames may be missed, so every read begun before it is obsolete (never applied,
  *  never joined). Run on every connection status change, synchronously (below), so it precedes any read a re-render
  *  starts for the new status. */
 export function invalidateGateReads(): void {
+  connectionGen += 1;
   for (const id of Object.keys(readSeq)) bump(id);
 }
 /** Begin a gate read: take its ticket before the request goes out. */

@@ -1,5 +1,5 @@
 import { TechDetails } from './ui/TechDetails.js';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { api } from '../api/client.js';
 import type { RepoEntry, CodeGraphNode, CodeGraphEdge, CodeGraphData, DomainGraph } from '../api/types.js';
 import { coverageOf, requirementsNotGenerated, type RequirementsCoverage } from '../board/requirementsState.js';
@@ -510,29 +510,38 @@ export function RepoGraphModal({ repo, onClose, onSelectRun, initialFocus, initi
       .catch((e: unknown) => setDomainCoverage(requirementsNotGenerated(e)?.share ?? null));
   }, [graphType, domainData, repo.id]);
 
-  function handleHotspotSelect(node: CodeGraphNode): void {
-    setHighlightId(node.id);
-    setSelectedNode(node);
-  }
-
   function handleNodeSelect(node: CodeGraphNode | null): void {
     setSelectedNode(node);
     if (node !== null) setHighlightId(node.id);
-    setBlast(null);
+    dropBlast();
   }
 
   // ── Navigation actions (estate primitives via crew) ──────────────────────
   const [blast, setBlast] = useState<import('../api/types.js').BlastRadius | null>(null);
   const [blastBusy, setBlastBusy] = useState(false);
+  /** An impact answer belongs to the symbol it was asked for: a later choice makes the running request stale. */
+  const blastRequest = useRef(0);
   const [expandBusy, setExpandBusy] = useState(false);
 
+  function endBlastRequest(): void {
+    blastRequest.current += 1;
+    setBlastBusy(false);
+  }
+
+  function dropBlast(): void {
+    endBlastRequest();
+    setBlast(null);
+  }
+
   function blastRadius(node: CodeGraphNode): void {
+    const request = ++blastRequest.current;
+    const current = (): boolean => blastRequest.current === request;
     setBlastBusy(true);
     api
       .getBlastRadius(repo.id, node.name || node.id)
-      .then(setBlast)
-      .catch(() => setBlast({ target: node.name, dependents: [], unresolved: -1 }))
-      .finally(() => setBlastBusy(false));
+      .then((answer) => { if (current()) setBlast(answer); })
+      .catch(() => { if (current()) setBlast({ target: node.name, dependents: [], unresolved: -1 }); })
+      .finally(() => { if (current()) setBlastBusy(false); });
   }
 
   /** MERGE a fetched ego-slice into the current view (progressive navigation). */
@@ -565,7 +574,7 @@ export function RepoGraphModal({ repo, onClose, onSelectRun, initialFocus, initi
 
   /** Focus a blast-radius dependent: select in-slice, or fetch its ego-slice and merge first. */
   function focusDependent(dep: { id: string; name: string }): void {
-    setBlast(null);
+    dropBlast();
     const hit = codeData?.nodes.find((n) => n.id === dep.id);
     if (hit) {
       handleNodeSelect(hit);
@@ -852,7 +861,7 @@ export function RepoGraphModal({ repo, onClose, onSelectRun, initialFocus, initi
                     <HotspotsView
                       nodes={localNodes}
                       selectedId={selectedNode?.id ?? null}
-                      onSelect={handleHotspotSelect}
+                      onSelect={handleNodeSelect}
                     />
                   </div>
                 </div>
@@ -863,7 +872,7 @@ export function RepoGraphModal({ repo, onClose, onSelectRun, initialFocus, initi
                 <NodeDetailPanel
                   node={selectedNode}
                   edges={codeData!.edges}
-                  onClose={() => setSelectedNode(null)}
+                  onClose={() => { setSelectedNode(null); endBlastRequest(); }}
                   onBlast={blastRadius}
                   onExpand={expandNeighbors}
                   blast={blast}

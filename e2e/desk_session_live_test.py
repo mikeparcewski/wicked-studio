@@ -85,7 +85,7 @@ with sync_playwright() as p:
         f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
 
     set_fixture(origin, sessions=True, run_chat_id=True, extra_frames=[])
-    page.goto(f"{origin}/s/chat-pay", wait_until="networkidle")
+    page.goto(f"{origin}/s/chat-pay?size=pane", wait_until="networkidle")
     page.get_by_test_id("session").wait_for(state="visible", timeout=15000)
     try:
         page.wait_for_function("""() => document.querySelectorAll('[data-testid="session-run"]').length === 2

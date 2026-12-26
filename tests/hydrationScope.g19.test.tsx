@@ -282,6 +282,21 @@ describe('in-flight coalescing of /team and /events', () => {
     f.release();
   });
 
+  it('studio#1664: a read asked after a reconnect does not join one begun before the connection dropped', async () => {
+    const f = stubFetch();
+    act(() => { useConnectionStore.getState().setStatus('connected'); });
+    // No decision of r8 was ever read.
+    for (const read of [() => api.getRunEvents('r8'), () => apiFetch('/runs/r8/team')]) {
+      const before = f.calls.length;
+      void read();
+      act(() => { useConnectionStore.getState().setStatus('disconnected'); useConnectionStore.getState().setStatus('connected'); });
+      void read();
+      void read(); // the same connection: shared
+      expect(f.calls.length - before).toBe(2);
+    }
+    f.release();
+  });
+
   it('a caller with its own signal gets its own request', async () => {
     const f = stubFetch();
     void apiFetch('/runs/r7/events');

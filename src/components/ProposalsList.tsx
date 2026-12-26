@@ -48,7 +48,7 @@ function KnowledgeText({ proposal }: { proposal: Proposal }): React.ReactElement
   );
 }
 
-function ProposalCard({ proposal, deciding, onApprove, onApproveEverywhere, onReject, editable, notLanded }: {
+function ProposalCard({ words, onWords, proposal, deciding, onApprove, onApproveEverywhere, onReject, editable, notLanded }: {
   proposal: Proposal;
   deciding: boolean;
   /** `content`: approve a memory proposal with these words instead of its own. */
@@ -59,9 +59,14 @@ function ProposalCard({ proposal, deciding, onApprove, onApproveEverywhere, onRe
   editable: boolean;
   /** (studio#1337) Why crew could not land this policy's rule on its last approve, or null. */
   notLanded: string | null;
+  /** The words being typed, when the host keeps them (so they outlive this card). */
+  words?: string | undefined;
+  onWords?: ((id: string, words: string | null) => void) | undefined;
 }): React.ReactElement {
   const kind = proposalKind(proposal);
-  const [draft, setDraft] = useState<string | null>(null);
+  const [own, setOwn] = useState<string | null>(null);
+  const draft = onWords === undefined ? own : words ?? null;
+  const setDraft = (w: string | null): void => { if (onWords === undefined) setOwn(w); else onWords(proposal.id, w); };
   const canEdit = editable && kind === 'memory';
   const original = memoryPayload(proposal).content ?? '';
   const edited = draft !== null && draft.trim() !== '' && draft.trim() !== original.trim();
@@ -140,7 +145,10 @@ function ProposalCard({ proposal, deciding, onApprove, onApproveEverywhere, onRe
   );
 }
 
-export function ProposalsList({ proposals, loading, error, decidingIds, onApprove, onApproveEverywhere, onReject, onRetry, errorKind, editable = false, notLanded }: {
+export function ProposalsList({ proposals, loading, error, decidingIds, onApprove, onApproveEverywhere, onReject, onRetry, errorKind, editable = false, notLanded, drafts, onDraft }: {
+  /** Words being typed, by proposal id, when the host keeps them. */
+  drafts?: Readonly<Record<string, string>>;
+  onDraft?: (id: string, words: string | null) => void;
   proposals: Proposal[];
   loading: boolean;
   error: string | null;
@@ -164,7 +172,7 @@ export function ProposalsList({ proposals, loading, error, decidingIds, onApprov
   return (
     <ul data-testid="proposals-list" className="wk-gk-list">
       {proposals.map((proposal) => (
-        <ProposalCard key={proposal.id} editable={editable} proposal={proposal} deciding={decidingIds.has(proposal.id)} onApprove={onApprove} onApproveEverywhere={onApproveEverywhere} onReject={onReject} notLanded={notLanded?.get(proposal.id) ?? null} />
+        <ProposalCard key={proposal.id} words={drafts?.[proposal.id]} onWords={onDraft} editable={editable} proposal={proposal} deciding={decidingIds.has(proposal.id)} onApprove={onApprove} onApproveEverywhere={onApproveEverywhere} onReject={onReject} notLanded={notLanded?.get(proposal.id) ?? null} />
       ))}
     </ul>
   );

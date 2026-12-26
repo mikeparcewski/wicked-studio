@@ -71,7 +71,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe('"Message the job" only where the step can hear it', () => {
   it('a phased job\'s step mid-turn reads no new message: no link', async () => {
     render(<SessionPage sessionId={CHAT} runs={[PHASED, ASK]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
-    await screen.findByTestId('session-composer-scope');
+    await screen.findByTestId('session-continue-chat');
     expect(screen.queryByTestId('session-composer-message-job')).toBeNull();
   });
 
@@ -84,7 +84,7 @@ describe('"Message the job" only where the step can hear it', () => {
   it('a power run whose working step is not the orchestrator\'s (a review mid-turn): no link', async () => {
     const review = makeView({ ...POWER.session, power: powerState({ orchestrator: { cli: 'claude', ord: 1, turns: 3, inTurn: false, sessionRestarts: 0 } }) } as never, units('r-job'));
     render(<SessionPage sessionId={CHAT} runs={[review, ASK]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
-    await screen.findByTestId('session-composer-scope');
+    await screen.findByTestId('session-continue-chat');
     expect(screen.queryByTestId('session-composer-message-job')).toBeNull();
   });
 });
@@ -93,14 +93,14 @@ describe('round 1 (codex P2, P3): the power state as the page holds it now', () 
   it('power switched off (the orchestrator\'s ord kept on the record): no link', async () => {
     const off = makeView({ ...POWER.session, power: powerState({ on: false, orchestrator: { cli: 'codex', ord: 2, turns: 3, inTurn: false, sessionRestarts: 0 } }) } as never, units('r-job'));
     render(<SessionPage sessionId={CHAT} runs={[off, ASK]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
-    await screen.findByTestId('session-composer-scope');
+    await screen.findByTestId('session-continue-chat');
     expect(screen.queryByTestId('session-composer-message-job')).toBeNull();
   });
 
   it('a live powerToggled frame (off) since the run list was read: no link', async () => {
     useRunEventStore.setState({ byRun: { 'r-job': [{ type: 'powerToggled', session: 'r-job', ts: powerAt(30), toggle: { at: powerAt(30), on: false, by: 'you', reason: null, stayPhased: [] } }] } } as never);
     render(<SessionPage sessionId={CHAT} runs={[POWER, ASK]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
-    await screen.findByTestId('session-composer-scope');
+    await screen.findByTestId('session-continue-chat');
     expect(screen.queryByTestId('session-composer-message-job')).toBeNull();
   });
 
@@ -115,7 +115,7 @@ describe('round 1 (codex P2, P3): the power state as the page holds it now', () 
     const base = powerState({ orchestrator: { cli: 'codex', ord: 2, turns: 3, inTurn: true, sessionRestarts: 0 } });
     usePowerLocal.setState({ byRun: { 'r-job': { ...base, on: false, toggles: [{ at: powerAt(30), on: false, by: 'you', reason: null, stayPhased: [] }], history: [...base.history, { ...base.history.at(-1)!, seq: 9, at: powerAt(30) }] } as never }, answeredByRun: {} });
     render(<SessionPage sessionId={CHAT} runs={[POWER, ASK]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
-    await screen.findByTestId('session-composer-scope');
+    await screen.findByTestId('session-continue-chat');
     expect(screen.queryByTestId('session-composer-message-job')).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import { usePosturePreview } from '../../hooks/usePosturePreview.js';
 import { qeAcceptanceSetting, workflowRequiresQe } from '../../board/assuranceModel.js';
 import { QeOffNote } from '../QeOffNote.js';
 import { workflowItems } from '../../board/workflowCommand.js';
-import { sessionPath } from '../../board/sessionModel.js';
+import { readingPath, sessionPath } from '../../board/sessionModel.js';
 import { seatLabel, userSeats } from '../../board/seatNames.js';
 import { NO_WORKER_PICKED, onlyReviewersChosen, REVIEWS_ONLY_WORDS, reviewsOnly, seatCanCarry, seatJoinStanding, WORKS_ONLY_NOTE, WORKS_ONLY_WORDS, worksOnly } from '../gateVerdictModel.js';
 import { COMPOSER_DEFAULT_GATE_POSTURE } from '../composerDefaults.js';
@@ -29,7 +29,8 @@ import { useRoster } from '../../hooks/useRoster.js';
 import { useSignInHere } from '../agents/useSignInHere.js';
 import { useLaunchPreview } from '../../hooks/useLaunchPlan.js';
 import { useCapabilities } from '../../store/capabilities.js';
-import { isOptInKey, OPT_IN_NOTE, seatOff, useLaunchSeats } from '../../store/composerSeats.js';
+import { useNewWorkSeats } from '../../store/newWorkSeats.js';
+import { isOptInKey, offByDefault, OPT_IN_NOTE, seatOff, useLaunchSeats } from '../../store/composerSeats.js';
 import { loadPresets, usePlanCatalog } from '../../store/planCatalog.js';
 import { useProjectsStore } from '../../store/projects.js';
 import { useProvenanceStore } from '../../store/provenance.js';
@@ -299,8 +300,14 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
     const st = seatJoinStanding(s);
     return st.state === 'ready' || st.state === 'unknown' ? [] : [[s.key, st.state === 'signed-out' ? 'signed out' : st.note] as const];
   })), [eligible]);
-  const offUnlessPicked = (key: string): boolean => unusable.has(key) || workOnly.has(key);
-  const isOff = (key: string): boolean => (offUnlessPicked(key) ? !picked.includes(key) : seatOff(key, dropped, picked));
+  // A helper not picked for new work (Agents), or a named profile nobody picked, starts off too, as crew draws a job's.
+  // With that setting unread, only the lead starts on: nobody else is added without the person's word.
+  const newWork = useNewWorkSeats();
+  const ordinary = eligible.filter((s) => !unusable.has(s.key) && !workOnly.has(s.key) && !seatOff(s.key, dropped, picked));
+  const leadAlone = (ordinary.find((s) => s.key === draft.lead) ?? ordinary.find((s) => seatCanCarry(s)) ?? ordinary[0])?.key;
+  const newWorkSeats = newWork.loaded ? newWork.seats : leadAlone === undefined ? [] : [leadAlone];
+  const offUnlessPicked = (key: string): boolean => unusable.has(key) || workOnly.has(key) || offByDefault(key, newWorkSeats);
+  const isOff = (key: string): boolean => (offUnlessPicked(key) ? !picked.includes(key) : seatOff(key, dropped, picked, newWorkSeats));
   const seats = eligible.filter((s) => !isOff(s.key));
   // studio#1436 (codex r1): the card answers the helpers that were sent. A changed pick is a different request, so the
   // card is not shown (its "not picked" words would be stale); Launch asks crew again. Back and Next alone keep it.
@@ -632,7 +639,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
       setStandIn(null);
       setStandInError(null);
       if (key !== null) clearAboutChips(key);
-      const dest = chatId !== null ? sessionPath(chatId) : sessionPath(`run:${runId}`);
+      const dest = chatId !== null ? readingPath(chatId, runId) : sessionPath(`run:${runId}`);
       const notice = assuranceNoticeOf(out);
       if (notice !== null) {
         if (draftSigNow.current === sigAtLaunch) { setConfirmReduced(false); setLaunched({ notice, body, dest }); }
@@ -871,7 +878,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
                           aria-describedby={why !== undefined ? 'launch-wizard-unusable-note' : isOptInKey(s.key) ? 'launch-wizard-optin-note' : undefined}
                           title={why !== undefined ? `${seatLabel(s)} cannot take work now: ${why}` : undefined}
                           className={`wk-composer-chip wk-composer-seat${on ? '' : ' wk-composer-seat--off'}${why !== undefined ? ' wk-composer-seat--unusable' : ''}`}
-                          onClick={() => toggleSeat(s.key, offUnlessPicked(s.key))}
+                          onClick={() => toggleSeat(s.key, offUnlessPicked(s.key) || 'drop')}
                         >
                           <span className="wk-composer-seat-name">{seatLabel(s)}</span>
                           {reviewsOnly(s) && <span className="wk-composer-seat-role" data-testid="launch-wizard-seat-role"> · {REVIEWS_ONLY_WORDS}</span>}
@@ -890,6 +897,14 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
                         </button>
                       ))}
                       {signIn.modal}
+                    </span>
+                  )}
+                  {!newWork.loaded && (
+                    <span className="wk-field-note" role="status" data-testid="launch-wizard-picks-note">
+                      {newWork.state === 'failed'
+                        ? <>Studio could not read which helpers are picked for new work, so only one starts on. Turn on others here, or{' '}
+                          <button type="button" className="wk-btn wk-btn--link" data-testid="launch-wizard-picks-retry" onClick={() => void newWork.load()}>try again</button>.</>
+                        : 'Reading which helpers are picked for new work…'}
                     </span>
                   )}
                   <span className="wk-field-note">Who plans, builds and checks the work. Different helpers check each other’s work.</span>

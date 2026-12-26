@@ -205,8 +205,9 @@ describe('needsYouRows — dedupe', () => {
     expect(rows.map((r) => r.key)).toEqual(['chat:stalled']);
     expect(rows[0]!.text).toContain('Idle 12m');
     expect(rows[0]!.text).toContain('2 warm seats');
-    // S16a-4e: a chat is its session.
-    expect(rows[0]!.action).toEqual({ kind: 'open', path: '/s/stalled', label: 'Open chat ›' });
+    // A chat opens in Chat.
+    expect(rows[0]!.action).toEqual({ kind: 'open', path: '/?workspace=chat&conversation=stalled', label: 'Open chat ›' });
+    expect(rows[0]!.subjectPath).toBe('/?workspace=chat&conversation=stalled');
   });
 });
 

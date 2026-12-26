@@ -408,6 +408,8 @@ export function planGateOf(
   team: RunTeamResponse,
   /** Only the current opening can seed an actionable plan. Text alone is a read-only preview. */
   source?: string | Pick<GateInfo, 'ord' | 'prompt' | 'planRev'>,
+  /** The steps the service holds, already confirmed against this opening ({@link heldPlanGate}). */
+  confirmed?: RecordedStep[],
 ): PlanGateView | null {
   const all: TeamRow[] = [...(team.rows ?? []), ...(team.units ?? []).flatMap((u) => u.rows ?? [])]
     .sort((a, b) => a.event_id - b.event_id);
@@ -442,16 +444,16 @@ export function planGateOf(
       (r.event_type === 'wicked.team.plan.accepted' && r.payload['proposal_id'] != null &&
         r.event_id > (proposed?.event_id ?? 0)) ||
       (r.event_type === 'wicked.team.plan.revised' && r.payload['plan_rev'] === p['plan_rev'])));
-  const held = raised
+  const held = confirmed ?? (raised
     ? raisedPlanSteps(team, all, open, plan, prompt)
-    : gateHeldSteps(proposedSteps, floorAdded, plan, prompt, p['plan_rev'], p['ord']);
+    : gateHeldSteps(proposedSteps, floorAdded, plan, prompt, p['plan_rev'], p['ord']));
   if (raised && typeof source !== 'string' && (!held || unresolved.length !== 1 ||
       (gate && gate.planRev !== p['plan_rev']))) return null;
   // A fallback proposal may omit checks. Never arm a draft or decision from it.
   if (gate && (!held?.length || gate.ord !== p['ord'] || !Number.isSafeInteger(p['plan_rev']) ||
       (gate.planRev !== undefined && gate.planRev !== p['plan_rev']))) return null;
   const steps = held ?? proposedSteps;
-  const required = new Set(held ? plan?.floor : []);
+  const required = new Set(confirmed ? confirmed.filter(s => s.added_by === 'floor').map(s => s.id) : held ? plan?.floor : []);
   const authored = raised && !held ? [] : steps.filter((st) => st.id !== PA_SCOPE_STEP && st.catalog !== DELIVER_STEP && typeof st.catalog === 'string');
   return {
     gateId: str(p['gate_id']) ?? '',
@@ -475,6 +477,79 @@ export function planGateOf(
         ...(id && catalog && id !== catalog && floorAdded.includes(id) ? { label: workflowLabel(catalog) } : {}) };
     }),
   };
+}
+
+/** The one plan opening this run has not answered. `null` when there is none, or more than one. */
+export function openPlanRow(team: RunTeamResponse): TeamRow | null {
+  const gates = [...team.rows, ...team.units.flatMap(u => u.rows)].filter(r => r.event_type.startsWith('wicked.team.gate.'));
+  const decided = new Set(gates.filter(r => r.event_type === 'wicked.team.gate.decided').map(r => r.payload['gate_id']));
+  const [row, ...others] = gates.filter(r => r.event_type === 'wicked.team.gate.opened' &&
+    r.payload['kind'] === 'plan_approval' && !decided.has(r.payload['gate_id']));
+  return row && !others.length && gates.filter(r => r.payload['gate_id'] === row.payload['gate_id']).length === 1 ? row : null;
+}
+
+/**
+ * The plan the service itself holds (`session.team_plan.pending`), for a gate whose steps the
+ * event history alone cannot prove. The service opens the gate, writes its prompt and plans the
+ * units from this one record, so all four must agree. Any difference leaves the plan unconfirmed.
+ * A run with no team bus publishes no opening. Its record then stands for the event, and every
+ * other check stays.
+ */
+export function heldPlanGate(team: RunTeamResponse, run: SessionView, gate: GateInfo): PlanGateView | null {
+  const { session, units } = run;
+  const plan = objectField(session.team_plan);
+  const pending = objectField(plan?.['pending']);
+  const rev = gate.planRev;
+  const ord = gate.ord;
+  const base = plan?.['accepted_rev'];
+  const all = [...team.rows, ...team.units.flatMap(u => u.rows)];
+  const unteamed = team.transport === 'none' && objectField(objectField(session)?.['team'])?.['transport'] === 'none' &&
+    !all.some(r => r.payload['gate_id'] === pending?.['gate_id']);
+  const row: TeamRow | null = !unteamed ? openPlanRow(team) : {
+    event_id: 1, event_type: 'wicked.team.gate.opened',
+    payload: { ...pending, kind: 'plan_approval', run_id: session.id, plan_rev: pending?.['rev'], ord,
+      diff: { from_rev: base, added: pending?.['floor_added'] } },
+  };
+  const p = row?.payload;
+  if (!plan || !pending || !p || !team.runId || team.runId !== gate.runId || session.id !== gate.runId || p['run_id'] !== gate.runId ||
+      session.status !== 'awaiting_human' || plan['send_back'] != null || gate.lifecycle !== 'open' || gate.gateKind !== 'plan_approval' ||
+      !gate.actions?.some(a => a.action === 'approve' && a.intent === 'approve_plan' && a.needsPlanRev === true)) return null;
+  // The same opening, unit and revision in the event, the run and the gate.
+  const diff = objectField(p['diff']);
+  const teamRev = team.planRev ?? 0;
+  if (!nonEmpty(pending['gate_id']) || pending['gate_id'] !== p['gate_id'] ||
+      typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 1 || typeof base !== 'number' || base >= rev ||
+      p['plan_rev'] !== rev || plan['rev'] !== rev || pending['rev'] !== rev ||
+      (diff?.['from_rev'] ?? 0) !== base || (unteamed ? teamRev > base : teamRev !== base) ||
+      !Number.isSafeInteger(ord) || ord < 1 || p['ord'] !== ord || session.unit_ix !== ord - 1 ||
+      (!unteamed && !team.units.some(u => u.ord === ord && u.rows.includes(row))) ||
+      typeof pending['band'] !== 'string' || typeof pending['high_risk'] !== 'boolean' || typeof pending['reason'] !== 'string' ||
+      ['band', 'high_risk', 'reason'].some(k => pending[k] !== p[k]) ||
+      (pending['reviewing_ord'] ?? null) !== (p['reviewing_ord'] ?? null)) return null;
+  const steps = recordedSteps(objectField(pending['steps'])?.['steps']);
+  const done = pending['done'] ?? [];
+  const added = pending['floor_added'];
+  const shown = diff?.['added'];
+  if (!steps?.length || !Array.isArray(done) || (done.length > 0 && done.length !== ord - 1) || new Set(done).size !== done.length ||
+      !Array.isArray(added) || !Array.isArray(shown) || added.length !== shown.length || added.some((c, i) =>
+        c !== shown[i] || !steps.some(s => s.added_by === 'floor' && s.catalog === c))) return null;
+  // Core's running order: the completed steps as they ran, then the rest of the plan.
+  const ran = done.map(id => steps.find(s => s.id === id));
+  if (ran.includes(undefined)) return null;
+  const ordered = [...ran as RecordedStep[], ...steps.filter(s => !done.includes(s.id))];
+  const chain = ordered.map(s => s.id + (s.added_by === 'floor' ? ' (floor)' : '')).join(' → ');
+  const at = gate.prompt.indexOf('): ');
+  if (!gate.prompt.startsWith(`Approve plan rev ${rev} before unit ${ord} runs (`) ||
+      !gate.prompt.slice(0, at).includes(`; band ${pending['band']}${pending['high_risk'] ? ', high risk' : ''}; `) ||
+      !gate.prompt.startsWith(chain + '. ', at + 3) || units.length !== ordered.length ||
+      units.some((u, i) => u.ord !== i + 1 || u.id !== session.id + ':' + ordered[i]!.id || u.catalog !== ordered[i]!.catalog)) return null;
+  if (!unteamed) return planGateOf(team, gate, ordered);
+  // The prompt is the only other record of the additions, and older scores belong to older plans.
+  if (added.length && !gate.prompt.includes(`. Floor added: ${added.join(', ')}. `)) return null;
+  const why = pending['band_why'] ?? [];
+  if (!Array.isArray(why) || why.some(r => typeof r !== 'string')) return null;
+  const view = planGateOf({ ...team, rows: [row], units: [] }, gate, ordered);
+  return view && { ...view, reasons: why.map((r: string) => r.replace(SHA40, '$1')) };
 }
 
 type ProposedStep = { catalog?: unknown; id?: unknown; pool?: unknown };

@@ -17,7 +17,7 @@ proves the S4 acceptance:
      bar (it opens the palette), Chat and New job.
   5. WHILE YOU WERE AWAY: after a 3 h absence the handover renders on the Desk, from
      board/handover.ts, as its `desk-away` variant.
-  6. LETTERS TYPE: a letter typed with the body focused opens the Ask dock with it (the Desk has
+  6. LETTERS TYPE: a letter typed with the body focused opens a new chat with it (the Desk has
      no composer) and sends nothing. Chat opens the same dock; its Send sends the message exactly
      once — closing and reopening the dock sends nothing.
   7. THE RAIL (operator IA 2026-10-13): the wordmark (the Desk link) · New project · sessions ·
@@ -180,43 +180,40 @@ with sync_playwright() as p:
     check("no-composer-command-bar", not head["composer"] and head["command"] and head["chat"] == "New chat"
           and head["newJob"] == "New job" and palette, palette=palette, **head)
 
-    # ── 6. letters open the Ask dock with them; nothing is sent ──────────────────
+    # ── 6. letters open a new chat with them; nothing is sent ──────────────────
+    set_fixture(origin, chat_workspace=True, reset_chat_posts=True)
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+    page.get_by_test_id("desk-ask").wait_for(state="visible", timeout=15000)
     before = len(posts)
     page.evaluate("() => document.activeElement && document.activeElement.blur()")
     page.keyboard.type("hi")
-    page.get_by_test_id("ask-panel").wait_for(state="visible", timeout=10000)
+    page.wait_for_url("**/?workspace=chat&draft=*", timeout=10000)
+    page.get_by_test_id("session-composer-input").wait_for(state="visible", timeout=10000)
     page.wait_for_timeout(500)
-    typed = page.evaluate("() => document.querySelector('[data-testid=\"assist-input\"]')?.value ?? null")
-    check("letters-open-the-dock", typed is not None and typed.startswith("h") and len(posts) == before, typed=typed, posts=posts[before:])
-    blur = "() => document.activeElement && document.activeElement.blur()"
-    page.get_by_test_id("assist-input").fill("")
-    page.evaluate(blur)
-    page.keyboard.press("Control+Shift+A")
-    page.wait_for_function("() => !document.querySelector('[data-testid=\"ask-panel\"]')", timeout=5000)
+    typed = page.get_by_test_id("session-composer-input").input_value()
+    check("letters-open-a-chat", typed == "hi" and len(posts) == before, typed=typed, posts=posts[before:])
 
-    # ── 6b. Chat opens the dock; its Send sends ONCE ─────────────────────────────
+    # ── 6b. New chat, from the rail and from its shortcut; Send sends ONCE ─────────────────────────────
     msgs = lambda: [x for x in posts if "/messages" in x]
+    first = page.url
+    page.evaluate("() => document.activeElement && document.activeElement.blur()")
+    page.keyboard.press("Control+Shift+A")
+    page.wait_for_function("(u) => location.href !== u && location.search.includes('draft=')", arg=first, timeout=10000)
+    check("shortcut-is-a-new-chat", page.get_by_test_id("session-composer-input").input_value() == "", url=page.url)
+    second = page.url
     page.get_by_test_id("desk-rail-chat").click()
-    page.get_by_test_id("ask-panel").wait_for(state="visible", timeout=10000)
-    page.get_by_test_id("assist-input").fill("what changed in beta today?")
-    page.get_by_test_id("assist-send").click()
-    for _ in range(40):
-        if msgs():
-            break
-        page.wait_for_timeout(250)
-    page.wait_for_timeout(1500)  # a late duplicate of the first send would land in this window
+    page.wait_for_function("(u) => location.href !== u && location.search.includes('draft=')", arg=second, timeout=10000)
+    page.get_by_test_id("session-composer-input").fill("what changed in beta today?")
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled")
+    page.get_by_test_id("session-composer-send").click()
+    page.get_by_text("Answer 1: what changed in beta today?").wait_for(state="visible", timeout=15000)
     first_send = len(msgs())
-    page.evaluate(blur)
-    page.keyboard.press("Control+Shift+A")
-    page.wait_for_function("() => !document.querySelector('[data-testid=\"ask-panel\"]')", timeout=5000)
-    page.evaluate(blur)
-    page.keyboard.press("Control+Shift+A")
-    page.get_by_test_id("ask-panel").wait_for(state="visible", timeout=5000)
+    page.reload(wait_until="networkidle")
+    page.get_by_text("Answer 1: what changed in beta today?").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(1500)
-    check("chat-sends-once", first_send == 1 and len(msgs()) == 1, first_send=first_send, after_reopen=len(msgs()))
-    page.evaluate(blur)
-    page.keyboard.press("Control+Shift+A")
-    page.wait_for_function("() => !document.querySelector('[data-testid=\"ask-panel\"]')", timeout=5000)
+    check("chat-sends-once", first_send == 1 and len(msgs()) == 1, first_send=first_send, after_reload=len(msgs()))
+    set_fixture(origin, chat_workspace=False)
+    page.goto(f"{origin}/", wait_until="networkidle")
 
     # ── 7. the rail (operator IA 2026-10-13): the wordmark (the Desk link) · New project · sessions ·
     #       Skills · MCP · Plugins · Workflows · General · Nerve Center (last); no Notifications entry.

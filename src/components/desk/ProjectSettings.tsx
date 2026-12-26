@@ -47,6 +47,12 @@ export function ProjectSettings({ project, navigate, onSaved }: {
     setDescription((d) => (other || d === was.description ? next.description : d));
     shown.current = next;
   }, [project.id, project.name, project.description]);
+  // Someone else saved a field this person is typing in: both values are said before Save can write over theirs.
+  const began = useRef<{ id: string; name: string | null; description: string | null }>({ id: project.id, name: null, description: null });
+  if (began.current.id !== project.id) began.current = { id: project.id, name: null, description: null };
+  const nowDescription = project.description ?? '';
+  const nameClash = began.current.name !== null && began.current.name !== project.name && name.trim() !== project.name;
+  const descriptionClash = began.current.description !== null && began.current.description !== nowDescription && description.trim() !== nowDescription;
   useEffect(() => { setConfirming(false); }, [project.id, project.status]);
   // Focus follows the confirm (keyboard and screen-reader users keep their place): into it on open (Cancel, the
   // safe choice), back to Archive on Cancel, and onto Restore or Archive once the status changed.
@@ -71,7 +77,11 @@ export function ProjectSettings({ project, navigate, onSaved }: {
     if (!canSave) return;
     setSaved(false);
     setOp('details');
-    if (await apply({ name: name.trim(), description: description.trim() })) setSaved(true);
+    // Only what this person changed: a field someone else saved meanwhile is not sent back to what it was.
+    if (await apply({ ...(name.trim() !== project.name ? { name: name.trim() } : {}), ...(description.trim() !== nowDescription ? { description: description.trim() } : {}) })) {
+      began.current = { id: project.id, name: null, description: null };
+      setSaved(true);
+    }
   };
   const setStatus = async (to: 'active' | 'archived'): Promise<void> => {
     if (busy) return;
@@ -90,16 +100,24 @@ export function ProjectSettings({ project, navigate, onSaved }: {
         <form className="wk-pg-proj-stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <label className="wk-pg-proj-field">Project name
             <input type="text" className="wk-field" data-testid="project-settings-name" value={name} maxLength={PROJECT_NAME_MAX} readOnly={busy} aria-busy={busy}
-              onChange={(e) => { setName(e.target.value); setSaved(false); }} />
+              onChange={(e) => { began.current.name ??= project.name; setName(e.target.value); setSaved(false); }} />
           </label>
           {name !== '' && nameProblem !== null && <p className="wk-field-note wk-field-note--bad" data-testid="project-settings-name-invalid">{nameProblem}</p>}
           {name === '' && <p className="wk-field-note" data-testid="project-settings-name-invalid">Enter a project name to save.</p>}
           <label className="wk-pg-proj-field">Description
             <textarea className="wk-field" data-testid="project-settings-description" value={description} rows={3} placeholder="Describe this project" readOnly={busy} aria-busy={busy}
-              onChange={(e) => { setDescription(e.target.value); setSaved(false); }} />
+              onChange={(e) => { began.current.description ??= nowDescription; setDescription(e.target.value); setSaved(false); }} />
           </label>
+          {(nameClash || descriptionClash) && (
+            <div role="alert" className="wk-field-note" data-testid="project-settings-changed">
+              Someone else changed this project while you were typing.
+              {nameClash && <> Its name is now “{project.name}”.</>}
+              {descriptionClash && <> Its description is now “{nowDescription === '' ? '(empty)' : nowDescription}”.</>}
+              {' '}What you typed is kept; saving replaces theirs.
+            </div>
+          )}
           <div className="wk-pg-proj-actions">
-            <button type="submit" className="wk-btn wk-btn--primary" data-testid="project-settings-save" disabled={!canSave}>{busy && op === 'details' ? 'Saving…' : 'Save'}</button>
+            <button type="submit" className="wk-btn wk-btn--primary" data-testid="project-settings-save" disabled={!canSave}>{busy && op === 'details' ? 'Saving…' : nameClash || descriptionClash ? 'Save mine instead' : 'Save'}</button>
             {saved && !changed && <p className="wk-field-note" role="status" data-testid="project-settings-saved">Saved.</p>}
           </div>
           {detailsError !== null && <div role="alert" data-testid="project-settings-error">

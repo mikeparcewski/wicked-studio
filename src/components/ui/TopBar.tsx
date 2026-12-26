@@ -1,5 +1,8 @@
 import type { RefObject } from 'react';
 import { Plus, Search } from 'lucide-react';
+import { WORKSPACE_OVERVIEW } from '../../board/navModel.js';
+import { PAGE_NAMES } from '../../board/pageNames.js';
+import { goTo } from '../AnswerInThread.js';
 import { openSearch } from '../../store/searchModal.js';
 import { startNewJob } from '../desk/SessionRail.js';
 import { SiteBrand } from './SiteBrand.js';
@@ -20,12 +23,17 @@ export function TopBar({ onMenu, menuOpen, badge, toggleRef, ambientProject = nu
         <svg aria-hidden width="20" height="20" viewBox="0 0 20 20"><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
       </button>
       {/* The rail's brand choice, from the one component (studio#983). */}
-      <span data-testid="topbar-brand" className="wk-topbar-brand">
+      <a href={WORKSPACE_OVERVIEW} data-testid="topbar-brand" className="wk-topbar-brand" aria-label={PAGE_NAMES.home}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          goTo(WORKSPACE_OVERVIEW);
+        }}>
         <SiteBrand logoSize={28} nameClass="wk-topbar-brand-name" ids={{
           logo: /* testid */ 'topbar-logo', mark: /* testid */ 'topbar-mark', lettering: /* testid */ 'topbar-lettering',
           lockup: /* testid */ 'topbar-lockup', name: /* testid */ 'topbar-site-name',
         }} />
-      </span>
+      </a>
       <span className="wk-topbar-badge">{badge}</span>
       <button type="button" data-testid="topbar-new-job" className="wk-btn wk-btn--quiet wk-btn--icon wk-topbar-search" aria-label="New job" onClick={() => startNewJob(ambientProject)}>
         <Plus size={20} aria-hidden />

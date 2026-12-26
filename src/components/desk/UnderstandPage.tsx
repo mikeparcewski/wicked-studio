@@ -14,7 +14,7 @@ import type { ScopeChip } from '../../board/chatScopes.js';
 import { knowledgeOf, useRepoKnowledgeFor } from '../../store/repoKnowledge.js';
 import type { ChatHistoryEntry } from '../../api/chatHistory-wire.js';
 import { relTime } from '../../board/relTime.js';
-import { sessionPath } from '../../board/sessionModel.js';
+import { readingPath } from '../../board/sessionModel.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { PAGE_CHAT_SPECS } from '../../board/pageChat.js';
@@ -27,6 +27,8 @@ import { VoiceMicButton } from '../voice/VoiceMicButton.js';
 import { isTopModal, useLayerStore } from '../../store/layers.js';
 import { isShortcutsPaletteOpen } from '../../hooks/useGlobalShortcuts.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
+import { sharedChangeOf } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { useVoiceStore } from '../../store/voice.js';
 
 /** The main column's views: the chat, or one the sidebar's More list opens. */
@@ -147,6 +149,13 @@ export function UnderstandPage({ project, navigate, now, compare, runs = [], sea
     );
     return () => { live = false; };
   }, [onProject, project]);
+  useSharedRefresh((e) => { const f = sharedChangeOf(e); return f?.kind === 'member' && f.project_id === project && f.member?.kind === 'crew.repo'; }, async () => {
+    if (project === null) return;
+    const { members } = await api.listProjectMembers(project);
+    if (projectShown.current === project) setProjectRepoIds(members.filter((m) => m.member_kind === 'crew.repo').map((m) => m.member_ref));
+  }, { enabled: onProject });
+  const projectShown = useRef(project);
+  projectShown.current = project;
   const chosen = useMemo(
     () => picked ?? defaultAskRepos(repos ?? [], { projectRepoIds: onProject ? projectRepoIds ?? [] : null, runs, now }),
     [picked, repos, onProject, projectRepoIds, runs, now],
@@ -266,7 +275,7 @@ export function UnderstandPage({ project, navigate, now, compare, runs = [], sea
         const el = root?.querySelector<HTMLElement>(sel) ?? null;
         return el !== null && el.closest('[hidden]') === null ? el : null;
       };
-      (pick('[data-testid="understand-back"]') ?? pick('[data-testid="assist-input"]') ?? pick('[data-testid="understand-ask-input"]')
+      (pick('[data-testid="understand-back"]') ?? pick('[data-testid="session-composer-input"]') ?? pick('[data-testid="understand-ask-input"]')
         ?? pick('[data-testid="understand-chat"]'))?.focus();
     }, 0);
   };
@@ -331,8 +340,8 @@ export function UnderstandPage({ project, navigate, now, compare, runs = [], sea
             )}
             {inline && pane === 'chat' && chrome.chatId !== null && (
               <a className="wk-pagechat-titlebtn" data-testid="understand-open-full" aria-label="Open this conversation in full" title="Open in full"
-                href={`/s/${encodeURIComponent(chrome.chatId)}`}
-                onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); navigate(`/s/${encodeURIComponent(chrome.chatId!)}`); }}>
+                href={readingPath(chrome.chatId)}
+                onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); navigate(readingPath(chrome.chatId!)); }}>
                 <ExternalLink size={16} aria-hidden />
               </a>
             )}
@@ -446,7 +455,7 @@ export function UnderstandPage({ project, navigate, now, compare, runs = [], sea
               {recent.map((a) => {
                 const read = answers[a.chatId];
                 const sub = subLine(read, chatList, capsLoaded);
-                const path = sessionPath(a.chatId);
+                const path = readingPath(a.chatId);
                 const current = a.chatId === openChatId && pane === 'chat';
                 return (
                   <li key={a.chatId}>

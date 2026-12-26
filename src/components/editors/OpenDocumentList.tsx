@@ -4,10 +4,12 @@ import { editorKindOf } from '../../board/artifactMorph.js';
 import { everythingPath, madeRows, type MadeKind, type MadeRow } from '../../board/everythingModel.js';
 import { relTime } from '../../board/relTime.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
+import { changesDocuments } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { useDocsCache } from '../../store/docsCache.js';
 import { useEditors } from '../../store/editors.js';
 import { useProjectsStore } from '../../store/projects.js';
-import { Skeleton } from '../ui/index.js';
+import { Skeleton, WaitingUpdate } from '../ui/index.js';
 
 /**
  * The Plugins page's door into a built-in editor (operator 2026-10-12, lane editors-document): the
@@ -50,6 +52,7 @@ export function OpenDocumentList({ kinds, navigate }: { kinds: readonly string[]
   const editors = useEditors((s) => s.editors);
   const showText = useDisplayText();
   useEffect(() => { void useDocsCache.getState().loadIndex(); }, []);
+  const update = useSharedRefresh(changesDocuments, () => useDocsCache.getState().refreshIndex());
   const docs = useMemo(() => documentsFor(madeRows(byProject, [], {}, 'all'), kinds, (k) => editorsFor(editors, k).length > 0), [byProject, kinds, editors]);
   const reading = index === 'untried' || (index === 'present' && census === 'opened');
   const go = (href: string) => (ev: React.MouseEvent) => { ev.preventDefault(); navigate(href); };
@@ -62,7 +65,8 @@ export function OpenDocumentList({ kinds, navigate }: { kinds: readonly string[]
   if (reading && docs.length === 0) return <Skeleton rows={2} data-testid="plugin-documents-reading" />;
   const now = Date.now();
   return (
-    <div data-testid="plugin-documents" data-count={docs.length} className="wk-plugin-docs">
+    <div data-testid="plugin-documents" data-count={docs.length} className="wk-plugin-docs" ref={update.ref}>
+      <WaitingUpdate update={update} />
       {docs.length === 0 ? (
         <p data-testid="plugin-documents-empty" className="wk-plugin-docs-note">
           {index === 'absent' || index === 'failed' ? (

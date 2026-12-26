@@ -1,84 +1,65 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CoreEvent, RosterSeat } from '../src/api/types.js';
+import * as React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PageChat, askPage, useAskableItems } from '../src/components/chat/PageChat.js';
+import { useCapabilities } from '../src/store/capabilities.js';
+import { resetCatalogV2 } from '../src/store/catalogV2.js';
+import { useLiveChatsStore } from '../src/store/liveChats.js';
+import { usePageChat } from '../src/store/pageChat.js';
+import { clearCachedRoster, setCachedRoster } from '../src/store/rosterCache.js';
+import { useSessionDrafts } from '../src/store/sessionDrafts.js';
+import { CHAT_ROSTER, READY_CHAT_CAPS, stubChatCrew, type ChatCrew } from './fixtures/chatWorkspace.js';
 
 /**
- * PAGE CHATS (DES-LEARN §6.2; mockup learn-and-panels state f): the system chat's engine inside a page. A click on
- * an item puts a question about it in the box (sent only by the person); the page's data and the item ride the
- * first message's context pack; the answer is followed by a guided "What next?" (no buttons in the bubble); a
- * follow-up sits above its own answer; each page keeps its own conversation, apart from the floating chat's.
+ * PAGE CHATS (DES-LEARN §6.2; mockup learn-and-panels state f): Studio's chat inside a page. A click on an item puts
+ * a question about it in the box (sent only by the person); the page's data and the item ride the message's context;
+ * the answer is followed by a guided "What next?" (no buttons in the bubble); a follow-up sits above its own answer;
+ * each page keeps its own conversation, apart from the main chat's.
  */
-
-const openChat = vi.fn();
-const sendChatMessage = vi.fn();
-const getChat = vi.fn();
-const getChatMessages = vi.fn();
-const fileProposal = vi.fn();
-const listeners: Array<(ev: CoreEvent) => void> = [];
-
-vi.mock('../src/api/client.js', () => ({
-  api: {
-    openChat: (...a: unknown[]) => openChat(...a),
-    sendChatMessage: (...a: unknown[]) => sendChatMessage(...a),
-    getChat: (...a: unknown[]) => getChat(...a),
-    getChatMessages: (...a: unknown[]) => getChatMessages(...a),
-    getRoster: () => Promise.resolve({ roster: [] }),
-    listRepos: () => Promise.resolve({ repos: [] }),
-    listProjects: () => Promise.resolve({ projects: [] }),
-    getRun: () => Promise.reject(new Error('no run here')),
-  },
-  apiFetch: () => Promise.reject(new Error('no route in this rig')),
-}));
-vi.mock('../src/api/proposals.js', async (orig) => ({ ...(await orig<object>()), fileProposal: (...a: unknown[]) => fileProposal(...a) }));
-// One subscription per mounted listener, as the real stream (a render does not subscribe again).
-vi.mock('../src/hooks/useEventStream.js', async () => {
-  const R = await import('react');
-  return {
-    useEventStream: (fn: (ev: CoreEvent) => void) => {
-      const ref = R.useRef(fn);
-      ref.current = fn;
-      R.useEffect(() => {
-        const l = (ev: CoreEvent): void => ref.current(ev);
-        listeners.push(l);
-        return () => { const i = listeners.indexOf(l); if (i >= 0) listeners.splice(i, 1); };
-      }, []);
-    },
-  };
-});
-vi.mock('../src/api/diagnostics.js', () => ({ getDiagnostics: () => Promise.reject(new Error('x')), isDiagnosticsUnsupported: () => true }));
-
-const { PageChat, askPage, useAskableItems } = await import('../src/components/chat/PageChat.js');
-const { usePageChat } = await import('../src/store/pageChat.js');
-const { setCachedRoster, clearCachedRoster } = await import('../src/store/rosterCache.js');
-const { useCapabilities } = await import('../src/store/capabilities.js');
-const { useAskThreadStore } = await import('../src/store/askThread.js');
-const React = await import('react');
-
-const ROSTER = [
-  { key: 'claude', enabled_for_council: true, acp: { binary: 'claude-agent-acp' }, chat_admission: { unscoped: { ok: true }, scoped: { ok: true } } },
-] as unknown as RosterSeat[];
-
-const frame = (ev: Record<string, unknown>): void => {
-  act(() => { for (const l of [...listeners]) l(ev as unknown as CoreEvent); });
-};
+const original = useCapabilities.getState();
+let crew: ChatCrew;
+let filed: string[];
+let turn: number;
 
 beforeEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-  listeners.length = 0;
   sessionStorage.clear();
   localStorage.clear();
   clearCachedRoster();
-  setCachedRoster(ROSTER);
+  setCachedRoster(CHAT_ROSTER);
+  useLiveChatsStore.setState({ sessions: {}, retired: new Set() });
   usePageChat.setState({ open: {}, focus: {}, seed: {}, gen: {} });
-  useAskThreadStore.setState({ turns: {}, runByChat: {}, runs: new Set(), retiredByChat: {}, answerOrds: {}, replySeq: {}, paByChat: {} });
-  useCapabilities.setState({ loaded: true, askPath: false, chatList: true, chatAttachments: false, chatWorkflows: ['analyze'] });
-  openChat.mockImplementation((b: { chatId: string }) => Promise.resolve({ chatId: b.chatId, seats: [{ cliKey: 'claude', ok: true }], refused: [], scope: null }));
-  sendChatMessage.mockResolvedValue({ seats: ['claude'], turnId: 't-1' });
-  getChat.mockResolvedValue({ chatId: 'x', seats: ['claude'], scope: null, messages: [] });
-  fileProposal.mockResolvedValue({ id: 'p-1' });
+  useCapabilities.setState({ loaded: true, askPath: false, ...READY_CHAT_CAPS, chatContext: true, chatAttachments: false, chatWorkflows: ['analyze'] });
+  filed = [];
+  turn = 0;
+  crew = stubChatCrew({ answer: (path, init) => {
+    if (init?.method !== 'POST') return null;
+    if (path === '/proposals') { filed.push((JSON.parse(String(init.body)) as { content: string }).content); return Response.json({ id: `p-${filed.length}` }); }
+    const chat = /^\/chats\/([^/]+)\/messages$/.exec(path)?.[1];
+    if (chat === undefined) return null;
+    // Crew keeps the person's message, and answers for each its own turn.
+    turn += 1;
+    crew.records[chat] = [...crew.records[chat] ?? [], { kind: 'user', turnId: `t-${turn}`, at: turn * 1000, text: (JSON.parse(String(init.body)) as { text: string }).text, seats: ['codex'] }];
+    return Response.json({ seats: ['codex'], turnId: `t-${turn}` }, { status: 202 });
+  } });
 });
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  resetCatalogV2();
+  useSessionDrafts.setState({ drafts: {} });
+  useCapabilities.setState(original, true);
+});
+
+const opens = () => crew.writes.filter((w) => w.path === '/chats').map((w) => w.body as { chatId: string; workflow?: string; clis: string[]; repoRefs?: string[] });
+const sends = () => crew.writes.filter((w) => w.path.endsWith('/messages')).map((w) => ({ chat: w.path.split('/')[2]!, ...(w.body as { text: string; context?: { page?: string } }) }));
+/** The helper's answer to the last message, as the chat reads it back (it reads once a second while it waits). */
+function answer(text: string, more: unknown[] = []): void {
+  const chat = sends().at(-1)!.chat;
+  crew.records[chat] = [...crew.records[chat]!, { kind: 'seat', turnId: `t-${turn}`, at: turn * 1000 + 10, cliKey: 'codex', text, ok: true, usage: null }, ...more];
+}
+const SOON = { timeout: 4000 };
+const send = () => screen.findByTestId('session-composer-send');
 
 const REPORT = { knows: 'Knows this page: the 4 headline numbers', data: () => ['period: Last 7 days', '35 jobs finished'] };
 const FOCUS = { key: 'report-tile-firstpass', label: '68% passed first time · Last 7 days', lines: ['68%', 'of 177 checked steps'] };
@@ -88,31 +69,30 @@ describe('a page chat', () => {
     render(<PageChat kind="report" runs={[]} navigate={() => undefined} variant="column" provider={REPORT} />);
     act(() => askPage('report', { focus: FOCUS, text: 'What’s behind 68% passed first time?' }));
     expect(await screen.findByTestId('page-chat-focus')).toHaveTextContent('About: 68% passed first time · Last 7 days');
-    expect(screen.getByTestId('assist-input')).toHaveValue('What’s behind 68% passed first time?');
-    expect(screen.getByTestId('assist-context')).toHaveTextContent('Knows this page: the 4 headline numbers');
-    expect(openChat).not.toHaveBeenCalled();
-    expect(sendChatMessage).not.toHaveBeenCalled();
+    expect(screen.getByTestId('session-composer-input')).toHaveValue('What’s behind 68% passed first time?');
+    expect(screen.getByTestId('page-chat')).toHaveTextContent('Knows this page: the 4 headline numbers');
+    expect(crew.writes).toEqual([]);
   });
 
-  it('sends the page’s data and the item with the first message, keeps its own session, and shows the chip on the bubble', async () => {
+  it('sends the page’s data and the item with the message, keeps its own session, and lets the item go', async () => {
     const user = userEvent.setup();
     render(<PageChat kind="report" runs={[]} navigate={() => undefined} variant="column" provider={REPORT} />);
     act(() => askPage('report', { focus: FOCUS, text: 'Why did first-time pass drop?' }));
-    await user.click(await screen.findByTestId('assist-send'));
-    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
-    const msg = String(sendChatMessage.mock.calls[0]![1]);
-    expect(msg.startsWith('Why did first-time pass drop?')).toBe(true);
-    expect(msg).toContain('what this page shows:\n  period: Last 7 days\n  35 jobs finished');
-    expect(msg).toContain('the question is about: 68% passed first time · Last 7 days');
-    expect(msg).toContain('change nothing from this chat');
-    // One seat, a plain chat (Report runs no workflow), started on the page.
-    const body = openChat.mock.calls[0]![0] as { workflow?: string; clis: string[]; startedOn?: { label: string } };
-    expect(body.workflow).toBeUndefined();
-    expect(body.clis).toEqual(['claude']);
-    // Its own conversation: the floating chat's session is untouched.
-    expect(sessionStorage.getItem('wicked.pagechat.report.session')).toContain((openChat.mock.calls[0]![0] as { chatId: string }).chatId);
+    await screen.findByTestId('page-chat-focus');
+    await waitFor(() => expect(screen.getByTestId('session-composer-send')).toBeEnabled());
+    await user.click(await send());
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    const [sent] = sends();
+    expect(sent!.text).toBe('Why did first-time pass drop?');
+    expect(sent!.context?.page).toContain('what this page shows:\n  period: Last 7 days\n  35 jobs finished');
+    expect(sent!.context?.page).toContain('the question is about: 68% passed first time · Last 7 days');
+    expect(sent!.context?.page).toContain('change nothing from this chat');
+    // One seat, a plain chat (Report runs no workflow).
+    expect(opens()[0]!.workflow).toBeUndefined();
+    expect(opens()[0]!.clis).toEqual(['codex']);
+    // Its own conversation: the main chat's is untouched.
+    expect(sessionStorage.getItem('wicked.pagechat.report.session')).toContain(opens()[0]!.chatId);
     expect(sessionStorage.getItem('wicked.ask.session')).toBeNull();
-    expect(screen.getByTestId('assist-msg-chip')).toHaveTextContent('68% passed first time');
     // The item rode that message; the next one is about the page again.
     await waitFor(() => expect(screen.queryByTestId('page-chat-focus')).toBeNull());
   });
@@ -121,16 +101,14 @@ describe('a page chat', () => {
     const user = userEvent.setup();
     const navigate = vi.fn();
     render(<PageChat kind="report" runs={[]} navigate={navigate} variant="column" provider={REPORT} />);
-    act(() => askPage('report', { text: 'What changed most?' }));
-    await user.click(await screen.findByTestId('assist-send'));
-    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
-    const chatId = (openChat.mock.calls[0]![0] as { chatId: string }).chatId;
+    act(() => askPage('report', { text: 'What changed most?', send: true }));
+    await waitFor(() => expect(sends()).toHaveLength(1));
     expect(screen.queryByTestId('page-chat-next')).toBeNull();
-    frame({ type: 'chatReply', chat: chatId, cliKey: 'claude', text: 'Most of the drop is one repository. `alpha/src/x.ts:3`', ok: true });
-    const next = await screen.findByTestId('page-chat-next');
+    answer('Most of the drop is one repository. `alpha/src/x.ts:3`');
+    const next = await screen.findByTestId('page-chat-next', undefined, SOON);
     expect(within(next).getByTestId('ask-question')).toHaveTextContent('What next?');
-    // No buttons inside the answer bubble.
-    for (const m of screen.getAllByTestId('assist-chat-msg')) expect(within(m).queryAllByRole('button')).toHaveLength(0);
+    // The guided ask is never inside the answer.
+    for (const m of screen.getAllByTestId('seat-bubble')) expect(m.contains(next)).toBe(false);
     const jobs = within(next).getAllByTestId('ask-option').find((o) => o.getAttribute('data-ask-option') === 'jobs')!;
     await user.click(jobs);
     await user.click(within(next).getByTestId('ask-confirm'));
@@ -138,35 +116,34 @@ describe('a page chat', () => {
     expect(await screen.findByTestId('page-chat-record')).toHaveTextContent('You chose: Open the jobs behind it');
   });
 
-  it('a follow-up joins the chat block above its own answer', async () => {
+  it('a follow-up joins the same conversation above its own answer', async () => {
     const user = userEvent.setup();
     render(<PageChat kind="nerve" runs={[]} navigate={() => undefined} variant="column" provider={{ knows: 'Knows system state', data: () => [] }} />);
-    act(() => askPage('nerve', { text: 'What is slowing the machine?' }));
-    await user.click(await screen.findByTestId('assist-send'));
-    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
-    const chatId = (openChat.mock.calls[0]![0] as { chatId: string }).chatId;
-    frame({ type: 'chatReply', chat: chatId, cliKey: 'claude', text: 'Two builds.', ok: true });
-    await screen.findByTestId('page-chat-next');
-    await user.type(screen.getByTestId('assist-input'), 'Which builds?');
-    await user.click(screen.getByTestId('assist-send'));
-    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(2));
-    expect(sendChatMessage.mock.calls[1]![0]).toBe(chatId);
-    frame({ type: 'chatReply', chat: chatId, cliKey: 'claude', text: 'The rust ones.', ok: true });
-    const block = screen.getByTestId('assist-chat');
-    const order = within(block).getAllByTestId('assist-chat-msg').map((m) => m.textContent ?? '');
-    expect(order.map((t) => (t.includes('Two builds') ? 'a1' : t.includes('Which builds') ? 'q2' : t.includes('rust') ? 'a2' : '?'))).toEqual(['a1', 'q2', 'a2']);
-    // Only the first question is a separate bubble before the block.
-    expect(screen.getAllByTestId('assist-user-msg')).toHaveLength(1);
-  });
+    act(() => askPage('nerve', { text: 'What is slowing the machine?', send: true }));
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    answer('Two builds.');
+    await screen.findByTestId('page-chat-next', undefined, SOON);
+    await user.type(screen.getByTestId('session-composer-input'), 'Which builds?');
+    await user.click(await send());
+    await waitFor(() => expect(sends()).toHaveLength(2));
+    expect(sends()[1]!.chat).toBe(sends()[0]!.chat);
+    expect(opens()).toHaveLength(1);
+    answer('The rust ones.');
+    await screen.findByText('The rust ones.', undefined, SOON);
+    const words = ['What is slowing the machine?', 'Two builds.', 'Which builds?', 'The rust ones.'].map((t) => screen.getByText(t));
+    for (const [i, el] of words.slice(1).entries()) {
+      expect(words[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  }, 12_000);
 
   it('a page’s own move (Check again) is the page’s to make', async () => {
     const user = userEvent.setup();
     const onMove = vi.fn(() => true);
     render(<PageChat kind="nerve" runs={[]} navigate={() => undefined} variant="column" provider={{ knows: 'k', data: () => [], onMove }} />);
     act(() => askPage('nerve', { text: 'Is it healthy?', send: true }));
-    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
-    frame({ type: 'chatReply', chat: (openChat.mock.calls[0]![0] as { chatId: string }).chatId, cliKey: 'claude', text: 'Mostly.', ok: true });
-    const next = await screen.findByTestId('page-chat-next');
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    answer('Mostly.');
+    const next = await screen.findByTestId('page-chat-next', undefined, SOON);
     await user.click(within(next).getAllByTestId('ask-option').find((o) => o.getAttribute('data-ask-option') === 'recheck')!);
     await user.click(within(next).getByTestId('ask-confirm'));
     expect(onMove).toHaveBeenCalledWith('recheck', null);
@@ -174,23 +151,19 @@ describe('a page chat', () => {
 
   it('Memory: the "Remember:" lines it would keep are a pick-several, filed as proposals (never written directly)', async () => {
     const user = userEvent.setup();
-    getChatMessages.mockResolvedValue({ chat: { status: 'open' }, messages: [
-      { kind: 'user', text: 'We cut releases on Thursdays.' },
-      { kind: 'reply', cliKey: 'claude', ok: true, text: 'I’d remember two things.\nRemember: Releases cut on Thursdays.\nRemember: Hotfixes need a second reviewer.' },
-      // A citations record comes after the words, with no text of its own.
-      { kind: 'citations', cliKey: 'claude', verified: 0, items: [] },
-    ] });
     render(<PageChat kind="memory" runs={[]} navigate={() => undefined} variant="column" provider={{ knows: 'Knows Memory', data: () => [] }} />);
     act(() => askPage('memory', { text: 'We cut releases on Thursdays.', send: true }));
-    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
-    expect(String(sendChatMessage.mock.calls[0]![1])).toContain('Remember: ');
-    frame({ type: 'chatReply', chat: (openChat.mock.calls[0]![0] as { chatId: string }).chatId, cliKey: 'claude', text: 'I’d remember two things.', ok: true });
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    expect(sends()[0]!.context?.page).toContain('Remember: ');
+    // A citations record comes after the words, with no text of its own.
+    answer('I’d remember two things.\nRemember: Releases cut on Thursdays.\nRemember: Hotfixes need a second reviewer.',
+      [{ kind: 'citations', turnId: 't-1', at: 1020, cliKey: 'codex', verified: 0, items: [] }]);
     // DES-LEARN §6.3 (operator 2026-10-31): what it would keep IS the next question, the pick-several straight away.
-    const keep = await screen.findByText('Which should helpers remember?');
+    const keep = await screen.findByText('Which should helpers remember?', undefined, SOON);
     expect(screen.queryByText('What next?')).toBeNull();
+    expect(filed).toEqual([]);
     await user.click(within(keep.closest('[data-testid="ask-card"]') as HTMLElement).getByTestId('ask-confirm'));
-    await waitFor(() => expect(fileProposal).toHaveBeenCalledTimes(2));
-    expect(fileProposal.mock.calls.map((c) => (c[0] as { content: string }).content)).toEqual(['Releases cut on Thursdays.', 'Hotfixes need a second reviewer.']);
+    await waitFor(() => expect(filed).toEqual(['Releases cut on Thursdays.', 'Hotfixes need a second reviewer.']));
     expect(await screen.findByTestId('page-chat-record')).toHaveTextContent('filed 2 for your approval in Suggested');
   });
 
@@ -198,10 +171,27 @@ describe('a page chat', () => {
     const chips = [{ key: 'page', kind: 'page' as const, label: 'This page', on: false }, { key: 'repo:r1', kind: 'repo' as const, label: 'alpha', ref: 'r1', on: true }];
     render(<PageChat kind="understand" runs={[]} navigate={() => undefined} variant="inline" chips={chips} provider={{ knows: 'Reads alpha · read-only', data: () => [] }} />);
     act(() => askPage('understand', { text: 'Who calls deliver?', send: true, fresh: true }));
-    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
-    const body = openChat.mock.calls[0]![0] as { workflow?: string; repoRefs?: string[] };
-    expect(body.workflow).toBe('analyze');
-    expect(body.repoRefs).toEqual(['r1']);
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    expect(opens()[0]!.workflow).toBe('analyze');
+    expect(opens()[0]!.repoRefs).toEqual(['r1']);
+  });
+
+  it('grows to the full chat and back without losing the page or the draft', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/report');
+    render(<><main data-testid="the-page">Report</main><PageChat kind="report" runs={[]} navigate={() => undefined} variant="column" provider={REPORT} /></>);
+    await user.type(await screen.findByTestId('session-composer-input'), 'Half a thought');
+    await user.click(screen.getByRole('button', { name: 'Expand conversation' }));
+    expect(screen.getByTestId('page-chat')).toHaveAttribute('data-expanded', 'true');
+    expect(screen.getByTestId('the-page').inert).toBe(true);
+    expect(screen.getByTestId('session-composer-input')).toHaveValue('Half a thought');
+    await user.click(screen.getByRole('button', { name: /^Back to/ }));
+    await waitFor(() => expect(screen.getByTestId('page-chat')).not.toHaveAttribute('data-expanded'));
+    expect(screen.getByTestId('the-page').inert).toBeFalsy();
+    expect(screen.getByTestId('session-composer-input')).toHaveValue('Half a thought');
+    expect(window.location.pathname).toBe('/report');
+    expect(crew.writes).toEqual([]);
+    window.history.replaceState(null, '', '/');
   });
 });
 

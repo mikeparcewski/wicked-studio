@@ -82,6 +82,7 @@ const GOV_OUTBOX = '/w2/state/core.db.governance/emit-outbox.ndjson';
 const LEGACY_OUTBOX = '/w2/home/.something-wicked/wicked-apps/emit-outbox.ndjson';
 
 export const GOVERNANCE_HEALTHY: DiagnosticsGovernance = {
+  queue: null, audit: null,
   store: { path: GOV_STORE, source: 'core-db-sidecar' },
   records: { total: 412, sinceBoot: 37 },
   deadletters: {
@@ -93,6 +94,7 @@ export const GOVERNANCE_HEALTHY: DiagnosticsGovernance = {
 
 /** The F-022 signal: every governance event dead-lettered; the finding names the replay. */
 export const GOVERNANCE_DEADLETTERS: DiagnosticsGovernance = {
+  queue: null, audit: null,
   store: { path: GOV_STORE, source: 'flag' },
   records: { total: 0, sinceBoot: 0 },
   deadletters: {
@@ -113,6 +115,7 @@ export const GOVERNANCE_DEADLETTERS: DiagnosticsGovernance = {
 
 /** A boot that resolved NO store — must never read as "Governed". */
 export const GOVERNANCE_NO_STORE: DiagnosticsGovernance = {
+  queue: null, audit: null,
   store: null,
   records: { total: null, sinceBoot: null },
   deadletters: {
@@ -131,6 +134,7 @@ export const GOVERNANCE_NO_STORE: DiagnosticsGovernance = {
 
 /** Healthy store, but the pre-fix HOME outbox still holds events — a warning, not an error. */
 export const GOVERNANCE_LEGACY_OUTBOX: DiagnosticsGovernance = {
+  queue: null, audit: null,
   store: { path: GOV_STORE, source: 'env-estate' },
   records: { total: 12, sinceBoot: null },
   deadletters: {

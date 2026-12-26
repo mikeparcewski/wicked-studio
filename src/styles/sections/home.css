@@ -180,6 +180,14 @@
 .wk-needs-toggle { border: 0; background: transparent; font: inherit; font-size: var(--text-body); cursor: pointer; padding: 0 4px; align-self: center; }
 .wk-needs-row-btn { min-height: 36px; padding: 0 14px; font-size: var(--text-body); flex-shrink: 0; }
 /* studio#1416: Snooze on a ranked item, and the items a snooze holds back. */
+/* A decision answered in its row: who asks and for what, then the answers on their own line once they are open. */
+.wk-needs-ask { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-body); line-height: 1.5; color: var(--ink-body); overflow-wrap: anywhere; }
+.wk-needs-ask-text { color: var(--ink-muted); }
+.wk-needs-ask-text--all { display: block; max-height: 320px; overflow-y: auto; white-space: pre-wrap; }
+.wk-need-preview-text--all { max-height: 320px; overflow-y: auto; }
+.wk-needs-decide { display: inline-flex; flex-shrink: 0; max-width: 100%; cursor: auto; }
+.wk-needs-row:has(.wk-need-answer) { flex-wrap: wrap; }
+.wk-needs-decide:has(.wk-need-answer) { flex: 1 1 100%; order: 1; }
 .wk-needs-snooze { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-shrink: 0; max-width: 100%; }
 .wk-needs-snooze .wk-home-btn { display: inline-flex; align-items: center; gap: 6px; }
 /* While choosing, the choices take their own line under the words (any width: beside a long title they would push

@@ -8,7 +8,7 @@ Against the in-process fixture with the bound document desk_page_editor uses (pr
 
   1. FULL: the host's Full screen opens the editor; the address gains /a/<key>?size=full.
   2. BACK: the browser's Back returns to the card and the session's own address.
-  3. ESC: Esc from full returns to the card and the session's own address.
+  3. Escape closes Options, then returns to the card and the session’s own address.
   4. DEEP LINK: the copied full address, loaded fresh, opens the artifact at full at once.
   5. UNKNOWN KEY: an address naming an artifact the session does not hold shows the session with
      "That artifact is not in this session any more." and grows nothing.
@@ -109,6 +109,19 @@ with sync_playwright() as p:
     # ── 3. Esc from full also returns to the card and the session address ────────────
     page.locator(CARD).get_by_test_id("plugin-card-full").click()
     page.get_by_test_id("full-shell").wait_for(state="visible", timeout=5000)
+    # Options owns the first Escape. The same editor must fill the screen before Escape returns to the card.
+    panel_close = page.get_by_test_id("host-panel-close")
+    panel_close.wait_for(state="visible", timeout=5000)
+    expanded = page.locator(CARD).element_handle()
+    before_escape = page.url
+    docked = expanded.evaluate("a => [a.dataset.surface, Math.round(a.getBoundingClientRect().width)]")
+    page.keyboard.press("Escape")
+    panel_close.wait_for(state="hidden", timeout=5000)
+    page.wait_for_function("""a => a.isConnected && a.dataset.surface === 'full'
+        && Math.round(a.getBoundingClientRect().width) === window.innerWidth""", arg=expanded, timeout=5000)
+    width = expanded.evaluate("a => Math.round(a.getBoundingClientRect().width)")
+    check("esc-undocks-page", docked[0] == "full" and 0 < docked[1] < width == W
+          and page.get_by_test_id("full-shell").is_visible() and page.url == before_escape, docked=docked, width=width)
     page.keyboard.press("Escape")
     page.get_by_test_id("full-shell").wait_for(state="detached", timeout=8000)
     page.wait_for_function("() => !location.pathname.includes('/a/')", timeout=8000)

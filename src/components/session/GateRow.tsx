@@ -132,7 +132,9 @@ function formatSentTime(ts: number): string {
  * event hydration (a chat has no run log), no depth; every answer still goes through
  * `commitGateDecision` with its undo window.
  */
-export function GateRow({ view, gate, chatId, navigate }: {
+export function GateRow({ view, gate, chatId, navigate, recordingBlock }: {
+  /** Recording consent in the chat is explicit. A string explains a blocked plan, null means ready. */
+  recordingBlock?: string | null | undefined;
   view: RunView | null;
   gate: OpenGate | undefined;
   /** The chat id the gate is keyed by — required when `view` is null. */
@@ -141,7 +143,7 @@ export function GateRow({ view, gate, chatId, navigate }: {
   navigate?: Navigate;
 }): React.ReactElement | null {
   if (view === null) return chatId === undefined ? null : <ChatGateRow chatId={chatId} gate={gate} />;
-  return <RunGateRow view={view} gate={gate} {...(navigate !== undefined ? { navigate } : {})} />;
+  return <RunGateRow view={view} gate={gate} recordingBlock={recordingBlock} {...(navigate !== undefined ? { navigate } : {})} />;
 }
 
 /**
@@ -175,7 +177,7 @@ function ChatGateRow({ chatId, gate }: { chatId: string; gate: OpenGate | undefi
   return <GateRowBody runId={chatId} gate={gate} model={model} seat={null} rerunOffer={null} eventsUnavailable={false} retryEvents={() => undefined} depth={null} />;
 }
 
-function RunGateRow({ view, gate, navigate }: { view: RunView; gate: OpenGate | undefined; navigate?: Navigate }): React.ReactElement | null {
+function RunGateRow({ view, gate, navigate, recordingBlock }: { recordingBlock?: string | null | undefined; view: RunView; gate: OpenGate | undefined; navigate?: Navigate }): React.ReactElement | null {
   const runId = view.session.id;
   // studio#558: the session page's one run-event read (shared with ProposalCard / OrphanedRow).
   const { events, failed: eventsFetchFailed, retry: retryEvents } = useRunEvents(runId);
@@ -385,7 +387,7 @@ function RunGateRow({ view, gate, navigate }: { view: RunView; gate: OpenGate | 
   );
   return (
     <GateRowBody
-      runId={runId} gate={gate} model={model} seat={seat} rerunOffer={rerunOffer}
+      runId={runId} gate={gate} recordingBlock={recordingBlock} model={model} seat={seat} rerunOffer={rerunOffer}
       eventsReading={gate !== undefined && events === null && !eventsFetchFailed}
       eventsUnavailable={gate !== undefined && events === null && eventsFetchFailed}
       retryEvents={retryEvents} depth={depth} refusalLines={refusalLines} drift={drift}
@@ -736,7 +738,7 @@ export function unplacedWords(n: number, more: boolean): string {
 
 type DerivedLead = { choice: GateRowChoice; act?: undefined; prefill?: string } | { act: { key: string; label: string; title: string; onClick: () => void }; choice?: undefined; prefill?: undefined };
 
-function GateRowBody({ runId, gate, model, seat, rerunOffer, eventsReading = false, eventsUnavailable, retryEvents, depth, refusalLines = null, drift = null, assurance = null, assuranceTech = null, rulesLine = null, explain = null, unavailable = null, signInModal = null, headline = null, derived = null, extraItems = null, builders = [], builderName = (c) => c }: {
+function GateRowBody({ runId, gate, recordingBlock, model, seat, rerunOffer, eventsReading = false, eventsUnavailable, retryEvents, depth, refusalLines = null, drift = null, assurance = null, assuranceTech = null, rulesLine = null, explain = null, unavailable = null, signInModal = null, headline = null, derived = null, extraItems = null, builders = [], builderName = (c) => c }: {
   /** The cause, in plain words, when it reads better than the engine's question. */
   headline?: string | null;
   /** The seats that built the judged work: a choice that seats one as the judge is never the lead, and says so. */
@@ -754,6 +756,7 @@ function GateRowBody({ runId, gate, model, seat, rerunOffer, eventsReading = fal
   signInModal?: React.ReactNode;
   runId: string;
   gate: OpenGate | undefined;
+  recordingBlock?: string | null | undefined;
   model: GateRowModel | null;
   /** The creator seat's record and the standing-order offer; null on a chat's gate. */
   seat: SeatTrust | null;
@@ -802,7 +805,10 @@ function GateRowBody({ runId, gate, model, seat, rerunOffer, eventsReading = fal
   const [moreOpen, setMoreOpen] = useState(false);
   // (operator 2026-10-27) The reply box under the dock answers through this gate's note choice: Send back, else the
   // retry / steer note (never the floor override, whose rationale is asked for on its own).
-  const replyChoice = model === null ? null : replyChoiceOf([...model.choices, ...model.overflow]);
+  // The recorder only starts on an approve-shaped answer, including a steer. Keep Stop and
+  // send-back usable when a plan cannot be read. The docked reply observes the same guard.
+  const blocked = (choice: GateRowChoice): boolean => recordingBlock != null && choice.decision?.approve === true;
+  const replyChoice = model === null ? null : replyChoiceOf([...model.choices, ...model.overflow].filter((c) => !blocked(c)));
   const replySend = useRef<((text: string) => void) | null>(null);
   // artifact-runs-fix (rig run 2e6059da): a card that asks for its own words ("Retry this step with a note") opened
   // its box while the reply box below still said "Replies to this decision (Send back)" and sent a Send back. While
@@ -917,6 +923,7 @@ function GateRowBody({ runId, gate, model, seat, rerunOffer, eventsReading = fal
 
   /** Commit one choice (its words, when it asks for them) through the one gate wire and its 10 s undo window. */
   const commit = (choice: GateRowChoice, words?: string): void => {
+    if (blocked(choice)) return;
     const key = gateKey;
     const expect = gate === undefined ? {} : { expect: { ord: gate.ord, receivedAt: gate.receivedAt } };
     const label = choice.key === 'rerun' && rerunOffer !== null ? `Rerun from ${rerunOffer.phase}` : choice.label;
@@ -967,8 +974,13 @@ function GateRowBody({ runId, gate, model, seat, rerunOffer, eventsReading = fal
     consequence: c.key === FLOOR_OVERRIDE_KEY && model.refusal !== undefined ? c.title
       : c.key === recKey && model.consequence !== null ? model.consequence : c.key === FLOOR_OVERRIDE_KEY ? FLOOR_OVERRIDE_CONSEQUENCE
         : c.key === TOOL_CHECK_OVERRIDE_KEY ? TOOL_CHECK_OVERRIDE_CONSEQUENCE : null,
-    recommended: c.key === recKey,
+    recommended: c.key === recKey && !blocked(c),
   }));
+  if (recordingBlock != null) {
+    for (const [index, choice] of choices.entries()) {
+      if (blocked(choice)) options[index] = { ...options[index]!, disabled: recordingBlock };
+    }
+  }
   const ask = askFromGate({ id: gateKey, prompt: question, from: 'The engine asks', options, recommended: recKey });
   const reasonFor = (o: AskOption): AskReason => {
     const c = choices.find((x) => x.key === o.id);
@@ -1096,7 +1108,7 @@ function GateRowBody({ runId, gate, model, seat, rerunOffer, eventsReading = fal
         ask={ask}
         header={false}
         busy={action.busy}
-        start={recKey}
+        start={recordingBlock === undefined ? recKey : null}
         reasonFor={reasonFor}
         consequenceIds={choices.flatMap((c) => c.skipRuleIds ?? [])}
         onReasonOpen={setCardNoteOpen}

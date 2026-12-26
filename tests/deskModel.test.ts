@@ -2,6 +2,7 @@
 import { BUILD_LINKS } from '../src/board/navModel.js';
 import { describe, expect, it } from 'vitest';
 import type { RosterSeat, SessionView } from '../src/api/types.js';
+import type { ChatHistoryEntry } from '../src/api/chatHistory-wire.js';
 import type { NeedRow } from '../src/board/needsYou.js';
 import { groupAlike, needCount } from '../src/board/needsQueue.js';
 import { deskReadState } from '../src/board/deskModel.js';
@@ -14,6 +15,8 @@ import {
   needsByRun,
   needsHeadline,
   railGroups,
+  RECENT_DEFAULTS,
+  workspaceRecents,
   sessionLine,
   sessionState,
 } from '../src/board/deskModel.js';
@@ -38,6 +41,51 @@ function need(key: string, kind = 'gate', extra: Partial<NeedRow> = {}): NeedRow
     at: 1, subjectPath: '/', action: { kind: 'open', path: '/', label: 'Open' }, ...extra,
   } as NeedRow;
 }
+
+describe('document topics in the recent list', () => {
+  const title = 'Produce the first draft of the wicked-interactive document…';
+  const now = 1_789_000_300_000;
+  const job = (id: string, name = title) => run(id, 'completed', 'Internal job brief', {
+    title: name, chat_id: id, created_at: now / 1000, workflow_id: 'interactive-draft',
+  });
+  const entry = (id: string, name: string): ChatHistoryEntry => ({
+    id, title: name, status: 'open', startedOn: null, cli: null, messageCount: 0, attachmentCount: 0,
+    createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
+  });
+  const groups = railGroups([], [job('a'), job('b'), job('c'), job('d', 'Chosen title')], {}, 10, {}, true);
+  const saved = [
+    entry('a', '/document doc Create one editable document titled Cedar Workshop Notes. Use only…'),
+    entry('b', '/document deck Create an editable slide deck for Cedar Orientation. Exactly…'),
+    entry('c', '/page Create an editable interactive web Page in Studio named Cedar Welcome.'),
+    entry('d', '/document doc Ignored command'),
+  ];
+  it('uses matching saved conversation titles even when workflow-only chats have no ordinary turns', () => {
+    const rows = workspaceRecents(groups, saved, RECENT_DEFAULTS, now);
+    expect(Object.fromEntries(rows.map(row => [row.id, row.title]))).toEqual({
+      a: 'Cedar Workshop Notes', b: 'Cedar Orientation', c: 'Cedar Welcome', d: 'Chosen title',
+    });
+    expect(rows.find(row => row.id === 'a')?.session?.title).toBe(title);
+    expect(workspaceRecents(groups, saved, { ...RECENT_DEFAULTS, keyword: 'orientation' }, now).map(row => row.id)).toEqual(['b']);
+  });
+  it('counts a message as activity on the chat’s older job, lists it once, and filters by state and time', () => {
+    const old = run('late', 'completed', 'Old job', { title: 'Old job', chat_id: 'late', created_at: now / 1000 - 20 * 86_400 });
+    const byChat = railGroups([], [old], {}, 10, {}, true);
+    expect(workspaceRecents(byChat, [], RECENT_DEFAULTS, now)).toEqual([]);
+    const talked = { ...entry('late', 'Old job'), messageCount: 3, status: 'closed' as const };
+    expect(workspaceRecents(byChat, [talked], RECENT_DEFAULTS, now).map((row) => [row.id, row.session?.runId])).toEqual([['late', 'late']]);
+    const open = { ...entry('open', 'Just talking'), messageCount: 1 };
+    const states = (state: 'active' | 'finished') => workspaceRecents(byChat, [talked, open], { ...RECENT_DEFAULTS, state }, now).map((row) => row.id);
+    expect(states('active')).toEqual(['open']);
+    expect(states('finished')).toEqual(['late']);
+  });
+  it('keeps an unmatched session private and leaves ordinary chat titles intact', () => {
+    const rows = workspaceRecents(groups, [entry('other', '/document doc Other group'),
+      { ...entry('plain', 'Create a document named Example'), messageCount: 1 }], RECENT_DEFAULTS, now);
+    expect(rows.find(row => row.id === 'a')?.title).toBe(title);
+    expect(rows.find(row => row.id === 'plain')?.title).toBe('Create a document named Example');
+    expect(rows.some(row => row.id === 'other')).toBe(false);
+  });
+});
 
 describe('the greeting and the one sentence', () => {
   it('greets by the local hour and says the date in words', () => {
@@ -107,7 +155,7 @@ describe('sessions in the rail and on the project cards', () => {
     expect(g[0]!.sessions.map((s) => [s.id, s.runIds, s.badge, s.runId])).toEqual([
       ['chat-a', ['c1', 'c2'], 1, 'c2'], ['run:c3', ['c3'], 0, 'c3'],
     ]);
-    expect(g[0]!.sessions[0]!.path).toBe('/s/chat-a#gate');
+    expect(g[0]!.sessions[0]!.path).toBe('/s/chat-a?jumpRun=c2#gate');
     // Without the capability the same runs stay apart, chat_id or not.
     expect(railGroups(chatRuns as never, [], {}, undefined, {}, false)[0]!.sessions).toHaveLength(3);
   });

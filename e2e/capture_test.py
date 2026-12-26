@@ -22,12 +22,12 @@ rule into the `proposals` queue):
                1 rule change".
   4 decide     accept the memory-only ones through the triage's own move (preview → confirm → the
                undo window) → exactly those POST approve; the status line drops to the rule.
-  5 ask        the Ask dock carries the same drop, inline, with its consequence; opening it posts
+  5 chat       a new chat carries the same drop, inline, with its consequence; opening it posts
                nothing.
 
 On the Desk (the one shell since S18d) the drop point sits under the Desk's composer, beside its
 "Type / for workflows" hint (S19b retired the Start row — the Desk has no verb row), the triage is the Desk's list,
-and the Ask dock opens with ⌘/Ctrl+Shift+A (the Desk's composer stands in for Home's Ask invite).
+and a new chat opens with ⌘/Ctrl+Shift+A.
 
 Captures (e2e/shots/): capture-desk-drop.png, capture-desk-triage.png, capture-desk-ask.png.
 Env: FEEDBACK_PORT (default 4383). JSON report; exit 0/1.
@@ -105,11 +105,11 @@ with sync_playwright() as p:
     page.on("request", lambda r: launches.append(r.url)
             if r.method == "POST" and r.url.endswith("/api/v1/runs") else None)
 
-    set_fixture(origin, capture=True, reset_capture=True, reset_repairs=True, proposals=[],
+    set_fixture(origin, chat_workspace=True, reset_chat_posts=True, capture=True, reset_capture=True, reset_repairs=True, proposals=[],
                 appearance={**DEFAULT_APPEARANCE})
 
     def section_verb() -> None:
-        page.goto(f"{origin}/", wait_until="networkidle")
+        page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
         # Concept A (DES-frontdoor): the Desk has no composer. Desk v2: Capture sits in the header's ⋯ panel.
         page.get_by_test_id("desk-more").click()
         place = page.evaluate("""() => {
@@ -177,7 +177,7 @@ with sync_playwright() as p:
         act = row.get_by_test_id("need-accept-act")
         check("group-accept-label", act.inner_text().strip() == "Accept 4 memories", label=act.inner_text())
         # The capture status rides in the landing's ⋯ (home v2); the rows stay at /needs.
-        page.evaluate("(p) => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); }", "/")
+        page.evaluate("(p) => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); }", "/?workspace=desk")
         page.get_by_test_id("desk-more").click()
         page.wait_for_function(
             """() => document.querySelector('[data-testid="capture-status"]')?.dataset.waiting === '5'""", timeout=15000)
@@ -217,7 +217,7 @@ with sync_playwright() as p:
         want = sorted(f"{run_id}-p{i}" for i in (1, 2, 3, 4))
         check("accepts-exactly-the-captured-memories", sorted(approves(origin)) == want, posts=approves(origin))
         # Home v2: Capture's status rides in the landing's ⋯ panel; back there (in-app) to read it.
-        page.evaluate("(p) => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); }", "/")
+        page.evaluate("(p) => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); }", "/?workspace=desk")
         page.get_by_test_id("desk-more").wait_for(state="visible", timeout=10000)
         if page.get_by_test_id("desk-more-panel").count() == 0:
             page.get_by_test_id("desk-more").click()
@@ -228,17 +228,17 @@ with sync_playwright() as p:
               status.startswith("1 proposal from your capture waiting in Needs You: 1 rule change"), status=status)
 
     def section_ask() -> None:
-        page.keyboard.press("Control+Shift+A")  # the Desk's composer stands in for Home's Ask invite
-        dock_capture = page.locator('[data-testid="assist-thread"] [data-testid="capture-open"]')
+        page.keyboard.press("Control+Shift+A")
+        dock_capture = page.locator('.wk-chatws [data-testid="capture-open"]')
         dock_capture.wait_for(state="visible")
         dock_capture.click()
-        drop = page.locator('[data-testid="assist-thread"] [data-testid="capture-drop"]')
+        drop = page.locator('.wk-chatws [data-testid="capture-drop"]')
         drop.wait_for(state="visible")
-        check("ask-dock-drop-inline", drop.get_attribute("role") is None)
-        check("ask-dock-consequence", "Nothing is kept until you accept it" in drop.get_by_test_id("capture-consequence").inner_text())
-        check("ask-dock-posts-nothing", len(captures(origin)) == 1)
-        line = page.locator('[data-testid="assist-thread"] [data-testid="capture-status-line"]').inner_text()
-        check("ask-dock-full-status", line.startswith("1 proposal from your capture waiting in Needs You"), line=line)
+        check("chat-drop-inline", drop.get_attribute("role") is None)
+        check("chat-consequence", "Nothing is kept until you accept it" in drop.get_by_test_id("capture-consequence").inner_text())
+        check("chat-posts-nothing", len(captures(origin)) == 1)
+        line = page.locator('.wk-chatws [data-testid="capture-status-line"]').inner_text()
+        check("chat-full-status", line.startswith("1 proposal from your capture waiting in Needs You"), line=line)
         page.screenshot(path=str(SHOTS / f"capture-desk-ask.png"))
 
     ok = True

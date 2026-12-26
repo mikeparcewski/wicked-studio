@@ -91,9 +91,9 @@ const LOADING: CatalogLoad = { state: 'loading' };
  * One project's catalog, read when `enabled` turns on (New job: every open; a box's `/` menu: every
  * time a `/` line starts, so "Your top" is as of now and a failed read is retried) and shown from the
  * cache meanwhile. A box with nothing cached for its project reads once when it mounts, so its first
- * `/` lists at once instead of "Reading the workflows…".
+ * `/` lists at once instead of "Reading the workflows…". Literal replies set active=false to skip both reads.
  */
-export function useWorkflowCatalog(projectId: string | null, enabled = true): CatalogLoad {
+export function useWorkflowCatalog(projectId: string | null, enabled = true, active = true): CatalogLoad {
   const key = keyOf(projectId);
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -102,11 +102,12 @@ export function useWorkflowCatalog(projectId: string | null, enabled = true): Ca
     return () => { listeners.delete(fn); };
   }, []);
   useEffect(() => {
+    if (!active) return;
     const key = keyOf(projectId);
     const out = pending.get(key);
     if (out !== undefined && Date.now() - out < PENDING_MS) return;
     if (enabled || !cache.has(key)) void readWorkflowCatalog(projectId);
-  }, [projectId, enabled]);
+  }, [projectId, enabled, active]);
   return cache.get(key) ?? LOADING;
 }
 

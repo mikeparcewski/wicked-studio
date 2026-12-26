@@ -23,8 +23,8 @@ The DOM ACs, verbatim mapping:
    from this version of crew. Upgrade crew to see it."
      (the heart's governance contribution is pinned in the unit suite — this roster's
      inactive codex seat colours it on its own).
-  3. NEW CHAT (#248 → S16a-4e): /chat/new lands on the Desk composer (nothing POSTed); /p/<pid>/chat
-     lands with the project's @ chip. Formerly: on /chat/new the Scope row was present; an Unfiled send
+  3. NEW CHAT (#248 → S16a-4e): the rail's New chat is an unsent draft (nothing POSTed); /p/<pid>/chat
+     opens one in that project. Formerly: on /chat/new the Scope row was present; an Unfiled send
      is BLOCKED (nothing POSTed, the gap stated, the draft kept); "System" (studio#323
      R4 renamed the old explicit "Unscoped" chip, `chat-scope-none` → `chat-scope-system`)
      then opens with scopeKind="system" and neither projectId nor repoRefs, and the
@@ -184,21 +184,24 @@ with sync_playwright() as p:
           state=gov.get_attribute("data-state"), why=gov.get_attribute("data-why"))
     set_fixture(ORIGIN, governance="deadletters")
 
-    # ── 4. #248 → S16a-4e → concept A: a new chat starts from the Desk's Chat (the Ask dock) ──
+    # ── 4. #248 → S16a-4e → one chat: a new chat starts from the Desk's Chat ──
     # GroupChat's Scope row ("Unfiled" blocked, the System chip, "Choose repos…", the admitted
     # subset, the 501 fallback) retired with the `/chat/*` addresses — a chat is its session, and a
-    # new one starts in the Desk composer, scoped by its `@` project chip. X1: `/chat/new` and
-    # `/p/<pid>/chat` no longer redirect — they are dead addresses (not-found, nothing POSTed).
+    # new one is an unsent draft in Studio's one chat. The old `/p/<pid>/chat` opens that draft in its
+    # project; nothing is POSTed. (X1 stands for every retired address that is not a chat's.)
+    set_fixture(ORIGIN, chat_workspace=True, reset_chat_posts=True)
     posts.clear()
-    page.goto(f"{ORIGIN}/")
-    page.get_by_test_id("desk-rail-chat").wait_for(timeout=15000)
+    page.goto(f"{ORIGIN}/?workspace=desk")
+    page.get_by_test_id("desk-rail-chat").click()
+    page.get_by_test_id("session-composer-input").wait_for(timeout=15000)
     page.wait_for_timeout(600)
     check("new_chat_starts_from_the_desk_chat", not [u for m, u in posts if "/api/v1/chats" in u and m == "POST"],
           posts=[u for m, u in posts if "/api/v1/chats" in u])
     page.goto(f"{ORIGIN}/p/upload-endpoint/chat")
-    page.get_by_test_id("not-found").wait_for(timeout=15000)
+    page.get_by_test_id("session-composer-input").wait_for(timeout=15000)
     page.screenshot(path=str(VSHOTS / "wave2-chat-scope.png"))
-    check("retired_project_chat_is_not_found", page.get_by_test_id("not-found-path").inner_text().strip() == "/p/upload-endpoint/chat"
+    check("old_project_chat_opens_in_its_project", "workspace=chat" in page.url and "project=upload-endpoint" in page.url
+          and "upload-endpoint" in page.get_by_test_id("chatws-project").inner_text()
           and not [u for m, u in posts if "/api/v1/chats" in u and m == "POST"], url=page.url)
 
     browser.close()

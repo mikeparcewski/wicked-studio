@@ -150,7 +150,7 @@ describe('the setup steps (§5.2)', () => {
     expect(screen.queryByTestId('agents-setup-guide')).toBeNull();
     fireEvent.click(screen.getByTestId('agents-setup-skip'));
     expect(putSetup).toHaveBeenCalledWith({ skippedAt: expect.any(Number) });
-    expect(navigate).toHaveBeenCalledWith('/');
+    expect(navigate).toHaveBeenCalledWith('/?workspace=desk'); // the start page is the chat now
   });
 
   it('the Use setup move saves crew’s pool', async () => {

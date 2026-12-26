@@ -36,8 +36,8 @@ describe('Studio usage catalog', () => {
       expect(componentKeys(el, catalog)).toEqual([]);
     }
     for (const [id, name] of Object.entries({
-      'chat-model': 'ModelPicker', 'chat-context': 'ContextPicker', 'chat-rigor': 'RigorPicker',
-      'chat-project': 'ProjectPicker', 'chat-opinion-settings': 'AskForOpinion',
+      'chatws-model': 'ModelPicker', 'chatws-context': 'ContextPicker', 'chatws-rigor': 'RigorPicker',
+      'chatws-project': 'ProjectPicker', 'chatws-opinion-settings': 'AskForOpinion',
       'nav-projects': 'SidebarProjects', 'nav-report': 'SidebarInsights', 'rail-add-repos': 'NewRepository',
       'rail-sec-toggle-govern': 'GovernanceMenu', 'rail-sec-toggle-behaviors': 'BehaviorsMenu',
     })) {

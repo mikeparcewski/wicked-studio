@@ -88,7 +88,7 @@ with sync_playwright() as p:
     # 30 since the ui-v2 sidebar regroup (2026-10-26): Jobs, Build & settings and Needs you (/needs) joined.
     # 31 since Run insights (/insights, crew DES-RUNS-REVIEW-001) joined; Projects (/projects) took the place
     # of Everything's Projects tab row (operator 2026-10-27).
-    # 32 since Data sources (/sources, DES-APPS-001 K3) joined; 33 since Apps (/apps, K4) joined.
+    # 32 since Data sources (/sources, DES-APPS-001 K3) joined; 33 since Apps (/apps, K4) joined; 34 since Chat (/?workspace=chat) joined.
     open_palette("go:")
     dest_rows = page.get_by_test_id("palette-row").count()
     page.keyboard.press("Escape")
@@ -98,7 +98,7 @@ with sync_playwright() as p:
     page.screenshot(path=str(SHOTS / "desk-cmdk-go.png"))
     page.keyboard.press("Escape")
     groups = {r["group"] for r in rows}
-    check("go-group", groups == {"go"} and dest_rows == 33 and len(rows) > 33, groups=sorted(groups), destinations=dest_rows, rows=len(rows))
+    check("go-group", groups == {"go"} and dest_rows == 34 and len(rows) > 34, groups=sorted(groups), destinations=dest_rows, rows=len(rows))
 
     def reach(href: str, label: str) -> dict:
         open_palette(f"go: {label}")
@@ -127,7 +127,7 @@ with sync_playwright() as p:
         return {"href": href, "label": label, "ok": not dead and went, "pushed": pushed[:3], "landed": path}
 
     # ── 2. every parameterless destination ──────────────────────────────────────────
-    FIXED = {"/", "/watch", "/rules", "/everything?tab=sessions", "/everything?tab=made", "/agents",
+    FIXED = {"/?workspace=desk", "/?workspace=chat", "/watch", "/rules", "/everything?tab=sessions", "/everything?tab=made", "/agents",
              "/everything?tab=handed", "/projects", "/insights", "/steering/proposals",
              "/steering/policies", "/memory", "/memory?view=proposals", "/testing/evals", "/repos", "/repos/new",
              "/runs/new", "/workflows", "/skills", "/mcp", "/plugins", "/learn", "/system", "/system?tab=theme", "/editors/dev",

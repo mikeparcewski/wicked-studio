@@ -210,6 +210,7 @@ A rig that never flips them gets the default W2 board.
 """
 
 import base64
+import email
 import hashlib
 import html as html_mod
 import json
@@ -1107,6 +1108,21 @@ state = {"orphan": True, "q3_gate_age_ms": 30 * SEC,
          #   GET /proposals carries the offered decision's review proposal (B12). Off: no /decisions
          #   route at all (a daemon before DC-S4a).
          "decisions": False, "decisions_mode": "on",
+         # chat_workspace — Studio's chat (e2e/desk_chat_workspace_test.py). Default off: this crew says none of what
+         #   the chat needs, so `/` stays the Desk and the chat asks for an update. On: health says chatList,
+         #   chatJobProposals, workflowCatalogV2, chatAnswerContext and chatAttachments; saved chats, their messages,
+         #   Close, Resume, attachments, job proposals (Start adds a running job), the v2 command catalog, helper
+         #   changes and recorded opinions are served from memory; Pi is signed in beside Claude. Every write to them
+         #   lands in GET /__fixture/chat-posts; `reset_chat_posts` clears that log and the chats.
+         # chat_workspace_caps — health capabilities laid over the five (a journey turns one off, or adds one).
+         # chat_workspace_hold — answers wait until it is off again. chat_workspace_fail — the next answers fail.
+         # chat_workspace_answers — the words of the next answers, in order (else "Answer <n>: <the question>").
+         # chat_workspace_handoff — "done" (default) or the refusal's words.
+         # chat_workspace_plan — 0 (default), or the plan revision a job started in this chat waits on: 1, its first plan;
+         #   3, the change crew proposes after the person's edited plan (revision 2) was approved and its first step ran.
+         "chat_workspace_plan": 0,
+         "chat_workspace": False, "chat_workspace_caps": {}, "chat_workspace_hold": False,
+         "chat_workspace_fail": False, "chat_workspace_handoff": "done", "chat_workspace_answers": [], "health_fail": False,
          # walkthrough — WT-U1 (e2e/desk_walkthrough_test.py; needs `sessions`): adds WALK_RUNS to the
          #   sessions corpus and answers crew's WT-W1..W3 wire for them: GET /runs/:id/walkthrough
          #   (r-walk-rec recording chapter `walk_recorded`+1 of 6; r-walk-fail failed in chapter 4 with
@@ -5141,6 +5157,19 @@ def assemble_runs() -> list:
             runs = chat_native_corpus.corpus(NOW0)["runs"]
         if state["power_mode"] and not state["no_runs"]:
             runs = power_mode_corpus.corpus(NOW0)["runs"]
+        chat_jobs = state["chat_workspace"]
+    # The jobs started from Studio's chat are this crew's runs like any other.
+    if chat_jobs:
+        with chatws_lock:
+            own = json.loads(json.dumps(chatws_runs))
+        plan = chatws_plan()
+        for r in own if plan else []:
+            if r["session"]["id"] == CHATWS_PLAN_RUN:
+                unit = r["units"][0]
+                r["session"].update(plan["session"])
+                r["units"] = [dict(unit, id=f"{CHATWS_PLAN_RUN}:{s}", ord=i + 1, description=s, phase_ref=s, catalog=s, status=st)
+                              for i, (s, st) in enumerate(plan["steps"])]
+        runs = own + list(runs)
     return runs
 
 
@@ -5330,7 +5359,8 @@ def ask_runs_list() -> list:
                 # The engine's unit ords are 1-based (the proof frames: answer-1 is ord 1, the gate and the
                 # reply name it so); the ask run's units carry the ords its gates and replies use.
                 u["ord"] = i
-                u["id"] = f"{c['run_id']}:u{i}"
+                # An answer step is named by its step id, as crew's 202 names it (`stepId`).
+                u["id"] = f"{c['run_id']}:answer-{i}" if i <= c["turns"] else f"{c['run_id']}:u{i}"
             out.append(r)
     return out
 
@@ -5610,6 +5640,205 @@ def ask_message(chat_id: str, text: str):
     threading.Thread(target=play, daemon=True).start()
     return 202, {"seats": [pa], "turnId": turn_id, "runId": run_id, "stepId": f"answer-{n}"}
 
+
+
+# ── Studio's chat (switch `chat_workspace`): a small crew that keeps chats in memory. ──────────────
+chatws_lock = threading.Lock()
+chatws_chats: dict = {}    # chat id -> {title, cli, seats, scope, status, created, updated, messages, attachments, turns, startedOn}
+chatws_runs: list = []     # the jobs a Start launched
+chatws_posts: list = []    # every write, in order: {method, path, body}
+chatws_opinions: dict = {}  # chat id -> [advisory]
+CHATWS_LIMITS = {"maxFileBytes": 10 * 1024 * 1024, "maxMessageBytes": 20 * 1024 * 1024, "maxFiles": 10,
+                 "mediaTypes": ["image/png", "image/jpeg", "image/gif", "image/webp", "text/*", "application/pdf"]}
+
+
+def chatws_on() -> bool:
+    with state_lock:
+        return bool(state["chat_workspace"])
+
+
+def chatws_reset() -> None:
+    with chatws_lock:
+        chatws_chats.clear()
+        chatws_runs.clear()
+        chatws_posts.clear()
+        chatws_opinions.clear()
+
+
+def chatws_open(chat_id: str, seats: list, body: dict, scope) -> dict:
+    """Keep a chat `POST /chats` opened (an id already kept stays as it is)."""
+    now = int(time.time() * 1000)
+    with chatws_lock:
+        return chatws_chats.setdefault(chat_id, {
+            "id": chat_id, "title": "New chat", "cli": body.get("primary") or (seats[0] if seats else None),
+            "seats": list(seats), "scope": scope, "status": "open", "created": now, "updated": now,
+            "messages": [], "attachments": [], "turns": 0, "startedOn": body.get("startedOn")})
+
+
+def chatws_title(text: str) -> str:
+    words = " ".join(text.split())
+    return words if len(words) <= 80 else words[:79] + "…"
+
+
+def chatws_entry(c: dict) -> dict:
+    """A chat as crew's history lists it."""
+    return {"id": c["id"], "title": c["title"], "startedOn": c["startedOn"], "cli": c["cli"],
+            "createdAt": iso(c["created"]), "updatedAt": iso(c["updated"]),
+            "messageCount": len([m for m in c["messages"] if m["kind"] in ("user", "seat")]),
+            "attachmentCount": len(c["attachments"]), "status": c["status"],
+            **({"closedAt": iso(c["updated"]), "closeReason": c.get("closeReason", "closed_by_person"),
+                "resumable": c.get("closeReason") == "restart_orphan"} if c["status"] == "closed" else {})}
+
+
+def chatws_detail(chat_id: str):
+    """The detail of a chat another corpus holds (`sessions`, the ask path, `chat_native`), else None."""
+    with state_lock:
+        sessions_on, ask_on, native = state["sessions"], state["ask_path"], state["chat_native"]
+    if ask_on:
+        detail = ask_chat_detail(chat_id)
+        if detail is not None:
+            return detail
+    if native:
+        served = chat_native_corpus.get(f"/api/v1/chats/{chat_id}", NOW0)
+        if served is not None and served[0] == 200:
+            return served[1]
+    if sessions_on:
+        return SESSION_CHATS.get(chat_id)
+    return None
+
+
+def chatws_messages(chat_id: str):
+    """`GET /chats/:id/messages`: a kept chat's own record, or the one another corpus holds; None when unknown."""
+    with chatws_lock:
+        own = chatws_chats.get(chat_id)
+        kept = None if own is None else json.loads(json.dumps({"chat": chatws_entry(own), "messages": own["messages"], "attachments": own["attachments"]}))
+    detail = chatws_detail(chat_id)
+    if detail is None:
+        return kept
+    known = list(detail.get("messages") or [])
+    first = next((m["text"] for m in known if m["kind"] == "user"), "New chat")
+    at = known[0]["at"] if known else NOW0
+    seats = detail.get("seats") or []
+    entry = {"id": chat_id, "title": chatws_title(first), "startedOn": None, "cli": seats[0] if seats else None,
+             "createdAt": iso(at), "updatedAt": iso(known[-1]["at"] if known else at), "messageCount": len(known),
+             "attachmentCount": 0, "status": "open" if seats else "closed"}
+    if kept is None:
+        return {"chat": entry, "messages": known, "attachments": []}
+    return {"chat": dict(entry, status=kept["chat"]["status"]), "messages": known + [m for m in kept["messages"] if m not in known],
+            "attachments": kept["attachments"]}
+
+
+def chatws_answer(chat_id: str, turn_id: str, text: str) -> None:
+    """The helper's answer, a moment later: kept with the chat, then announced on the socket."""
+    def play() -> None:
+        time.sleep(0.3)
+        for _ in range(600):
+            with state_lock:
+                hold = state["chat_workspace_hold"]
+            if not hold:
+                break
+            time.sleep(0.1)
+        with state_lock:
+            failed = state["chat_workspace_fail"]
+            ready, state["chat_workspace_answers"] = state["chat_workspace_answers"][:1], state["chat_workspace_answers"][1:]
+        with chatws_lock:
+            c = chatws_chats.get(chat_id)
+            if c is None or c["status"] == "closed":
+                return
+            words = "The helper could not answer." if failed else ready[0] if ready else f"Answer {c['turns']}: {chatws_title(text)}"
+            c["messages"].append({"at": int(time.time() * 1000), "turnId": turn_id, "kind": "seat", "cliKey": c["cli"],
+                                  "ok": not failed, "usage": None, "text": words})
+            c["updated"] = int(time.time() * 1000)
+            cli = c["cli"]
+        broadcast_chat({"type": "chatReply", "chat": chat_id, "cliKey": cli, "ok": not failed, "text": words, "turn_id": turn_id})
+    threading.Thread(target=play, daemon=True).start()
+
+
+def chatws_proposal(chat_id: str, body: dict) -> dict:
+    """A job proposal in crew's shape, from a `/` pick or a command (DES-CATALOG-002 §4.6)."""
+    card = next((c for c in CHATWS_CATALOG["cards"] if c["id"] == body.get("card")), None)
+    title = card["title"] if card else str(body.get("card"))
+    words = (body.get("words") or "").strip()
+    with chatws_lock:
+        chat = chatws_chats[chat_id]
+        n = len([m for m in chat["messages"] if m["kind"] == "proposal"]) + 1
+        lead = chat["cli"] or "claude"
+    pid = f"{chat_id}:person:{n}"
+    return {
+        "pid": pid, "chatId": chat_id, "turnId": None, "kind": "job", "seat": "person",
+        "what": {"entry": body.get("card"), "title": words or title, "label": title, "outcome": None},
+        "words": words, "brief": None, "reason": None, "sources": [], "repos": [], "repoRefs": [], "powerChoice": False,
+        "helpers": None, "time": None, "stops": None, "filedIn": {"projectId": None, "label": "Not in a project"}, "blocked": None,
+        "shape": {"card": body.get("card"), "option": body.get("option"), "depth": body.get("depth"), "by": "person", "source": body.get("source") or "command"},
+        "launch": "run", "gate": ["repo_checks"], "seats": {"lead": lead, "keys": [lead], "label": lead},
+        "sentence": {"text": "I’ll do {card}, with {seats}.", "tokens": [
+            {"id": "card", "kind": "card", "label": title, "swap": None}, {"id": "seats", "kind": "seats", "label": lead, "swap": None}],
+            "notes": [], "ask": "Start?"},
+        "suggestions": [], "question": None, "sketch": {"steps": [{"label": "Plan", "asks": False}, {"label": "Do the work", "asks": False}]},
+        "revises": None, "lineage": pid}
+
+
+CHATWS_PLAN_RUN = "r-chat-job-2"
+_CHATWS_ORDERS = {1: ["build", "test", "deliver"], 2: ["test", "build", "deliver"], 3: ["test", "build", "review", "deliver"]}
+
+
+def chatws_plan() -> dict | None:
+    """The plan CHATWS_PLAN_RUN waits on, in core's own shapes: the run's fields, its steps, its gate and its team rows.
+    After an edited approval the events alone no longer list the waiting plan's steps; the run's `team_plan.pending` does."""
+    with state_lock:
+        rev = state["chat_workspace_plan"]
+    if rev not in (1, 3):
+        return None
+    rid, ord_ = CHATWS_PLAN_RUN, 1 if rev == 1 else 2
+    base, done = (None, []) if rev == 1 else (2, ["test"])
+
+    def steps(r: int, **over) -> list:
+        return [{"catalog": s, "id": s, **over} for s in _CHATWS_ORDERS[r]]
+
+    def row(n: int, event: str, **payload) -> dict:
+        return {"event_id": n, "event_type": f"wicked.team.{event}", "payload": {"run_id": rid, "re": None, **payload}}
+
+    def opened(n: int, r: int, at: int, reviewing) -> dict:
+        return row(n, "gate.opened", kind="plan_approval", gate_id=f"g-{rid}-{r}", ord=at, plan_rev=r, attempt=0, by="engine", mode="manual",
+                   reason="manual_mode", band="0-19", high_risk=False, reviewing_ord=reviewing, diff={"added": [], "from_rev": None if r == 1 else 2})
+
+    rows = [row(1, "plan.proposed", kind="initial", by="claude", base_rev=None, proposal_id="p-1", steps=steps(1))]
+    first = [opened(2, 1, 1, None)]
+    second: list = []
+    if rev == 3:
+        first.append(row(3, "gate.decided", kind="plan_approval", gate_id=f"g-{rid}-1", ord=1, by="human", decision="human_amended"))
+        rows += [row(4, "plan.proposed", kind="edit", by="human", base_rev=None, proposal_id="p-2", steps=steps(2)),
+                 row(5, "plan.accepted", by="human", mode="manual", band="0-19", high_risk=False, plan_rev=2, proposal_id="p-2", steps=steps(2, added_by="plan")),
+                 row(6, "plan.proposed", kind="change", by="claude", base_rev=2, proposal_id="p-3", steps=[{"catalog": "review", "id": "review"}])]
+        second = [opened(7, 3, 2, 1)]
+    pending = {"rev": rev, "gate_id": f"g-{rid}-{rev}", "proposal_id": f"p-{rev}", "reason": "manual_mode", "refusal": None, "band": "0-19",
+               "high_risk": False, "done": done, "floor_added": [], "floor_override": None, "reviewing_ord": None if rev == 1 else 1,
+               "steps": {"steps": steps(rev, added_by="plan")}}
+    prompt = (f"Approve plan rev {rev} before unit {ord_} runs (manual mode; band 0-19; manual mode): "
+              f"{' → '.join(_CHATWS_ORDERS[rev])}. Approve, approve with an edited plan, or reject.")
+    return {
+        "session": {"status": "awaiting_human", "unit_ix": ord_ - 1, "team": {"transport": "bus", "plan_rev": base or 0},
+                    "run_identity": {"kind": "user_plan", "name": None, "user_plan": True, "system": False},
+                    "team_plan": {"rev": rev, "accepted_rev": base or 0, "pending": pending}},
+        "steps": [(s, "done" if s in done else "pending") for s in _CHATWS_ORDERS[rev]],
+        "gate": {"runId": rid, "ord": ord_, "gateSeq": rev, "lifecycle": "open", "gateKind": "plan_approval", "planRev": rev, "prompt": prompt,
+                 "receivedAt": iso(NOW0 + rev * 1000), "options": None, "actions": [
+                     {"action": "approve", "intent": "approve_plan", "note": "none", "needsPlanRev": True},
+                     {"action": "edit_plan", "intent": "edit_plan", "note": "none", "needsPlanRev": True},
+                     {"action": "request_changes", "intent": "send_back", "note": "required", "needsPlanRev": True}]},
+        "team": {"runId": rid, "teamed": True, "transport": "bus", "reason": None, "planRev": base or 0, "pending": None, "ended": False,
+                 "streamFloor": None, "rows": rows, "units": [{"ord": 1, "rows": first}, *([{"ord": 2, "rows": second}] if second else [])]},
+    }
+
+
+def chatws_record(chat_id: str, kind: str, turn_id: str, **body) -> None:
+    with chatws_lock:
+        c = chatws_chats[chat_id]
+        c["messages"].append({"at": int(time.time() * 1000), "turnId": turn_id, "kind": kind, **body})
+        c["updated"] = int(time.time() * 1000)
+
+
+CHATWS_CATALOG = json.loads((REPO / "tests" / "fixtures" / "workflowCatalogV2-rig.json").read_text())
 
 
 def broadcast_chat(frame: dict) -> None:
@@ -6430,8 +6659,192 @@ class W2Handler(SimpleHTTPRequestHandler):
             return True
         return False
 
+    def _chatws_get(self, path: str) -> bool:
+        """The reads of Studio's chat (switch `chat_workspace`)."""
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if path == "/api/v1/workflows/catalog" and query.get("v") == ["2"]:
+            self._json(200, CHATWS_CATALOG)
+            return True
+        if path == "/api/v1/rigor":
+            self._json(200, {"profiles": [], "jobProfiles": [], "chatModelClis": [], "modelCatalogClis": [],
+                             "modelsAtOpen": False, "handoff": {"supported": True, "modes": ["next_safe"]}})
+            return True
+        m = re.fullmatch(r"/api/v1/conversations/([^/]+)/(apps|advisories)", path)
+        if m:
+            cid = urllib.parse.unquote(m.group(1))
+            if m.group(2) == "apps":
+                self._json(200, {"conversationId": cid, "apps": []})
+            else:
+                with chatws_lock:
+                    self._json(200, {"advisory": list(chatws_opinions.get(cid, []))})
+            return True
+        if path == "/api/v1/chats":
+            with state_lock:
+                sessions_on = state["sessions"]
+            with chatws_lock:
+                items = [chatws_entry(c) for c in chatws_chats.values()]
+                live = [{"chatId": c["id"], "seats": c["seats"], "idleSecs": 5} for c in chatws_chats.values() if c["status"] == "open"]
+            if sessions_on:
+                items += [chatws_messages(cid)["chat"] for cid in SESSION_CHATS if not any(i["id"] == cid for i in items)]
+            items.sort(key=lambda i: i["updatedAt"], reverse=True)
+            wanted = (query.get("status") or [None])[0]
+            items = [i for i in items if wanted in (None, "all") or i["status"] == wanted]
+            start, limit = int((query.get("cursor") or ["0"])[0]), int((query.get("limit") or ["20"])[0])
+            self._json(200, {"chats": live, "items": items[start:start + limit],
+                             "nextCursor": str(start + limit) if len(items) > start + limit else None})
+            return True
+        m = re.fullmatch(r"/api/v1/chats/([^/]+)(/messages)?", path)
+        if m:
+            cid = urllib.parse.unquote(m.group(1))
+            if m.group(2):
+                kept = chatws_messages(cid)
+                self._json(200 if kept else 404, kept or {"error": f"no history for chat {cid}"})
+                return True
+            with chatws_lock:
+                c = chatws_chats.get(cid)
+                own = None if c is None else {"chatId": cid, "seats": c["seats"] if c["status"] == "open" else [], "scope": c["scope"],
+                                              "model": None, "refused": [], "messages": json.loads(json.dumps(c["messages"]))}
+            if own is not None and chatws_detail(cid) is None:
+                self._json(200, own)
+                return True
+        return False
+
+    def _chatws_attach(self, path: str) -> bool:
+        """`POST /chats/:id/attachments`: multipart, so it is read before the JSON bodies are."""
+        m = re.fullmatch(r"/api/v1/chats/([^/]+)/attachments", path)
+        if not m or not chatws_on():
+            return False
+        cid = urllib.parse.unquote(m.group(1))
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        parsed = email.message_from_bytes(b"Content-Type: " + (self.headers.get("Content-Type") or "").encode() + b"\r\n\r\n" + raw)
+        made = []
+        with chatws_lock:
+            chat = chatws_chats.get(cid)
+            for part in parsed.get_payload() if parsed.is_multipart() and chat is not None else []:
+                data = part.get_payload(decode=True) or b""
+                kind = part.get_content_type()
+                made.append({"id": f"att-{len(chat['attachments']) + 1}", "chatId": cid, "name": part.get_filename() or "file",
+                             "mediaType": kind, "kind": "image" if kind.startswith("image/") else "pdf" if kind == "application/pdf" else "text",
+                             "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "createdAt": iso(int(time.time() * 1000))})
+                chat["attachments"].append(made[-1])
+            chatws_posts.append({"method": "POST", "path": path, "body": {"files": [a["name"] for a in made]}})
+        if chat is None:
+            self._json(404, {"error": f"chat {cid} not found", "code": "attachment_unknown", "limits": CHATWS_LIMITS})
+        else:
+            self._json(201, {"attachments": made, "limits": CHATWS_LIMITS})
+        return True
+
+    def _chatws_post(self, path: str, body: dict) -> bool:
+        """The writes of Studio's chat (switch `chat_workspace`). Opening a chat stays with the route above it."""
+        if not chatws_on():
+            return False
+        m = re.fullmatch(r"/api/v1/(chats|conversations|rigor/jobs)/([^/]+)/(messages|close|resume|seats|proposals|advisories|handoff)(?:/([^/]+))?", path)
+        if m is None:
+            if path == "/api/v1/chats":
+                with chatws_lock:
+                    chatws_posts.append({"method": "POST", "path": path, "body": body})
+            return False
+        cid, verb, item = urllib.parse.unquote(m.group(2)), m.group(3), m.group(4)
+        with chatws_lock:
+            chatws_posts.append({"method": "POST", "path": path, "body": body})
+            chat = chatws_chats.get(cid)
+        if chat is None:
+            held = chatws_detail(cid)
+            if held is None:
+                self._json(404, {"error": f"chat {cid} not found"})
+                return True
+            with state_lock:
+                ask_on = state["ask_path"]
+            # A chat the ask path runs answers its messages itself.
+            if ask_on and verb == "messages":
+                return False
+            chat = chatws_open(cid, held.get("seats") or [], {}, held.get("scope"))
+        if verb == "messages":
+            with state_lock:
+                refused, ask_on = state["chat_send_fail"], state["ask_path"]
+            if refused:
+                self._json(500, {"error": "chat send refused (fixture)"})
+                return True
+            if ask_on and ask_chat_detail(cid) is not None:
+                return False
+            if chat["status"] == "closed":
+                self._json(410, {"error": "this chat has ended", "code": "chat_gone"})
+                return True
+            text = str(body.get("text", ""))
+            with chatws_lock:
+                chat["turns"] += 1
+                turn = f"turn-{chat['turns']}"
+                if chat["title"] == "New chat":
+                    chat["title"] = chatws_title(text)
+                files = [a for a in chat["attachments"] if a["id"] in (body.get("attachments") or [])]
+                chat["messages"].append({"at": int(time.time() * 1000), "turnId": turn, "kind": "user", "seats": [chat["cli"]], "text": text,
+                                         **({"attachments": [{"id": a["id"], "name": a["name"]} for a in files]} if files else {})})
+                chat["updated"] = int(time.time() * 1000)
+            chatws_answer(cid, turn, text)
+            self._json(202, {"seats": [chat["cli"]], "turnId": turn})
+            return True
+        if verb in ("close", "resume"):
+            with chatws_lock:
+                chat["status"] = "closed" if verb == "close" else "open"
+                chat["closeReason"] = "closed_by_person"
+                chat["updated"] = int(time.time() * 1000)
+                entry = chatws_entry(chat)
+            self._json(200, {"ok": True, "chat": entry} if verb == "close" else {"chatId": cid, "lead": chat["cli"]})
+            return True
+        if verb == "seats":
+            with chatws_lock:
+                chat["seats"] = [k for k in body.get("clis") or [] if k in CHAT_CAPABLE_KEYS]
+                chat["cli"] = (chat["seats"] or [chat["cli"]])[0]
+            self._json(200, {"chatId": cid, "seats": [{"cliKey": k, "ok": True} for k in chat["seats"]], "refused": []})
+            return True
+        if verb == "handoff":
+            with state_lock:
+                answer = state["chat_workspace_handoff"]
+            if answer != "done":
+                self._json(200, {"state": "refused", "refused": {"why": answer}})
+                return True
+            with chatws_lock:
+                chat["cli"], chat["seats"] = body.get("to"), [body.get("to")]
+            self._json(200, {"state": "done", "conversationId": cid, "lead": body.get("to"), "new_chat": None})
+            return True
+        if verb == "advisories":
+            with chatws_lock:
+                row = {"thread": f"opinion-{len(chatws_opinions.get(cid, [])) + 1}", "seat": body.get("seat"), "question": body.get("question"),
+                       "kind": "advisory", "counted": False, "source": cid, "at": int(time.time() * 1000)}
+                chatws_opinions.setdefault(cid, []).append(row)
+            self._json(201, {"advisory": row})
+            return True
+        if item is None:
+            proposal = chatws_proposal(cid, body)
+            chatws_record(cid, "proposal", proposal["pid"], proposal=proposal)
+            self._json(201, {"view": {"state": "open", "proposal": proposal}})
+            return True
+        pid = urllib.parse.unquote(item)
+        proposal = next((r["proposal"] for r in chat["messages"] if r["kind"] == "proposal" and r["proposal"]["pid"] == pid), None)
+        if proposal is None:
+            self._json(404, {"error": "no such proposal"})
+            return True
+        if any(r["kind"] == "proposal_decided" and r["pid"] == pid for r in chat["messages"]):
+            self._json(409, {"error": "this proposal is already answered", "code": "proposal_decided"})
+            return True
+        decision, result = body.get("decision"), None
+        if decision == "go":
+            with chatws_lock:
+                rid = f"r-chat-job-{len(chatws_runs) + 1}"
+                run = _session_run(rid, "executing", proposal["what"]["title"], cid, int(time.time()), None,
+                                   [("Plan", "plan", "done"), ("Do the work", "build", "distributed")])
+                if (chat["scope"] or {}).get("projectId"):
+                    run["session"]["project_id"] = chat["scope"]["projectId"]
+                chatws_runs.insert(0, run)
+            result = {"runId": rid, "artifactRef": None, "adopted": False, "stub": False}
+        chatws_record(cid, "proposal_decided", pid, pid=pid, decision=decision, result=result)
+        self._json(200, {"view": {"state": "decided", "proposal": proposal, "decision": decision, "result": result}})
+        return True
+
     def _api(self, path: str) -> bool:
         if self._considered_route(path):
+            return True
+        if chatws_on() and self._chatws_get(path):
             return True
         with state_lock:
             cn_on = state["chat_native"]
@@ -6480,6 +6893,13 @@ class W2Handler(SimpleHTTPRequestHandler):
                     # GET /system answers as crew will once wicked-crew#1206 lands: a paused power run waits on you.
                     caps["system"] = True
                     caps["attentionRanked"] = True
+                if state["chat_workspace"]:
+                    caps.update({"chatList": True, "chatJobProposals": True, "workflowCatalogV2": True,
+                                 "chatAnswerContext": True, "chatAttachments": True, **state["chat_workspace_caps"]})
+                health_down = state["health_fail"]
+            if health_down:
+                self._json(503, {"error": "health unavailable (fixture)"})
+                return True
             if apps_on:
                 caps["apps"] = apps_fixture.capabilities()  # DES-APPS-001 (api-types 0.172.0)
             self._json(200, {"status": "ok", "version": "w2-fixture", "ping": "pong", "capabilities": caps})
@@ -6820,7 +7240,7 @@ class W2Handler(SimpleHTTPRequestHandler):
                 with state_lock:
                     week = state["seat_week"]
                     home_login = state["home_paths"]
-                    signed_over = dict(state["roster_signed_in"])
+                    signed_over = {**({"pi": True} if state["chat_workspace"] else {}), **state["roster_signed_in"]}
                     lines_over = dict(state["roster_login_lines"])
                     probed = list(state["roster_probed"])
                 # studio#467: under home_paths the sign-in line names the worker home by its absolute path.
@@ -7097,7 +7517,10 @@ class W2Handler(SimpleHTTPRequestHandler):
                 ask_on = state["ask_path"]
             with state_lock:
                 e7721_team = (state["e2e7721"] and rid.startswith("r-7721-")) or (state["e2e7721r2"] and rid.startswith("r-7721b-"))
-            if e7721_team:
+            held = chatws_plan() if rid == CHATWS_PLAN_RUN else None
+            if held is not None:
+                self._json(200, held["team"])
+            elif e7721_team:
                 # crew's answer for a run that was never teamed (RunTeamResponse, teamed: false).
                 self._json(200, {"runId": rid, "streamFloor": None, "pending": None, "units": [], "rows": [],
                                  "teamed": False, "transport": None, "reason": None, "planRev": None, "ended": False})
@@ -7221,6 +7644,10 @@ class W2Handler(SimpleHTTPRequestHandler):
                 self._json(200, {"runId": rid, "ord": TRUST_GATES[rid][0], "lifecycle": "open",
                                  "prompt": TRUST_GATES[rid][2], "receivedAt": iso(TRUST_T0 + 5 * MIN + SEC),
                                  "options": None})
+                return True
+            held = chatws_plan() if rid == CHATWS_PLAN_RUN else None
+            if held is not None:
+                self._json(200, held["gate"])
                 return True
             if rid == "r-plan-gate" and plan_gate_on:
                 self._json(200, {"runId": rid, "ord": 2, "lifecycle": "open", "prompt": PLAN_GATE_PROMPT,
@@ -8777,6 +9204,9 @@ class W2Handler(SimpleHTTPRequestHandler):
             with state_lock:
                 puts = list(theme_source_puts)
             return self._json(200, {"puts": puts})
+        if path == "/__fixture/chat-posts":
+            with chatws_lock:
+                return self._json(200, {"posts": json.loads(json.dumps(chatws_posts))})
         if path == "/__fixture/ask-posts":
             with ask_lock:
                 posts = list(ask_posts)
@@ -9236,7 +9666,11 @@ class W2Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 (stdlib naming)
         path = urllib.parse.urlparse(self.path).path
+        if self._chatws_attach(path):
+            return None
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        if self._chatws_post(path, body):
+            return None
         if path.startswith("/api/v1/mcp-inspect/") and self._mcp_inspect("POST", path, body):
             return None
         if path == "/api/v1/editors/acme-good/grants":
@@ -9341,6 +9775,8 @@ class W2Handler(SimpleHTTPRequestHandler):
                     inspect_post_log.clear()
             if body.get("reset_power"):
                 power_mode_corpus.reset()
+            if body.get("reset_chat_posts"):
+                chatws_reset()
             if body.get("reset_working_doc"):
                 with state_lock:
                     working_docs.clear()
@@ -9445,6 +9881,15 @@ class W2Handler(SimpleHTTPRequestHandler):
             # frame and when it arrives; the fixture adds nothing to it.
             for frame in body.get("chat_frames") or []:
                 broadcast_chat(frame)
+                # Under `chat_workspace` an answer or its citations are part of the chat's record.
+                kept = {"chatReply": "seat", "chatCitations": "citations"}.get(frame.get("type")) if isinstance(frame, dict) else None
+                if kept is not None and chatws_on():
+                    with chatws_lock:
+                        chat_ = chatws_chats.get(frame.get("chat"))
+                        if chat_ is not None:
+                            chat_["messages"].append({"kind": kept, "turnId": frame.get("turn_id") or f"turn-{chat_['turns']}", "at": int(time.time() * 1000),
+                                                      **({"usage": None} if kept == "seat" else {}),
+                                                      **{k: v for k, v in frame.items() if k not in ("type", "chat", "turn_id")}})
                 # S16a-4e: under `chat_transcripts` the frame is also the daemon's stored message.
                 with state_lock:
                     keep = bool(state.get("chat_transcripts"))
@@ -9786,12 +10231,13 @@ class W2Handler(SimpleHTTPRequestHandler):
         # profile's first send failed — that class can never pass here again.
         if path == "/api/v1/chats":
             clis = body.get("clis") or [s["key"] for s in ROSTER]
-            chat_id = body.get("chatId") or "fixture-chat"
+            chat_id = body.get("chatId") or (f"seeded-{body['requestId']}" if chatws_on() and body.get("requestId") else "fixture-chat")
             known = {s["key"] for s in ROSTER}
             # Wave 2 (studio#248, crew#502): resolve the scope BEFORE any seat warms —
             # a refused scope warms nothing. Real status codes + sentences.
             with state_lock:
-                scope_on = state["chat_scope"]
+                # Studio's chat shows what a chat may read, so its crew always resolves and states the scope.
+                scope_on = state["chat_scope"] or state["chat_workspace"]
                 scope_501 = state["chat_scope_501"]
                 admit_subset = state["chat_admit_subset"]
                 repo_on = state["repo"]
@@ -9904,6 +10350,17 @@ class W2Handler(SimpleHTTPRequestHandler):
             opened = {"chatId": chat_id, "seats": seats}
             if scope is not None:
                 opened["scope"] = scope
+            if chatws_on():
+                ready = [s["cliKey"] for s in seats if s["ok"]]
+                if ready:
+                    chatws_open(chat_id, ready, body, scope)
+                if ready and body.get("seed"):
+                    # A command with no chat open: the chat and its proposal are made together.
+                    proposal = chatws_proposal(chat_id, body["seed"])
+                    chatws_record(chat_id, "proposal", proposal["pid"], proposal=proposal)
+                    with chatws_lock:
+                        chatws_chats[chat_id]["title"] = chatws_title(proposal["what"]["title"])
+                    opened["proposal"] = {"state": "open", "proposal": proposal}
             return self._json(201, opened)
         # Wave A (crew#689): the dead-letter replay over the `deadletters` block — dry run first.
         if path == "/api/v1/governance/rules":

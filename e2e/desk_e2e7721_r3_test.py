@@ -5,12 +5,11 @@ the operator's own path at 1440x700.
 
 studio#840: helpers turned off in the New job wizard stayed off for every later Desk Ask (both used one saved
 choice), and the Ask drawer then refused with "turn one on in the helpers row" — a row it did not have.
-  1. Desk → New job → a job → its Helpers step: turn every helper but one off, close the wizard.
-  2. Desk → Chat (the system chat, DES-SYSTEM-CHAT §5): its CLI picker names ONE CLI; Send opens the chat
-     with that CLI as the primary and every eligible helper as the chat's seats (POST /chats `clis`), never
-     the wizard's one.
-  3. In the picker, choose another CLI: a fresh chat's Send opens with that one as the primary.
-  4. The wizard kept its own choice: reopening its Helpers step shows the one helper still on.
+  1. A job's page → `/` → a job → its helpers row: turn every helper but one off, take the job off again.
+  2. New chat: its helper picker names ONE helper; Send opens the chat with that helper leading and answering
+     (POST /chats `primary`), never narrowed by the job's choice: the picker still offers every helper that can chat.
+  3. In the picker, choose another helper: a new chat's Send opens with that one.
+  4. The job kept its own choice: its helpers row shows the one helper still on.
   5. 0 page errors; no horizontal scroll.
 
 Captures: e2e/shots/desk-e2e7721r3-*.png. Env: FEEDBACK_PORT (default 4486).
@@ -63,16 +62,18 @@ def note_open(req) -> None:
             opens.append({})
 
 
-def wizard_helpers(page, tag: str):
-    """Desk → New job → the first ordinary job, which starts in a new chat (ux-tonight: a card click starts the work
-    in the chat, not in the modal) → the job's helpers row on that chat's composer; returns the helper pills."""
-    page.goto(f"{origin}/", wait_until="networkidle")
-    page.get_by_test_id("desk-rail-new-job").click()
-    page.get_by_test_id("launch-wizard").wait_for(state="visible", timeout=10000)
-    if page.get_by_test_id("launch-catalog").count() > 0:
-        page.get_by_test_id("launch-wizard-workflow-bug").click()
+def job_helpers(page, tag: str):
+    """A job's page → `/bug` on its composer → the job's helpers row; returns the helper pills. (An older crew's `/` list:
+    a crew that takes proposals from a chat picks the helpers on the proposal instead.)"""
+    set_fixture(origin, chat_workspace=False)
+    page.goto(f"{origin}/s/run%3Ar-solo", wait_until="networkidle")
+    box = page.get_by_test_id("session-composer-input")
+    box.wait_for(state="visible", timeout=10000)
+    box.fill("/bug")
+    page.get_by_test_id("composer-menu-item").first.wait_for(state="visible", timeout=8000)
+    page.keyboard.press("Enter")
     page.get_by_test_id("composer-start").wait_for(state="visible", timeout=8000)
-    page.get_by_test_id("session-composer-input").fill("fix the greeting so it trims its input")
+    box.fill("fix the greeting so it trims its input")
     try:
         page.wait_for_function("() => document.querySelectorAll('[data-testid=\"composer-seat\"]').length > 0", timeout=8000)
     except Exception:  # noqa: BLE001 — reported below
@@ -84,10 +85,11 @@ def wizard_helpers(page, tag: str):
 
 
 def open_ask(page):
-    page.goto(f"{origin}/", wait_until="networkidle")
+    set_fixture(origin, chat_workspace=True)
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").wait_for(state="visible", timeout=15000)
     page.get_by_test_id("desk-rail-chat").click()
-    page.get_by_test_id("assist-input").wait_for(state="visible", timeout=10000)
+    page.get_by_test_id("session-composer-input").wait_for(state="visible", timeout=10000)
     try:
         page.wait_for_function("() => (document.querySelector('[data-testid=\"chat-cli\"]')?.dataset.key ?? '') !== ''", timeout=8000)
     except Exception:
@@ -101,7 +103,7 @@ OPTIONS = """() => [...document.querySelectorAll('[data-testid="chat-cli-option"
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    set_fixture(origin, sessions=True, ask_path=True, ask_one_seat=False, extra_frames=[], repo=True)
+    set_fixture(origin, reset_chat_posts=True, sessions=True, ask_path=True, ask_one_seat=False, extra_frames=[], repo=True)
     ctx = browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=1)
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -114,8 +116,8 @@ with sync_playwright() as p:
         "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
         f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
 
-    # ── 1. the wizard: every helper but one off, then close without launching ─────────
-    pills = wizard_helpers(page, "1-wizard")
+    # ── 1. the job: every helper but one off, then taken off without launching ─────────
+    pills = job_helpers(page, "1-wizard")
     keys = [k for k, _ in pills]
     check("wizard-has-helpers", len(keys) >= 2, pills=pills)
     keep = keys[0]
@@ -129,11 +131,12 @@ with sync_playwright() as p:
     # Nothing is launched: the card leaves the composer.
     page.get_by_test_id("composer-chip-remove").first.click()
 
-    # ── 2. the system chat: ONE CLI picked; the wizard's choice never narrows who the chat can seat ────
+    # ── 2. a new chat: ONE helper picked; the job's choice never narrows who can answer ────
     pick = open_ask(page)
     page.screenshot(path=str(SHOTS / "desk-e2e7721r3-2-ask-cli.png"))
-    page.get_by_test_id("assist-input").fill("what does greet() do with spaces?")
-    page.get_by_test_id("assist-send").click()
+    page.get_by_test_id("session-composer-input").fill("what does greet() do with spaces?")
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled", timeout=15000)
+    page.get_by_test_id("session-composer-send").click()
     for _ in range(40):
         if opens:
             break
@@ -150,8 +153,9 @@ with sync_playwright() as p:
     other = next((k for k, ok in options if ok and k != pick), None)
     check("picker-offers-another", other is not None, options=options, pick=pick)
     page.locator(f'[data-testid="chat-cli-option"][data-key="{other}"]').click()
-    page.get_by_test_id("assist-input").fill("and with tabs?")
-    page.get_by_test_id("assist-send").click()
+    page.get_by_test_id("session-composer-input").fill("and with tabs?")
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled", timeout=15000)
+    page.get_by_test_id("session-composer-send").click()
     for _ in range(40):
         if len(opens) >= 2:
             break
@@ -159,9 +163,9 @@ with sync_playwright() as p:
     check("another-cli-answers", len(opens) == 2 and opens[1].get("primary") == other, opens=opens)
     page.evaluate("() => { try { localStorage.removeItem('wicked.chat.cli'); } catch (e) {} }")
 
-    # ── 4. the wizard kept its own choice ─────────────────────────────────────────────
+    # ── 4. the job kept its own choice ─────────────────────────────────────────────
     page.keyboard.press("Escape")
-    again = wizard_helpers(page, "4-wizard-again")
+    again = job_helpers(page, "4-wizard-again")
     page.screenshot(path=str(SHOTS / "desk-e2e7721r3-4-wizard-kept.png"))
     check("wizard-kept-its-choice", [k for k, on in again if on == "true"] == [keep], pills=again)
     check("no-hscroll", not page.evaluate(HSCROLL))

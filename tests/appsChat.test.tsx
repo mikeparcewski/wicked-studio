@@ -1,15 +1,23 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setAuthToken, clearAuthToken } from '../src/api/authToken.js';
+import { JOB_VISIBILITY_LINE } from '../src/board/jobVisibility.js';
 import type { AppDetail, AppSpec, CoreEvent, SessionView } from '../src/api/types.js';
+import { useConnectionStore } from '../src/store/connection.js';
 import { useGateStore, type OpenGate } from '../src/store/gates.js';
+import { useCapabilities } from '../src/store/capabilities.js';
+import { clearCachedRoster } from '../src/store/rosterCache.js';
+import { useRoster } from '../src/hooks/useRoster.js';
 import { useRunEventStore } from '../src/store/events.js';
 import { resetTurnHoldReads } from '../src/editors/apps/turnHold.js';
 import { AppHostView } from '../src/components/editorHost/AppHostView.js';
 import { rulesHoldHeadline } from '../src/board/gateHeadline.js';
 import { plainGateQuestion } from '../src/board/deskWords.js';
+import { AppConversation } from '../src/components/apps/AppConversation.js';
 import { AppChat, aboutComponent, appComposerKey } from '../src/components/apps/AppChat.js';
 import { AppsPage } from '../src/components/apps/AppsPage.js';
-import { busyText, changeLine, endedLine, slugFrom, suggestionsFor, turnsOf } from '../src/editors/apps/appTurns.js';
+import { busyText, changeLine, createByChat, endedLine, readConversationApps, slugFrom, suggestionsFor, turnsOf, type CheckedAppDraft } from '../src/editors/apps/appTurns.js';
 import { TileScheduler, tileEveryMs, tileKpis, type QueryOutcome } from '../src/editors/apps/liveTiles.js';
 import { SAMPLE_APPS } from '../src/editors/apps/samples.js';
 import { recordingPort, resetSnapshots, snapshotAt, snapshotPort } from '../src/editors/apps/previewSnapshots.js';
@@ -22,7 +30,7 @@ import { drainForSend } from '../src/editors/apps/appSession.js';
  * dashboard's cards read their KPI numbers live, only while seen, at most 3 queries at once, and say why when they can't.
  */
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''; localStorage.clear(); useComposerChips.setState({ byComposer: {} }); });
+afterEach(() => { clearAuthToken(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''; localStorage.clear(); useComposerChips.setState({ byComposer: {} }); });
 
 const spec = (): AppSpec => structuredClone(SAMPLE_APPS['escalations']!.spec);
 const turn = (over: Record<string, unknown>) => ({
@@ -48,7 +56,236 @@ function mockFetch(handler: (path: string, init?: RequestInit) => { status?: num
   return { calls };
 }
 
-describe('the app chat: crew\'s turn log, in words', () => {
+describe('Chat app conversation', () => {
+  let savedCaps: ReturnType<typeof useCapabilities.getState>;
+  beforeEach(() => {
+    clearCachedRoster();
+    savedCaps = useCapabilities.getState();
+    useCapabilities.setState({ chatList: true, chatJobProposals: true, workflowCatalogV2: true });
+  });
+  afterEach(() => {
+    useCapabilities.setState(savedCaps);
+    clearCachedRoster();
+  });
+
+  it('explains sharing only when a teammate can start work on an app', () => {
+    mockFetch(() => null);
+    setAuthToken('test-team');
+    const props = { slug: 'desk', detail: detail(), runs: [], navigate: vi.fn(), onSent: vi.fn(), onUndo: vi.fn() };
+    const { rerender } = render(<AppConversation {...props} framed={false} />);
+    expect(screen.getByText(JOB_VISIBILITY_LINE)).toBeVisible();
+    rerender(<AppConversation {...props} framed />);
+    expect(screen.queryByText(JOB_VISIBILITY_LINE)).toBeNull();
+  });
+
+  it('uses the shared thread with only recorded contributors and actual job destinations', () => {
+    mockFetch(() => null);
+    const runs = [{ session: { id: 'john', chat_id: 'source', status: 'completed' }, units: [] },
+      { session: { id: 'local', status: 'completed' }, units: [] }] as unknown as SessionView[];
+    const { container } = render(<AppConversation slug="desk" detail={detail({ turns: [
+      turn({ runId: 'john', actor: 'John' }), turn({ runId: 'unknown', actor: null, builder: null, at: Number.MAX_SAFE_INTEGER }),
+      turn({ runId: 'local' }),
+    ] })} runs={runs} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    expect(container.querySelectorAll('[data-studio-part="ArtifactConversation"]')).toHaveLength(1);
+    expect(container.querySelectorAll('textarea')).toHaveLength(1);
+    expect(screen.getAllByTestId('user-bubble').map((n) => n.querySelector('span')?.textContent)).toEqual(['John', 'Contributor', 'You']);
+    expect(screen.getAllByTestId('seat-bubble').map((n) => n.getAttribute('data-agent'))).toEqual(['claude', 'claude']);
+    const jobs = screen.getAllByTestId('app-chat-job');
+    expect(jobs[0]).toHaveAttribute('href', '/?workspace=chat&conversation=source&job=john');
+    expect(jobs[1]).toHaveAttribute('href', '/runs/unknown/events');
+    expect(jobs[2]?.tagName).toBe('BUTTON');
+    expect(container.querySelector('a[href^="/s/"]')).toBeNull();
+  });
+
+  it('opens a folded app at the latest turn, follows late layout and preserves a reader across hidden updates', () => {
+    mockFetch(() => null);
+    const props = { slug: 'desk', runs: [], framed: false, navigate: vi.fn(), onSent: vi.fn(), onUndo: vi.fn() };
+    const first = detail();
+    const next = detail({ turns: [turn({}), turn({ runId: 'later', state: 'awaiting_acceptance' })] });
+    const { rerender } = render(<AppConversation {...props} visible={false} detail={first} />);
+    const history = screen.getByTestId('app-chat-thread');
+    const input = screen.getByTestId('app-composer-input');
+    let resized = (): void => { throw new Error('The exposed history was not observed'); };
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private readonly callback: () => void) {}
+      observe(target: Element): void { if (target === history) resized = this.callback; }
+      disconnect(): void {}
+      unobserve(): void {}
+    });
+    let top = 0;
+    let height = 1828;
+    Object.defineProperties(history, {
+      clientHeight: { get: () => 191 }, scrollHeight: { get: () => height },
+      scrollTop: { get: () => top, set: (value: number) => { top = Math.min(value, height - 191); } },
+    });
+    rerender(<AppConversation {...props} visible detail={first} />);
+    expect(top).toBe(1637);
+    fireEvent.scroll(history);
+    height += 80;
+    resized();
+    expect(top).toBe(1717);
+    fireEvent.change(input, { target: { value: 'My unfinished request' } });
+    history.scrollTop = 140;
+    fireEvent.scroll(history);
+    rerender(<AppConversation {...props} visible={false} detail={first} />);
+    history.scrollTop = 0;
+    fireEvent.scroll(history);
+    height += 250;
+    rerender(<AppConversation {...props} visible={false} detail={next} />);
+    expect(top).toBe(0);
+    rerender(<AppConversation {...props} visible detail={next} />);
+    expect(top).toBe(140);
+    expect(screen.getByTestId('app-composer-input')).toBe(input);
+    expect(input).toHaveValue('My unfinished request');
+    expect(screen.getByText('Draft checked and waiting for your review')).toBeTruthy();
+    history.scrollTop = height;
+    fireEvent.scroll(history);
+    height += 35;
+    resized();
+    expect(top).toBe(height - 191);
+  });
+
+  it('routes a literal slash and @ message only to the app, with the chosen review and source', async () => {
+    const { calls } = mockFetch((path) => {
+      if (path === '/conversations/harbor-chat/apps') return { body: { apps: [{ app: 'desk' }] } };
+      if (path === '/apps/desk/turns') return { status: 202, body: { runId: 'turn-next', turn: {} } };
+      return null;
+    });
+    render(<AppConversation slug="desk" detail={detail()} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()}
+      onUndo={vi.fn()} conversation="harbor-chat" />);
+    const input = screen.getByTestId('app-composer-input');
+    fireEvent.click(screen.getByTestId('app-review-button'));
+    fireEvent.click(screen.getByText('Build with one seat and accept the draft myself'));
+    const message = '/model @p are literal labels in this app';
+    fireEvent.change(input, { target: { value: message } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(screen.queryByTestId('composer-menu-list')).toBeNull();
+    expect(calls.filter((item) => item.body !== null)).toEqual([]);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(input).toHaveValue(''));
+    expect(calls.filter((item) => item.body !== null)).toEqual([{
+      path: '/apps/desk/turns', body: { base: 3, about: [], message, oneSeat: true, conversation: 'harbor-chat' },
+    }]);
+    expect(calls.some((entry) => entry.path === '/roster')).toBe(false);
+  });
+
+  it('keeps the composer mounted and the next draft intact during a required decision and after an edit failure', async () => {
+    const { calls } = mockFetch((path) => path === '/apps/desk/turns' ? { status: 202, body: { runId: 'turn-next', turn: {} } } : null);
+    const prepareSend = vi.fn().mockRejectedValueOnce(new Error('Save failed')).mockResolvedValue(4);
+    const props = { slug: 'desk', runs: [], framed: false, navigate: vi.fn(), onSent: vi.fn(), onUndo: vi.fn(), prepareSend };
+    const { rerender } = render(<AppConversation {...props} detail={detail({ turns: [turn({ state: 'awaiting_acceptance', version: null })] })} />);
+    const input = screen.getByTestId('app-composer-input');
+    fireEvent.change(input, { target: { value: 'Next draft' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getByTestId('app-composer-send')).toBeDisabled();
+    expect(prepareSend).not.toHaveBeenCalled();
+    rerender(<AppConversation {...props} detail={detail()} />);
+    expect(screen.getByTestId('app-composer-input')).toBe(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByTestId('app-chat-note')).toHaveTextContent('Save failed'));
+    expect(input).toHaveValue('Next draft');
+    expect(screen.getByTestId('app-composer-send')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('app-composer-send'));
+    await waitFor(() => expect(input).toHaveValue(''));
+    expect(calls.filter((c) => c.path.endsWith('/turns'))).toEqual([{
+      path: '/apps/desk/turns', body: { base: 4, about: [], message: 'Next draft' },
+    }]);
+  });
+
+  it('does not silently truncate an oversized message or clear chips from a locked composer', () => {
+    const { calls } = mockFetch(() => null);
+    const props = { slug: 'desk', runs: [], framed: false, detail: detail(), navigate: vi.fn(), onSent: vi.fn(), onUndo: vi.fn() };
+    const { rerender } = render(<AppConversation {...props} />);
+    const input = screen.getByTestId('app-composer-input');
+    fireEvent.change(input, { target: { value: 'x'.repeat(8001) } });
+    expect(screen.getByRole('alert')).toHaveTextContent('8,000 characters');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).toHaveValue('x'.repeat(8001));
+    fireEvent.change(input, { target: { value: '' } });
+    act(() => aboutComponent('desk', 'open_kpi', 'Open'));
+    rerender(<AppConversation {...props} framed />);
+    expect(input).toHaveAttribute('readonly');
+    fireEvent.keyDown(input, { key: 'Backspace' });
+    expect(screen.getByTestId('app-composer-chip')).toHaveTextContent('Open');
+    expect(screen.queryByTestId('app-review-button')).toBeNull();
+    expect(calls.filter((item) => item.body !== null)).toEqual([]);
+  });
+
+  it('a host-managed reply skips the roster, and switching back to regular chat still fetches it', async () => {
+    const { calls } = mockFetch((path) => path === '/roster' ? { body: { roster: [] } } : null);
+    const { result, rerender } = renderHook(({ enabled }) => useRoster(enabled), { initialProps: { enabled: false } });
+    await act(async () => { await Promise.resolve(); });
+    expect(calls).toHaveLength(0);
+    expect(result.current).toBeNull();
+    rerender({ enabled: true });
+    await waitFor(() => expect(result.current).toEqual([]));
+    rerender({ enabled: false });
+    expect(result.current).toBeNull();
+    rerender({ enabled: true });
+    expect(result.current).toEqual([]);
+    expect(calls.map((item) => item.path)).toEqual(['/roster']);
+  });
+
+  it('starts the one-seat build against the conversation and reads its durable App link', async () => {
+    const { calls } = mockFetch((path) => {
+      if (path === '/apps') return { body: { app: detail({ slug: 'harbor-weekly' }) } };
+      if (path === '/apps/harbor-weekly/turns') return { status: 202, body: { runId: 'solo-run' } };
+      if (path === '/conversations/harbor-chat/apps') return { body: { conversationId: 'harbor-chat', apps: [{ app: 'harbor-weekly', runs: [{ runId: 'solo-run' }] }] } };
+      return null;
+    });
+    expect(await createByChat('Build a weekly review', 'harbor-project', true, 'harbor-chat')).toMatchObject({ ok: true, slug: 'harbor-weekly', runId: 'solo-run' });
+    expect(calls.find((entry) => entry.path.endsWith('/turns'))?.body).toEqual({
+      about: [], base: 3, message: 'Build a weekly review', oneSeat: true, conversation: 'harbor-chat',
+    });
+    expect(await readConversationApps('harbor-chat')).toEqual(['harbor-weekly']);
+  });
+
+  it('shows a checked draft before acceptance and asks again when its digest changes', async () => {
+    const runId = 'app-turn-check';
+    const repeat = turn({ runId, state: 'awaiting_acceptance', version: null, reviewer: null });
+    let digest = 'a'.repeat(64);
+    const accepted = vi.fn();
+    const { calls } = mockFetch((path) => {
+      if (path.endsWith('/preview')) return { body: {
+        app: 'desk', runId, state: 'awaiting_acceptance', acceptable: true,
+        candidate: { digest, spec: spec() }, lands: { receipt: 'accepted', reviewer: null, label: 'Accepted by the person' },
+      } };
+      if (path.endsWith('/accept')) return { body: { landed: {} } };
+      return null;
+    });
+    function PreviewChat(): React.ReactElement {
+      const [draft, showDraft] = useState<CheckedAppDraft | null>(null);
+      return <AppConversation slug="desk" detail={detail({ turns: [repeat] })} runs={[]} framed={false} navigate={vi.fn()}
+        onSent={accepted} onUndo={vi.fn()} draftPreview={draft} showDraft={showDraft} />;
+    }
+    render(<PreviewChat />);
+    expect(screen.queryByRole('button', { name: 'Accept draft' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview checked draft' }));
+    const approve = await screen.findByRole('button', { name: 'Accept draft' });
+    digest = 'b'.repeat(64);
+    fireEvent.click(approve);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The checked draft changed.');
+    expect(calls.some((entry) => entry.path.endsWith('/accept'))).toBe(false);
+    fireEvent.click(approve);
+    await waitFor(() => expect(accepted).toHaveBeenCalledOnce());
+    expect(calls.filter((entry) => entry.path.endsWith('/accept'))).toEqual([{
+      path: `/apps/desk/turns/${runId}/accept`, body: { expectedDigest: digest },
+    }]);
+  });
+
+  it('does not invent a job link for a refused launch, but keeps a refused review link', () => {
+    const stopped = turn({ runId: 'refusal', state: 'refused', version: null, change: null, summary: null, code: 'launch_refused', reason: 'No workflow.' });
+    const checked = turn({ runId: 'reviewed', state: 'refused', version: null, change: null, summary: null, code: 'check_failed', reason: 'Fix the heading.' });
+    render(<AppConversation slug="desk" detail={detail({ turns: [stopped, checked] })} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    expect(screen.getByText('Job never started')).toBeTruthy();
+    expect(screen.getAllByTestId('app-chat-job').map(link => link.getAttribute('href'))).toEqual(['/runs/reviewed/events']);
+  });
+});
+
+/** The chat's own thread, and the earlier one that is kept as a component: both hold every case below. */
+const CHATS = [['AppConversation', AppConversation], ['AppChat', AppChat]] as const;
+
+describe.each(CHATS)('the app chat (%s): crew\'s turn log, in words', (_name, Chat) => {
   it('reads crew\'s records defensively and says each outcome in crew\'s words', () => {
     const d = detail({ turns: [turn({}), { runId: 1 }, turn({ runId: 'r2', state: 'refused', code: 'check_failed', reason: 'crew\'s check refused the change: pg_sleep is not allowed. Nothing landed.', version: null }), turn({ runId: 'r3', state: 'bogus' })] });
     const t = turnsOf(d);
@@ -82,7 +319,7 @@ describe('the app chat: crew\'s turn log, in words', () => {
   it('studio#1295: the chat\'s refused turn links each rule to Steering', () => {
     const navigate = vi.fn();
     const refused = turn({ state: 'refused', version: null, change: null, summary: null, code: 'review_refused', reason: 'It breaks steering rules learn-accessible, team:learn-tests. Nothing landed.', rules: [{ id: 'learn-accessible', reason: 'charts/kpi.json:4 has no alt text' }, { id: 'team:learn-tests', reason: '' }] });
-    render(<AppChat slug="desk" detail={detail({ turns: [refused] })} runs={[]} framed={false} navigate={navigate} onSent={vi.fn()} onUndo={vi.fn()} />);
+    render(<Chat slug="desk" detail={detail({ turns: [refused] })} runs={[]} framed={false} navigate={navigate} onSent={vi.fn()} onUndo={vi.fn()} />);
     const links = screen.getAllByTestId('app-turn-rule-link');
     expect(links.map((a) => a.getAttribute('href'))).toStrictEqual(['/rules/learn-accessible', '/rules/team%3Alearn-tests']);
     expect(screen.getAllByTestId('app-turn-rule').map((li) => li.textContent)).toStrictEqual(['learn-accessible · charts/kpi.json:4 has no alt text', 'team:learn-tests']);
@@ -111,7 +348,7 @@ describe('the app chat: crew\'s turn log, in words', () => {
       return null;
     });
     const onSent = vi.fn();
-    render(<AppChat slug="desk" detail={detail()} runs={[]} framed={false} navigate={vi.fn()} onSent={onSent} onUndo={vi.fn()} />);
+    render(<Chat slug="desk" detail={detail()} runs={[]} framed={false} navigate={vi.fn()} onSent={onSent} onUndo={vi.fn()} />);
     expect(screen.getByTestId('app-chat-change').textContent).toBe('v3 · Added 1 chart and 1 query · reviewed by Codex');
     act(() => aboutComponent('desk', 'open_kpi', 'KPI “Open” (Overview, v3)'));
     const box = screen.getByTestId('app-composer-input') as HTMLTextAreaElement;
@@ -130,7 +367,7 @@ describe('the app chat: crew\'s turn log, in words', () => {
 
   it('a message crew does not take keeps its words AND its components; a framed studio sends nothing and undoes nothing', async () => {
     const { calls } = mockFetch((path) => (path === '/apps/desk/turns' ? { status: 409, body: { code: 'stale_base', error: 'made on v2' } } : path === '/mcp/servers' ? { body: { servers: [] } } : null));
-    const { unmount } = render(<AppChat slug="desk" detail={detail()} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    const { unmount } = render(<Chat slug="desk" detail={detail()} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
     act(() => aboutComponent('desk', 'open_kpi', 'KPI “Open”'));
     const box = screen.getByTestId('app-composer-input') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'make it red' } });
@@ -141,7 +378,7 @@ describe('the app chat: crew\'s turn log, in words', () => {
     unmount();
     // Framed: the thread is shown, nothing can be sent or undone, and no question is answered from here.
     const before = calls.length;
-    render(<AppChat slug="desk" detail={detail()} runs={[]} framed navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    render(<Chat slug="desk" detail={detail()} runs={[]} framed navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
     expect(screen.getByTestId('app-composer-readonly').textContent).toMatch(/inside another page/);
     expect((screen.getByTestId('app-composer-send') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(screen.getByTestId('app-composer-input'), { key: 'Enter' });
@@ -159,7 +396,7 @@ describe('the app chat: crew\'s turn log, in words', () => {
       }
       return new Response(JSON.stringify({ servers: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch);
-    render(<AppChat slug="desk" detail={detail()} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    render(<Chat slug="desk" detail={detail()} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
     const box = screen.getByTestId('app-composer-input') as HTMLTextAreaElement;
     const long = `first ${'x'.repeat(300)}`;
     fireEvent.change(box, { target: { value: long } });
@@ -180,11 +417,11 @@ describe('the app chat: crew\'s turn log, in words', () => {
     mockFetch(() => null);
     const runs = [{ session: { id: 'apps-desk-000000000009', status: 'executing' }, units: [{ id: 'apps-desk-000000000009:build', ord: 1, status: 'distributed', assigned_cli: 'claude' }] }] as unknown as SessionView[];
     const running = detail({ turn: { runId: 'apps-desk-000000000009', startedAt: 1, base: 3, actor: 'local' }, turns: [turn({ runId: 'apps-desk-000000000009', state: 'running', endedAt: null, version: null })] });
-    const { unmount } = render(<AppChat slug="desk" detail={running} runs={runs} framed navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    const { unmount } = render(<Chat slug="desk" detail={running} runs={runs} framed navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
     expect(screen.getByTestId('app-chat-busy')).toBeTruthy();
     expect(document.querySelector('[data-testid="live-activity"], [data-testid="inflight-check"]')).toBeNull();
     unmount();
-    render(<AppChat slug="desk" detail={detail()} runs={[]} framed={false} pending={1} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    render(<Chat slug="desk" detail={detail()} runs={[]} framed={false} pending={1} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
     expect(screen.queryByTestId('app-chat-undo')).toBeNull();
   });
 
@@ -202,7 +439,7 @@ describe('the app chat: crew\'s turn log, in words', () => {
   it('an edit burst the person just made lands before the message, which is sent on the head it made', async () => {
     const { calls } = mockFetch((path) => (path === '/apps/desk/turns' ? { status: 202, body: { runId: 'r', turn: {} } } : path === '/mcp/servers' ? { body: { servers: [] } } : null));
     const prepareSend = vi.fn(async () => 4);
-    render(<AppChat slug="desk" detail={detail()} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} prepareSend={prepareSend} />);
+    render(<Chat slug="desk" detail={detail()} runs={[]} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} prepareSend={prepareSend} />);
     const box = screen.getByTestId('app-composer-input') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'go' } });
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -215,7 +452,7 @@ describe('the app chat: crew\'s turn log, in words', () => {
     mockFetch(() => null);
     const runs = [{ session: { id: 'apps-desk-000000000009', status: 'executing' }, units: [{ id: 'apps-desk-000000000009:build', ord: 1, status: 'distributed', assigned_cli: 'claude' }] }] as unknown as SessionView[];
     const d = detail({ turn: { runId: 'apps-desk-000000000009', startedAt: 1, base: 3, actor: 'local' }, turns: [turn({ runId: 'r0', state: 'refused', code: 'review_refused', reason: 'The reviewer refused the change: reads a column nobody asked for. Nothing landed.', version: null }), turn({ runId: 'apps-desk-000000000009', state: 'running', endedAt: null, version: null })] });
-    render(<AppChat slug="desk" detail={d} runs={runs} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    render(<Chat slug="desk" detail={d} runs={runs} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
     expect(screen.getByTestId('app-chat-busy').textContent).toMatch(/Building the change · Claude Code…/);
     expect(screen.getAllByTestId('app-chat-step').map((s) => s.getAttribute('data-state'))).toStrictEqual(['now', 'pending', 'pending']);
     expect(screen.getByTestId('app-chat-code').textContent).toBe('review_refused');
@@ -224,7 +461,7 @@ describe('the app chat: crew\'s turn log, in words', () => {
   });
 });
 
-describe('the app chat: a review held on steering rules is answered here (F22)', () => {
+describe.each(CHATS)('the app chat (%s): a review held on steering rules is answered here (F22)', (_name, Chat) => {
   const RUN = 'apps-desk-00000000000a';
   const HOLD = '1 steering rule(s) need you: learn-accessible unchecked (the judge did not answer for it, in its batch or asked alone).';
   const units = [
@@ -250,7 +487,7 @@ describe('the app chat: a review held on steering rules is answered here (F22)',
   /** The daemon's recorded trail for the run (what `GET /runs/:id/events` answers). */
   const serve = (trail: CoreEvent[]) => mockFetch((path) => (path === `/runs/${RUN}/events` ? { body: { runId: RUN, total: trail.length, returned: trail.length, events: trail } } : null));
   const running = () => detail({ turn: { runId: RUN, startedAt: 1, base: 3, actor: 'local' }, turns: [turn({ runId: RUN, state: 'running', endedAt: null, version: null })] });
-  const show = (r: SessionView[], framed = false) => render(<AppChat slug="desk" detail={running()} runs={r} framed={framed} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+  const show = (r: SessionView[], framed = false) => render(<Chat slug="desk" detail={running()} runs={r} framed={framed} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
   const steps = () => screen.getAllByTestId('app-chat-step').map((s) => s.getAttribute('data-state'));
   afterEach(() => { useGateStore.setState({ gates: {} }); useRunEventStore.setState({ byRun: {} }); resetTurnHoldReads(); });
 
@@ -270,6 +507,23 @@ describe('the app chat: a review held on steering rules is answered here (F22)',
     // "The step was escalated").
     expect(screen.getByTestId('app-chat-busy').querySelector('.wk-appchat-busyline')!.textContent).toBe('Waiting on you: a rule needs your call');
     expect(screen.getByTestId('session-gate-question').textContent).toBe('The rule learn-accessible needs your call before this step can go on');
+  });
+
+  it('after a reload, behind eight other waiting jobs, the page reads its own decision and shows Re-check (studio#1663)', async () => {
+    const before = useConnectionStore.getState();
+    useConnectionStore.setState({ status: 'connected' });
+    try {
+      // The shared read at page load covers eight waiting jobs; this turn's is not among them, so nothing is held for it.
+      useGateStore.setState({ gates: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`run-${i}`, { ...gate, runId: `run-${i}` }])) });
+      const { calls } = mockFetch((path) => (path === `/runs/${RUN}/events` ? { body: { runId: RUN, total: holdTrail.length, returned: holdTrail.length, events: holdTrail } }
+        : path === `/runs/${RUN}/gate` ? { body: { ...gate, receivedAt: new Date(1).toISOString() } } : null));
+      show(runs);
+      const recheck = await screen.findByRole('radio', { name: /Re-check the rules/ });
+      expect(recheck).toBeVisible();
+      expect(recheck).toBeEnabled();
+      expect(screen.getByTestId('app-chat-gate')).toContainElement(recheck);
+      expect(calls.filter((c) => c.path === `/runs/${RUN}/gate`).length).toBeGreaterThan(0);
+    } finally { useConnectionStore.setState(before, true); }
   });
 
   it('a remount reads the trail again: a hold the engine has since judged BROKEN is not answered from the old read (codex r7)', async () => {

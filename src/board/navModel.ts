@@ -101,6 +101,11 @@ export const LEARN_PATH = '/learn';
 /** Learn's sidebar entry: at the rail's foot, above Build & settings, always (operator 2026-11-04). */
 export const LEARN_ITEM: NavItem = { id: 'learn', label: PAGE_NAMES.learn, path: LEARN_PATH, testId: 'nav-learn', under: [LEARN_PATH] };
 
+/** The Desk. `/` is the chat, so the sidebar's Home (the wordmark) and every link to the Desk name it. */
+export const WORKSPACE_OVERVIEW = '/?workspace=desk';
+/** The Desk with its first-run setup open. */
+export const WORKSPACE_SETUP = WORKSPACE_OVERVIEW + '&setup=1';
+
 /** The sidebar's groups for what the connected crew serves. */
 export function navGroups(opts: NavOptions = {}): readonly NavGroup[] {
   return NAV_GROUPS.map((g) => {
@@ -172,11 +177,22 @@ const VIEWS = Object.keys(DESK_VIEW_PATH) as DeskView[];
  * Where an old global Desk address lands, or null when the address names no tab (it is Home). A hosted
  * view lands on the page its `at` named (else that page's home); Jobs, Report and Understand keep the
  * rest of the query (`/?tab=report&focus=spend` → `/report?focus=spend`); an unknown tab is Home.
+ * With `chatHome` the chat is at `/`, so an old link to the Desk itself opens WORKSPACE_OVERVIEW.
  */
-export function legacyDeskTarget(search: string): string | null {
+export function legacyDeskTarget(search: string, chatHome = false): string | null {
   const q = new URLSearchParams(search);
   const tab = q.get('tab');
+  // Resume belongs to the workspace wizard even when chat owns the home page.
+  // Explicit conversation and draft links keep their identity.
+  if (q.get('setup') === '1' && !q.has('conversation') && !q.has('draft') &&
+      (tab === 'work' || (tab === null && q.get('workspace') !== 'desk'))) return WORKSPACE_SETUP;
   if (tab === null) return null;
+  if (chatHome) {
+    if (tab === 'projects') return PROJECTS_PATH;
+    if (tab === 'work') return WORKSPACE_OVERVIEW;
+    if (tab === 'needs') return DESK_VIEW_PATH.inbox;
+    if (tab === 'jobs') return DESK_VIEW_PATH.runs;
+  }
   const view = VIEWS.find((v) => v === tab);
   if (view === undefined) return '/';
   if (isHostedView(view)) return localPath(q.get('at')) ?? DESK_VIEW_PATH[view];

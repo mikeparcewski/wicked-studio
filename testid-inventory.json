@@ -795,6 +795,12 @@
       ]
     },
     {
+      "testId": "agents-signin-refused",
+      "files": [
+        "src/components/agents/AgentModal.tsx"
+      ]
+    },
+    {
       "testId": "agents-signout",
       "files": [
         "src/components/agents/AgentModal.tsx"
@@ -905,19 +911,22 @@
     {
       "testId": "analysis-index-offer",
       "files": [
-        "src/components/AskDock.tsx"
+        "src/components/AskDock.tsx",
+        "src/components/chat/ChatWorkspace.tsx"
       ]
     },
     {
       "testId": "analysis-index-repo",
       "files": [
-        "src/components/AskDock.tsx"
+        "src/components/AskDock.tsx",
+        "src/components/chat/ChatWorkspace.tsx"
       ]
     },
     {
       "testId": "analysis-index-started",
       "files": [
-        "src/components/AskDock.tsx"
+        "src/components/AskDock.tsx",
+        "src/components/chat/ChatWorkspace.tsx"
       ]
     },
     {
@@ -935,127 +944,148 @@
     {
       "testId": "app-chat",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-busy",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-change",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-code",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-empty",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-gate",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-job",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-kept",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-landed",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-lines",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-note",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-publish",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-putback",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-reason",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-refused",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-step",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-thread",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-turn",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-undo",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-unsupported",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-you",
       "files": [
-        "src/components/apps/AppChat.tsx"
+        "src/components/apps/AppChat.tsx",
+        "src/components/apps/AppConversation.tsx"
       ]
     },
     {
@@ -1170,6 +1200,12 @@
       "testId": "app-properties-what",
       "files": [
         "src/components/apps/AppProperties.tsx"
+      ]
+    },
+    {
+      "testId": "app-review",
+      "files": [
+        "src/components/apps/AppComposer.tsx"
       ]
     },
     {
@@ -2075,6 +2111,12 @@
       ]
     },
     {
+      "testId": "artifact-export-again",
+      "files": [
+        "src/components/editorHost/ExportMissing.tsx"
+      ]
+    },
+    {
       "testId": "artifact-export-download",
       "files": [
         "src/components/editorHost/PluginCard.tsx"
@@ -2096,6 +2138,18 @@
       "testId": "artifact-export-menu",
       "files": [
         "src/components/editorHost/PluginCard.tsx"
+      ]
+    },
+    {
+      "testId": "artifact-export-missing",
+      "files": [
+        "src/components/editorHost/ExportMissing.tsx"
+      ]
+    },
+    {
+      "testId": "artifact-export-missing-ref",
+      "files": [
+        "src/components/editorHost/ExportMissing.tsx"
       ]
     },
     {
@@ -2713,9 +2767,16 @@
       ]
     },
     {
+      "testId": "assist",
+      "files": [
+        "src/components/SteeringAuthorPanel.tsx"
+      ]
+    },
+    {
       "testId": "assist-analyze",
       "files": [
-        "src/components/AssistDock.tsx"
+        "src/components/AssistDock.tsx",
+        "src/components/SteeringAuthorPanel.tsx"
       ]
     },
     {
@@ -2727,7 +2788,8 @@
     {
       "testId": "assist-attach",
       "files": [
-        "src/components/AssistDock.tsx"
+        "src/components/AssistDock.tsx",
+        "src/components/SteeringAuthorPanel.tsx"
       ]
     },
     {
@@ -2799,7 +2861,8 @@
     {
       "testId": "assist-dock-toggle",
       "files": [
-        "src/components/AssistDock.tsx"
+        "src/components/AssistDock.tsx",
+        "src/components/SteeringAuthorPanel.tsx"
       ]
     },
     {
@@ -2835,13 +2898,15 @@
     {
       "testId": "assist-import-now",
       "files": [
-        "src/components/AssistDock.tsx"
+        "src/components/AssistDock.tsx",
+        "src/components/SteeringAuthorPanel.tsx"
       ]
     },
     {
       "testId": "assist-input",
       "files": [
-        "src/components/AssistDock.tsx"
+        "src/components/AssistDock.tsx",
+        "src/components/SteeringAuthorPanel.tsx"
       ]
     },
     {
@@ -2877,13 +2942,15 @@
     {
       "testId": "assist-run",
       "files": [
-        "src/components/AssistDock.tsx"
+        "src/components/AssistDock.tsx",
+        "src/components/RuleRunActivity.tsx"
       ]
     },
     {
       "testId": "assist-run-waiting",
       "files": [
-        "src/components/AssistDock.tsx"
+        "src/components/AssistDock.tsx",
+        "src/components/RuleRunActivity.tsx"
       ]
     },
     {
@@ -2919,7 +2986,8 @@
     {
       "testId": "assist-voice-open",
       "files": [
-        "src/components/AssistDock.tsx"
+        "src/components/AssistDock.tsx",
+        "src/components/SteeringAuthorPanel.tsx"
       ]
     },
     {
@@ -3290,6 +3358,12 @@
     },
     {
       "testId": "builder-step-gate",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "builder-step-instructions",
       "files": [
         "src/components/WorkflowViewer.tsx"
       ]
@@ -3799,6 +3873,12 @@
       ]
     },
     {
+      "testId": "chat-activity-history",
+      "files": [
+        "src/components/session/LiveActivity.tsx"
+      ]
+    },
+    {
       "testId": "chat-artifacts",
       "files": [
         "src/components/session/RunConversation.tsx"
@@ -3901,6 +3981,12 @@
       ]
     },
     {
+      "testId": "chat-guide-used",
+      "files": [
+        "src/components/ChatThread.tsx"
+      ]
+    },
+    {
       "testId": "chat-history",
       "files": [
         "src/components/chat/ChatHistoryRail.tsx"
@@ -3973,6 +4059,78 @@
       ]
     },
     {
+      "testId": "chat-needs",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-checking",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-count",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-desk",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-live",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-more",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-panel",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-partial",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-retry",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-title",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-title-count",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
+      "testId": "chat-needs-toggle",
+      "files": [
+        "src/components/chat/ChatNeeds.tsx"
+      ]
+    },
+    {
       "testId": "chat-plan",
       "files": [
         "src/components/session/RunConversation.tsx"
@@ -3988,6 +4146,30 @@
       "testId": "chat-proposal-cards",
       "files": [
         "src/components/chat/ChatProposalCards.tsx"
+      ]
+    },
+    {
+      "testId": "chat-recovery",
+      "files": [
+        "src/components/chat/ChatRecoveryNotice.tsx"
+      ]
+    },
+    {
+      "testId": "chat-recovery-keep",
+      "files": [
+        "src/components/chat/ChatRecoveryNotice.tsx"
+      ]
+    },
+    {
+      "testId": "chat-recovery-live",
+      "files": [
+        "src/components/chat/ChatRecoveryNotice.tsx"
+      ]
+    },
+    {
+      "testId": "chat-recovery-new",
+      "files": [
+        "src/components/chat/ChatRecoveryNotice.tsx"
       ]
     },
     {
@@ -4101,6 +4283,7 @@
     {
       "testId": "chat-trackers",
       "files": [
+        "src/components/chat/ChatWorkspace.tsx",
         "src/components/session/SessionView.tsx"
       ]
     },
@@ -4132,6 +4315,90 @@
       "testId": "chat-you-decision",
       "files": [
         "src/components/session/RunConversation.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-context",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-end",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-end-cancel",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-end-confirm",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-model",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-open-desk",
+      "files": [
+        "src/components/chat/ChatNeedsCrewUpdate.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-opinion-settings",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-project",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-retry",
+      "files": [
+        "src/components/chat/ChatNeedsCrewUpdate.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-rigor",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-team-note",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-unavailable",
+      "files": [
+        "src/components/chat/ChatNeedsCrewUpdate.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-voice-held",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "chatws-workflow-files",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
       ]
     },
     {
@@ -4422,11 +4689,18 @@
     {
       "testId": "composer-suggestion",
       "files": [
-        "src/components/session/Composer.tsx"
+        "src/components/session/Composer.tsx",
+        "src/components/session/SessionView.tsx"
       ]
     },
     {
       "testId": "composer-suggestions",
+      "files": [
+        "src/components/session/Composer.tsx"
+      ]
+    },
+    {
+      "testId": "composer-workflows",
       "files": [
         "src/components/session/Composer.tsx"
       ]
@@ -8979,6 +9253,18 @@
       ]
     },
     {
+      "testId": "include-followups",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "include-followups-done",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
       "testId": "ineligible-warning",
       "files": [
         "src/components/ChatInput.tsx"
@@ -9054,6 +9340,18 @@
       "testId": "inflight-check-yes",
       "files": [
         "src/components/session/InflightCheck.tsx"
+      ]
+    },
+    {
+      "testId": "infra-chat-guide",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "infra-chat-hint",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
       ]
     },
     {
@@ -9383,31 +9681,37 @@
     {
       "testId": "job-binding",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/Composer.tsx"
       ]
     },
     {
       "testId": "job-binding-label",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/Composer.tsx"
       ]
     },
     {
       "testId": "job-binding-leave",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/Composer.tsx"
       ]
     },
     {
       "testId": "job-binding-moved",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/Composer.tsx"
       ]
     },
     {
       "testId": "job-change-mark",
       "files": [
         "src/components/session/SessionView.tsx"
+      ]
+    },
+    {
+      "testId": "job-link-missing",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
       ]
     },
     {
@@ -9442,6 +9746,12 @@
     },
     {
       "testId": "job-passage-coming",
+      "files": [
+        "src/components/session/JobPassage.tsx"
+      ]
+    },
+    {
+      "testId": "job-passage-decision-reading",
       "files": [
         "src/components/session/JobPassage.tsx"
       ]
@@ -9663,6 +9973,12 @@
       ]
     },
     {
+      "testId": "job-passage-plan-card",
+      "files": [
+        "src/components/session/JobPassage.tsx"
+      ]
+    },
+    {
       "testId": "job-passage-plan-changed",
       "files": [
         "src/components/session/JobPassage.tsx"
@@ -9675,7 +9991,19 @@
       ]
     },
     {
+      "testId": "job-passage-plan-edit",
+      "files": [
+        "src/components/session/JobPassage.tsx"
+      ]
+    },
+    {
       "testId": "job-passage-plan-head",
+      "files": [
+        "src/components/session/JobPassage.tsx"
+      ]
+    },
+    {
+      "testId": "job-passage-plan-refusal",
       "files": [
         "src/components/session/JobPassage.tsx"
       ]
@@ -9712,6 +10040,12 @@
     },
     {
       "testId": "job-passage-press-note",
+      "files": [
+        "src/components/session/JobPassage.tsx"
+      ]
+    },
+    {
+      "testId": "job-passage-previous-save-failed",
       "files": [
         "src/components/session/JobPassage.tsx"
       ]
@@ -10005,9 +10339,15 @@
       ]
     },
     {
+      "testId": "job-passage-visibility",
+      "files": [
+        "src/components/session/JobPassage.tsx"
+      ]
+    },
+    {
       "testId": "job-tick",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/JobPassage.tsx"
       ]
     },
     {
@@ -10935,6 +11275,18 @@
       ]
     },
     {
+      "testId": "launch-wizard-picks-note",
+      "files": [
+        "src/components/launch/LaunchWizard.tsx"
+      ]
+    },
+    {
+      "testId": "launch-wizard-picks-retry",
+      "files": [
+        "src/components/launch/LaunchWizard.tsx"
+      ]
+    },
+    {
       "testId": "launch-wizard-power",
       "files": [
         "src/components/launch/LaunchWizard.tsx"
@@ -11850,6 +12202,12 @@
       "testId": "made-new-document-unavailable",
       "files": [
         "src/components/everything/NewDocument.tsx"
+      ]
+    },
+    {
+      "testId": "made-open-deleted",
+      "files": [
+        "src/components/everything/EverythingPage.tsx"
       ]
     },
     {
@@ -14278,6 +14636,12 @@
       ]
     },
     {
+      "testId": "need-preview-all",
+      "files": [
+        "src/components/desk/DecisionPreview.tsx"
+      ]
+    },
+    {
       "testId": "need-preview-note",
       "files": [
         "src/components/desk/DecisionPreview.tsx"
@@ -14345,6 +14709,18 @@
       ]
     },
     {
+      "testId": "needs-item-ask",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
+      ]
+    },
+    {
+      "testId": "needs-item-read-all",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
+      ]
+    },
+    {
       "testId": "needs-item-run",
       "files": [
         "src/components/desk/NeedsRanked.tsx"
@@ -14369,9 +14745,39 @@
       ]
     },
     {
+      "testId": "needs-item-text",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
+      ]
+    },
+    {
+      "testId": "needs-item-who",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
+      ]
+    },
+    {
+      "testId": "needs-item-why",
+      "files": [
+        "src/components/desk/NeedsRanked.tsx"
+      ]
+    },
+    {
+      "testId": "needs-maybe-incomplete",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
+      ]
+    },
+    {
       "testId": "needs-ranked",
       "files": [
         "src/components/desk/NeedsRanked.tsx"
+      ]
+    },
+    {
+      "testId": "needs-read-again",
+      "files": [
+        "src/components/desk/RankedAsk.tsx"
       ]
     },
     {
@@ -15064,6 +15470,12 @@
     },
     {
       "testId": "palette-row",
+      "files": [
+        "src/components/CommandPalette.tsx"
+      ]
+    },
+    {
+      "testId": "palette-row-refused",
       "files": [
         "src/components/CommandPalette.tsx"
       ]
@@ -17503,6 +17915,12 @@
       ]
     },
     {
+      "testId": "project-settings-changed",
+      "files": [
+        "src/components/desk/ProjectSettings.tsx"
+      ]
+    },
+    {
       "testId": "project-settings-description",
       "files": [
         "src/components/desk/ProjectSettings.tsx"
@@ -17748,6 +18166,12 @@
       ]
     },
     {
+      "testId": "projects-members-stale",
+      "files": [
+        "src/components/everything/ProjectsTab.tsx"
+      ]
+    },
+    {
       "testId": "projects-new",
       "files": [
         "src/components/everything/ProjectsPage.tsx",
@@ -17986,6 +18410,18 @@
       "testId": "proposal-card",
       "files": [
         "src/components/ProposalsList.tsx"
+      ]
+    },
+    {
+      "testId": "proposal-draft-dismiss",
+      "files": [
+        "src/components/ProposalsSection.tsx"
+      ]
+    },
+    {
+      "testId": "proposal-draft-kept",
+      "files": [
+        "src/components/ProposalsSection.tsx"
       ]
     },
     {
@@ -18362,6 +18798,24 @@
     },
     {
       "testId": "rail-recent-expand",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
+      "testId": "rail-recent-filter",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
+      "testId": "rail-recent-keyword",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
+      "testId": "rail-recent-more",
       "files": [
         "src/components/desk/SessionRail.tsx"
       ]
@@ -20438,6 +20892,36 @@
       ]
     },
     {
+      "testId": "rule-conflict",
+      "files": [
+        "src/components/steer/RuleConflict.tsx"
+      ]
+    },
+    {
+      "testId": "rule-conflict-keep",
+      "files": [
+        "src/components/steer/RuleConflict.tsx"
+      ]
+    },
+    {
+      "testId": "rule-conflict-mine",
+      "files": [
+        "src/components/steer/RuleConflict.tsx"
+      ]
+    },
+    {
+      "testId": "rule-conflict-theirs",
+      "files": [
+        "src/components/steer/RuleConflict.tsx"
+      ]
+    },
+    {
+      "testId": "rule-conflict-use-mine",
+      "files": [
+        "src/components/steer/RuleConflict.tsx"
+      ]
+    },
+    {
       "testId": "rule-history",
       "files": [
         "src/components/decisions/RuleOrigin.tsx"
@@ -21349,6 +21833,18 @@
       ]
     },
     {
+      "testId": "run-tab-glance-standins-set-up",
+      "files": [
+        "src/components/session/RunTab.tsx"
+      ]
+    },
+    {
+      "testId": "run-tab-glance-standins-used",
+      "files": [
+        "src/components/session/RunTab.tsx"
+      ]
+    },
+    {
       "testId": "run-tab-glance-stop",
       "files": [
         "src/components/session/RunTab.tsx"
@@ -21845,6 +22341,12 @@
       ]
     },
     {
+      "testId": "session-chat-foot",
+      "files": [
+        "src/components/session/SessionView.tsx"
+      ]
+    },
+    {
       "testId": "session-chat-promote",
       "files": [
         "src/components/session/SessionView.tsx"
@@ -21899,6 +22401,24 @@
       ]
     },
     {
+      "testId": "session-continue-about",
+      "files": [
+        "src/components/session/SessionView.tsx"
+      ]
+    },
+    {
+      "testId": "session-continue-chat",
+      "files": [
+        "src/components/session/SessionView.tsx"
+      ]
+    },
+    {
+      "testId": "session-continue-kept",
+      "files": [
+        "src/components/session/SessionView.tsx"
+      ]
+    },
+    {
       "testId": "session-failed-resume",
       "files": [
         "src/components/session/RunConversation.tsx"
@@ -21930,18 +22450,6 @@
     },
     {
       "testId": "session-frame",
-      "files": [
-        "src/components/session/SessionView.tsx"
-      ]
-    },
-    {
-      "testId": "session-fresh",
-      "files": [
-        "src/components/session/SessionView.tsx"
-      ]
-    },
-    {
-      "testId": "session-fresh-status",
       "files": [
         "src/components/session/SessionView.tsx"
       ]
@@ -22547,6 +23055,18 @@
       ]
     },
     {
+      "testId": "session-left-out",
+      "files": [
+        "src/components/session/LeftOutNote.tsx"
+      ]
+    },
+    {
+      "testId": "session-left-out-dismiss",
+      "files": [
+        "src/components/session/LeftOutNote.tsx"
+      ]
+    },
+    {
       "testId": "session-loading",
       "files": [
         "src/components/session/SessionView.tsx"
@@ -23108,12 +23628,6 @@
       ]
     },
     {
-      "testId": "session-send-failed",
-      "files": [
-        "src/components/session/SessionView.tsx"
-      ]
-    },
-    {
       "testId": "session-source",
       "files": [
         "src/components/session/SourceChips.tsx"
@@ -23323,6 +23837,12 @@
       "testId": "settings-tabs",
       "files": [
         "src/components/SettingsPage.tsx"
+      ]
+    },
+    {
+      "testId": "shared-update-show",
+      "files": [
+        "src/components/ui/WaitingUpdate.tsx"
       ]
     },
     {
@@ -25643,6 +26163,12 @@
       ]
     },
     {
+      "testId": "steering-author",
+      "files": [
+        "src/components/SteeringAuthorPanel.tsx"
+      ]
+    },
+    {
       "testId": "steering-author-close",
       "files": [
         "src/components/SteeringAuthorPanel.tsx"
@@ -25662,6 +26188,12 @@
     },
     {
       "testId": "steering-author-files",
+      "files": [
+        "src/components/SteeringAuthorPanel.tsx"
+      ]
+    },
+    {
+      "testId": "steering-author-files-input",
       "files": [
         "src/components/SteeringAuthorPanel.tsx"
       ]
@@ -26725,6 +27257,12 @@
     },
     {
       "testId": "term-open-shell",
+      "files": [
+        "src/components/RightPanel.tsx"
+      ]
+    },
+    {
+      "testId": "term-refused",
       "files": [
         "src/components/RightPanel.tsx"
       ]
@@ -28954,7 +29492,37 @@
       ]
     },
     {
+      "testId": "workflow-draft",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-draft-editor",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-draft-hint",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-earlier-answer",
+      "files": [
+        "src/components/chat/ChatWorkspace.tsx"
+      ]
+    },
+    {
       "testId": "workflow-edit",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-review",
       "files": [
         "src/components/WorkflowViewer.tsx"
       ]
@@ -29061,14 +29629,14 @@
       "pattern": "*-chip",
       "files": [
         "src/components/SteeringRuleForm.tsx",
-        "src/components/apps/AppComposer.tsx",
-        "src/components/dashboardKit.tsx"
+        "src/components/dashboardKit.tsx",
+        "src/components/session/Composer.tsx"
       ]
     },
     {
       "pattern": "*-chips",
       "files": [
-        "src/components/apps/AppComposer.tsx"
+        "src/components/session/Composer.tsx"
       ]
     },
     {
@@ -29237,7 +29805,7 @@
       "files": [
         "src/components/FacetAutocomplete.tsx",
         "src/components/SteeringGrid.tsx",
-        "src/components/apps/AppComposer.tsx",
+        "src/components/session/Composer.tsx",
         "src/components/ui/Combobox.tsx",
         "src/components/ui/FilePick.tsx",
         "src/components/voice/VoiceModal.tsx"
@@ -29259,6 +29827,12 @@
       "pattern": "*-label",
       "files": [
         "src/components/session/RunDataUse.tsx"
+      ]
+    },
+    {
+      "pattern": "*-leftout",
+      "files": [
+        "src/components/StandInChoice.tsx"
       ]
     },
     {
@@ -29566,7 +30140,7 @@
     {
       "pattern": "*-send",
       "files": [
-        "src/components/apps/AppComposer.tsx",
+        "src/components/session/Composer.tsx",
         "src/components/sources/TestCall.tsx"
       ]
     },
@@ -29642,13 +30216,13 @@
     {
       "pattern": "*-suggestion",
       "files": [
-        "src/components/apps/AppComposer.tsx"
+        "src/components/session/Composer.tsx"
       ]
     },
     {
       "pattern": "*-suggestions",
       "files": [
-        "src/components/apps/AppComposer.tsx"
+        "src/components/session/Composer.tsx"
       ]
     },
     {
@@ -29717,6 +30291,12 @@
       "pattern": "*-value",
       "files": [
         "src/components/McpUsage.tsx"
+      ]
+    },
+    {
+      "pattern": "*-voice",
+      "files": [
+        "src/components/session/Composer.tsx"
       ]
     },
     {
@@ -30146,6 +30726,12 @@
       ]
     },
     {
+      "pattern": "rail-add-*",
+      "files": [
+        "src/components/desk/SessionRail.tsx"
+      ]
+    },
+    {
       "pattern": "rail-nav-*",
       "files": [
         "src/components/desk/SessionRail.tsx"
@@ -30310,6 +30896,12 @@
       ]
     },
     {
+      "expression": "historyTestId",
+      "files": [
+        "src/components/chat/ChatConversation.tsx"
+      ]
+    },
+    {
       "expression": "ids.name",
       "files": [
         "src/components/ui/SiteBrand.tsx"
@@ -30366,6 +30958,12 @@
       ]
     },
     {
+      "expression": "scope?.testId ?? /* testid */ 'composer'",
+      "files": [
+        "src/components/session/Composer.tsx"
+      ]
+    },
+    {
       "expression": "sentenceTestId",
       "files": [
         "src/components/calm/Calm.tsx"
@@ -30406,7 +31004,6 @@
         "src/components/WhatWhere.tsx",
         "src/components/agents/AgentsPage.tsx",
         "src/components/agents/SetupPanel.tsx",
-        "src/components/apps/AppComposer.tsx",
         "src/components/apps/AppProperties.tsx",
         "src/components/apps/NewAppChat.tsx",
         "src/components/ask/AskCard.tsx",
@@ -30448,6 +31045,7 @@
         "src/components/ui/FilePick.tsx",
         "src/components/ui/OverflowMenu.tsx",
         "src/components/ui/PageFrame.tsx",
+        "src/components/ui/PanelRail.tsx",
         "src/components/ui/Progress.tsx",
         "src/components/ui/QuietPage.tsx",
         "src/components/ui/Segmented.tsx",
@@ -30696,7 +31294,8 @@
     {
       "expression": "triggerTestId",
       "files": [
-        "src/components/ProjectSwitcher.tsx"
+        "src/components/ProjectSwitcher.tsx",
+        "src/components/ui/PanelRail.tsx"
       ]
     },
     {

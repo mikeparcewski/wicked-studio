@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../src/api/client.js';
-import { SessionPage } from '../src/components/session/SessionView.js';
+import { ChatWorkspace } from '../src/components/chat/ChatWorkspace.js';
 import { useAskThreadStore } from '../src/store/askThread.js';
 import { jobProposal } from './jobFixtures.js';
 import { Composer } from '../src/components/session/Composer.js';
@@ -11,6 +11,7 @@ import { resetCatalogV2 } from '../src/store/catalogV2.js';
 import { resetChatFlow } from '../src/store/chatFlow.js';
 import { addAboutChip, useComposerChips } from '../src/store/composerChips.js';
 import { NO_SEAT_PICKED, resetComposerSeats, useComposerSeats } from '../src/store/composerSeats.js';
+import { useNewWorkSeatsStore } from '../src/store/newWorkSeats.js';
 import { postJob, startInChat, useStartNotes } from '../src/store/inlineStart.js';
 import { clearCachedRoster, setCachedRoster } from '../src/store/rosterCache.js';
 import rig from './fixtures/workflowCatalogV2-rig.json';
@@ -20,6 +21,8 @@ const roster = ['claude', 'codex', 'pi'].map((key) => ({
 })) as RosterSeat[];
 vi.mock('../src/hooks/useEventStream.js', () => ({ useEventStream: () => undefined }));
 
+let picks: string[] | null;
+let settingsStatus: number;
 let proposalSeats: string[];
 let revisionStatus: number;
 let messages: unknown[];
@@ -36,6 +39,9 @@ function composer(hasPersonMessage = false): React.ReactElement {
 }
 
 beforeEach(() => {
+  picks = null;
+  settingsStatus = 200;
+  useNewWorkSeatsStore.setState({ seats: null, state: 'idle', loaded: false, saving: false, error: null });
   resetComposerSeats();
   resetChatFlow();
   resetCatalogV2();
@@ -59,13 +65,15 @@ beforeEach(() => {
     calls.push({ path, method, body });
     let answer: unknown = {};
     let status = 200;
-    if (path === '/chats/seeded') answer = { chatId: 'seeded', seats, scope: { kind: 'none' }, messages };
+    if (path === '/chats/seeded') answer = { chatId: 'seeded', seats, scope: { kind: 'none', repos: [] }, messages };
+    if (path === '/chats/seeded/messages') answer = { chat: { id: 'seeded', cli: 'codex', title: 'Seeded', status: 'open' }, messages, attachments: [] };
     if (path === '/chats/seeded/seats') {
       status = reseatStatus;
       if (reseatAnswer === null) seats = body['clis'] as string[];
       answer = reseatAnswer ?? { chatId: 'seeded', seats: seats.map((cliKey) => ({ cliKey, ok: true })), refused: [] };
     }
     if (path === '/roster') answer = { roster };
+    if (path === '/settings') { status = settingsStatus; answer = settingsStatus === 200 ? { settings: { newWorkSeats: picks } } : { error: 'busy' }; }
     if (path === '/repos') answer = { repos: [] };
     if (path === '/projects') answer = { projects: [] };
     if (path === '/workflows/catalog') answer = rig;
@@ -127,6 +135,30 @@ it('B2: Generate it opens its seed with the chosen helpers, without the dropped 
   expect(calls.find((c) => c.path === '/chats')?.body['clis']).toEqual(['claude', 'pi']);
 });
 
+it.each([
+  ['only one is picked for new work', ['claude'], 200, undefined, ['claude']],
+  ['the named lead is not picked', ['claude'], 200, 'pi', ['pi', 'claude']],
+  ['the setting names a helper that is gone', ['old-helper'], 200, undefined, ['claude']],
+  ['the setting could not be read', null, 503, undefined, ['claude']],
+])('a job started in a new chat adds only the helpers picked for new work: %s', async (_name, saved, status, lead, clis) => {
+  picks = saved;
+  settingsStatus = status;
+  proposalSeats = clis;
+  await postJob({ card: 'bug', option: null, depth: null, words: 'Fix it', source: 'pick', chatId: null, projectId: 'p1', pickKey: 'k' + _name, ...(lead === undefined ? {} : { lead }) });
+  expect(calls.find((c) => c.path === '/chats')?.body['clis']).toEqual(clis);
+  expect(calls.some((c) => c.path === '/chats/seeded/proposals')).toBe(false);
+});
+
+it('the helpers row shows a helper that is not picked for new work as left out, and a press adds it', async () => {
+  picks = ['claude'];
+  render(<Composer composerKey="fresh" text="What changed?" setText={() => {}} onSend={() => {}} placeholder="p" ariaLabel="a" variant="desk" />);
+  await waitFor(() => expect(seatButton('codex')).toHaveAttribute('aria-pressed', 'false'));
+  expect(seatButton('claude')).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(seatButton('codex'));
+  expect(seatButton('codex')).toHaveAttribute('aria-pressed', 'true');
+  expect(useComposerSeats.getState()).toMatchObject({ dropped: [], picked: ['codex'] });
+});
+
 it('B2: a composer seeded job puts its named lead first among the chosen helpers', async () => {
   useComposerSeats.getState().toggle('codex');
   addAboutChip('fresh', { kind: 'about', key: 'h:pi', label: 'pi' });
@@ -141,11 +173,14 @@ it('B2: a composer seeded job puts its named lead first among the chosen helpers
 it('B1: a seeded session offers helpers until its live first person turn, before the transcript catches up', async () => {
   useCapabilities.setState({ askPath: true, chatProposals: true, runChatId: true });
   messages = [{ at: 1, kind: 'proposal', proposal: jobProposal({ chatId: 'seeded' }) }];
-  render(<SessionPage sessionId="seeded" runs={[]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
+  useCapabilities.setState({ chatList: true, chatJobProposals: true, workflowCatalogV2: true });
+  window.history.replaceState(null, '', '/?workspace=chat&conversation=seeded');
+  render(<ChatWorkspace navigate={() => {}} runs={[]} runsLoaded runChatId />);
   await screen.findByTestId('job-passage');
   await waitFor(() => expect(seatButton('claude')).toHaveAttribute('aria-pressed', 'true'));
   act(() => { useAskThreadStore.getState().sent('seeded', { turnId: 'first', text: 'Go ahead' }); });
   expect(screen.queryByTestId('composer-seats')).toBeNull();
+  window.history.replaceState(null, '', '/');
 });
 
 it('B1: a chat seat edit waits for roster order before it can be sent', async () => {
@@ -233,7 +268,7 @@ it.each([
   await startInChat({ workflowId: 'draft-epics', projectId: 'p1',
     ...(requirements ? { requirements: [{ repoId: 'r1', key: 'REQ-1', title: 'Do it' }] } : {}),
   });
-  expect(useStartNotes.getState().notes['seeded']).toBe(note);
+  expect(useStartNotes.getState().notes['chatws:seeded']).toBe(note);
   const revisions = calls.filter((c) => c.path === '/chats/seeded/proposals');
   expect(revisions).toHaveLength(1);
   expect(revisions[0]?.body['edits']).toEqual({

@@ -1,7 +1,7 @@
 """Journey: New job's workflow catalog (launch-modal, operator 2026-11-01). The Desk's "New job" opens
 the launch wizard on a catalog: search on top, category chips and filters, "Your top", then a section
-per category; typing a sentence ranks the workflows, Enter picks the best, and the pick lands on the
-step that asks only for what that workflow needs. An older daemon (no catalog route) gets today's
+per category; typing a sentence ranks the workflows, Enter picks the best, and the pick goes to a
+new chat (an older crew cannot serve it, and Studio says so). An older daemon (no catalog route) gets today's
 list, uncategorised and still searchable.
 
 MEASURED at 1440x700, 1920x1080, 860x900 and 390x844: the dialog fits the window and the document
@@ -166,13 +166,12 @@ with sync_playwright() as p:
             # Enter on the card starts it in a chat: the modal closes and a new chat holds the card on its composer.
             page.keyboard.press("Enter")
             page.get_by_test_id("launch-wizard").wait_for(state="detached", timeout=5000)
-            page.get_by_test_id("composer-start").wait_for(state="visible", timeout=8000)
-            landed = page.evaluate("""() => ({ path: location.pathname,
-                chip: document.querySelector('[data-testid="composer-chip"][data-kind="workflow"]')?.textContent ?? null,
-                words: document.querySelector('[data-testid="session-composer-input"]')?.value ?? null })""")
+            # The chat is an unsent draft at its one address. This older crew cannot serve it, and Studio says so.
+            page.wait_for_url("**/?workspace=chat&draft=*", timeout=8000)
+            page.get_by_test_id("chatws-unavailable").wait_for(state="visible", timeout=8000)
+            landed = page.evaluate("() => ({ path: location.pathname, note: document.querySelector('[data-testid=\"chatws-unavailable\"]').innerText })")
             page.screenshot(path=str(SHOTS / "desk-newjob-catalog-shape-1440.png"))
-            check("enter-starts-in-a-chat", landed["path"].startswith("/s/") and landed["chip"] is not None
-                  and "Write docs" in landed["chip"], landed=landed)
+            check("enter-starts-in-a-chat", landed["path"] == "/" and "Update wicked-crew to use chat." in landed["note"], landed=landed)
         if w == 390:
             check("phone-search-on-top", m["searchTop"] < 140, measured=m)
         ctx.close()

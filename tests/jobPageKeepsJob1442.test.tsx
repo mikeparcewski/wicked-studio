@@ -101,11 +101,10 @@ describe('the job page\'s box says where a message for the job goes', () => {
     expect(composerScopeNote([JOB, ASK], true)).toBe(SEPARATE_ASK_NOTE);
   });
 
-  it('round 1 (codex P2): the note carries its own way to message the job\'s working step, never a menu that may not be drawn', async () => {
+  it('round 1 (codex P2): the way into the chat stands beside the way to message the job\'s working step, never a menu that may not be drawn', async () => {
     useSheets.setState({ open: null } as never);
     render(<SessionPage sessionId={CHAT} runs={[POWER_JOB, ASK]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
-    const note = await screen.findByTestId('session-composer-scope');
-    expect(note.textContent).not.toContain(MESSAGE_STEP_LABEL);
+    expect((await screen.findByTestId('session-chat-foot')).textContent).not.toContain(MESSAGE_STEP_LABEL);
     fireEvent.click(await screen.findByTestId('session-composer-message-job'));
     expect(useSheets.getState().open).toMatchObject({ ref: { kind: 'step', runId: 'r-job', ord: 2 }, compose: expect.any(Number) });
   });
@@ -156,14 +155,14 @@ describe('round 1 delta (codex)', () => {
   it('P2: a working step run by crew\'s own machinery (a script, a program path) offers no "Message the job"', async () => {
     const scripted = makeView({ ...JOB.session, ...POWER } as never, JOB.units.map((u) => (u.ord === 2 ? { ...u, assigned_cli: '/opt/homebrew/bin/node', tool_cmd: ['node', 'check.js'] } : u)));
     render(<SessionPage sessionId={CHAT} runs={[scripted, ASK]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
-    await screen.findByTestId('session-composer-scope');
+    await screen.findByTestId('session-continue-chat');
     expect(screen.queryByTestId('session-composer-message-job')).toBeNull();
   });
 
   it('delta 2 (codex P2): a tool step (a tool_cmd) assigned a helper\'s name still offers no "Message the job"', async () => {
     const tool = makeView({ ...JOB.session, ...POWER } as never, JOB.units.map((u) => (u.ord === 2 ? { ...u, assigned_cli: 'claude', tool_cmd: ['bash', 'deliver.sh'] } : u)));
     render(<SessionPage sessionId={CHAT} runs={[tool, ASK]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
-    await screen.findByTestId('session-composer-scope');
+    await screen.findByTestId('session-continue-chat');
     expect(screen.queryByTestId('session-composer-message-job')).toBeNull();
   });
 

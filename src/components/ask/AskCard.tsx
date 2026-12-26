@@ -43,7 +43,10 @@ export interface AskReason {
 export interface AskCardProps {
   ask: Ask;
   onAnswer: (answer: AskAnswer) => void;
+  /** A live review can own picks as its list of options changes between polls. */
+  picks?: { ids: string[]; onChange: (ids: string[]) => void };
   busy?: boolean;
+  compact?: boolean;
   /** Draw the who / question header (a host that draws its own question, a gate row, passes false). */
   header?: boolean;
   /** Pills and words for the header's eyebrow ("Gate" · "The engine asks"). */
@@ -135,7 +138,7 @@ export function AskCard(props: AskCardProps): React.ReactElement {
 }
 
 /** Choose one (and confirm, confirm_reason): radio cards, the consequence line, the reason box, the primary. */
-function ChooseBody({ ask, onAnswer, busy = false, start, reasonFor, consequenceIds = [], confirmLabel, optionProps, optionExtra, confirmProps, confirmExtra, footnote, aside, leadAct, onSelect, onReasonOpen, onCancelReason, testIds, reasonId }: AskCardProps): React.ReactElement {
+function ChooseBody({ ask, onAnswer, busy = false, compact = false, start, reasonFor, consequenceIds = [], confirmLabel, optionProps, optionExtra, confirmProps, confirmExtra, footnote, aside, leadAct, onSelect, onReasonOpen, onCancelReason, testIds, reasonId }: AskCardProps): React.ReactElement {
   const showText = useDisplayText();
   const options = useMemo(() => ask.options ?? [], [ask.options]);
   const enabled = options.filter((o) => o.disabled === undefined);
@@ -144,6 +147,7 @@ function ChooseBody({ ask, onAnswer, busy = false, start, reasonFor, consequence
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [missing, setMissing] = useState(false);
   const [picked, setPicked] = useState(0);
+  const [showOptions, setShowOptions] = useState(false);
   // An option that asks for words opens its box once the person takes it (picks it, or presses the primary on it):
   // a preselected one never opens a box, or a prefilled one would be sent unread, and never takes the caret.
   const [engaged, setEngagedState] = useState<string | null>(null);
@@ -170,6 +174,8 @@ function ChooseBody({ ask, onAnswer, busy = false, start, reasonFor, consequence
   useEffect(() => { onSelect?.(sel); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const current = options.find((o) => o.id === sel) ?? null;
+  const canFold = compact && ask.kind !== 'confirm' && current !== null && current.disabled === undefined && current.tone !== 'danger';
+  const groupId = `${autoId}-choices`;
   // The hovered card is only a preview: the consequence line and the button always describe `current`.
   const preview = hover !== null && hover !== sel ? options.find((o) => o.id === hover) ?? null : null;
   // Folded on a phone, the dock shows this one card: the enabled selection, else the enabled recommendation (#1115).
@@ -256,6 +262,8 @@ function ChooseBody({ ask, onAnswer, busy = false, start, reasonFor, consequence
     <>
       <div
         ref={groupRef}
+        id={groupId}
+        hidden={canFold && !showOptions}
         role="radiogroup"
         aria-label={showText(ask.prompt)}
         aria-describedby={consId}
@@ -362,6 +370,12 @@ function ChooseBody({ ask, onAnswer, busy = false, start, reasonFor, consequence
             </button>
           )}
           {aside}
+          {canFold && options.length > 1 && (
+            <button type="button" className="wk-btn wk-btn--quiet" aria-controls={groupId} aria-expanded={showOptions}
+              onClick={() => setShowOptions((visible) => !visible)}>
+              {showOptions ? 'Hide other options' : 'Other options'}
+            </button>
+          )}
           {footnote !== undefined && footnote !== null && <span className="wk-ask-foot">{footnote}</span>}
         </div>
       )}
@@ -370,14 +384,18 @@ function ChooseBody({ ask, onAnswer, busy = false, start, reasonFor, consequence
 }
 
 /** Pick several: checkbox chips, a count with the bounds, Select all, the primary. */
-function PickBody({ ask, onAnswer, busy = false, footnote, aside, testIds }: AskCardProps): React.ReactElement {
+function PickBody({ ask, onAnswer, picks, busy = false, footnote, aside, testIds }: AskCardProps): React.ReactElement {
   const showText = useDisplayText();
   const options = ask.options ?? [];
-  const [picked, setPicked] = useState<string[]>(() => initialPicks(ask));
+  const [local, setLocal] = useState<string[]>(() => initialPicks(ask));
+  const picked = picks?.ids ?? local;
+  const setPicked = picks?.onChange ?? setLocal;
   const { min, max } = pickBounds(ask);
   const toggle = (o: AskOption): void => {
     if (o.disabled !== undefined) return;
-    setPicked((p) => (p.includes(o.id) ? p.filter((x) => x !== o.id) : p.length >= max ? p : [...p, o.id]));
+    const next = (p: string[]) => p.includes(o.id) ? p.filter((x) => x !== o.id) : p.length >= max ? p : [...p, o.id];
+    if (picks === undefined) setLocal(next);
+    else picks.onChange(next(picks.ids));
   };
   const usable = options.filter((o) => o.disabled === undefined);
   const n = picked.length;

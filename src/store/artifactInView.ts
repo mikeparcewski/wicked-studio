@@ -141,8 +141,11 @@ export const FLUSH_WAIT_MS = 25_000;
  * is the one the sending composer's placement shows, else the most prominent placement's (`fallbackVersion` when none
  * is mounted: an Ask about this whose card has since closed). `null` when no version is known.
  */
-export async function artifactContext(ref: string, anchors: readonly string[] = [], fallbackVersion: number | null = null, waitMs = FLUSH_WAIT_MS, composerKey?: string): Promise<ChatArtifactContext | null> {
-  const placed = [...entries.values()].filter((e) => e.ref === ref);
+export async function artifactContext(ref: string, anchors: readonly string[] = [], fallbackVersion: number | null = null, waitMs = FLUSH_WAIT_MS, composerKey?: string, placementKey?: string): Promise<ChatArtifactContext | null> {
+  // A question from Made leaves this placement behind. Another editor may be looking
+  // at a different version of exactly the same document.
+  const placed = [...entries.values()].filter((e) => e.ref === ref &&
+    (placementKey === undefined || (e.key === placementKey && e.composerKey === composerKey)));
   if (placed.length > 0) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([

@@ -1,3 +1,4 @@
+import { CONTEXT_PAGE_MAX } from '../api/chatArtifacts-wire.js';
 import type { SessionView } from '../api/types.js';
 import type { Diagnostics } from '../api/diagnostics.js';
 import { statusCounts } from '../board/windowStats.js';
@@ -340,4 +341,16 @@ export function buildContextPack(args: {
     'stores, and run record); when a fact is not reachable, say so instead of guessing.',
   ];
   return lines.join('\n');
+}
+
+/** The page summary as `context.page`, within crew's cap (cut, and said to be cut, rather than refused). */
+export function pageField(pack: string | null): string | undefined {
+  if (pack === null || pack.trim() === '') return undefined;
+  if (pack.length <= CONTEXT_PAGE_MAX) return pack;
+  const note = '\n[the rest of studio\u2019s page summary was cut]';
+  let end = CONTEXT_PAGE_MAX - note.length;
+  // Never between the two halves of a surrogate pair.
+  const last = pack.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return pack.slice(0, end) + note;
 }

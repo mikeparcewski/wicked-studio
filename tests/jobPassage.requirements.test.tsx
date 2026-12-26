@@ -79,3 +79,38 @@ describe('requirements question in the job passage (#1054)', () => {
     expect(posts).toEqual([]);
   });
 });
+
+describe('requirements of a project with two repositories (crew#2371)', () => {
+  const twoRepos = (over: Partial<ArtifactProposal>): ArtifactProposal => {
+    const item = (key: string): Record<string, unknown> => ({ key, domain: 'shop', reqId: key, title: `Requirement ${key}`, category: 'functional', statement: 's', status: 'draft', risk: false, riskSource: null, edited: false });
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url, 'http://x').pathname.replace(/^\/api\/v1/, '');
+      if (init?.method === 'POST') posts.push({ path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+      const body = path === '/projects/shop/requirements' ? {
+        projectId: 'shop', offset: 0, limit: 50,
+        totals: { repos: 2, ok: 2, absent: 0, errors: 0, dangling: 0, total: 2, corpus: 2 },
+        rows: ['svc', 'web'].map((id) => ({ repo: { id, name: id }, state: 'ok', total: 1, corpus: 1, items: [item(`${id}-1`)] })),
+      } : { view: {} };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+    return { ...proposal(), repos: ['svc'], repoRefs: ['svc'], ...over };
+  };
+  const pickBoth = async (): Promise<void> => {
+    for (const pick of await screen.findAllByTestId('requirement-pick')) fireEvent.click(pick);
+    fireEvent.click(screen.getByTestId('job-passage-requirements-use'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+  };
+
+  it('a Map requirements job takes only requirements of the repository it maps, and says why', async () => {
+    render(passage(twoRepos({ shape: { card: 'map-requirements' } as never, launch: 'run' })));
+    await pickBoth();
+    expect(screen.getByText('This requirement belongs to another repository.')).toBeInTheDocument();
+    expect(posts[0]!.body).toMatchObject({ edits: { inputs: { requirements: { refs: [{ repoId: 'svc', key: 'svc-1' }] } } } });
+  });
+
+  it('a Draft epics job still takes requirements of every repository', async () => {
+    render(passage(twoRepos({ shape: { card: 'draft-epics' } as never })));
+    await pickBoth();
+    expect(posts[0]!.body).toMatchObject({ edits: { inputs: { requirements: { refs: [{ repoId: 'svc', key: 'svc-1' }, { repoId: 'web', key: 'web-1' }] } } } });
+  });
+});

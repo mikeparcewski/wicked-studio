@@ -6,14 +6,17 @@ import { fileProposal } from '../../api/proposals.js';
 import type { SessionView } from '../../api/types.js';
 import { recordLine } from '../../board/askModel.js';
 import type { ScopeChip } from '../../board/chatScopes.js';
+import { readingPath } from '../../board/sessionModel.js';
 import { ITEM_TEXT_CAP, nextAsk, PAGE_CHAT_SPECS, pageChatSessionKey, PAGE_TEXT_CAP, rememberAsk, rememberLines, textLines, type NextMove, type PageChatKind, type PageFocus } from '../../board/pageChat.js';
 import type { Navigate } from '../../hooks/useRoute.js';
-import { useCapabilities } from '../../store/capabilities.js';
+import { ChatNeedsCrewUpdate } from './ChatNeedsCrewUpdate.js';
+import { ChatWorkspace } from './ChatWorkspace.js';
+import { chatCrewState, useCapabilities } from '../../store/capabilities.js';
 import { openLaunchWizard } from '../../store/launchWizard.js';
-import { usePageChat, usePageChatHost, usePageChatOpen, type PageChatProvider } from '../../store/pageChat.js';
+import { pageChatEpoch, usePageChat, usePageChatHost, usePageChatOpen, type PageChatProvider } from '../../store/pageChat.js';
 import { readAskSession } from '../../store/askSession.js';
 import { AskCard, AskRecord } from '../ask/AskCard.js';
-import { AskDock, type PageChatBinding } from '../AskDock.js';
+import type { PageChatBinding } from '../AskDock.js';
 import type { Ask } from '../../api/ask.js';
 
 /**
@@ -202,6 +205,52 @@ export function PageChat({ kind, runs, navigate, variant, chips, onClose, provid
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const chatList = useCapabilities((s) => s.chatList);
   const capsLoaded = useCapabilities((s) => s.loaded);
+  const crew = useCapabilities(chatCrewState);
+  const expands = crew === 'ready' && variant === 'column';
+  const runChatId = useCapabilities(s => s.runChatId);
+  const container = useRef<HTMLElement>(null);
+  // Expansion is a local history entry. The page (including selection, scroll
+  // and analysis) and the one live conversation stay mounted on both sides.
+  const isExpanded = useCallback(() => {
+    const origin = window.history.state?.chatPanel;
+    return expands && origin?.kind === kind && origin.url === window.location.href;
+  }, [kind, expands]);
+  const [expanded, setExpanded] = useState(isExpanded);
+  useLayoutEffect(() => {
+    const sync = () => setExpanded(isExpanded());
+    sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, [isExpanded]);
+  useLayoutEffect(() => {
+    const el = container.current;
+    if (!el || !expanded || !el.parentElement) return;
+    const peers = Array.from(el.parentElement.children).filter((item): item is HTMLElement =>
+      item instanceof HTMLElement && item !== el && !item.inert);
+    for (const peer of peers) peer.inert = true;
+    el.querySelector<HTMLButtonElement>('[data-return-page]')?.focus({ preventScroll: true });
+    return () => {
+      for (const peer of peers) peer.inert = false;
+      requestAnimationFrame(() => {
+        if (el.isConnected) el.querySelector<HTMLButtonElement>('[data-expand-page]')?.focus({ preventScroll: true });
+      });
+    };
+  }, [expanded]);
+  const expand = () => {
+    if (variant === 'inline') {
+      // The page itself is the conversation (Understand): there is no column to grow, so open the chat on its own.
+      const kept = readAskSession(pageChatSessionKey(kind));
+      if (kept !== null) navigate(readingPath(kept.chatId));
+      return;
+    }
+    if (expanded || !expands) return;
+    history.pushState({ ...history.state, chatPanel: { kind, url: location.href } }, '', location.href);
+    setExpanded(true);
+  };
+  const back = () => {
+    if (isExpanded()) history.back();
+    else setExpanded(false);
+  };
 
   const [tail, setTail] = useState<Tail>({ kind: 'none' });
   const answers = useRef(0);
@@ -214,6 +263,10 @@ export function PageChat({ kind, runs, navigate, variant, chips, onClose, provid
   useEffect(() => {
     setTail({ kind: 'none' });
     answers.current = 0;
+    lastFocus.current = null;
+    pendingRemember.current = [];
+    lastQuestion.current = '';
+    chatIdRef.current = null;
     const stored = readAskSession(pageChatSessionKey(kind));
     if (stored === null || !capsLoaded || !useCapabilities.getState().chatList) return undefined;
     let live = true;
@@ -238,14 +291,16 @@ export function PageChat({ kind, runs, navigate, variant, chips, onClose, provid
     const base = { kind, focus: lastFocus.current, ...(p?.gaps !== undefined ? { gaps: p.gaps(lastFocus.current) } : {}) };
     // Memory: the answer's "Remember:" lines (read back from the chat's kept history) offer the keep step.
     if (kind === 'memory' && chatId !== null && chatList) {
+      const epoch = pageChatEpoch(kind);
       void api.getChatMessages(chatId).then((r) => {
+        if (epoch !== pageChatEpoch(kind) || chatIdRef.current !== chatId || answers.current !== n) return;
         // The newest helper words (a transcript also holds citation records, which carry no text).
         const last = [...r.messages].reverse().find((m) => (m as { kind?: string }).kind !== 'user' && typeof (m as { text?: unknown }).text === 'string') as { text?: string } | undefined;
         const remember = rememberLines(typeof last?.text === 'string' ? last.text : '');
         pendingRemember.current = remember;
         // What it would keep IS the next question (DES-LEARN §6.3): the pick-several straight away.
         if (answers.current === n) setTail({ kind: 'ask', ask: remember.length > 0 ? rememberAsk(remember, n) : nextAsk({ ...base, remember }, n) });
-      }, () => { if (answers.current === n) setTail({ kind: 'ask', ask: nextAsk(base, n) }); });
+      }, () => { if (epoch === pageChatEpoch(kind) && chatIdRef.current === chatId && answers.current === n) setTail({ kind: 'ask', ask: nextAsk(base, n) }); });
       return;
     }
     setTail({ kind: 'ask', ask: nextAsk(base, n) });
@@ -270,14 +325,16 @@ export function PageChat({ kind, runs, navigate, variant, chips, onClose, provid
   const [keeping, setKeeping] = useState(false);
   const keep = useCallback((ask: Ask, answer: AskAnswer) => {
     const picked = (ask.options ?? []).filter((o) => (answer.options ?? []).includes(o.id)).map((o) => o.token);
+    const epoch = pageChatEpoch(kind);
     setKeeping(true);
     void Promise.allSettled(picked.map((content) => fileProposal({ content }))).then((res) => {
       setKeeping(false);
+      if (epoch !== pageChatEpoch(kind)) return;
       const ok = res.filter((r) => r.status === 'fulfilled').length;
       const failed = res.length - ok;
       setTail({ kind: 'record', line: `${recordLine(ask, answer)} · filed ${ok} for your approval in Suggested${failed > 0 ? `; ${failed} could not be filed` : ''}` });
     });
-  }, []);
+  }, [kind]);
 
   const threadTail = tail.kind === 'none' ? null : tail.kind === 'record' ? (
     <AskRecord line={tail.line} testId="page-chat-record" className="wk-pagechat-record" />
@@ -292,6 +349,12 @@ export function PageChat({ kind, runs, navigate, variant, chips, onClose, provid
     </div>
   );
 
+  const closeButton = onClose !== undefined && (
+    <button type="button" className="wk-chatwin-btn" data-testid="page-chat-close" aria-label="Close this page’s chat" title="Close (the conversation is kept)" onClick={onClose}>
+      <X size={15} aria-hidden />
+    </button>
+  );
+
   const binding: PageChatBinding = {
     kind,
     knows: knows !== '' ? knows : own?.knows ?? '',
@@ -300,8 +363,8 @@ export function PageChat({ kind, runs, navigate, variant, chips, onClose, provid
     onSent: (text, chatId) => {
       providerOf()?.onSent?.(text, chatId);
       lastQuestion.current = text;
-      lastFocus.current = usePageChat.getState().focus[kind] ?? null;
-      usePageChat.getState().clearFocus(kind);
+      lastFocus.current = focus;
+      if (usePageChat.getState().focus[kind] === focus) usePageChat.getState().clearFocus(kind);
     },
     ...(chips !== undefined ? { chips } : {}),
     // crew-0183: inline (Understand's only use) the page IS the conversation: no inner header, the page draws its line.
@@ -318,11 +381,7 @@ export function PageChat({ kind, runs, navigate, variant, chips, onClose, provid
           onClick={() => usePageChat.getState().fresh(kind)}>
           <MessageSquarePlus size={15} aria-hidden />
         </button>
-        {onClose !== undefined && (
-          <button type="button" className="wk-chatwin-btn" data-testid="page-chat-close" aria-label="Close this page’s chat" title="Close (the conversation is kept)" onClick={onClose}>
-            <X size={15} aria-hidden />
-          </button>
-        )}
+        {closeButton}
       </span>
     ),
     focusChip: focus !== null ? (
@@ -336,12 +395,18 @@ export function PageChat({ kind, runs, navigate, variant, chips, onClose, provid
   };
 
   return (
-    <section className="wk-pagechat" data-testid="page-chat" data-kind={kind} data-variant={variant} aria-label={`Chat about ${PAGE_CHAT_SPECS[kind].title}`}>
-      {variant === 'column' && <div className="wk-pagechat-grab" aria-hidden />}
+    <section ref={container} className="wk-pagechat" data-chatws={crew === 'ready' || undefined} data-expanded={expanded || undefined} data-testid="page-chat" data-kind={kind} data-variant={variant} aria-label={`Chat about ${PAGE_CHAT_SPECS[kind].title}`}>
+      {variant === 'column' && !expanded && <div className="wk-pagechat-grab" aria-hidden />}
       {/* The engine decides from the crew's capabilities at mount (kept history, workflows): wait for them. */}
-      {capsLoaded ? (
-        <AskDock key={`${kind}:${gen}`} runs={runs} pathname={typeof window === 'undefined' ? '/' : window.location.pathname}
-          navigate={navigate} onClose={onClose ?? (() => undefined)} page={binding} />
+      {crew === 'ready' ? (
+        <ChatWorkspace key={kind + ':' + gen} runs={runs} runsLoaded runChatId={runChatId} navigate={navigate}
+          draftId={'chatws:page:' + kind + ':' + gen} pageChat={{ ...binding, expanded, expand, back }} />
+      ) : crew === 'update' || crew === 'unread' ? (
+        <>
+          {/* The workspace draws the close button in its own header: without it the column must still close. */}
+          {closeButton && <div className="wk-pagechat-update-head">{closeButton}</div>}
+          <ChatNeedsCrewUpdate state={crew} navigate={navigate} compact />
+        </>
       ) : (
         <p className="wk-pagechat-wait" data-testid="page-chat-wait" role="status">Opening the chat…</p>
       )}

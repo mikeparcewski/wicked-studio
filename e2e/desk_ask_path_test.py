@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 desk_ask_path_test.py — ASK-S2 (DES-ASK-TEAM-CHAT-001 §4.7, §9's Playwright item) at 1440x700, under
-the Desk: Continue in Build happens IN the thread.
+the Desk: the question is asked in the chat, and Continue in Build happens on the conversation's record
+(`/s/<chat>` at an address with a target of its own), whose way on is the chat.
 
 Against the fixture's `ask_path` replay: question → one reply + the reviewer line → "Build this" →
 the PA proposes the work (a `change` adding the first creator step, scored on its declared touch,
@@ -13,7 +14,7 @@ Continue in Build → the chain line appears. It proves:
      Continue in Build / Not now / End; the run's own block is still hidden (no chain yet).
   2. NOT NOW posts ONE gate decision whose plan is the ACCEPTED rev's steps (answer-1 only — nothing
      accepted is removed, no build); the card stays as "Not now — the conversation goes on" with
-     "Bring it back", which prefills the composer with the operator's own words.
+     "Bring it back", which puts the operator's own words in the chat's box, unsent.
   3. BRING IT BACK → send → the PA re-proposes; CONTINUE IN BUILD posts ONE approve (no plan) and the
      run's block appears with its chain line: Answer done, Build working, Review (floor-added) not started — the
      shape line is gone (the chain line is the shape now).
@@ -80,8 +81,7 @@ CARD = """() => {
            chain: [...document.querySelectorAll('[data-testid="chain-step"]')].map((s) => [(s.querySelector('.wk-chain-label') || s).innerText.replace(/\\s+/g, ' ').trim(), s.dataset.state]),
            shape: (document.querySelector('[data-testid="session-ask-shape"]') || {}).innerText || null,
            lines: [...document.querySelectorAll('[data-testid="ask-line"]')].map((l) => [l.dataset.kind, l.innerText.replace(/\\s+/g, ' ').trim()]),
-           draft: (document.querySelector('[data-testid="session-composer-input"]') || {}).value || null,
-           state_: (document.querySelector('[data-testid="session"]') || {}).dataset?.state || null,
+                      state_: (document.querySelector('[data-testid="session"]') || {}).dataset?.state || null,
            hscroll: document.documentElement.scrollWidth > document.documentElement.clientWidth };
 }"""
 
@@ -97,21 +97,18 @@ def new_page(browser):
 
 
 def ask_from_desk(page, origin: str, text: str, expect_posts: int, project: str | None = "upload-endpoint") -> str:
-    """Ask from the Desk's Chat (concept A: a fresh chat in the Ask dock). With `project`, the dock's
-    scope names it, so the chat is scoped to that project and its repo — the only kind of ask a
+    """Ask from the rail's New chat. With `project`, the chat's project names it, so the chat is scoped to that project and its repo — the only kind of ask a
     creator proposal can be built from (§4.7; an `everything` ask is repo-less for building)."""
-    page.goto(f"{origin}/", wait_until="networkidle")
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").click()
-    box = page.get_by_test_id("assist-input")
+    box = page.get_by_test_id("session-composer-input")
     box.wait_for(state="visible", timeout=15000)
     if project is not None:
-        # DES-SYSTEM-CHAT §6: the scope chips — All repos off, the project added with + Add.
-        page.locator('[data-testid="chat-scope-chip"][data-key="all-repos"]').click()
-        page.get_by_test_id("chat-scope-add").click()
-        page.get_by_test_id("chat-scope-query").fill(project)
-        page.locator(f'[data-testid="chat-scope-result"][data-key="project:{project}"]').click()
+        page.get_by_test_id("chatws-project-button").click()
+        page.get_by_role("menuitemradio", name=project).first.click()
     box.fill(text)
-    page.get_by_test_id("assist-send").click()
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled", timeout=15000)
+    page.get_by_test_id("session-composer-send").click()
     for _ in range(60):
         posts = fixture_get(origin, "/__fixture/ask-posts")["posts"]
         if len(posts) >= expect_posts:
@@ -119,6 +116,24 @@ def ask_from_desk(page, origin: str, text: str, expect_posts: int, project: str 
         time.sleep(0.25)
     fail("ask-sent", {"posts": posts})
     return ""
+
+
+def say_in_chat(page, origin: str, chat_id: str, words: str | None, expect_posts: int) -> None:
+    """The next message, from the chat itself (`words` None = what already waits in its box); then back on the record."""
+    if words is not None:
+        page.goto(f"{origin}/s/{chat_id}", wait_until="networkidle")
+        page.wait_for_function("(id) => new URLSearchParams(location.search).get('conversation') === id", arg=chat_id, timeout=10000)
+        page.get_by_test_id("session-composer-input").fill(words)
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled", timeout=15000)
+    page.get_by_test_id("session-composer-send").click()
+    for _ in range(60):
+        if len(fixture_get(origin, "/__fixture/ask-posts")["posts"]) >= expect_posts:
+            break
+        time.sleep(0.25)
+    else:
+        fail("said-in-chat", {"url": page.url, "words": words})
+    page.goto(f"{origin}/s/{chat_id}?size=pane", wait_until="networkidle")
+    page.get_by_test_id("session").wait_for(state="visible", timeout=15000)
 
 
 def wait_reply(page, n: int) -> None:
@@ -133,16 +148,15 @@ with sync_playwright() as p:
     # chat_scope + repo + repo_member: an ask that names the `upload-endpoint` project is scoped to it and
     # its one repo, so the path is repo-bound and a creator proposal is allowed (§4.7); a plain Desk ask
     # (scope `everything`) is repo-less for building — the negative case below.
-    set_fixture(origin, sessions=True, run_chat_id=True, ask_path=True, ask_one_seat=False, extra_frames=[], reset_gate_posts=True, chat_scope=True, repo=True, repo_member=True)
+    set_fixture(origin, chat_workspace=True, reset_chat_posts=True, sessions=True, run_chat_id=True, ask_path=True, ask_one_seat=False, extra_frames=[], reset_gate_posts=True, chat_scope=True, repo=True, repo_member=True)
 
     # ── 1. the card ───────────────────────────────────────────────────────────────
     page = new_page(browser)
     chat_id = ask_from_desk(page, origin, "why does greet() not trim its input?", 1)
-    page.goto(f"{origin}/s/{chat_id}", wait_until="networkidle")
+    page.goto(f"{origin}/s/{chat_id}?size=pane", wait_until="networkidle")
     page.get_by_test_id("session").wait_for(state="visible", timeout=15000)
     wait_reply(page, 1)
-    page.get_by_test_id("session-composer-input").fill("Build this.")
-    page.get_by_test_id("session-composer-input").press("Enter")
+    say_in_chat(page, origin, chat_id, "Build this.", 2)
     wait_reply(page, 2)
     try:
         page.wait_for_function("() => !!document.querySelector('[data-testid=\"session-ask-proposal\"] [data-testid=\"session-proposal-go\"]')", timeout=15000)
@@ -182,12 +196,13 @@ with sync_playwright() as p:
           and c2["state"] == "no" and (c2["no"] or "").startswith("Not now — the conversation goes on")
           and c2["runs"] == 0 and c2["state_"] == "waiting", posts=posts, card=c2)
     page.locator('[data-testid="session-ask-proposal"] [data-testid="session-proposal-bring-back"]').click()
-    page.wait_for_timeout(200)
-    c3 = page.evaluate(CARD)
-    check("bring-it-back-prefills", c3["draft"] == "Go ahead with the plan you proposed.", draft=c3["draft"])
+    page.wait_for_function("(id) => new URLSearchParams(location.search).get('conversation') === id", arg=chat_id, timeout=10000)
+    page.get_by_test_id("session-composer-input").wait_for(state="visible", timeout=10000)
+    draft = page.get_by_test_id("session-composer-input").input_value()
+    check("bring-it-back-prefills", draft == "Go ahead with the plan you proposed." and len(fixture_get(origin, "/__fixture/ask-posts")["posts"]) == 2, draft=draft)
 
     # ── 3. Continue in Build — Bring it back's prefill is sent as it is (the operator's own words) ──
-    page.get_by_test_id("session-composer-input").press("Enter")
+    say_in_chat(page, origin, chat_id, None, 3)
     wait_reply(page, 3)
     try:
         page.wait_for_function("() => (document.querySelector('[data-testid=\"session-ask-proposal\"] [data-testid=\"session-proposal\"]') || {}).dataset?.state === 'ask'", timeout=15000)
@@ -222,7 +237,7 @@ with sync_playwright() as p:
     # ── 4. End ────────────────────────────────────────────────────────────────────
     page = new_page(browser)
     chat2 = ask_from_desk(page, origin, "Build this: make greet() trim", 4)
-    page.goto(f"{origin}/s/{chat2}", wait_until="networkidle")
+    page.goto(f"{origin}/s/{chat2}?size=pane", wait_until="networkidle")
     try:
         page.wait_for_function("() => !!document.querySelector('[data-testid=\"session-ask-proposal\"] [data-testid=\"session-proposal-end\"]')", timeout=30000)
     except Exception:
@@ -254,8 +269,8 @@ with sync_playwright() as p:
 
     # ── 5. the engine refuses creator work: no repo bound (F11); one seat (D1) — no card, a plain line ──
     page = new_page(browser)
-    chat3 = ask_from_desk(page, origin, "Build this: make greet() trim", 5, project=None)  # a plain Desk ask: scope everything
-    page.goto(f"{origin}/s/{chat3}", wait_until="networkidle")
+    chat3 = ask_from_desk(page, origin, "Build this: make greet() trim", 5, project=None)  # a plain ask: no project, so no repository
+    page.goto(f"{origin}/s/{chat3}?size=pane", wait_until="networkidle")
     try:
         page.wait_for_function("() => !!document.querySelector('[data-testid=\"ask-line\"][data-kind=\"refused\"]')", timeout=20000)
         # The run keeps its accepted rev and waits at its turn gate: the session settles on "waiting".
@@ -271,7 +286,7 @@ with sync_playwright() as p:
     set_fixture(origin, ask_one_seat=True)
     page = new_page(browser)
     chat4 = ask_from_desk(page, origin, "Build this: make greet() trim", 6)
-    page.goto(f"{origin}/s/{chat4}", wait_until="networkidle")
+    page.goto(f"{origin}/s/{chat4}?size=pane", wait_until="networkidle")
     try:
         page.wait_for_function("() => !!document.querySelector('[data-testid=\"ask-line\"][data-kind=\"refused\"]')", timeout=20000)
         page.wait_for_function("() => (document.querySelector('[data-testid=\"session\"]') || {}).dataset?.state === 'waiting'", timeout=10000)

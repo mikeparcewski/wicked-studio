@@ -18,8 +18,10 @@
 
 import { postExport, ServiceHintError } from '../api/interactive.js';
 import type { ExportFormat, ExportResult } from '../api/interactive.js';
-import { describeExportReport, exportReportOf, type ExportReport } from './exportReport.js';
+import { exportGapOf, exportReadyText, exportReportOf, type ExportGap, type ExportReport } from './exportReport.js';
 import { threadKey, useDocThreadStore } from '../store/docThread.js';
+
+export { exportReadyText };
 
 /** Offered in §4.4's own order. Parity is all three, from every surface that exports. */
 export const EXPORT_FORMATS: readonly ExportFormat[] = ['html', 'pdf', 'pptx'];
@@ -55,20 +57,16 @@ export interface ExportArgs {
   docId: string;
   version: number;
   format: ExportFormat;
+  /** Print with the document's remote content (a PDF contacts no host otherwise). */
+  allowRemote?: boolean;
 }
 
 /** What the pressed control needs back. Everything a READER needs is in the thread. */
 export type ExportOutcome =
-  // `report`: the bridge's additive layout report (interactive#219), `null` when it sent none.
-  | { ok: true; file: string; result: ExportResult; report: ExportReport | null }
+  // `report`: the bridge's additive layout report (interactive#219), `null` when it sent none. `gap`: what a PDF was
+  // made without, `null` when nothing is recorded as missing.
+  | { ok: true; file: string; result: ExportResult; report: ExportReport | null; gap: ExportGap | null }
   | { ok: false; hint: string };
-
-/** The thread line for a finished export — the file, then what was printed when the bridge said
- *  ("PDF export ready — brochure_v3.pdf · 2 pages · A4 portrait"). */
-export function exportReadyText(format: ExportFormat, file: string, report: ExportReport | null): string {
-  const phrase = describeExportReport(report);
-  return `${format.toUpperCase()} export ready — ${file}${phrase === null ? '' : ` · ${phrase}`}`;
-}
 
 /**
  * Export one version and put the whole of it in the conversation. Never throws: a refused
@@ -76,17 +74,18 @@ export function exportReadyText(format: ExportFormat, file: string, report: Expo
  * way, and both outcomes are things the transcript is supposed to remember.
  */
 export async function runExport(
-  { projectId, docId, version, format }: ExportArgs,
+  { projectId, docId, version, format, allowRemote }: ExportArgs,
 ): Promise<ExportOutcome> {
   const key = threadKey(projectId, docId);
   const store = useDocThreadStore.getState();
   store.addNarration(key, exportSubject(docId, version, format));
   try {
-    const result = await postExport(projectId, docId, version, format);
+    const result = await (allowRemote === true ? postExport(projectId, docId, version, format, { allowRemote }) : postExport(projectId, docId, version, format));
     const file = exportFilename(docId, version, format, result.file);
     const report = exportReportOf(result);
-    store.addAgentMsg(key, 'export', exportReadyText(format, file, report), { href: result.download, file });
-    return { ok: true, file, result, report };
+    const gap = exportGapOf(result);
+    store.addAgentMsg(key, 'export', exportReadyText(format, file, report, gap), { href: result.download, file });
+    return { ok: true, file, result, report, gap };
   } catch (e: unknown) {
     const hint = exportHint(e);
     store.addActionable(

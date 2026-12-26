@@ -16,7 +16,9 @@ import { jumpPath, orphanedRuns, runPath, useWatchStore, type WatchRow } from '.
 import { deskLiveCounts } from '../../board/statusWords.js';
 import { plainWatchLine } from '../../board/watchLine.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
-import { StateBanner, TechDetails } from '../ui/index.js';
+import { StateBanner, TechDetails, WaitingUpdate } from '../ui/index.js';
+import { changesDecisions } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 
 /** The runs moving right now: the Desk's own count (statusWord via deskLiveCounts), so a gate, a paused
  *  run, an idle chat and a run Needs you holds are not "running" here either (studio#805). */
@@ -162,21 +164,36 @@ export function WatchtowerPage({ runs, runsLoaded = true, runsError = null, onRe
     navigate(`/watch${query ? `?${query}` : ''}${window.location.hash}`, { replace: true });
   }, [navigate, search, embedded]);
   const gateKind = kind === 'approved' || kind === 'rejected' ? kind : null;
-  // The decision record (`GET /decisions`), read when the page opens: the Approved / Rejected source.
+  // The decision record (`GET /decisions`), the Approved / Rejected source: read when the page opens, and again while
+  // either list is shown and a decision is recorded or changes (the frame names it; crew decides who may read it).
   const [ledger, setLedger] = useState<{ decisions: DecisionView[]; error: string | null; loaded: boolean; unread: 'absent' | 'off' | null }>({ decisions: [], error: null, loaded: false, unread: null });
   // A read that lands after the page is gone sets nothing (a setState on an unmounted page still
   // touches `window`, which a torn-down test environment no longer has).
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const readLedger = useCallback((): Promise<void> => decisionsApi.list()
-    .then((r) => { if (mounted.current) setLedger({ decisions: r.decisions ?? [], error: null, loaded: true, unread: r.mode === 'off' ? 'off' : null }); })
-    .catch((e: unknown) => {
-      if (!mounted.current) return;
-      // A daemon without the record: nothing to list, said by the empty line, not as a failure.
-      const absent = isRouteUnsupported(e);
-      setLedger({ decisions: [], error: absent ? null : e instanceof Error ? e.message : String(e), loaded: true, unread: absent ? 'absent' : null });
-    }), []);
+  // Only the newest read is applied: an older answer that lands late never takes a row away.
+  const ledgerSeq = useRef(0);
+  const readLedger = useCallback((): Promise<void> => {
+    const mine = ++ledgerSeq.current;
+    const current = (): boolean => mounted.current && mine === ledgerSeq.current;
+    return decisionsApi.list()
+      .then((r) => { if (current()) setLedger({ decisions: r.decisions ?? [], error: null, loaded: true, unread: r.mode === 'off' ? 'off' : null }); })
+      .catch((e: unknown) => {
+        if (!current()) return;
+        // A daemon without the record: nothing to list, said by the empty line, not as a failure.
+        const absent = isRouteUnsupported(e);
+        // The rows already read stay under a failure.
+        setLedger((cur) => ({ decisions: absent ? [] : cur.decisions, error: absent ? null : e instanceof Error ? e.message : String(e), loaded: true, unread: absent ? 'absent' : null }));
+      });
+  }, []);
   useEffect(() => { void readLedger(); }, [readLedger]);
+  const ledgerUpdate = useSharedRefresh(changesDecisions, async () => {
+    const at = ledgerSeq.current;
+    const r = await decisionsApi.list();
+    if (at !== ledgerSeq.current) return undefined;
+    const mine = ++ledgerSeq.current;
+    return () => { if (mounted.current && mine === ledgerSeq.current) setLedger({ decisions: r.decisions ?? [], error: null, loaded: true, unread: r.mode === 'off' ? 'off' : null }); };
+  }, { enabled: gateKind !== null });
   const gateRows = useMemo(() => (gateKind === null ? [] : gateDecisionRows(ledger.decisions, runs).filter((g) => g.answer === gateKind)), [gateKind, ledger.decisions, runs]);
   const [ledgerRetrying, setLedgerRetrying] = useState(false);
   const all = useWatchFeed({});
@@ -274,8 +291,9 @@ export function WatchtowerPage({ runs, runsLoaded = true, runsError = null, onRe
             retrying={ledgerRetrying}
           />
         )}
+        {gateKind !== null && <WaitingUpdate update={ledgerUpdate} />}
         {gateKind !== null && gateRows.length > 0 && (
-          <ol className="wk-watchtower-feed" data-testid="watchtower-gate-feed">
+          <ol ref={ledgerUpdate.ref} className="wk-watchtower-feed" data-testid="watchtower-gate-feed">
             {gateRows.map((g) => {
               const open = sessionPath(`run:${g.runId}`);
               const work = fullWork(g.runId);

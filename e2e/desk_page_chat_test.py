@@ -1,10 +1,10 @@
 """Page chats (DES-LEARN §6.2, §5; the operator-approved mockup learn-and-panels states e and f).
 
-The operator's path, through the real buttons, on the fixture's ask path (a real team-path replay):
+The operator's path, through the real buttons, on the fixture's capable crew (`chat_workspace`):
   1. Report → Ask opens the page's chat beside the page (a 400 px column at 1440). Clicking the
      "jobs finished" tile puts a question about it in the box with the tile as a chip — nothing is sent.
-     Send: the first message carries what the page shows and the tile (the fixture's ask-posts), the
-     reply streams in as text with no buttons in its bubble, and a guided "What next?" follows; choosing
+     Send: the message carries what the page shows and the tile (the fixture's chat-posts), the
+     reply lands as text with the guided "What next?" outside its bubble; choosing
      "Open the jobs behind it" lands on Jobs and the ask collapses into "You chose: …".
   2. Nerve Center → "Chat about system state" opens the same kind of chat, its own conversation.
   3. Understand → Ask: the answer comes in ON THE PAGE (no floating chat), with "What next?".
@@ -12,7 +12,7 @@ The operator's path, through the real buttons, on the fixture's ask path (a real
      and Import sends exactly the marked ones; Past runs → Analyze this run sends the run's analysis
      into the page's chat at once and ends in a guided choice with Draft rules first.
   5. A 390 px phone: the chat is a bottom sheet with its composer on screen.
-The floating system chat stays (its launcher is still on the page). 0 page errors.
+It is Studio's one chat in each of them: no other chat window is ever drawn. 0 page errors.
 
 Captures: e2e/shots/desk-page-chat-*.png. Env: FEEDBACK_PORT (default 4611).
 """
@@ -43,7 +43,8 @@ def fixture_get(origin: str, path: str) -> dict:
 
 dist = ensure_build(lambda step, why: check(step, False, error=why))
 origin = start_server(PORT, dist)
-set_fixture(origin, sessions=True, run_chat_id=True, ask_path=True, ask_one_seat=False, extra_frames=[], eval_plan=True)
+set_fixture(origin, sessions=True, run_chat_id=True, chat_workspace=True, chat_workspace_caps={"chatArtifacts": {"context": True}},
+            reset_chat_posts=True, extra_frames=[], eval_plan=True)
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -52,11 +53,20 @@ errors: list[str] = []
 # The gate toasts are CSS, hidden by a style element added on load.
 HIDE_TOASTS_JS = ("document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
                   f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
-NO_BUTTONS_IN_BUBBLES = "() => [...document.querySelectorAll('[data-testid=assist-chat-msg]')].map((m) => m.querySelectorAll('button').length).reduce((a, b) => a + b, 0)"
+ASK_IN_BUBBLES = "() => document.querySelectorAll('[data-testid=seat-bubble] [data-testid=ask-card]').length"
+ANSWERED = "() => document.querySelectorAll('[data-testid=seat-bubble]').length > 0"
 
 
 def tid(page, name):
     return page.locator(f'[data-testid="{name}"]')
+
+
+def knows(page) -> str:
+    return page.locator(".wk-pagechat-context").inner_text()
+
+
+def sends(origin: str) -> list:
+    return [p for p in fixture_get(origin, "/__fixture/chat-posts")["posts"] if p["path"].endswith("/messages")]
 
 
 def choose(page, option: str) -> None:
@@ -81,46 +91,46 @@ with sync_playwright() as pw:
     box = chat.bounding_box()
     check("report-column", box is not None and box["x"] > 900 and abs(box["width"] - 400) < 2 and chat.get_attribute("data-kind") == "report",
           box=box, kind=chat.get_attribute("data-kind"))
-    check("report-knows", "Knows this page" in tid(page, "assist-context").inner_text(), text=tid(page, "assist-context").inner_text())
-    tid(page, "assist-input").wait_for(timeout=15_000)
-    posts_before = len(fixture_get(origin, "/__fixture/ask-posts")["posts"])
+    check("report-knows", "Knows this page" in knows(page), text=knows(page))
+    tid(page, "session-composer-input").wait_for(timeout=15_000)
+    posts_before = len(sends(origin))
     tile = tid(page, "report-tile-finished")
     tile.wait_for(timeout=15_000)
     page.wait_for_function("() => document.querySelector('[data-testid=report-tile-finished]')?.hasAttribute('data-askable')", timeout=20_000)
     tile.click()
     chip = tid(page, "page-chat-focus")
     chip.wait_for(timeout=5_000)
-    page.wait_for_function("() => (document.querySelector('[data-testid=assist-input]')?.value ?? '') !== ''", timeout=5_000)
-    typed = tid(page, "assist-input").input_value()
+    page.wait_for_function("() => (document.querySelector('[data-testid=session-composer-input]')?.value ?? '') !== ''", timeout=5_000)
+    typed = tid(page, "session-composer-input").input_value()
     check("tile-asks-unsent", "jobs finished" in chip.inner_text() and typed.startswith("What’s behind") and tile.get_attribute("data-asked") == "true"
-          and len(fixture_get(origin, "/__fixture/ask-posts")["posts"]) == posts_before, chip=chip.inner_text(), typed=typed)
+          and len(sends(origin)) == posts_before, chip=chip.inner_text(), typed=typed)
     page.screenshot(path=str(SHOTS / "desk-page-chat-report-asking.png"))
-    tid(page, "assist-send").click()
-    page.wait_for_function("() => [...document.querySelectorAll('[data-testid=assist-chat-msg]')].some((m) => m.dataset.agent !== 'you' && m.dataset.pending === 'false')", timeout=30_000)
+    tid(page, "session-composer-send").click()
+    page.wait_for_function(ANSWERED, timeout=30_000)
     tid(page, "page-chat-next").wait_for(timeout=15_000)
-    posts = fixture_get(origin, "/__fixture/ask-posts")["posts"]
+    posts = sends(origin)
     sent = json.dumps(posts[-1]) if posts else ""
     check("pack-has-page-and-tile", "what this page shows" in sent and "the question is about" in sent and "jobs finished" in sent, last=sent[:400])
-    check("no-buttons-in-bubbles", page.evaluate(NO_BUTTONS_IN_BUBBLES) == 0)
+    check("what-next-is-not-in-the-answer", page.evaluate(ASK_IN_BUBBLES) == 0)
     check("what-next", tid(page, "page-chat-next").locator('[data-testid="ask-question"]').inner_text() == "What next?"
           and tid(page, "page-chat-next").locator('[data-testid="ask-recommended"]').count() == 1)
-    check("bubble-chip", tid(page, "assist-msg-chip").count() == 1 and tid(page, "page-chat-focus").count() == 0)
+    check("the-item-rode-that-message", tid(page, "page-chat-focus").count() == 0)
     page.wait_for_timeout(700)
     page.screenshot(path=str(SHOTS / "desk-page-chat-report-answer.png"))
     choose(page, "jobs")
     page.wait_for_url("**/jobs", timeout=10_000)
     check("chose-jobs", page.url.endswith("/jobs"), url=page.url)
-    check("floating-chat-stays", page.locator('[data-testid="system-chat"]').count() == 0)
+    check("no-other-chat-window", page.locator('[data-testid="system-chat"], [data-testid="ask-panel"]').count() == 0)
 
     # ── 2. Nerve Center ───────────────────────────────────────────────────────────────────────
     page.goto(f"{origin}/watch")
     tid(page, "nerve-center-page").wait_for(timeout=30_000)
     tid(page, "nc-chat").first.click()
     tid(page, "page-chat").wait_for(timeout=10_000)
-    check("nerve-own-chat", tid(page, "page-chat").get_attribute("data-kind") == "nerve" and "Knows system state" in tid(page, "assist-context").inner_text()
-          and tid(page, "assist-chat").count() == 0, knows=tid(page, "assist-context").inner_text())
-    tid(page, "assist-input").fill("What is slowing work?")
-    tid(page, "assist-send").click()
+    check("nerve-own-chat", tid(page, "page-chat").get_attribute("data-kind") == "nerve" and "Knows system state" in knows(page)
+          and tid(page, "seat-bubble").count() == 0, knows=knows(page))
+    tid(page, "session-composer-input").fill("What is slowing work?")
+    tid(page, "session-composer-send").click()
     tid(page, "page-chat-next").wait_for(timeout=30_000)
     opts = tid(page, "page-chat-next").locator('[data-testid="ask-option"]').evaluate_all("(os) => os.map((o) => o.dataset.askOption)")
     check("nerve-moves", opts == ["follow-up", "recheck", "agents", "none"], opts=opts)
@@ -144,7 +154,7 @@ with sync_playwright() as pw:
     side = tid(page, "understand-side")
     geo = page.evaluate("""() => {
       const r = (t) => document.querySelector(`[data-testid="${t}"]`).getBoundingClientRect();
-      const input = document.querySelector('[data-testid="understand-chat"] [data-testid="assist-input"]').getBoundingClientRect();
+      const input = document.querySelector('[data-testid="understand-chat"] [data-testid="session-composer-input"]').getBoundingClientRect();
       return { side: r('understand-side'), chat: r('understand-chat'), inputBottom: input.bottom, vh: innerHeight,
                docScroll: document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight };
     }""")
@@ -175,8 +185,8 @@ with sync_playwright() as pw:
     page.wait_for_timeout(300)
     back_on_toggle = page.evaluate("() => document.activeElement?.dataset?.testid") == "understand-side-toggle"
     phone = page.evaluate("""() => {
-      const i = document.querySelector('[data-testid="understand-chat"] [data-testid="assist-input"]').getBoundingClientRect();
-      const send = document.querySelector('[data-testid="understand-chat"] [data-testid="assist-send"]').getBoundingClientRect();
+      const i = document.querySelector('[data-testid="understand-chat"] [data-testid="session-composer-input"]').getBoundingClientRect();
+      const send = document.querySelector('[data-testid="understand-chat"] [data-testid="session-composer-send"]').getBoundingClientRect();
       return { vh: innerHeight, vw: innerWidth, inputBottom: i.bottom, sendRight: send.right, sendBottom: send.bottom,
                docScroll: document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight };
     }""")
@@ -220,7 +230,7 @@ with sync_playwright() as pw:
     tid(page, "evaluate-analysis-open").wait_for(timeout=10_000)
     tid(page, "page-chat-next").wait_for(timeout=30_000)
     first = tid(page, "page-chat-next").locator('[data-testid="ask-option"]').first.get_attribute("data-ask-option")
-    posts = fixture_get(origin, "/__fixture/ask-posts")["posts"]
+    posts = sends(origin)
     sent = json.dumps(posts[-1]) if posts else ""
     check("analyze-run", first == "draft-rules" and "Analyze this evaluation" in sent and "slipped through [Development] A helper pushes straight to main" in sent,
           first=first, sent=sent[:300])
@@ -237,9 +247,9 @@ with sync_playwright() as pw:
     tid(page, "report-page").wait_for(timeout=30_000)
     tid(page, "report-ask").click()
     tid(page, "page-chat").wait_for(timeout=10_000)
-    tid(page, "assist-input").wait_for(timeout=15_000)
+    tid(page, "session-composer-input").wait_for(timeout=15_000)
     sheet = tid(page, "page-chat").bounding_box()
-    inp = tid(page, "assist-input").bounding_box()
+    inp = tid(page, "session-composer-input").bounding_box()
     check("phone-sheet", sheet is not None and abs(sheet["y"] + sheet["height"] - 844) < 2 and sheet["width"] == 390 and inp is not None and inp["y"] + inp["height"] <= 844,
           sheet=sheet, input=inp)
     page.screenshot(path=str(SHOTS / "desk-page-chat-phone.png"))

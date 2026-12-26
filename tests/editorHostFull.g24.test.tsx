@@ -125,8 +125,13 @@ describe('G24: full screen keeps the card’s actions', () => {
     await openCard(false);
     fireEvent.click(screen.getByTestId('plugin-card-full'));
     const options = screen.getByTestId('full-shell-actions').querySelector<HTMLButtonElement>('[data-testid="plugin-card-options"]')!;
+    expect(options).toHaveAttribute('aria-pressed', 'true');
     options.focus();
     fireEvent.click(options);
+    expect(screen.getByTestId('plugin-card')).toHaveAttribute('data-rail-collapsed', 'true');
+    expect(options).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(options);
+    expect(screen.getByTestId('plugin-card')).not.toHaveAttribute('data-rail-collapsed');
     const panel = screen.getByTestId('host-panel');
     expect(panel.dataset['overFull']).toBe('true');
     expect(panel.className).toContain('wk-hpanel--overfull');
@@ -158,13 +163,15 @@ describe('G24: full screen keeps the card’s actions', () => {
     expect(screen.getByTestId('host-panel').dataset['overFull']).toBeUndefined();
     fireEvent.click(screen.getByTestId('plugin-card-full'));
     expect(useHostChrome.getState().full).toBe(BINDING.artifactKey);
-    expect(screen.getByTestId('host-panel').dataset['overFull']).toBeUndefined();
-    // Esc leaves the full screen (the options were not opened over it).
+    expect(screen.getByTestId('host-panel').dataset['overFull']).toBe('true');
+    expect(screen.getByTestId('plugin-card')).toHaveAttribute('data-docked', 'true');
+    // The first Escape dismisses the shared panel. The second exits the editor.
+    fireEvent.keyDown(screen.getByTestId('host-panel-close'), { key: 'Escape' });
+    expect(useHostChrome.getState().full).toBe(BINDING.artifactKey);
+    expect(screen.getByTestId('plugin-card')).not.toHaveAttribute('data-docked');
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(useHostChrome.getState().full).toBeNull();
-    // Options pressed IN the full screen are drawn over it.
     fireEvent.click(screen.getByTestId('plugin-card-full'));
-    fireEvent.click(screen.getByTestId('full-shell-actions').querySelector('[data-testid="plugin-card-options"]')!);
     expect(screen.getByTestId('host-panel').dataset['overFull']).toBe('true');
   });
 
@@ -177,7 +184,7 @@ describe('G24: full screen keeps the card’s actions', () => {
     expect(panel.hidden).toBe(false);
     expect(panel.dataset['overFull']).toBe('true');
     expect(document.activeElement).toBe(screen.getByTestId('host-panel-close'));
-    expect(screen.queryByTestId('host-panel-fold')).toBeNull();
+    expect(screen.getByTestId('host-panel-fold')).toBeVisible();
   });
 
   it('Esc from the editor’s own frame in full screen closes the options over it first', async () => {

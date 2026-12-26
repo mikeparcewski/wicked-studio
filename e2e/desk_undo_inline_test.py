@@ -203,7 +203,7 @@ with sync_playwright() as p:
     set_fixture(origin, wave1=False, gate_now=[], gate_simple=[], sessions=True, run_chat_id=True,
                 ship_proposals=True, proposal_refuse=False, extra_frames=[], reset_gate_posts=True)
     page = new_page(browser)
-    page.goto(f"{origin}/s/chat-ship", wait_until="networkidle")
+    page.goto(f"{origin}/s/chat-ship?size=pane", wait_until="networkidle")
     card = page.locator(CARD)
     card.wait_for(state="visible", timeout=15000)
     page.wait_for_function(f"() => document.querySelector('{CARD}')?.dataset.state === 'ask'", timeout=10000)

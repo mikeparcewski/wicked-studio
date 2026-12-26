@@ -18,8 +18,8 @@ export interface ChatStartedOn {
 export interface ChatHistoryEntry {
   /** The chat id: `GET /chats/:id/messages` reopens it, `POST /chats/:id/close` ends it. */
   id: string;
-  /** The first operator message, whitespace-collapsed and cut at 80 characters (an ellipsis
-   *  included); "New chat" before the first message. */
+  /** The first operator message, or the person's opening command and words in a workflow-only
+   *  chat. Whitespace collapsed, up to 80 characters including an ellipsis. Empty chats use "New chat". */
   title: string;
   /** Where the chat was started, when the opener said (`ChatOpenBody.startedOn`); else `null`. */
   startedOn: ChatStartedOn | null;
@@ -35,6 +35,9 @@ export interface ChatHistoryEntry {
   attachmentCount: number;
   /** `open`: live on this daemon; `closed`: ended (Close, idle, or a daemon restart), history kept. */
   status: 'open' | 'closed';
+  /** Crew can restore this chat's transport while preserving its conversation. */
+  resumable?: boolean;
+  closeReason?: 'restart_orphan' | 'closed_by_person' | 'engine_closed';
   /** ISO-8601 of the end; present with `status: 'closed'`. */
   closedAt?: string;
 }

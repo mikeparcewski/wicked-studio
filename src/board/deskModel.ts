@@ -1,9 +1,10 @@
+import type { ChatHistoryEntry } from '../api/chatHistory-wire.js';
 import type { RosterSeat, SessionView } from '../api/types.js';
 import type { NeedRow } from './needsYou.js';
 import { DELIVERED_LINE, KEPT_LINE, jobTitle, jobTitleFull, keptLocally } from './deskWords.js';
 import { agentFixPath } from '../hooks/useRoute.js';
 import { foldReviewers } from './agentsModel.js';
-import { runState, sessionIdOf, sessionPath, summarize, type SessionState } from './sessionModel.js';
+import { readingPath, runState, sessionIdOf, sessionPath, summarize, type SessionState } from './sessionModel.js';
 import { statusWord, type StatusTone, type StatusWord } from './statusWords.js';
 import { absTime, relTime } from './relTime.js';
 
@@ -115,7 +116,7 @@ export interface RailSession {
   /** Needs-you items that name any of its runs. */
   badge: number;
   line: string;
-  /** `/s/:id` (S6a). */
+  /** The conversation in the chat; a run without one, and an open gate, their own `/s/:id` address. */
   path: string;
   /** The rail dot: the one status word and tone (`statusWord`) of the run that sets the session's
    *  state — the dot's hue and the row's label say the same thing (an answered ask at its turn gate
@@ -193,7 +194,9 @@ function toSessions(
       line: deliveredJustNow && sum.badge === 0 && sum.state === 'done' ? DELIVERED_LINE : kept ? KEPT_LINE : sessionLine(sum.state, sum.badge, texts[runId] ?? null),
       // S15e: a gated waiting session links directly to the gate so a click from the Desk lands
       // inside the thread at the answerable row (operator amendment 1 / needsYou.ts pattern).
-      path: needy !== undefined && sum.state === 'waiting' ? sessionPath(id) + '#gate' : sessionPath(id),
+      // A chat can hold several jobs, so its address names the one that waits.
+      path: needy !== undefined && sum.state === 'waiting'
+        ? sessionPath(id) + (id === 'run:' + needy ? '' : '?' + new URLSearchParams({ jumpRun: needy }).toString()) + '#gate' : readingPath(id),
       status: statusWord(setter),
       at: sum.lastChangeAt > 0 ? sum.lastChangeAt : null,
       launchedAt: firstLaunchMs(views),
@@ -355,6 +358,81 @@ export function railRecent(groups: readonly RailGroup[], max: number = RAIL_RECE
     .map((g) => ({ ...g, sessions: [...g.sessions, ...g.more].filter((s) => keep.has(s)), more: [] }))
     .filter((g) => g.sessions.length > 0);
   return { groups: shown, hidden: all.length - keep.size };
+}
+
+export interface RecentFilter {
+  state: 'all' | 'active' | 'finished';
+  days: '1' | '7' | '30' | 'all';
+  keyword: string;
+}
+export const RECENT_DEFAULTS: RecentFilter = { state: 'all', days: '7', keyword: '' };
+
+export function recentSince(days: RecentFilter['days'], now: number): number {
+  return days === 'all' ? -Infinity : now - Number(days) * 86_400_000;
+}
+
+export interface RecentItem {
+  id: string;
+  title: string;
+  at: number | null;
+  active: boolean;
+  projectId: string | null;
+  projectName: string | null;
+  session: RailSession | null;
+}
+
+// A draft job's generated title names the worker instruction. Only use the
+// matching conversation's existing title here, never the hidden job brief.
+function recentTitle(title: string, saved?: string): string {
+  const generated = /^Produce the first draft of the wicked-interactive document\b/iu.test(title);
+  const source = generated ? saved?.trim() : title;
+  if (!source || source === 'New chat') return title;
+  const request = source.replace(/^\/(?:document(?:\s+(?:doc|deck|page|slides?))?|page)\s+/iu, '').trim();
+  if (!request || (!generated && request === title)) return title;
+  // Prefer an explicit name or subject. Leave other requests in their own words.
+  const topic = request.replace(/^(?:create|make|write|draft|build)\s+(?:(?:a|an|one|editable|interactive|web|slide)\s+)*(?:document|page|deck|slides?|presentation)(?:\s+in studio)?\s+(?:titled|named|called|for|about|on)\s+/iu, '');
+  if (topic === request) return request;
+  return topic.match(/^["“]([^"”]+)["”]/u)?.[1]?.trim() || topic.split(/[.!?](?:\s|$)/u, 1)[0]?.trim() || request;
+}
+
+/** The chat's recent list covers the whole workspace. Merge conversations with their jobs before filtering
+ * so a recent message can bring an older job back into view, once, with its real gate. */
+export function workspaceRecents(
+  groups: readonly RailGroup[], chats: readonly ChatHistoryEntry[], filter: RecentFilter, now: number,
+): RecentItem[] {
+  const rows = new Map<string, RecentItem>();
+  const history = new Map(chats.map((chat) => [chat.id, chat]));
+  for (const group of groups) {
+    for (const session of [...group.sessions, ...group.more]) {
+      const previous = rows.get(session.id);
+      if (previous && (previous.at ?? 0) >= (session.at ?? 0)) continue;
+      const active = session.status.word === 'Working' || session.status.word === 'Waiting on you';
+      rows.set(session.id, {
+        id: session.id, title: recentTitle(session.title, history.get(session.id)?.title), at: session.at, active, session,
+        projectId: group.projectId, projectName: group.projectId === null ? null : group.name,
+      });
+    }
+  }
+  for (const chat of history.values()) {
+    if (chat.messageCount === 0 && chat.attachmentCount === 0) continue;
+    const t = Date.parse(chat.updatedAt);
+    const at = Number.isFinite(t) ? t : null;
+    const row = rows.get(chat.id);
+    if (row) {
+      if (at !== null && at > (row.at ?? 0)) row.at = at;
+    } else {
+      rows.set(chat.id, { id: chat.id, title: recentTitle(chat.title), at, active: chat.status === 'open',
+        projectId: null, projectName: null, session: null });
+    }
+  }
+  const cutoff = recentSince(filter.days, now);
+  const terms = filter.keyword.trim().toLocaleLowerCase().split(/\s+/u);
+  return [...rows.values()].filter((row) => {
+    if ((row.at ?? -Infinity) < cutoff) return false;
+    if (filter.state !== 'all' && row.active !== (filter.state === 'active')) return false;
+    const words = [row.title, row.session?.title, row.session?.fullTitle, row.projectName, history.get(row.id)?.title].join(' ').toLocaleLowerCase();
+    return terms.every((term) => words.includes(term));
+  }).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
 }
 
 export interface DeskProject {

@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   approveProposal,
   isProposalsUnsupported,
   landingFailure,
-  listProposals,
   memoryPayload,
   policyPayload,
   proposalKind,
@@ -14,9 +13,11 @@ import { ProposalsList } from './ProposalsList.js';
 import { useNeedsSources } from '../store/needsSources.js';
 import { readErrorKind } from '../api/errors.js';
 import { shortContent } from './ProposalChips.js';
-import { EmptyState, StateBanner } from './ui/index.js';
+import { sharedKinds } from '../api/shared-wire.js';
+import { useSharedRefresh } from '../hooks/useSharedRefresh.js';
+import { EmptyState, StateBanner, WaitingUpdate } from './ui/index.js';
 
-export function ProposalsSection({ kind, heading, onDecision, onSettled, editable = false, revision = 0, runId = null, onShowAll }: {
+export function ProposalsSection({ kind, heading, onDecision, onSettled, editable = false, revision = 0, runId = null, onShowAll, onShown }: {
   /** Which proposals this section reviews: Steer reviews policies, Memory reviews memories, Understand's Knowledge view data shapes. */
   kind: 'memory' | 'policy' | 'knowledge';
   /** The section title, e.g. "Rule proposals" / "Memory proposals". */
@@ -33,6 +34,8 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
   onSettled?: (() => void) | undefined;
   /** Only the proposals one run filed (its learnings: `provenance.run_id`), from the run's end card. */
   runId?: string | null;
+  /** How many of its kind the section shows (null while it has no answer), so a host's count is the cards' own. */
+  onShown?: ((count: number | null) => void) | undefined;
   /** Leave the one-run filter. */
   onShowAll?: (() => void) | undefined;
 }): React.ReactElement {
@@ -50,28 +53,49 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
   const [notLanded, setNotLanded] = useState<ReadonlyMap<string, string>>(new Map<string, string>());
   const [errorKind, setErrorKind] = useState<'offline' | 'error'>('error');
 
-  const loadProposals = useCallback(async (): Promise<void> => {
+  /** The page's own read (the first one, Refresh, or after a decision here): it says when it is loading and when it fails. */
+  const generation = useRef(0);
+  const loadProposals = useCallback(async (fresh = true): Promise<void> => {
+    const mine = ++generation.current;
     setLoading(true);
     setError(null);
     setUnsupported(false);
     try {
-      const ps = await listProposals({ state: 'pending' });
-      setProposals(ps);
-      // The needs-you queue's proposals input rides this read (a deposit, zero requests), so a
-      // decided proposal leaves the rail and peek as soon as this list reconciles.
-      useNeedsSources.getState().depositProposals(ps);
+      const ps = await useNeedsSources.getState().readProposals({ fresh });
+      if (mine === generation.current) setProposals(ps);
     } catch (e) {
+      if (mine !== generation.current) return;
       setProposals([]);
       setErrorKind(readErrorKind(e));
       if (isProposalsUnsupported(e)) setUnsupported(true);
       else setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (mine === generation.current) setLoading(false);
     }
   }, []);
+  // Decided, filed or withdrawn elsewhere: the cards stay until the new list can be shown, and when the read fails.
+  const update = useSharedRefresh((e) => sharedKinds('proposal')(e) || e.type === 'decisionChanged', async () => {
+    // Its turn is taken when the answer is here: the page's own read on its way still counts when this one fails.
+    const at = generation.current;
+    const ps = await useNeedsSources.getState().readProposals();
+    if (at !== generation.current) return undefined;
+    const mine = ++generation.current;
+    return () => { if (mine === generation.current) { setProposals(ps); setError(null); setUnsupported(false); setLoading(false); } };
+  });
+
+  // Words typed into a card outlive it: when someone else decides the proposal, its card goes and the words stay.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const setDraft = useCallback((id: string, words: string | null): void => {
+    setDrafts((cur) => { const next = { ...cur }; if (words === null) delete next[id]; else next[id] = words; return next; });
+  }, []);
+  /** Whose card was here when its words were typed: what it proposed, to tell a changed draft from an untouched one. */
+  const typedOver = useRef<Record<string, string>>({});
+  for (const p of proposals) if (drafts[p.id] !== undefined) typedOver.current[p.id] = memoryPayload(p).content ?? '';
+  const orphans = Object.entries(drafts).filter(([id, words]) => !loading && error === null && !decidingIds.has(id) && !proposals.some((p) => p.id === id)
+    && words.trim() !== '' && words.trim() !== (typedOver.current[id] ?? '').trim());
 
   useEffect(() => {
-    void loadProposals();
+    void loadProposals(revision > 0);
   }, [loadProposals, revision]);
 
   const visible = useMemo(
@@ -79,9 +103,19 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
     [proposals, kind, runId],
   );
 
+  const count = loading || error !== null || unsupported ? null : proposals.filter((p) => proposalKind(p) === kind).length;
+  useEffect(() => { onShown?.(count); return () => onShown?.(null); }, [count, onShown]);
+
   const decide = useCallback((id: string, verb: 'approve' | 'reject', content?: string, reach?: 'operator'): void => {
     setNote(null);
     setDecisionError(null);
+    // The newest list says somebody already decided it (it is waiting to be shown): nothing is sent.
+    const newest = useNeedsSources.getState().proposals;
+    if (update.waiting && newest !== null && !newest.some((p) => p.id === id)) {
+      setNote('Someone else already decided this proposal, so nothing was sent.');
+      update.show();
+      return;
+    }
     const proposal = proposals.find((p) => p.id === id);
     const title = content !== undefined ? shortContent(content) : proposal === undefined ? 'Proposal' : shortContent(memoryPayload(proposal).content ?? policyPayload(proposal).rule ?? 'Proposal');
     setDecidingIds((cur) => new Set(cur).add(id));
@@ -111,6 +145,7 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
         // The row leaves the queue optimistically; a background reload reconciles with the
         // server's state (another reviewer may have decided others in the meantime).
         setProposals((cur) => cur.filter((p) => p.id !== id));
+        setDraft(id, null);
         // An approve-with-edit approves an edited COPY and then rejects the original; when that reject
         // failed, the original is still pending and must not be approved too (api-types ProposalEdit).
         const originalPending = (out as { edited?: { originalPending?: boolean } } | undefined)?.edited?.originalPending === true;
@@ -118,6 +153,7 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
           ? `Saved your edit: ${title}. The original proposal is still pending; reject it so its words are not approved too.`
           : `${verb === 'approve' ? (content !== undefined ? 'Approved with your edit' : 'Approved') : 'Rejected'}: ${title}`);
         onDecision?.();
+        update.covered();
         void loadProposals();
       })
       .catch((e: unknown) => {
@@ -131,7 +167,7 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
           return next;
         });
       });
-  }, [kind, loadProposals, onDecision, onSettled, proposals]);
+  }, [kind, loadProposals, onDecision, onSettled, proposals, update, setDraft]);
 
   const onApprove = useCallback((id: string, content?: string) => decide(id, 'approve', content), [decide]);
   const onApproveEverywhere = useCallback((id: string) => decide(id, 'approve', undefined, 'operator'), [decide]);
@@ -162,7 +198,15 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
       {unsupported ? (
         <EmptyState data-testid="proposals-section-unsupported" title="Studio's service does not support proposal review yet." />
       ) : (
-        <ProposalsList editable={editable} proposals={visible} loading={loading} error={error} errorKind={errorKind} decidingIds={decidingIds} notLanded={notLanded} onApprove={onApprove} onApproveEverywhere={onApproveEverywhere} onReject={onReject} onRetry={() => void loadProposals()} />
+        <div ref={update.ref}><WaitingUpdate update={update} />
+        {orphans.map(([id, words]) => (
+          <div key={id} role="status" data-testid="proposal-draft-kept" data-proposal-id={id} className="wk-gk-note">
+            <p>Someone else already decided this proposal. Your words were not saved; they are kept here to copy.</p>
+            <textarea readOnly aria-label="Your words" className="wk-field" rows={3} value={words} onFocus={(e) => e.currentTarget.select()} />
+            <button type="button" data-testid="proposal-draft-dismiss" className="wk-btn wk-btn--quiet wk-btn--sm" onClick={() => setDraft(id, null)}>Dismiss</button>
+          </div>
+        ))}
+        <ProposalsList drafts={drafts} onDraft={setDraft} editable={editable} proposals={visible} loading={loading} error={error} errorKind={errorKind} decidingIds={decidingIds} notLanded={notLanded} onApprove={onApprove} onApproveEverywhere={onApproveEverywhere} onReject={onReject} onRetry={() => void loadProposals()} /></div>
       )}
     </section>
   );

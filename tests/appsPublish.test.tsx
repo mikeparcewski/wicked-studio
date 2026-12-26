@@ -4,12 +4,16 @@ import type { AppDetail, AppPublishBody, AppPublished, SessionView } from '../sr
 import { PublishSheet, isCidr, publishOrigin, suggestedRanges } from '../src/components/apps/PublishSheet.js';
 import { ShareSheet, dockerRun } from '../src/components/apps/ShareSheet.js';
 import { AppChat } from '../src/components/apps/AppChat.js';
+import { AppConversation } from '../src/components/apps/AppConversation.js';
 import { publishedOf } from '../src/editors/apps/appsDirectory.js';
 import { AppSession } from '../src/editors/apps/appSession.js';
 import { SampleAppStore } from '../src/editors/apps/appStore.js';
 import { SAMPLE_APPS } from '../src/editors/apps/samples.js';
 import { useGateStore } from '../src/store/gates.js';
 import { useRunEventStore } from '../src/store/events.js';
+
+/** The chat's own thread, and the earlier one that is kept as a component. */
+const CHATS = [['AppConversation', AppConversation], ['AppChat', AppChat]] as const;
 
 const detail = (): AppDetail => ({
   slug: 'desk', name: 'Desk', projectId: 'p', repoId: 'desk', createdAt: 1,
@@ -238,7 +242,7 @@ describe('Share publish states and artifacts', () => {
 
 // These are the same gate renderers used by turns; the test inspects real gate controls in the app thread.
 describe('Publish gates in the app thread', () => {
-  it('shows a publish run for this app, reuses the run gate, and keeps other apps out', async () => {
+  it.each(CHATS)('shows a publish run for this app, reuses the run gate, and keeps other apps out (%s)', async (_name, Chat) => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(String(input).includes('/roster') ? { roster: [] } : { events: [], servers: [], discovered: [] }), { status: 200 }));
     const view = { session: { id: 'publish-r', workflow_id: 'apps-publish', repo_ref: 'desk', status: 'awaiting_human', clis: ['claude', 'codex'], unit_ix: 2, human_confirm: 'none' }, units: [
       { id: 'publish-r:check', ord: 1, status: 'done', description: 'Publish check', phase: 'check' },
@@ -248,12 +252,12 @@ describe('Publish gates in the app thread', () => {
     useRunEventStore.setState({ byRun: { 'publish-r': [] } });
     useGateStore.getState().setGate({ runId: 'publish-r', ord: 3, prompt: 'Approve publishing this app for the selected audience?', lifecycle: 'open', receivedAt: Date.now(), gateKind: 'consent' });
     const props = { slug: 'desk', detail: detail(), runs: [view, { ...view, session: { ...view.session, id: 'other', repo_ref: 'other-app' } }], framed: false, navigate: vi.fn(), onSent: vi.fn(), onUndo: vi.fn() };
-    const { rerender } = render(<AppChat {...props} />);
+    const { rerender } = render(<Chat {...props} />);
     const thread = screen.getByTestId('app-chat-thread'); expect(within(thread).getAllByTestId('app-chat-publish')).toHaveLength(1);
     expect(within(thread).getByLabelText('Publish steps').textContent).toContain('Publish checkQE acceptanceYour consent');
     await waitFor(() => expect(within(thread).getByTestId('session-gate-row')).toBeTruthy());
     expect(within(thread).getByTestId('session-gate-row').textContent).toContain('Approve');
-    rerender(<AppChat {...props} framed />);
+    rerender(<Chat {...props} framed />);
     expect(within(thread).queryByTestId('session-gate-row')).toBeNull();
     await act(async () => {});
   });

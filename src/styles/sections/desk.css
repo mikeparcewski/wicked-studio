@@ -234,6 +234,10 @@
 .wk-palette-row[data-selected="true"] { background: var(--accent-subtle); outline: 2px solid var(--accent); outline-offset: -2px; }
 /* The previous query's hits while the next answer is on its way: shown, dimmed, not opened. */
 .wk-palette-row[data-stale="true"] { opacity: 0.5; cursor: default; }
+/* A command this person may not use: its name dimmed, its reason readable. */
+.wk-palette-row[data-refused="true"] { cursor: default; }
+.wk-palette-row[data-refused="true"] .wk-palette-title { color: var(--ink-muted); }
+.wk-palette-refused { font-size: var(--text-xs); color: var(--ink-muted); overflow-wrap: anywhere; }
 .wk-palette-row-icon { color: var(--ink-muted); align-self: center; }
 .wk-palette-title { font-size: var(--text-sm); font-family: var(--font-sans); color: var(--ink-high); }
 .wk-palette-meta { font-size: var(--text-xs); color: var(--ink-muted); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -332,6 +336,8 @@
 .wk-newproj { max-width: min(520px, calc(100vw - 32px)); width: 100%; box-sizing: border-box; }
 .wk-newproj .wk-field-label { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .wk-newproj .wk-field-label > .wk-field { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+/* studio#1666: the window is centred and does not scroll, so its menu ends above the bottom edge. */
+.wk-newproj .wk-menu { max-height: min(320px, calc(50vh - 56px)); }
 
 /* ══ Desk v2 (design/DES-desk-v2.md) ═══════════════════════════════════════════════════════════
    Clean, room to breathe: 24 px card padding, 24 px gaps, one title tier (lg), quiet secondary text.

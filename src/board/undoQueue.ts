@@ -1,3 +1,4 @@
+import type { OpenGate } from '../store/gates.js';
 import { create } from 'zustand';
 import type { GateDecision } from '../api/types.js';
 
@@ -183,15 +184,29 @@ export function releaseResult(id: number): void {
   dropResult(id);
 }
 
-/** Hand a note back after an Undo. */
-export function restoreNote(key: string, text: string): void {
+/** The gate opening(s) each handed-back note was written for. A note without one (a plan reply's own key names its
+ *  opening already) is given to whoever asks for its key. */
+const noteOpenings = new Map<string, readonly OpenGate[]>();
+
+/** Hand a note back after an Undo. `shown`: the opening(s) it was written for; `takeRestoredNote` gives it to no other. */
+export function restoreNote(key: string, text: string, shown?: readonly OpenGate[]): void {
   if (text.trim() === '') return;
+  if (shown === undefined) noteOpenings.delete(key); else noteOpenings.set(key, shown);
   useUndoQueue.setState((s) => ({ restoredNotes: { ...s.restoredNotes, [key]: text } }));
 }
 
-/** Take (and clear) a note handed back by an Undo — the surface re-seeds its input with it. */
-export function takeRestoredNote(key: string): string {
+/** Drop every handed-back note `outdated` says was written for a gate that has been replaced (`gateActions` asks as the
+ *  gates change): words about one opening never reach another, whichever surface reads them. */
+export function dropOutdatedNotes(outdated: (shown: readonly OpenGate[]) => boolean): void {
+  for (const [key, shown] of [...noteOpenings]) if (outdated(shown)) takeRestoredNote(key);
+}
+
+/** Take (and clear) a note handed back by an Undo — the surface re-seeds its input with it. `fits`: whether the openings
+ *  it was written for are the ones on screen; a note that does not fit is dropped, never handed over. */
+export function takeRestoredNote(key: string, fits?: (shown: readonly OpenGate[]) => boolean): string {
   const text = useUndoQueue.getState().restoredNotes[key] ?? '';
+  const shown = noteOpenings.get(key);
+  noteOpenings.delete(key);
   if (text !== '') {
     useUndoQueue.setState((s) => {
       const restoredNotes = { ...s.restoredNotes };
@@ -199,6 +214,7 @@ export function takeRestoredNote(key: string): string {
       return { restoredNotes };
     });
   }
+  if (shown !== undefined && fits !== undefined && !fits(shown)) return '';
   return text;
 }
 

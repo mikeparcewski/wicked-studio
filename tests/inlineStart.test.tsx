@@ -207,7 +207,7 @@ describe('a / pick starts the work in this chat', () => {
     expect(body).toMatchObject({ workflow: 'bug', problem: 'the charge never clears', repoRef: 'svc', chatId: 'chat-1', humanConfirm: 'before:1', power: false, deliver: 'pr' });
     expect(body['deliverGate']).toBeUndefined();
     expect(JSON.parse(String(body['clisJson'])).map((s: RosterSeat) => s.key)).toEqual(['claude', 'codex']);
-    await waitFor(() => expect(nav).toHaveBeenCalledWith('/s/chat-1'));
+    await waitFor(() => expect(nav).toHaveBeenCalledWith('/?workspace=chat&conversation=chat-1&job=run-new'));
     expect(wfChip('chat-1')).toBeUndefined();
   });
 
@@ -221,7 +221,7 @@ describe('a / pick starts the work in this chat', () => {
     type('the charge never clears');
     await waitFor(() => expect(screen.getByTestId('composer-start-line')).toHaveTextContent('in svc'));
     enter();
-    await waitFor(() => expect(nav).toHaveBeenCalledWith('/s/chat-1'));
+    await waitFor(() => expect(nav).toHaveBeenCalledWith('/?workspace=chat&conversation=chat-1&job=run-new'));
     const kept = useLaunchNotices.getState().bySession;
     expect(kept['chat-1']).toMatchObject({ runId: 'run-new', notice: { code: 'single_cli_roster', retryWith: { retryOf: 'run-new', reducedAssurance: true } } });
     expect(kept['chat-1']!.body).toEqual(launches()[0]);
@@ -319,7 +319,7 @@ describe('studio#1444: crew holds a start for want of helpers: the stand-in card
     fireEvent.click(screen.getByTestId('composer-start-standin-job'));
     await waitFor(() => expect(launches()).toHaveLength(2));
     expect(launches()[1]).toEqual({ ...launches()[0], ...(CHOICE.body['retryWith'] as Record<string, unknown>) });
-    await waitFor(() => expect(nav).toHaveBeenCalledWith('/s/chat-1'));
+    await waitFor(() => expect(nav).toHaveBeenCalledWith('/?workspace=chat&conversation=chat-1&job=run-new'));
     expect(wfChip('chat-1')).toBeUndefined();
     expect(box().value).toBe('');
     expect(screen.queryByTestId('composer-start-standin')).toBeNull();

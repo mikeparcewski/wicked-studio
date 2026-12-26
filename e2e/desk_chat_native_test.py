@@ -127,7 +127,7 @@ with sync_playwright() as p:
             f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
 
         # ── 1. an old run opens on its conversation, at the newest message ───────────────────────
-        d = open_session(page, "/s/run%3Ar-cn-old", theme, '[data-testid="chat-final"]')
+        d = open_session(page, "/s/chat-cn-gone?jumpRun=r-cn-old", theme, '[data-testid="chat-final"]')
         page.screenshot(path=str(SHOTS / f"desk-chat-native-old-{theme}.png"))
         check(f"{theme}-old-run-conversation",
               d["url"].endswith("chat-cn-gone") and d["divider"] is not None and len(d["you"]) == 1 and "Rename the invoice fields" in d["you"][0]
@@ -194,7 +194,7 @@ with sync_playwright() as p:
         check(f"{theme}-one-working-line", len(d["working"]) == 1 and d["working"][0].endswith("Working on Build…")
               and [s["key"] for s in d["steps"]] == ["understand"] and d["finalText"] is None, working=d["working"])
         check(f"{theme}-working-step-menu", d["workingMenu"] == 1, menus=d["workingMenu"])
-        d = open_session(page, "/s/chat-cn-qa", theme, '[data-testid="session-turn"][data-who="helper"]')
+        d = open_session(page, "/s/chat-cn-qa?size=pane", theme, '[data-testid="session-turn"][data-who="helper"]')
         page.screenshot(path=str(SHOTS / f"desk-chat-native-qa-{theme}.png"))
         # The helper's answer is unboxed in the Wicked synthesis (no fill), like every message.
         check(f"{theme}-qa-bubbles", len(d["you"]) == 2 and d["helperBubble"] in ("rgba(0, 0, 0, 0)", d["pageBg"])

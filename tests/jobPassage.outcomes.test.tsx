@@ -32,6 +32,7 @@ const { clearRepoCache } = await import('../src/store/repoCache.js');
 const { jobProposal } = await import('./jobFixtures.js');
 const { installRecordOf, installWords, clisWords } = await import('../src/board/installOutcome.js');
 const { resetOutcomeReadsForTest } = await import('../src/components/session/JobPassage.js');
+const { useSheets, closeSheet } = await import('../src/store/sheets.js');
 
 const CHAT = 'chat-j';
 const RUN = 'run-1';
@@ -104,6 +105,44 @@ const mcpRun = (status: 'completed' | 'cancelled', installStatus: 'pending' | 'd
 const human = { id: 'operator', kind: 'human' };
 const sendBack = { ts: T0 + 100, action: 'gate.decided', actor: human, runId: RUN, detail: { approve: false, choice: 'request_changes', amend: 'Rename the counter tool', action: 'request_changes', ord: 5, status: 'executing' } };
 const decline = { ts: T0 + 900, action: 'gate.decided', actor: human, runId: RUN, detail: { approve: false, choice: 'reject', ord: 9, status: 'cancelled' } };
+
+describe('retrying a document', () => {
+  it.each([
+    ['interrupted by a restart', 'Studio restarted before the previous draft reached the editor.'],
+    ['the run was stopped', 'The previous draft was stopped before it reached the editor.'],
+    ['write refused', 'Studio couldn’t save the previous draft.'],
+  ])('explains a previous save failure (%s) on the open retry', async (reason, summary) => {
+    const original = `${CHAT}:t1`;
+    const retry = jobProposal({ pid: `${CHAT}:retry:${RUN}`, turnId: null, lineage: original, revises: original } as never);
+    messages = [USER, P1, DECIDED, { at: T0 + 10, turnId: 't1', kind: 'proposal', proposal: retry }];
+    const failed = makeView({
+      id: RUN, status: 'cancelled', workflow_id: 'interactive-draft', chat_id: CHAT,
+      from_proposal: original, landing_failed: { reason, at: T0 + 7 },
+    } as never, []);
+    page([failed]);
+    const notice = await screen.findByTestId('job-passage-previous-save-failed');
+    expect(notice).toHaveTextContent(summary);
+    expect(notice).toHaveTextContent(reason);
+    // Only a real save failure says "couldn't save"; a restart or a stop is said as what it was.
+    if (reason !== 'write refused') expect(notice).not.toHaveTextContent('couldn’t save');
+  });
+});
+
+describe('read-only report delivery', () => {
+  it('opens the reviewer’s output on demand and keeps the synthesis separate', async () => {
+    const check = { ...makeUnit({ id: RUN + ':check', session_id: RUN, ord: 3, status: 'done' }), rubric: 'fidelity-to-source' };
+    const run = makeView({
+      id: RUN, status: 'completed', workflow_id: 'sourced-report', delivery: 'none', chat_id: CHAT,
+      from_proposal: CHAT + ':t1', created_at: (T0 + 5) / 1000,
+    }, [makeUnit({ id: RUN + ':synthesize', session_id: RUN, ord: 2, status: 'done' }), check]);
+    page([run]);
+    const done = await screen.findByTestId('job-passage-delivered');
+    expect(done.textContent).not.toMatch(/nothing to deliver/i);
+    fireEvent.click(within(done).getByRole('button', { name: 'Read report and findings' }));
+    expect(useSheets.getState().open).toEqual({ ref: { kind: 'step', runId: RUN, ord: 3 }, tab: 'did' });
+    act(() => closeSheet());
+  });
+});
 
 describe('studio#1364: Decline at the install consent', () => {
   it('reads Delivered, not installed, names the pull request, quotes no send-back and offers no Try again', async () => {

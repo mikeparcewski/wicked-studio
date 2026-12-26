@@ -11,6 +11,7 @@ import { AppComposer } from './AppComposer.js';
 import { LiveActivity } from '../session/LiveActivity.js';
 import { RunQuestions } from '../session/ThreadQuestions.js';
 import { GateRow } from '../session/GateRow.js';
+import { useOwnGateRead } from '../../hooks/useOwnGateRead.js';
 import { useGateStore } from '../../store/gates.js';
 import { useTurnRulesHold } from '../../editors/apps/turnHold.js';
 
@@ -53,17 +54,19 @@ export function stashDraft(slug: string, text: string): void {
   try { sessionStorage.setItem(DRAFT_KEY(slug), text.slice(0, 8000)); } catch { /* no storage: the note says what was not sent */ }
 }
 /** Read (never consume: StrictMode runs an initializer twice) the stashed draft; it is dropped once mounted. */
-function peekDraft(slug: string): string {
+export function peekDraft(slug: string): string {
   try { return sessionStorage.getItem(DRAFT_KEY(slug)) ?? ''; } catch { return ''; }
 }
-function dropDraft(slug: string): void {
+export function dropDraft(slug: string): void {
   try { sessionStorage.removeItem(DRAFT_KEY(slug)); } catch { /* nothing kept */ }
 }
 
 /** A publish run's gates (consent, QE acceptance) are answered in the app's thread, as on the run page. A turn's are
  *  not: TurnReply answers only a verified rules hold (F22) and every other gate keeps See the job, one gate row each. */
-function AppRunQuestions({ view, navigate }: { view: SessionView; navigate: (p: string) => void }): React.ReactElement | null {
+export function AppRunQuestions({ view, navigate }: { view: SessionView; navigate: (p: string) => void }): React.ReactElement | null {
   const gate = useGateStore((s) => s.gates[view.session.id]);
+  // After a reload the shared read covers the first eight waiting jobs only (studio#1663), so this page reads its own.
+  useOwnGateRead(view.session.id, view.session.status);
   if (['completed', 'failed', 'cancelled'].includes(view.session.status)) return null;
   return <><GateRow view={view} gate={gate} navigate={navigate} /><RunQuestions view={view} /></>;
 }

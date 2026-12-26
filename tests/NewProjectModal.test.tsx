@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -246,6 +247,12 @@ describe('NewProjectModal', () => {
     expect(detail).not.toHaveAttribute('open');
     expect(error.nextElementSibling).toBe(detail);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('studio#1666: the repository menu is never taller than the space below it in a short window', () => {
+    // The window is centred and does not scroll; its menu button ends at most 48 px below the middle (measured in a browser).
+    const css = readFileSync('src/styles/sections/desk.css', 'utf8');
+    expect(css).toMatch(/\.wk-newproj \.wk-menu \{ max-height: min\(320px, calc\(50vh - 56px\)\); \}/);
   });
 
   it('closes on Escape, on ✕ and on Cancel', () => {

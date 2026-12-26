@@ -26,7 +26,8 @@ audience, proposals); an audience rewrite is answered by a stand-in for crew's g
      the version with `expect_head`; the proposal waits, then (the run lands) compares slide by slide; Keep
      records the audience. A second change (Customers) is Dropped: the version it adapted is back (a fork
      with `expect_head`).
- 10. PRESENT: Present hides the editor's chrome; → moves; Esc leaves present first.
+ 10. PRESENT: Present hides the editor's chrome and the chat drawer (studio#1661); → moves; Esc leaves present first, and the
+     drawer is back with the words typed in it.
  11. 0 page errors, no horizontal scroll.
 
 Captures: e2e/shots/desk-deck-editor-*.png. Env: FEEDBACK_PORT (default 4389).
@@ -217,10 +218,12 @@ with sync_playwright() as p:
     # ── 6. notes ───────────────────────────────────────────────────────────────────
     focus_deck()
     page.keyboard.press("Home")
-    # Full screen gives the stage the whole viewport: the speaker notes fold under the Notes button.
-    if plugin.locator('[data-testid="deck-notes-toggle"]').get_attribute("aria-pressed") != "true":
-        plugin.locator('[data-testid="deck-notes-toggle"]').click()
-    notes = plugin.locator('[data-testid="deck-notes"]')
+    # In protocol 2 the right panel owns Notes. The full-screen stage is a different iframe.
+    tab = page.locator('[data-testid="host-panel-tab"][data-tab="notes"]')
+    if tab.get_attribute("aria-expanded") != "true":
+        tab.click()
+    options = page.frame_locator('[data-testid="host-panel-frame"] [data-testid="editor-frame"]')
+    notes = options.locator('[data-testid="deck-notes-tab"] [data-testid="deck-notes"]')
     notes.wait_for(state="visible", timeout=5000)
     notes.fill("Open with the waiting list: 140 residents.")
     focus_deck()
@@ -244,15 +247,16 @@ with sync_playwright() as p:
     check("text", l7.startswith("Changed slide 1’s text — version 8.") and thumbs()[0][2] == "Library rooms, booked in seconds", line=l7, thumbs=thumbs())
 
     def open_review() -> None:
-        if page.get_by_test_id("full-shell").count():
-            page.get_by_test_id("full-shell-exit").click()
-            page.get_by_test_id("full-shell").wait_for(state="detached", timeout=5000)
-        page.locator(CARD).get_by_test_id("plugin-card-options").click()
+        # Keep the deck on stage while the right panel displays the review controls.
         page.get_by_test_id("host-panel").wait_for(state="visible", timeout=5000)
-        page.locator('[data-testid="host-panel-tab"][data-group="host"][data-tab="review"]').click()
+        page.locator('[data-testid="host-panel-tab"][data-group="section"][data-tab="properties"]').click()
+        review = page.locator('[data-testid="host-panel-tab"][data-group="host"][data-tab="review"]')
+        if review.get_attribute("aria-expanded") != "true":
+            review.click()
 
     def open_full() -> None:
-        page.locator(CARD).get_by_test_id("plugin-card-full").click()
+        if not page.get_by_test_id("full-shell").count():
+            page.locator(CARD).get_by_test_id("plugin-card-full").click()
         page.get_by_test_id("full-shell").wait_for(state="visible", timeout=5000)
         plugin.locator('[data-testid="deck-thumb"]').first.wait_for(state="visible", timeout=5000)
 
@@ -340,6 +344,11 @@ with sync_playwright() as p:
 
     # ── 10. present ────────────────────────────────────────────────────────────────
     open_full()
+    drawer = page.get_by_test_id("full-shell-drawer")
+    if drawer.count() == 0:
+        page.get_by_test_id("full-shell-chat").click()
+    drawer.wait_for(state="visible", timeout=8000)
+    drawer.locator("textarea").first.fill("half a thought about slide 2")
     plugin.locator('[data-testid="deck-present"]').click()
     page.wait_for_function("() => true")
     t0 = time.time()
@@ -351,12 +360,17 @@ with sync_playwright() as p:
     moved = state()["current"] != pres["current"]
     page.wait_for_timeout(SETTLE_MS)
     page.screenshot(path=str(SHOTS / "desk-deck-editor-present.png"))
+    drawer_gone = drawer.is_hidden() and page.get_by_test_id("full-shell-chat").count() == 0
     page.keyboard.press("Escape")
     page.wait_for_timeout(200)
     after_esc = state()
     a10 = page.evaluate(ARTIFACT)
     check("present", pres["present"] == "true" and tools_hidden and moved and after_esc["present"] == "false" and a10["surface"] == "full",
           present=pres, after_esc=after_esc, artifact=a10)
+
+    drawer.wait_for(state="visible", timeout=8000)
+    kept = drawer.locator("textarea").first.input_value()
+    check("present-hides-the-chat", drawer_gone and kept == "half a thought about slide 2", hidden=drawer_gone, draft=kept)
 
     check("no-errors", not errors and not a10["hscroll"], errors=errors[:5])
     browser.close()

@@ -17,17 +17,18 @@ export function useHydrateRuns(ids: readonly string[]): void {
 /** The queue's rendered rows (`queue.entries`) ask for their runs as they scroll into view (every rendered row at
  *  once where the browser has no IntersectionObserver). Rows the queue pages or folds away are not rendered. */
 export function useHydrateVisibleRows(root: RefObject<HTMLElement | null>, entries: ReadonlyArray<{ row: NeedRow }>): void {
+  useHydrateVisible(root, entries.map(({ row }) => ({ key: row.key, runId: needRunId(row) })));
+}
+
+/** The same for any list whose rows carry `data-queue-item` (the ranked Needs you list). */
+export function useHydrateVisible(root: RefObject<HTMLElement | null>, items: ReadonlyArray<{ key: string; runId: string | null }>): void {
   const connected = useConnectionStore((s) => s.status === 'connected');
-  const flat = entries.map((e) => e.row);
-  const sig = flat.map((r) => r.key).join('\n');
+  const sig = items.map((r) => r.key).join('\n');
   useEffect(() => {
     const el = root.current;
     if (!connected || el === null) return undefined;
-    const byKey = new Map(flat.map((r) => [r.key, r]));
-    const idOf = (n: Element): string | null => {
-      const row = byKey.get(n.getAttribute('data-queue-item') ?? '');
-      return row === undefined ? null : needRunId(row);
-    };
+    const byKey = new Map(items.map((r) => [r.key, r.runId]));
+    const idOf = (n: Element): string | null => byKey.get(n.getAttribute('data-queue-item') ?? '') ?? null;
     const nodes = [...el.querySelectorAll('[data-queue-item]')];
     const ask = (found: Array<string | null>): void => {
       const ids = found.filter((id): id is string => id !== null);

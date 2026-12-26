@@ -6,7 +6,12 @@ import type { CoreEvent } from '../api/types.js';
  */
 const listeners = new Set<(e: CoreEvent) => void>();
 
+let heard = 0;
+/** How many frames have arrived: a read begun at the same count has heard as much as the one asking. */
+export const framesHeard = (): number => heard;
+
 export function publishCoreEvent(e: CoreEvent): void {
+  heard += 1;
   for (const l of [...listeners]) {
     try { l(e); } catch { /* one listener's failure never stops the others */ }
   }

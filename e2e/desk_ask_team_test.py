@@ -8,7 +8,7 @@ crew lane captured live (one primary helper picked at random, a reviewer member,
 answer, a HELP: exchange), it proves:
 
   1. ONE VOICE: a question typed on the Desk opens a chat whose seats are the eligible roster (nothing
-     warm) and sends ONE message; the session `/s/<chat>` shows the operator's turn, "<pa> is thinking",
+     warm) and sends ONE message; the conversation's record (`/s/<chat>?size=pane`) shows the operator's turn, "<pa> is thinking",
      then the PA's reply as the ONLY bubble on the agent side — no second helper answers.
   2. THE QUIET LINES, in time order: "claude answers · your pick" (the chat's CLI picker names it) (expands to the pick, the
      score and the shape), "<reviewer> is reviewing", "reviewer · 1 finding: …" (expands to the evidence
@@ -102,18 +102,19 @@ def new_page(browser):
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    set_fixture(origin, sessions=True, run_chat_id=True, ask_path=True, ask_one_seat=False, extra_frames=[])
+    set_fixture(origin, chat_workspace=True, reset_chat_posts=True, sessions=True, run_chat_id=True, ask_path=True, ask_one_seat=False, extra_frames=[])
 
     # ── 1. one voice: ask from the Desk, read the session ─────────────────────────
     page = new_page(browser)
-    page.goto(f"{origin}/", wait_until="networkidle")
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").wait_for(state="visible", timeout=15000)
     # The Desk's rows BEFORE the ask (by key): the ask's turn gate must add no row and remove none.
     rows_before = page.evaluate("""() => [...document.querySelectorAll('[data-testid="need-row"]')].map((n) => n.dataset.key)""")
     page.get_by_test_id("desk-rail-chat").click()
-    page.get_by_test_id("assist-input").wait_for(state="visible", timeout=10000)
-    page.get_by_test_id("assist-input").fill("why does greet() not trim its input?")
-    page.get_by_test_id("assist-send").click()
+    page.get_by_test_id("session-composer-input").wait_for(state="visible", timeout=10000)
+    page.get_by_test_id("session-composer-input").fill("why does greet() not trim its input?")
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled", timeout=15000)
+    page.get_by_test_id("session-composer-send").click()
     for _ in range(60):
         posts = ask_posts(origin)
         if posts:
@@ -123,7 +124,7 @@ with sync_playwright() as p:
         fail("ask-sent", "no POST /chats/:id/messages reached the fixture's ask path")
     chat_id = posts[0]["chatId"]
     check("ask-sent-once", len(posts) == 1 and posts[0]["turn"] == 1, posts=posts)
-    page.goto(f"{origin}/s/{chat_id}", wait_until="networkidle")
+    page.goto(f"{origin}/s/{chat_id}?size=pane", wait_until="networkidle")
     page.get_by_test_id("session").wait_for(state="visible", timeout=15000)
     try:
         page.wait_for_function("""() => document.querySelectorAll('[data-testid="session-turn"][data-who="helper"]:not([data-pending])').length === 1
@@ -160,8 +161,13 @@ with sync_playwright() as p:
           details=details)
 
     # ── 3. a second message continues the path ────────────────────────────────────
-    page.get_by_test_id("session-composer-input").fill("ask the reviewer whether trimming breaks any caller")
-    page.get_by_test_id("session-composer-input").press("Enter")
+    # Said in the chat; read on the record beside it.
+    chat = new_page(browser)
+    chat.goto(f"{origin}/s/{chat_id}", wait_until="networkidle")
+    chat.wait_for_function("(id) => new URLSearchParams(location.search).get('conversation') === id", arg=chat_id, timeout=10000)
+    chat.get_by_test_id("session-composer-input").fill("ask the reviewer whether trimming breaks any caller")
+    chat.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled", timeout=15000)
+    chat.get_by_test_id("session-composer-send").click()
     # The typing line stands only while the answer step is claimed and nothing has landed — read its
     # words in the same evaluation that finds it. The window is the fixture's timer against the host's
     # load: when the first delta beat us to it, the words are checked by the unit tests instead
@@ -211,7 +217,7 @@ with sync_playwright() as p:
 
     # ── 4. the turn gate draws nothing ────────────────────────────────────────────
     check("session-waiting", t2["state"] == "waiting", state=t2["state"])
-    page.goto(f"{origin}/", wait_until="networkidle")
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(500)
     with urllib.request.urlopen(f"{origin}/api/v1/chats/{chat_id}", timeout=10) as res:
@@ -236,7 +242,7 @@ with sync_playwright() as p:
     page.add_init_script(OPEN_RAIL_SECTIONS)
     page.add_init_script(OPEN_RUN_DETAILS)  # the run's record is in its Details fold (DES-CHAT-NATIVE-RUN)
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto(f"{origin}/", wait_until="networkidle")
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(500)
     fresh = page.evaluate("""(rid) => ({
@@ -255,13 +261,14 @@ with sync_playwright() as p:
 
     # ── 5. one seat: no reviewer, Sign in; the refusal line ───────────────────────
     set_fixture(origin, ask_one_seat=True)
-    page = new_page(browser)  # a fresh page: a fresh sessionStorage, so the dock opens a NEW chat
-    page.goto(f"{origin}/", wait_until="networkidle")
+    page = new_page(browser)  # a fresh page; New chat opens a chat of its own
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").wait_for(state="visible", timeout=15000)
     page.get_by_test_id("desk-rail-chat").click()
-    page.get_by_test_id("assist-input").wait_for(state="visible", timeout=10000)
-    page.get_by_test_id("assist-input").fill("should greet() trim?")
-    page.get_by_test_id("assist-send").click()
+    page.get_by_test_id("session-composer-input").wait_for(state="visible", timeout=10000)
+    page.get_by_test_id("session-composer-input").fill("should greet() trim?")
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled", timeout=15000)
+    page.get_by_test_id("session-composer-send").click()
     for _ in range(60):
         posts = ask_posts(origin)
         if len(posts) == 3:
@@ -271,7 +278,7 @@ with sync_playwright() as p:
         fail("one-seat-sent", {"posts": posts})
     chat2 = posts[2]["chatId"]
     check("one-seat-new-chat", chat2 != chat_id, chats=[chat_id, chat2])
-    page.goto(f"{origin}/s/{chat2}", wait_until="networkidle")
+    page.goto(f"{origin}/s/{chat2}?size=pane", wait_until="networkidle")
     try:
         page.wait_for_function("""() => document.querySelectorAll('[data-testid="ask-line"][data-kind="refused"]').length === 1
             && document.querySelectorAll('[data-testid="session-turn"][data-who="helper"]:not([data-pending])').length === 1""", timeout=20000)
@@ -297,9 +304,9 @@ with sync_playwright() as p:
     page.close()
 
     # ── 6. an older daemon ────────────────────────────────────────────────────────
-    set_fixture(origin, ask_path=False, ask_one_seat=False)
+    set_fixture(origin, chat_workspace=False, ask_path=False, ask_one_seat=False)
     page = new_page(browser)
-    page.goto(f"{origin}/s/chat-pay", wait_until="networkidle")
+    page.goto(f"{origin}/s/chat-pay?size=pane", wait_until="networkidle")
     page.get_by_test_id("session").wait_for(state="visible", timeout=15000)
     try:
         page.wait_for_function("() => !!document.querySelector('[data-testid=\"session-ask-older\"]')", timeout=10000)

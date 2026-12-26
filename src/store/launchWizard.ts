@@ -23,6 +23,8 @@ export interface LaunchDraft {
   /** null = not chosen yet (the wizard defaults it from context or a sole repository). */
   repoRef: string | null;
   projectId: string | null;
+  /** The project whose page opened it last, also when another one was chosen in the form (studio#1667). */
+  openedFor: string | null;
   confirmMode: ConfirmMode;
   deliverOn: boolean;
   reduced: boolean;
@@ -98,6 +100,7 @@ export function freshDraft(init: OpenLaunchWizard): LaunchDraft {
     intent: init.intent ?? '',
     repoRef: null,
     projectId: init.projectId ?? null,
+    openedFor: init.projectId ?? null,
     confirmMode: 'before',
     deliverOn: true,
     reduced: false,
@@ -149,7 +152,7 @@ export const useLaunchWizard = create<LaunchWizardStore>((set, get) => ({
     const freshPicks = wf === DRAFT_EPICS_ID && (init.requirements !== undefined || (init.projectId ?? null) !== cur?.projectId);
     // An open that names another project starts fresh, whatever the job (codex on S5: /testing/campaigns
     // ?project=B must not resume a saved test draft for A).
-    const otherProject = typeof init.projectId === 'string' && init.projectId !== cur?.projectId;
+    const otherProject = typeof init.projectId === 'string' && init.projectId !== cur?.projectId && init.projectId !== cur?.openedFor;
     if (cur !== null && sameOrigin && (wf === null || wf === cur.workflowId) && !freshPicks && !otherProject) {
       const intent = cur.intent.trim() === '' && (init.intent ?? '').trim() !== '' ? init.intent ?? '' : cur.intent;
       // A pick of a card (a `/` row) names that card for the resumed draft too; another card for the same
@@ -157,7 +160,7 @@ export const useLaunchWizard = create<LaunchWizardStore>((set, get) => ({
       const named = init.catalogEntryId ?? null;
       const card = named === null || named === cur.catalogEntryId ? {}
         : { catalogEntryId: named, reduced: false, skipQe: false, skipQeReason: '', repoRef: null, restApi: false };
-      set({ open: true, draft: { ...cur, intent, ...card } });
+      set({ open: true, draft: { ...cur, openedFor: init.projectId ?? cur.openedFor, intent, ...card } });
       return;
     }
     set({ open: true, draft: freshDraft(init) });

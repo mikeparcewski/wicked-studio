@@ -21,7 +21,7 @@ import { deliverAcceptance, ownEvidenceOf } from '../../board/checkState.js';
 import { overriddenFloorsOf } from '../../board/failingChecks.js';
 import type { RunAcceptanceSummary } from '../../api/types.js';
 import { useGateStore } from '../../store/gates.js';
-import { restoreNote, takeRestoredNote } from '../../board/undoQueue.js';
+import { restoreNote, takeRestoredNote, useUndoQueue } from '../../board/undoQueue.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { useOfferReply } from './DecisionDock.js';
 import { useRunEvents } from '../../hooks/useRunEvents.js';
@@ -268,12 +268,15 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
         // A plan note never waits in the run's shared slot, which a rejection reason reads (xreview r2/r3): an Undo hands
         // it back to the reply box under its own run + gate key; a cancel (the gate moved on) refills nothing.
         if ((outcome === 'undone' || outcome === 'cancelled') && amend !== '') {
-          const shared = takeRestoredNote(runId);
-          if (shared !== '' && shared !== amend) restoreNote(runId, shared);
+          if (useUndoQueue.getState().restoredNotes[runId] === amend) takeRestoredNote(runId);
           if (outcome === 'undone') restoreNote(planNoteKey(runId, instance), amend);
         }
       })
-      .catch(() => { /* the refusal is in the shared action state, which the card renders */ })
+      .catch(() => {
+        // The retry has the note already (`sentPlanNotes`): it never waits in the shared slot.
+        if (amend !== '' && useUndoQueue.getState().restoredNotes[runId] === amend) takeRestoredNote(runId);
+        // The refusal is in the shared action state, which the card renders.
+      })
       .finally(() => { sending.current = false; });
   };
   answerRef.current = (note) => answer(note);

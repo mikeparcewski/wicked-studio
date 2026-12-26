@@ -12,6 +12,14 @@ import { parseRoute } from '../src/hooks/useRoute.js';
  * global `/?tab=…[&at=…]` address lands on its page. A project's page keeps its `?tab=` tabs.
  */
 describe('old Desk tab addresses land on their pages', () => {
+  it('keeps setup in the workspace wizard and never replaces a conversation', () => {
+    expect(legacyDeskTarget('?setup=1', true)).toBe('/?workspace=desk&setup=1');
+    expect(legacyDeskTarget('?tab=work&setup=1', true)).toBe('/?workspace=desk&setup=1');
+    for (const q of ['?workspace=desk&setup=1', '?setup=1&conversation=ch', '?setup=1&draft=wip']) {
+      expect(legacyDeskTarget(q, true)).toBeNull();
+    }
+  });
+
   it.each([
     ['?tab=work', '/'],
     ['?tab=inbox', '/needs'],

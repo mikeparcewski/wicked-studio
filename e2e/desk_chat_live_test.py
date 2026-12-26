@@ -119,17 +119,18 @@ def shot(page, name: str, sel: str | None = None) -> None:
 SHOTS.mkdir(parents=True, exist_ok=True)
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    set_fixture(origin, sessions=True, run_chat_id=True, ask_path=True, ask_one_seat=False, extra_frames=[], chat_scope=True,
+    set_fixture(origin, chat_workspace=True, reset_chat_posts=True, sessions=True, run_chat_id=True, ask_path=True, ask_one_seat=False, extra_frames=[], chat_scope=True,
                 ask_hold=True, ask_hold_started_ago_s=240)
 
-    # ── 1. the dock ─────────────────────────────────────────────────────────────────────────────────
+    # ── 1. a new chat ───────────────────────────────────────────────────────────────────────────────
     ctx, page = new_page(browser, 1440, 700, "dark")
-    page.goto(f"{origin}/", wait_until="networkidle")
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").click()
-    box = page.get_by_test_id("assist-input")
+    box = page.get_by_test_id("session-composer-input")
     box.wait_for(state="visible", timeout=15000)
     box.fill("Who may answer a gate in crew, and where is that checked?")
-    page.get_by_test_id("assist-send").click()
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled", timeout=15000)
+    page.get_by_test_id("session-composer-send").click()
     chat_id = ""
     for _ in range(60):
         posts = get(origin, "/__fixture/ask-posts")["posts"]
@@ -140,13 +141,13 @@ with sync_playwright() as p:
     if chat_id == "":
         fail("ask-sent", {"posts": posts})
     try:
-        page.locator('[data-testid="assist-chat"] [data-testid="inflight-check"]').wait_for(timeout=20000)
+        page.locator('.wk-chatws [data-testid="inflight-check"]').wait_for(timeout=20000)
     except Exception:  # noqa: BLE001
-        fail("1-dock", page.evaluate(LOOK))
+        fail("1-chat", page.evaluate(LOOK))
     page.wait_for_timeout(600)
     dock = page.evaluate(LOOK)
-    shot(page, "desk-chat-live-dock-1440-dark.png")
-    check("1-dock", dock["meter"] is not None and "4 min" in dock["meter"] and "415k tokens" in dock["meter"] and "$0.21" in dock["meter"]
+    shot(page, "desk-chat-live-chat-1440-dark.png")
+    check("1-chat", dock["meter"] is not None and "4 min" in dock["meter"] and "415k tokens" in dock["meter"] and "$0.21" in dock["meter"]
           and dock["check"] == "ask" and dock["q"] is not None and dock["q"].startswith("This has been running 4 min")
           and any("Searching isHumanOperator" in r for r in dock["rows"]) and dock["said"] is not None, dock=dock)
     detail = get(origin, f"/api/v1/chats/{chat_id}")
@@ -158,7 +159,7 @@ with sync_playwright() as p:
         tag = f"{w}-{theme}"
         ctx, page = new_page(browser, w, h, theme)
         post(origin, "/__fixture", {"reset_inspections": True})
-        page.goto(f"{origin}/s/{chat_id}", wait_until="networkidle")
+        page.goto(f"{origin}/s/{chat_id}?size=pane", wait_until="networkidle")
         try:
             page.locator('[data-testid="ask-typing"]').first.wait_for(timeout=15000)
         except Exception:  # noqa: BLE001

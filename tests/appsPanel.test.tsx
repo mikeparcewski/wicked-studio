@@ -74,6 +74,36 @@ describe('the app side panel', () => {
     expect((screen.getByTestId('app-composer-input') as HTMLTextAreaElement).value).toBe('half typed');
   });
 
+  it('makes the empty rail area reopen the current pane while an icon selects its own pane once', () => {
+    render(<Harness initialCollapsed />);
+    const panel = screen.getByTestId('app-panel');
+    const rail = screen.getByRole('tablist');
+    expect(rail).toHaveAttribute('aria-orientation', 'vertical');
+    fireEvent.click(rail);
+    expect(panel).toHaveAttribute('data-collapsed', 'false');
+    expect(panel).toHaveAttribute('data-tab', 'chat');
+    fireEvent.click(screen.getByTestId('app-panel-toggle'));
+    const writes = vi.spyOn(Storage.prototype, 'setItem');
+    fireEvent.click(screen.getByTestId('app-panel-rail-properties').querySelector('svg')!);
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(panel).toHaveAttribute('data-tab', 'properties');
+    fireEvent.click(screen.getByTestId('app-panel-toggle'));
+    fireEvent.click(panel);
+    expect(panel).toHaveAttribute('data-collapsed', 'false');
+    expect(panel).toHaveAttribute('data-tab', 'properties');
+  });
+  it('uses a horizontal phone strip and keeps arrow focus on the icons', () => {
+    const choose = vi.fn();
+    const fold = vi.fn();
+    render(<AppSidePanel slug="phone" tab="chat" setTab={choose} collapsed setCollapsed={fold} busy={false} unread={false}
+      phone dock={null} chat={<textarea data-testid="app-composer-input" />} properties={<p>Selection</p>} />);
+    expect(screen.getByRole('tablist')).toHaveAttribute('aria-orientation', 'horizontal');
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Chat' }), { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Properties' })).toHaveFocus();
+    expect(choose.mock.calls).toEqual([['properties']]);
+    expect(fold.mock.calls).toEqual([[false]]);
+  });
+
   it('collapsed: a running turn shows a busy dot on Chat, an ended unseen one an unread dot', () => {
     const { unmount } = render(<Harness busy initialCollapsed />);
     expect(screen.getByTestId('app-panel-rail-chat').querySelector('[data-testid="app-panel-busy"]')).not.toBeNull();

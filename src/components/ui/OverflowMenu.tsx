@@ -7,6 +7,8 @@ export interface MenuItem {
   testId?: string;
   /** Set on every item when the menu picks one of them: it then opens on the current choice and finds an item by typing. */
   checked?: boolean;
+  /** A choice that can be on together with others (the repositories a chat reads): it toggles, and typing only finds it. */
+  multi?: boolean;
 }
 
 /**
@@ -15,8 +17,12 @@ export interface MenuItem {
  * returns to the button. A disabled item shows its reason as its second line. Items with `checked` make
  * it a one-of-many choice that works from the keyboard like a native list.
  */
-export function OverflowMenu({ label, items, text, tone = 'quiet', 'data-testid': testId = 'overflow-menu' }: {
+export function OverflowMenu({ label, items, text, icon, description, tone = 'quiet', 'data-testid': testId = 'overflow-menu' }: {
   label: string; items: readonly MenuItem[]; text?: string;
+  /** Drawn before the label (or instead of the dots when there is no label). */
+  icon?: React.ReactNode;
+  /** One line at the top of the open menu, read out with it. */
+  description?: string | null;
   /** A labelled menu button among secondary buttons wears their look (`secondary`). */
   tone?: 'quiet' | 'secondary';
   'data-testid'?: string;
@@ -50,13 +56,16 @@ export function OverflowMenu({ label, items, text, tone = 'quiet', 'data-testid'
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || (choice && e.key === 'ArrowUp')) { e.preventDefault(); setOpen(true); setTimeout(() => focusAt(current), 0); }
           const hit = find(e, current);
-          if (hit >= 0) { if (open) focusAt(hit); else items[hit]!.onSelect(); }
+          if (hit >= 0) { if (open) focusAt(hit); else if (items[hit]!.multi === true) { setOpen(true); setTimeout(() => focusAt(hit), 0); } else items[hit]!.onSelect(); }
         }}
-      >{text !== undefined ? `${text} ▾` : <span aria-hidden>⋯</span>}</button>
+      >{text !== undefined
+        ? icon === undefined ? `${text} ▾` : <>{icon}<span className="wk-menu-trigger-text">{text} ▾</span></>
+        : icon ?? <span aria-hidden>⋯</span>}</button>
       {open && (
-        <div id={`${id}-menu`} role="menu" aria-label={label} className="wk-menu" data-testid={`${testId}-list`}>
+        <div id={`${id}-menu`} role="menu" aria-label={label} aria-describedby={description ? `${id}-note` : undefined} className="wk-menu" data-testid={`${testId}-list`}>
+          {description && <div role="presentation" className="wk-field-note" style={{ padding: 'var(--space-2)' }} id={`${id}-note`}>{description}</div>}
           {items.map((it, i) => (
-            <button key={it.id} ref={(el) => { refs.current[i] = el; }} type="button" role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            <button key={it.id} ref={(el) => { refs.current[i] = el; }} type="button" role={it.checked === undefined ? 'menuitem' : it.multi === true ? 'menuitemcheckbox' : 'menuitemradio'}
               aria-checked={it.checked}
               aria-disabled={it.disabled != null} data-item={it.id} data-testid={it.testId}
               className={`wk-menu-item${it.danger === true ? ' wk-menu-item--danger' : ''}`}

@@ -27,6 +27,7 @@ vi.mock('../src/api/diagnostics.js', () => ({
 
 const { AgentsPage } = await import('../src/components/agents/AgentsPage.js');
 const { ContainerSignInProvider, loginFinishLine, offersContainer, waitForOutcome } = await import('../src/components/agents/containerSignIn.js');
+const { useCapabilities } = await import('../src/store/capabilities.js');
 const { useAuthOps } = await import('../src/components/agents/agentLogin.js');
 const { resetAgentsReads } = await import('../src/store/agentsReads.js');
 const { holdInert } = await import('../src/components/agents/inertHold.js');
@@ -86,6 +87,7 @@ async function daemon(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     if (refresh !== null && d.refreshHold !== null) await d.refreshHold;
     const roster = [seat('claude', 'Claude Code'), seat('codex', 'Codex')];
     if (d.container.includes('agy')) roster.push(seat('agy', 'Antigravity'));
+    if (d.container.includes('pi')) roster.push(seat('pi', 'Pi'));
     return respond(200, { roster, ...(refresh !== null ? { refresh: { key: refresh, outcome: 'probed' } } : {}) });
   }
   if (method === 'GET' && path === '/roster/record') return respond(200, { days: 7, since: 0, until: 0, runsRead: 0, truncated: false, seats: [] });
@@ -278,6 +280,53 @@ describe('container sign-in hooks (crew#1006)', () => {
     finishSignIn('codex');
     await waitFor(() => expect(screen.queryByTestId('agents-login')).toBeNull());
   }, 15_000);
+
+  describe('a person crew refuses a terminal (GET /health `terminal.allowed: false`)', () => {
+    const WHY = 'A terminal runs programs on the daemon host: only a human admin may open one.';
+    afterEach(() => useCapabilities.setState({ terminalRefused: null }));
+    /** End the sign-in, so its watch for crew's answer never reads into a later test. */
+    const finished = async (key: string): Promise<void> => {
+      await waitFor(() => expect(screen.getByTestId('agents-login')).toHaveAttribute('data-state', 'open'));
+      finishSignIn(key);
+      await waitFor(() => expect(screen.getByTestId('agents-check-result')).toHaveAttribute('data-state', 'container-in'), { timeout: 8000 });
+    };
+
+    it('Pi’s own sign-in, which can run shell commands, is disabled with the reason and never sent', async () => {
+      useCapabilities.setState({ terminalRefused: WHY });
+      d.container.push('pi');
+      d.hostSignIn = ['pi', 'codex'];
+      renderTab('?fix=pi');
+      const modal = await screen.findByRole('dialog', { name: 'Pi' });
+      const button = within(modal).getByTestId('agents-signin');
+      expect(button).toBeDisabled();
+      expect(within(modal).getByTestId('agents-signin-refused')).toHaveTextContent(WHY);
+      expect(button).toHaveAccessibleDescription(new RegExp(WHY.slice(0, 40)));
+      fireEvent.click(button);
+      expect(posts()).toEqual([]);
+    });
+
+    it.each([['codex', 'Codex', ['codex']], ['claude', 'Claude Code', []]])('%s signs in as before', async (key, name, host) => {
+      useCapabilities.setState({ terminalRefused: WHY });
+      d.signedIn[key] = false;
+      d.hostSignIn = host;
+      renderTab(`?fix=${key}`);
+      const modal = await screen.findByRole('dialog', { name });
+      expect(within(modal).queryByTestId('agents-signin-refused')).toBeNull();
+      fireEvent.click(within(modal).getByTestId('agents-signin'));
+      await waitFor(() => expect(posts()[0]?.path).toBe(`/seats/${key}/container-login`));
+      await finished(key);
+    }, 15_000);
+
+    it('with no refusal (an older crew) Pi signs in as before', async () => {
+      d.container.push('pi');
+      d.hostSignIn = ['pi'];
+      renderTab('?fix=pi');
+      const modal = await screen.findByRole('dialog', { name: 'Pi' });
+      fireEvent.click(within(modal).getByTestId('agents-signin'));
+      await waitFor(() => expect(posts()[0]?.path).toBe('/seats/pi/container-login'));
+      await finished('pi');
+    }, 15_000);
+  });
 
   it('a login container’s sign-in window has no address field (claude signs in by a pasted code, wicked-core#2202)', async () => {
     renderTab('?fix=claude');

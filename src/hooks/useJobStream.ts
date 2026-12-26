@@ -1,3 +1,6 @@
+import { seatResponder } from '../board/responder.js';
+import { useRoster } from './useRoster.js';
+import { useTeamPlanStore } from '../store/teamPlan.js';
 import { powerOf } from '../api/power.js';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client.js';
@@ -7,7 +10,7 @@ import { isAskTurnRun } from '../board/askTurn.js';
 import { useCapabilities } from '../store/capabilities.js';
 import { create } from 'zustand';
 import type { SessionView } from '../api/types.js';
-import { enrichPlan, jobView, pastPlanOnLog, replanningOnRecord, type JobLineage, type JobRunInputs, type JobView } from '../board/jobStream.js';
+import { jobTicks, type JobTick, enrichPlan, jobView, pastPlanOnLog, replanningOnRecord, type JobLineage, type JobRunInputs, type JobView } from '../board/jobStream.js';
 import { distinctLabels, planStepLabel, unitStepName } from '../board/chainModel.js';
 import { useUndoQueue } from '../board/undoQueue.js';
 import { useElicitationStore } from '../store/elicitations.js';
@@ -131,6 +134,16 @@ export function useJobView(lineage: JobLineage, runs: readonly SessionView[], no
   useEffect(() => {
     if (runId !== null && sentBackRaw !== null && (newestPlanRev > sentBackRaw || (plan.view !== null && plan.view.planRev > sentBackRaw))) useJobLocal.getState().setSentBack(runId, null);
   }, [runId, sentBackRaw, newestPlanRev, plan.view]);
+  // an answer is about the plan revision it answered. A send-back leaves `answered: 'rejected'` that only a DIFFERENT gate
+  // instance arriving would clear; if the revised plan's gate read fails, nothing arrives and the passage would say "being sent" for
+  // good, with no Retry. A newer revision on record (the team's gate.opened, or the plan read) retires the answer, as it does a send-back.
+  const answeredRev = action.answeredPlanRev;
+  useEffect(() => {
+    if (runId === null || action.answered === null || action.busy || answeredRev === undefined) return;
+    if (newestPlanRev > answeredRev || (plan.view !== null && plan.view.planRev > answeredRev)) {
+      useGateActionStore.setState((s) => { const byGate = { ...s.byGate }; delete byGate[runId]; return { byGate }; });
+    }
+  }, [runId, action.answered, action.busy, answeredRev, newestPlanRev, plan.view]);
   // Whether the open gate is known NOT to be a plan gate: the team read answered and holds no open plan approval. A
   // failed or pending read is not that: the gate stays unclassified, and its answers stay held (never planRev-less).
   const openPlanOnRecord = useMemo(() => {
@@ -147,9 +160,9 @@ export function useJobView(lineage: JobLineage, runs: readonly SessionView[], no
     // The plan this gate holds: only a read made for the gate open now may be approved (`fresh`).
     // (studio#1090) The rows are named by the chain's own rule, repeated words included ("Plan", "Plan" -> "Design",
     // "Architecture"); the steps keep their own ids.
-    const named = pv === null ? [] : distinctLabels(pv.planSteps.map((s) => ({ id: s.id ?? s.catalog ?? '', label: planStepLabel(s.id, s.catalog) })));
+    const named = pv === null ? [] : distinctLabels(pv.planSteps.map((s) => ({ id: s.id ?? s.catalog ?? '', label: s.label ?? planStepLabel(s.id, s.catalog) })));
     const planIn = pv !== null && (gate === undefined || gate.ord === pv.ord)
-      ? { ord: pv.ord, planRev: pv.planRev, ...enrichPlan(pv.planSteps.map((s, i) => ({ id: s.id, catalog: s.catalog, label: named[i]!.label })), fold?.rows ?? [], pv.planRev, pv.floorAdded), fresh: plan.fresh }
+      ? { ord: pv.ord, planRev: pv.planRev, ...enrichPlan(pv.planSteps.map((s, i) => ({ ...s, label: named[i]!.label })), fold?.rows ?? [], pv.planRev, pv.floorAdded), fresh: plan.fresh }
       : null;
     // A send-back stands until a newer revision of the plan is held (or the run moves past its plan): this tab's own, or
     // one crew's record shows (answered in another tab).
@@ -167,7 +180,7 @@ export function useJobView(lineage: JobLineage, runs: readonly SessionView[], no
       planDecided,
       sentBack,
       question,
-      pending: pending === null ? null : { id: pending.id, queuedAt: pending.queuedAt, dueAt: pending.dueAt, verb: pending.verb },
+      pending: pending === null ? null : { id: pending.id, queuedAt: pending.queuedAt, dueAt: pending.dueAt, verb: pending.verb, ...(pending.action !== undefined ? { action: pending.action } : {}) },
     };
   }, [run, gate, actions, plan.view, plan.fresh, plan.reading, waiting, classified, answering, reshapeOn, planDecided, sentBackRaw, question, pending, fold]);
   const view = useMemo(() => jobView(lineage, inputs, { stepName: unitStepName, swapPending, deciding, starting: deciding, now }),
@@ -185,4 +198,28 @@ export function useJobView(lineage: JobLineage, runs: readonly SessionView[], no
   });
   const gateRetry = (): void => { if (runId !== null) void ensureGate(runId); };
   return { view, run, inputs, planRetry, gateRead, gateRetry, runRetry: runReadFailed ? () => setReadTry((n) => n + 1) : null };
+}
+
+/** Rebuild the decision history for both a job record and its chat from
+ * recorded launch decisions and team plan rows. An open prompt is not an approval. */
+export function useJobHistory(jobLineages: readonly JobLineage[], mine: readonly SessionView[]): {
+  ticks: JobTick[]; tickRuns: string[];
+} {
+  const teamByRun = useTeamPlanStore((s) => s.byRun);
+  const rosterForTicks = useRoster();
+  // Every run a lineage launched (a reshape's predecessor included): their team records are kept while this page shows them.
+  const tickRuns = useMemo(() => [...new Set(jobLineages.flatMap((l) => [...l.decisions.map((d) => d.runId), jobRunId(l, mine)]).filter((x): x is string => x !== null))], [jobLineages, mine]);
+  const ticks = useMemo<JobTick[]>(() => jobLineages.flatMap((l) => {
+    const ids = [...new Set([...l.decisions.map((d) => d.runId), jobRunId(l, mine)].filter((x): x is string => x !== null))];
+    const lead = l.head.proposal.seats?.lead ?? null;
+    // Each run's lead is the one of the version that launched it (a reshape may name another).
+    const leadOf = (runId: string): string | undefined => {
+      const d = l.decisions.find((x) => x.runId === runId);
+      const ver = d === undefined ? undefined : l.versions.find((x) => x.pid === d.pid);
+      const key = ver?.proposal.seats?.lead ?? null;
+      return key === null ? undefined : seatResponder(key, rosterForTicks).name;
+    };
+    return jobTicks(l, ids.map((runId) => ({ runId, rows: teamByRun[runId]?.rows ?? [], ...(leadOf(runId) !== undefined ? { lead: leadOf(runId)! } : {}) })), lead !== null ? seatResponder(lead, rosterForTicks).name : 'The lead');
+  }), [jobLineages, mine, teamByRun, rosterForTicks]);
+  return { ticks, tickRuns };
 }

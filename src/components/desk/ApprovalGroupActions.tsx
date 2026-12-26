@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { type OpenGate, useGateStore } from '../../store/gates.js';
 import { gateOpenPath, sameGateShown, useGateActionStore } from '../../board/gateActions.js';
 import {
-  BATCH_NOTE_KEY, groupAnswerable, runBatchDecision, useBatchGateStore,
+  BATCH_NOTE_KEY, groupAnswerable, runBatchDecision, sameGroupShown, useBatchGateStore,
 } from '../../board/batchGates.js';
 import { decisionPreview, takeRestoredNote } from '../../board/undoQueue.js';
 import type { Navigate } from '../../hooks/useRoute.js';
@@ -14,7 +14,8 @@ import type { Navigate } from '../../hooks/useRoute.js';
  * member with "Show each").
  *
  * Keep the first opening shown for each member. A replacement goes to its own review even
- * when the same jobs and counts are on screen. The shared batch path owns undo and dispatch.
+ * when the same jobs and counts are on screen. Once a decision is gone from the page (answered or
+ * withdrawn) it is forgotten, so the job's next question is a new arrival (studio#1662). The shared batch path owns undo and dispatch.
  *
  * The safety asymmetry (the classic bar's, §9.2): Approve all and bare Reject all fire directly;
  * Reject with a reason PAUSES on a one-line input whose text rides every reject as `amend`, and a
@@ -31,7 +32,8 @@ export function ApprovalGroupActions({ runIds, label, navigate }: {
   const [shown, setShown] = useState<Record<string, OpenGate>>({});
   useEffect(() => {
     const arrivals = runIds.filter((id) => gates[id] && !shown[id]);
-    if (arrivals.length) setShown({ ...shown, ...Object.fromEntries(arrivals.map((id) => [id, gates[id]!])) });
+    const kept = Object.entries(shown).filter(([id]) => gates[id]);
+    if (arrivals.length || kept.length < Object.keys(shown).length) setShown(Object.fromEntries([...kept, ...arrivals.map((id) => [id, gates[id]!] as const)]));
   }, [gates, runIds, shown]);
   const eligible: OpenGate[] = [];
   const review: string[] = [];
@@ -49,7 +51,10 @@ export function ApprovalGroupActions({ runIds, label, navigate }: {
   const changed = reasonFor !== null && (reasonFor.length !== eligible.length ||
     reasonFor.some((shown, i) => !sameGateShown(shown, eligible[i])));
   // A reject reason handed back by Undo re-seeds the input (never lost).
-  const [note, setNote] = useState(() => takeRestoredNote(BATCH_NOTE_KEY));
+  const restored = (): string => takeRestoredNote(BATCH_NOTE_KEY, (group) => sameGroupShown(group, eligible));
+  const [note, setNote] = useState(restored);
+  // The requests the words were written about: they never carry over to another group.
+  const noteFor = useRef<readonly OpenGate[]>(eligible);
   const noteRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -145,8 +150,10 @@ export function ApprovalGroupActions({ runIds, label, navigate }: {
             disabled={busy}
             title="Record a reason on each eligible request"
             onClick={() => {
-              const restored = takeRestoredNote(BATCH_NOTE_KEY);
-              if (restored !== '') setNote(restored);
+              const back = restored();
+              if (back !== '') setNote(back);
+              else if (!sameGroupShown(noteFor.current, eligible)) setNote('');
+              noteFor.current = eligible;
               setReasonFor(eligible);
             }}
             className="wk-need-act"

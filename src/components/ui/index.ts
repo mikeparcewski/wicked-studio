@@ -12,3 +12,4 @@ export { Progress } from './Progress.js';
 export { Combobox, type ComboOption } from './Combobox.js';
 export { RailDrawer } from './RailDrawer.js';
 export { TopBar } from './TopBar.js';
+export { WaitingUpdate } from './WaitingUpdate.js';

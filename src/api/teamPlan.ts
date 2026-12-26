@@ -66,6 +66,11 @@ export const teamPlanApi = {
   /** Save a preset (`PUT /presets/:name`, crew 0.47.0): global when `projectId` is absent. */
   putPreset: (name: string, body: { steps: Array<{ catalog: string; id: string }>; projectId?: string }) =>
     apiFetch<{ preset: Preset }>(`/presets/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  /** A suggested workflow must never replace another saved workflow. */
+  createPreset: (name: string, body: { steps: Array<{ catalog: string; id: string }> }) =>
+    apiFetch<{ preset: Preset }>(`/presets/${encodeURIComponent(name)}`, {
+      method: 'PUT', headers: { 'If-None-Match': '*' }, body: JSON.stringify(body),
+    }),
   presets: (projectId?: string | null) =>
     apiFetch<{ presets: Preset[] }>(
       projectId ? `/presets?projectId=${encodeURIComponent(projectId)}` : '/presets',

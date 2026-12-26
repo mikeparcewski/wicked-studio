@@ -23,7 +23,7 @@ import { useRowSilence } from '../../hooks/useCrewSilence.js';
 import { relTime } from '../../board/relTime.js';
 import { sessionPath } from '../../board/sessionModel.js';
 import { projectDetailPath, type Navigate } from '../../hooks/useRoute.js';
-import { openLaunchWizard } from '../../store/launchWizard.js';
+import { seedNewChat } from '../../board/chatMoves.js';
 import { useNotificationStore } from '../../store/notifications.js';
 import { setRetryPrefill } from '../../store/retryPrefill.js';
 import { CalmHead, CalmLoading, CalmRow, CalmRows, CalmSection } from '../calm/Calm.js';
@@ -160,7 +160,7 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
 
   const start = (e: React.FormEvent): void => {
     e.preventDefault();
-    openLaunchWizard({ intent: ask.trim(), projectId: isDefault ? null : projectId, composerKey: 'desk' });
+    seedNewChat(isDefault ? null : projectId, ask.trim());
   };
 
   return (
@@ -178,12 +178,12 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
         {isDefault
           ? <UnfiledLine runs={allRuns} needRows={needRows} />
           : archived ? <ArchivedLine navigate={navigate} base={base} />
-          : <form className="wk-home-ask wk-pj-ask" role="search" aria-label="Start a job in this project" onSubmit={start} data-testid="project-ask">
+          : <form className="wk-home-ask wk-pj-ask" role="search" aria-label="Continue in chat" onSubmit={start} data-testid="project-ask">
             <label htmlFor={askId} className="sr-only">What do you want done in this project?</label>
             <input id={askId} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="What do you want done in this project?"
               autoComplete="off" className="wk-home-ask-input" data-testid="project-ask-input" />
             <VoiceMicButton size="xs" testId="project-ask-voice" />
-            <button type="submit" className="wk-calm-btn wk-calm-btn--primary" data-testid="project-ask-start">Start</button>
+            <button type="submit" className="wk-calm-btn wk-calm-btn--primary" data-testid="project-ask-start">Continue in chat</button>
           </form>}
 
         {loading || !ready ? <CalmLoading rows={3} data-testid="project-home-loading" label="Reading this project’s jobs" /> : <>

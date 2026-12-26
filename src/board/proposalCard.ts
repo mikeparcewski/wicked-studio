@@ -9,7 +9,7 @@ import type { GateActionState } from './gateActions.js';
 import { gatePlanLabels, stepAtOrd, type ChainModel } from './chainModel.js';
 import { isAskTurnRun } from './askTurn.js';
 import { isHeldRun } from './heldRuns.js';
-import { plainDeliverSentence, repoNameOf } from './deskWords.js';
+import { deliveryTargetIssue, plainDeliverSentence, repoNameOf } from './deskWords.js';
 import type { AskProposal } from './askThread.js';
 
 /**
@@ -50,6 +50,8 @@ export interface ProposalCardModel {
   why: string | null;
   /** The primary button. */
   act: string;
+  /** Crew explicitly reports a missing or unusable destination on this delivery. */
+  deliveryTargetBlocked?: boolean;
   /** The "Are you sure?" (deliver only). */
   confirm: { q: string; w: string; a: string } | null;
   /** run: the label ("Going", "Handing over") and the live status sentence. */
@@ -169,6 +171,17 @@ export function statusSentence(view: SessionView, chain: ChainModel, gate: OpenG
   return `${running !== undefined ? `${stepWords(running.label)} is running` : 'Being worked on'}${count}`;
 }
 
+/** The report the person can read is the fidelity check's output. The earlier
+ * synthesis packet can contain claims the reviewer removed. */
+export function reportCheckOf(view: SessionView): WorkUnit | null {
+  const { session, units } = view;
+  if (session.workflow_id !== 'sourced-report' || session.status !== 'completed') return null;
+  return units.find((unit) =>
+    unit.id === `${session.id}:check` && unit.status === 'done' &&
+    'rubric' in unit && unit.rubric === 'fidelity-to-source'
+  ) ?? null;
+}
+
 /** A finished run's one outcome line, from the daemon's delivery verdict — never more than it says. */
 export function outcomeLine(view: SessionView, readUrl: string | null = null): string {
   const d = deliveryOf(view);
@@ -251,6 +264,20 @@ export function deliverFailureOf(events: readonly CoreEvent[], ord: number | und
   return null;
 }
 
+/** The guided choice keeps the accepted revision, which can already contain work. */
+export function askNotNowNotice(ask: Pick<AskProposal, 'acceptedSteps'>): { preview: string; sent: string } {
+  const count = ask.acceptedSteps.length;
+  const work = count === 0
+    ? 'No steps will run from this proposal.'
+    : count === 1
+      ? 'The previously approved step can still run.'
+      : `The ${count} previously approved steps can still run.`;
+  return {
+    preview: `Skip this proposal and keep chatting. ${work}`,
+    sent: `Not now — the conversation goes on. ${work} The proposal stays here.`,
+  };
+}
+
 /** The ask's plan card words: the steps (floor additions marked), then the band and blast radius. */
 export function askProposalWords(ask: AskProposal, pa: string | null): { text: string; why: string } {
   const steps = ask.steps.map((s) => `${s.label[0]!.toUpperCase()}${s.label.slice(1)}${s.floor ? ' (required)' : ''}`).join(' → ');
@@ -324,7 +351,7 @@ export function proposalCard(input: ProposalInput): ProposalCardModel | null {
     const card = base('plan');
     const words = askProposalWords(input.ask, null);
     card.text = words.text; card.why = words.why; card.act = 'Continue in Build'; card.end = 'End';
-    if (input.ask.decision === 'human_amended') return { ...card, state: 'no', text: 'Not now — the conversation goes on; the proposal stays here.' };
+    if (input.ask.decision === 'human_amended') return { ...card, state: 'no', text: askNotNowNotice(input.ask).sent };
     if (input.ask.decision === 'reject') return { ...card, state: 'cancelled', out: 'Ended — the conversation is over.' };
     return { ...card, state: 'run', runLabel: 'Going', live: 'Starting the work' };
   }
@@ -335,7 +362,7 @@ export function proposalCard(input: ProposalInput): ProposalCardModel | null {
     const card = base('plan');
     const words = askProposalWords(input.ask, null);
     card.text = words.text; card.why = words.why; card.act = 'Continue in Build'; card.end = 'End';
-    if (ui.dismissed !== null) return { ...card, state: 'no', text: 'Not now — the conversation goes on; the proposal stays here.' };
+    if (ui.dismissed !== null) return { ...card, state: 'no', text: askNotNowNotice(input.ask).sent };
     if (action.answered === 'rejected') return { ...card, state: 'cancelled', out: 'Ended — the conversation is over.' };
     // The answer was refused and the gate it was made on is gone (409 gate_changed, then no cached
     // gate): the refusal is said, with the three choices kept (r2 #9).
@@ -355,10 +382,15 @@ export function proposalCard(input: ProposalInput): ProposalCardModel | null {
       card.act = 'Continue in Build';
       card.end = 'End';
       // Not now was SENT (the accepted rev re-approved): the card is the proposal kept, not progress.
-      if (ui.dismissed === instance) return { ...card, state: 'no', text: 'Not now — the conversation goes on; the proposal stays here.' };
+      if (ui.dismissed === instance) return { ...card, state: 'no', text: askNotNowNotice(ask).sent };
     } else {
       const failed = kind === 'deliver' ? input.deliverFailure ?? null : null;
-      card.text = kind === 'plan' ? planSentence(planSteps(chain, gate.prompt)) : failed !== null ? 'The last hand-over didn’t work.' : 'Ready to hand it over.';
+      if (kind === 'deliver' && deliveryTargetIssue(deliverCardOf(view, gate)) !== null) {
+        card.deliveryTargetBlocked = true;
+      }
+      card.text = kind === 'plan' ? planSentence(planSteps(chain, gate.prompt))
+        : failed !== null ? 'The last hand-over didn’t work.'
+        : card.deliveryTargetBlocked ? 'Check the delivery destination.' : 'Ready to hand it over.';
       card.why = kind === 'plan'
         ? ['Nothing is built until you approve it.', floorLine(gate.prompt, chain)].filter((x) => x !== null).join(' ')
         : failed !== null ? `It failed: ${failed} Deliver again re-runs the checks on the same tree and tries once more; Stop cancels the run.` : deliverLine(view, gate, input.repoName ?? null);
@@ -374,7 +406,7 @@ export function proposalCard(input: ProposalInput): ProposalCardModel | null {
     if (kind === 'deliver' && ui.confirming === instance) {
       return {
         ...card, state: 'confirm',
-        confirm: { q: 'This leaves studio.', w: card.why ?? '', a: 'Yes, deliver' },
+        confirm: { q: card.deliveryTargetBlocked ? 'Have you fixed the delivery destination?' : 'This leaves studio.', w: card.why ?? '', a: 'Yes, deliver' },
       };
     }
     // studio#606 (2): Not now is a local "later" — nothing was sent, so the gate is still open.

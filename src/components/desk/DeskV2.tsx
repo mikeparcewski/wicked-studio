@@ -24,7 +24,7 @@ import { handleTabKeyDown } from '../ui/tabKeys.js';
 import { jobTitle } from '../../board/deskWords.js';
 import type { NeedRow } from '../../board/needsYou.js';
 import { displaySeats, seatLabel } from '../../board/seatNames.js';
-import { sessionIdOf, sessionPath } from '../../board/sessionModel.js';
+import { readingPath, sessionIdOf } from '../../board/sessionModel.js';
 import { useDeskRecord } from '../../hooks/useDeskRecord.js';
 import { useHistoryScroll } from '../../hooks/useHistoryState.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
@@ -80,10 +80,12 @@ import { ReportPage } from '../report/ReportPage.js';
  *  4. One visual language: every widget is a `ChartCard`; every chart is the kit in
  *     `components/charts/Chart.tsx`; a helper has one colour everywhere.
  */
-export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRuns, needRows: rawNeedRows, now, navigate, search = '', hosted, projectId, projectHead, workExtra, settings, runActions, view }: {
+export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRuns, needRows: rawNeedRows, now, navigate, search = '', hosted, projectId, projectHead, workExtra, settings, runActions, view, comparisonOnly = false }: {
   /** The global Desk's page (ui-v2 nav regroup): Home (`/`), Jobs, Report or Understand, each at its own
    *  address and reached from the sidebar. A project's page ignores it and reads its tab off `?tab=`. */
   view?: DeskTab;
+  /** Only the comparison (the chat shows it in its own panel), without the Desk's page around it. */
+  comparisonOnly?: boolean;
   /** The Runs tab's per-row actions (a project's page: Remove from project). */
   runActions?: (runId: string, title: string) => readonly MenuItem[];
   /** Renders a hosted tab's page for an address (App owns those pages); `project` = the project page's id. */
@@ -190,7 +192,7 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
   const runChatId = useCapabilities((s) => s.runChatId);
   const pathOfRun = useCallback((id: string): string => {
     const v = runs.find((x) => x.session.id === id);
-    return v === undefined ? sessionPath(`run:${id}`) : sessionPath(sessionIdOf(v, runChatId));
+    return v === undefined ? readingPath(`run:${id}`) : readingPath(sessionIdOf(v, runChatId), id);
   }, [runs, runChatId]);
 
   const agentName = useCallback((cli: string): string => {
@@ -246,7 +248,7 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
   const agentsView = useAgentRows();
   const agentsTile = agentTiles(agentsView.rows);
   const allRunning = useMemo(() => liveRows(runs, (v) => jobTitle(v.session), heldByNeeds).length, [runs, heldByNeeds]);
-  const workSpend = useWindowSpend(30, projectId, workPrint, tab === 'work' && projectId !== 'default');
+  const workSpend = useWindowSpend(30, projectId, workPrint, !comparisonOnly && tab === 'work' && projectId !== 'default');
   const workFailed = useMemo(() => failureCounts(runs, needRows, 30, now), [runs, needRows, now]);
   const chores = useMemo(() => lapsedSeatChores(roster), [roster]);
   // Studio's own setup (operator 2026-10-17): live items from the agents and the memory read, the Desk only.
@@ -421,13 +423,17 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
   // A first run: decided once per visit, after the settings and the jobs are read. A new install (no jobs yet),
   // a setup already under way, or an explicit resume (`/?setup=1`, from Learn) opens it; an install with history
   // that never started setup is not a first run. Ignored or finished, it stays closed.
-  const [firstRunOn, setFirstRunOn] = useState<boolean | null>(null);
   const resumeSetup = new URLSearchParams(search).get('setup') === '1';
+  // Home and setup share a pathname: decided again when the person follows the setup link or goes Back,
+  // without remounting the Desk.
+  const [visit, setVisit] = useState<{ resume: boolean; show: boolean } | null>(null);
+  const firstRunOn = visit?.resume === resumeSetup ? visit.show : null;
   useEffect(() => {
     // An explicit resume needs no job count; otherwise "no jobs yet" waits for the jobs to be read.
     if (firstRunOn !== null || projectId !== undefined || firstRunRead !== 'ok' || (!runsLoaded && !resumeSetup)) return;
     if (resumeSetup && firstRun.ignoredAt !== undefined) void useFirstRun.getState().ignore(false);
-    setFirstRunOn(firstRun.completedAt === undefined && (resumeSetup || (firstRun.ignoredAt === undefined && (firstRun.answers !== undefined || rawRuns.length === 0))));
+    const first = firstRun.ignoredAt === undefined && (firstRun.answers !== undefined || rawRuns.length === 0);
+    setVisit({ resume: resumeSetup, show: firstRun.completedAt === undefined && (resumeSetup || first) });
   }, [firstRunOn, projectId, firstRunRead, runsLoaded, resumeSetup, firstRun, rawRuns.length]);
   const firstRunShown = firstRunOn === true && firstRunOpen(firstRun);
   const homeView = (
@@ -486,15 +492,20 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
 
   const governance = (cli: string) => governanceOf(cli, acp, roster ?? []);
 
-  const understand = (
-    <div {...panelOf('understand')} data-testid="desk-understand" className="wk-understand">
-      {/* The calm page: one question box and Recent answers; the comparison is folded away under it. */}
-      <UnderstandPage project={projectId ?? null} navigate={navigate} now={now} runs={runs} search={search} compare={<DeskUnderstand runsShown={runsShown} agents={agents} agentsRead={record.phase} agentsTruncated={record.truncated}
+  const comparison = (
+    <DeskUnderstand runsShown={runsShown} agents={agents} agentsRead={record.phase} agentsTruncated={record.truncated}
         filterAgent={refine.agent} filterWorkflow={refine.workflow}
         filters={[refine.agent !== null ? `helper ${agentName(refine.agent)}` : null, refine.workflow !== null ? `workflow ${workflowLabel(refine.workflow)}` : null].filter((x): x is string => x !== null).join(', ') || null}
         workflows={flows} kept={kept} allRuns={runs} days={refine.days} onDays={(d) => set('days', d)} project={scope}
         projectLabel={scope === null ? null : projectName(scope)} projectName={projectName} agentName={agentName} governance={governance}
-        navigate={navigate} pathOf={pathOfRun} now={now} />} />
+        navigate={navigate} pathOf={pathOfRun} now={now} />
+  );
+  if (comparisonOnly) return comparison;
+
+  const understand = (
+    <div {...panelOf('understand')} data-testid="desk-understand" className="wk-understand">
+      {/* The calm page: one question box and Recent answers; the comparison is folded away under it. */}
+      <UnderstandPage project={projectId ?? null} navigate={navigate} now={now} runs={runs} search={search} compare={comparison} />
     </div>
   );
 

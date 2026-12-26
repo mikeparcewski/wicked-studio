@@ -98,7 +98,10 @@ export interface InboxRowLook {
   extra?: (row: NeedRow) => React.ReactNode;
 }
 
-export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = false, emptyCopy }: {
+export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = false, emptyCopy, bare }: {
+  /** Only the rows with their moves: the host (the chat's Needs you) has its own heading, its own empty state and the
+   *  block that shows a decision whose row has gone. `extra` adds a row's own move (its Snooze). */
+  bare?: { extra?: (row: NeedRow) => React.ReactNode };
   /** Some needs sources did not answer: an empty queue is unknown, never the calm all-clear. */
   partial?: boolean;
   /** The queue is one folder of a non-empty inbox: its empty line, never the global all-clear. */
@@ -388,6 +391,7 @@ export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = fal
         ) : (
           <span className="wk-need-acts">{act(row)}</span>
         )}
+        {bare?.extra?.(row)}
         {rowUndo(undo)}
       </div>
     );
@@ -456,15 +460,17 @@ export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = fal
     >
       {/* studio 0.16.4: where a gate's row WAS — its decision's result when the row has gone (answered elsewhere, the
           run moved on), in the list's flow. Shown only when no row or card for that gate is on screen. */}
-      <InlineUndo host="needs-queue" fallback keys={orphanGateKeys === '' ? [] : orphanGateKeys.split(' ')} className="wk-need-undo wk-need-undo--list" renderFailed={failedBatch} />
-      <h2 className={inbox !== undefined ? 'wk-sr-only' : 'wk-desk-section-title'}>
-        Needs you
-        {sectionCounts.length > 0 && (
-          <span data-testid="needs-summary" className="wk-desk-section-aside">
-            {' · '}{sectionCounts.map((x) => `${x.count} ${SECTION_WORDS[x.id](x.count)}`).join(' · ')}
-          </span>
-        )}
-      </h2>
+      {bare === undefined && <InlineUndo host="needs-queue" fallback keys={orphanGateKeys === '' ? [] : orphanGateKeys.split(' ')} className="wk-need-undo wk-need-undo--list" renderFailed={failedBatch} />}
+      {bare === undefined && (
+        <h2 className={inbox !== undefined ? 'wk-sr-only' : 'wk-desk-section-title'}>
+          Needs you
+          {sectionCounts.length > 0 && (
+            <span data-testid="needs-summary" className="wk-desk-section-aside">
+              {' · '}{sectionCounts.map((x) => `${x.count} ${SECTION_WORDS[x.id](x.count)}`).join(' · ')}
+            </span>
+          )}
+        </h2>
+      )}
       {/* Just the top one (idea 10): the rest are hidden, never dropped — they come back when the
           held item clears, or at once with "Show all". */}
       {queue.focus.on && (
@@ -484,7 +490,7 @@ export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = fal
           </button>
         </p>
       )}
-      {queue.rows.length === 0 && inbox !== undefined ? (
+      {queue.rows.length === 0 && bare !== undefined ? null : queue.rows.length === 0 && inbox !== undefined ? (
         // The inbox's own empty state (operator 2026-10-17): recognizable as the inbox even with nothing in it.
         <div data-testid="home-calm" className="wk-inbox-calm">
           <span aria-hidden className="wk-inbox-calm-icon"><CheckCircle2 size={22} /></span>
@@ -506,7 +512,7 @@ export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = fal
         <div>
           {queue.rows.map((row, i) => (
             <div key={row.key} role="group" data-section={needSection(row)}>
-              {(i === 0 || needSection(queue.rows[i - 1]!) !== needSection(row)) && sectionTitle(needSection(row))}
+              {bare === undefined && (i === 0 || needSection(queue.rows[i - 1]!) !== needSection(row)) && sectionTitle(needSection(row))}
               {line(row, 'need-row')}
               {whyOpen.has(row.key) && failedView(row) !== null && <FailureWhy view={failedView(row)!} />}
               {row.action.kind === 'accept-memory' && acceptPreview()}

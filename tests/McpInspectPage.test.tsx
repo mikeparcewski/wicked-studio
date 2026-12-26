@@ -128,7 +128,9 @@ describe('the inspector page’s sessions', () => {
     expect(screen.getByTestId('mcp-inspect-calls')).toHaveAttribute('data-count', '1');
 
     fireEvent.click(screen.getByTestId('plugin-card-options'));
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Tools', 'Resources', 'Log']);
+    const optionsList = screen.getAllByTestId('host-panel-tab').filter(b => b.hasAttribute('aria-expanded'));
+    expect(optionsList.map(b => b.getAttribute('data-tab'))).toEqual(['tools', 'resources', 'log']);
+    expect(screen.getByRole('button', { name: 'Tools' })).toHaveAttribute('aria-expanded', 'true');
     const optionsFrame = screen.getByTestId('host-panel-frame').querySelector('iframe')!;
     const options = connectFrame(optionsFrame);
     expect(options.hello?.payload).toMatchObject({ surface: 'options', tab: 'tools' });
@@ -143,13 +145,16 @@ describe('the inspector page’s sessions', () => {
     expect(api.sendRpc).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('mcp-inspect-calls')).toHaveAttribute('data-count', '3');
     expect(screen.getByTestId('mcp-inspect-calls')).toHaveTextContent('refused: you did not click for it');
-    fireEvent.click(screen.getByRole('tab', { name: 'Log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log' }));
+    expect(screen.getByRole('button', { name: 'Log' })).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(options.seen).toContainEqual(expect.objectContaining({ type: 'host.tab', payload: { tab: 'log' } })));
     fireEvent.click(screen.getByTestId('host-panel-close'));
     expect(optionsFrame.isConnected).toBe(false);
 
     fireEvent.click(screen.getByTestId('plugin-card-full'));
-    expect(screen.getByTestId('editor-frame')).toBe(frame);
+    // The full editor opens its inspector alongside the same embedded card.
+    expect(screen.getAllByTestId('editor-frame')).toContain(frame);
+    expect(screen.getByTestId('host-panel-frame').querySelector('iframe')).not.toBe(frame);
     fireEvent.click(screen.getByRole('radio', { name: 'Advanced' }));
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Advanced' })).toHaveAttribute('aria-checked', 'true'));
     fireEvent.click(screen.getByTestId('full-shell-exit'));

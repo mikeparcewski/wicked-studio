@@ -1,14 +1,19 @@
+import { INFRA_ID, INFRA_COMMAND, INFRA_ROW, infraRequest } from '../../board/runtimeSetup.js';
+import { AUTHOR_ID, AUTHOR_COMMAND, AUTHOR_ROW, isWorkflowDraftRequest } from '../../board/workflowDraft.js';
+import { ListChecks, X } from 'lucide-react';
+import { useDismissable } from '../../hooks/useDismissable.js';
+import { useJobBinding } from '../../store/jobBinding.js';
 import type { ShapeGuess } from 'wicked-crew-api-types';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TechDetails } from '../ui/TechDetails.js';
 import type { SessionView } from '../../api/types.js';
-import { artifactOfChips, chipText, messageWithAbout, projectChip, type AboutChip } from '../../board/aboutChips.js';
+import { artifactOfChips, chipText, isSelectedPart, messageWithAbout, projectChip, type AboutChip } from '../../board/aboutChips.js';
 import { inViewFor } from '../../store/artifactInView.js';
 import { composerSendRefusal, SIGN_ONE_IN } from '../../board/launchModel.js';
 import { isHelperSeat } from '../../board/responder.js';
 import { AGENTS_PATH } from '../../hooks/useRoute.js';
 import { parseWorkflowCommand, WORKFLOWS_FAILED_LINE, WORKFLOWS_LOADING_LINE } from '../../board/workflowCommand.js';
-import { allCommandRows, catalogRows, commandList, exactRow, notOfferedLine, parseCommandLine, takesRepo, workflowEntry, type CatalogRow, type CommandRow } from '../../board/slashCatalog.js';
+import { allCommandRows, catalogRows, commandList, chatCommandList, parseChatCommand, selectedWorkflow, exactRow, notOfferedLine, parseCommandLine, takesRepo, workflowEntry, type CatalogRow, type CommandRow } from '../../board/slashCatalog.js';
 import { contentWords } from '../../board/commandSearch.js';
 import { commandsOn, LOOKS_DEBOUNCE_MS, looksLike, useCatalogV2 } from '../../store/catalogV2.js';
 import { entryOffered, entryWords, jobCatalogView, startsInline, type CatalogEntry } from '../../board/workflowCatalog.js';
@@ -26,7 +31,8 @@ import { useRoster } from '../../hooks/useRoster.js';
 import { seatLabel, userSeats } from '../../board/seatNames.js';
 import { NO_WORKER_PICKED, onlyReviewersChosen, REVIEWS_ONLY_WORDS, reviewsOnly, seatJoinStanding, WORKS_ONLY_WORDS, worksOnly } from '../gateVerdictModel.js';
 import { defaultSelection } from '../../board/chatOpen.js';
-import { chosenSeats, NO_SEAT_PICKED, seatOff, useComposerSeats, useLaunchSeats } from '../../store/composerSeats.js';
+import { useNewWorkSeats } from '../../store/newWorkSeats.js';
+import { chosenSeats, isOptInKey, NO_SEAT_PICKED, offByDefault, seatOff, useComposerSeats, useLaunchSeats } from '../../store/composerSeats.js';
 import { loadCatalog, loadPresets, usePlanCatalog } from '../../store/planCatalog.js';
 import { usePlanGate } from '../../store/planGates.js';
 import { addGateDraftStep, queueMidRunStep } from '../../store/planDrafts.js';
@@ -94,7 +100,7 @@ export interface ComposerSend {
   repos?: Array<{ id: string; name: string }>;
   /** DES-CHAT-ARTIFACTS-001 §5.1: the artifact the message is about (its chip, else the one this composer's surface
    *  shows) and the parts selected in it. The chat names its version at send time, after the editor's writes settle. */
-  artifact?: { ref: string; anchors: string[]; composerKey: string };
+  artifact?: { ref: string; anchors: string[]; composerKey: string; /** Only on screen beside the box; the person did not pick it. */ beside?: true };
 }
 
 const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
@@ -162,6 +168,11 @@ export function placeholderFits(el: HTMLTextAreaElement, text: string): boolean 
   return room <= 0 || ctx.measureText(text).width <= room;
 }
 
+function fitDraft(el: HTMLTextAreaElement): void {
+  el.style.height = 'auto';
+  if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
+}
+
 /** A phone's one-row placeholder: the first clause (before a comma or dash), at most ~18 characters
  *  on a word boundary, with an ellipsis when anything was cut. */
 export function shortPlaceholder(text: string, max = 18): string {
@@ -188,8 +199,8 @@ const NOTHING_STARTED = 'Nothing was started.';
 const SEAT_REFUSAL = /no seat in the roster|every seat is signed out|signed out or disabled/i;
 
 export function Composer({
-  composerKey, text, setText: saveText, onSend, runs = [], started = false, placeholder, ariaLabel, variant, className = '',
-  inputRef, hint = false, footer = null, suggestions = [], navigate, contextProjectId = null, answerOnly = false, answerOptional = false, jobChatId = null, chatHasPersonMessage, onJobChanged, jobRev,
+  composerKey, text, setText: saveText, onSend, runs = [], voiceFocusRun, voiceContextLoading = false, started = false, placeholder, ariaLabel, variant, className = '',
+  inputRef, hint = false, footer = null, controls, pendingAttachments, workflowNotice, suggestions = [], navigate, contextProjectId = null, answerOnly = false, answerOptional = false, scopedInput, sendBlocked = false, callerHandlesWorkflows = false, jobChatId = null, chatHasPersonMessage, onJobChanged, jobRev,
 }: {
   /** DES-CATALOG-002 §4.6 (Lane E2): the chat this composer stands in, live on the daemon. A job picked here is posted
    *  into it (`POST /chats/:id/proposals`); with none (the Desk, a fresh chat's page) it seeds a new chat. */
@@ -205,6 +216,18 @@ export function Composer({
   answerOnly?: boolean;
   /** An answer-only composer may send without words. */
   answerOptional?: boolean;
+  /** The host owns a literal, domain-scoped reply, including admission and draft clearing. */
+  scopedInput?: {
+    testId: string;
+    readOnly: boolean;
+    /** A scoped action can retain its input contract and opt into page typing. */
+    inputProps?: { 'data-testid': string; 'data-type-target'?: 'page' };
+    sendProps?: { 'data-testid': string; 'aria-label'?: string };
+  };
+  /** Keep the draft editable while the conversation state is unknown. */
+  sendBlocked?: boolean;
+  /** An answer-only caller that resolves catalog commands can use the shared picker to insert command text. */
+  callerHandlesWorkflows?: boolean;
   /** `desk`, or the session id. */
   composerKey: string;
   text: string;
@@ -212,6 +235,10 @@ export function Composer({
   onSend: (message: string, opts: ComposerSend) => void;
   /** The session's runs, oldest first (a `/` command acts on the newest live one). */
   runs?: readonly SessionView[];
+  /** The conversational host's job for voice when runs are handled outside the composer. */
+  voiceFocusRun?: string | null;
+  /** While the conversation loads its job is not known: no microphone, so nothing said can reach another job. */
+  voiceContextLoading?: boolean;
   /** This composer's conversation already had its first send (a session with turns or runs). */
   started?: boolean;
   placeholder: string;
@@ -227,20 +254,27 @@ export function Composer({
   hint?: boolean;
   /** S19b: what sits beside the hint under the box (the Desk's Capture). */
   footer?: React.ReactNode;
+  /** Actions and selected attachments inside the input's shared frame. */
+  controls?: React.ReactNode | ((workflowPicker: React.ReactNode) => React.ReactNode);
+  pendingAttachments?: React.ReactNode;
+  /** Context for an available workflow command, before the person sends its brief. */
+  workflowNotice?: React.ReactNode;
   /** Turn suggestions: what this conversation could ask next ("Make a demo video of this"), one click each. Shown
    *  while the box is empty and no menu is open. */
   suggestions?: readonly ComposerSuggestion[];
   /** The project this composer's chat started in (a fresh chat's), used when no `@project` chip names one. */
   contextProjectId?: string | null;
 }): React.ReactElement {
+  const scope = answerOnly && !callerHandlesWorkflows ? scopedInput : undefined;
+  const locked = scope?.readOnly === true;
   const chips = useComposerChips((s) => chipsOf(s, composerKey));
-  const roster = useRoster();
+  const roster = useRoster(scope === undefined);
   const projects = useProjectsStore((s) => s.projects);
   const catalogState = usePlanCatalog((s) => s.catalog);
   const entries = usePlanCatalog((s) => s.entries);
   const catalog = useMemo(() => (catalogState === 'ready' ? entries.map((e) => e.id) : null), [catalogState, entries]);
   const { target, gateKey, title } = useDraftTarget(runs);
-  const defs = useWorkflowDefs();
+  const defs = useWorkflowDefs(scope === undefined);
   const project = projectChip(chips);
   const presetsState = usePlanCatalog((s) => s.presets[project?.projectId ?? '']);
   const presets = Array.isArray(presetsState) ? presetsState : null;
@@ -262,9 +296,7 @@ export function Composer({
   // top. The box grows with what is typed, up to the CSS max-height, and scrolls only past that.
   useLayoutEffect(() => {
     const el = box.current;
-    if (el === null) return;
-    el.style.height = 'auto';
-    if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
+    if (el !== null) fitDraft(el);
   }, [text, box]);
   // Any width: when the whole placeholder does not fit on the one row (a run page with its panel open on a laptop),
   // the same first clause and ellipsis stand in, never a second line cut off (operator 2026-11-01).
@@ -273,7 +305,16 @@ export function Composer({
     const el = box.current;
     if (el === null || typeof ResizeObserver === 'undefined') return;
     let live = true;
-    const check = (): void => { if (live) setRoomy(placeholderFits(el, placeholder)); };
+    let width = 0;
+    const check = (): void => {
+      if (!live) return;
+      // Restoring a draft while the drawer is hidden can measure zero. Fit
+      // it once it has room, ignoring changes caused by our own height.
+      const next = el.offsetWidth;
+      if (next > 0 && next !== width && el.value !== '') fitDraft(el);
+      width = next;
+      setRoomy(placeholderFits(el, placeholder));
+    };
     check();
     void document.fonts?.ready.then(check);
     const ro = new ResizeObserver(check);
@@ -291,22 +332,37 @@ export function Composer({
   // Lane E2: on a daemon with the v2 catalog, a line that starts with `/` is the command list's (the whole line filters
   // it; a command typed whole and followed by words closes it, and Enter posts the job).
   const v2Project = catalogProjectOf(project?.projectId ?? contextProjectId);
-  const v2Load = useCatalogV2(v2Project, cmdsOn, text.trimStart().startsWith('/') || wfChip !== null);
+  // The toolbar browses the same catalog as typing slash, without rewriting the draft on open.
+  const [browsing, setBrowsing] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const workflowTrigger = useRef<HTMLButtonElement>(null);
+  const browse = browsing && callerHandlesWorkflows && cmdsOn && wfChip === null;
+  useDismissable(browse, () => setBrowsing(false), container, box);
+  const v2Load = useCatalogV2(v2Project, cmdsOn && scope === undefined, browse || text.trimStart().startsWith('/') || wfChip !== null);
   const v2View = v2Load.state === 'ready' ? v2Load.view : null;
   // The line as typed, less any leading blanks: ` /bug` is the same command line (pi r1 P1: a leading space must never fall
   // back to the v1 list and its launch on a capable daemon).
-  const line = text.trimStart();
-  const v2Line = cmdsOn && !answerOnly && wfChip === null && line.startsWith('/');
+  const canPlan = useCapabilities((s) => s.chatWorkflows.includes(INFRA_ID)) && callerHandlesWorkflows;
+  const canAuthor = useCapabilities((s) => s.chatWorkflows.includes(AUTHOR_ID)) && callerHandlesWorkflows;
+  const selected = callerHandlesWorkflows && answerOnly && wfChip === null
+    ? selectedWorkflow(cmdsOn ? v2View : null, text, canAuthor, canPlan) : null;
+  const visible = selected === null ? text : text.slice(selected.prefix.length);
+  const line = browse ? '/' : text.trimStart();
+  const v2Line = cmdsOn && (!answerOnly || callerHandlesWorkflows) && wfChip === null && line.startsWith('/')
+    && (!callerHandlesWorkflows || !/^\/model(?:\s|$)/i.test(line))
+    && !(canAuthor && isWorkflowDraftRequest(line) && /\s/u.test(line))
+    && !(canPlan && infraRequest(line) && /\s/u.test(line));
   // Which list a `/` opens is the daemon's to say: until its capabilities are read, neither list is offered (codex r1:
   // a v1 pick made before discovery would keep its launch path on a capable daemon).
   const capsLoaded = useCapabilities((s) => s.loaded);
   useEffect(() => {
-    if (!capsLoaded && line.startsWith('/')) void useCapabilities.getState().load();
-  }, [capsLoaded, line]);
+    if (scope === undefined && !capsLoaded && line.startsWith('/')) void useCapabilities.getState().load();
+  }, [capsLoaded, line, scope]);
   const [looks, setLooks] = useState<{ text: string; guess: ShapeGuess | null } | null>(null);
+  const listCommands = callerHandlesWorkflows ? chatCommandList : commandList;
   const v2State = useMemo(
-    () => (v2Line && v2View !== null ? commandList(v2View, line, null) : null),
-    [v2Line, v2View, line],
+    () => (v2Line && v2View !== null ? listCommands(v2View, line, null) : null),
+    [v2Line, v2View, line, listCommands],
   );
   const freeWords = v2State !== null && v2State.open ? v2State.freeWords : null;
   // The Looks like row: crew's words layer over free words (4 or more content words), words only, never a seat; the
@@ -321,15 +377,24 @@ export function Composer({
   }, [freeWords, v2Project]);
   const cmdRows: CommandRow[] = useMemo(() => {
     if (!v2Line || v2View === null) return [];
-    const st = commandList(v2View, line, looks !== null && looks.text === freeWords ? looks.guess : null);
-    return st.open ? st.rows : [];
-  }, [v2Line, v2View, line, looks, freeWords]);
+    const st = listCommands(v2View, line, looks !== null && looks.text === freeWords ? looks.guess : null);
+    if (!st.open) return [];
+    const rows = st.rows.filter((row) => !callerHandlesWorkflows || row.command !== null);
+    if (canPlan && INFRA_COMMAND.startsWith(line.toLowerCase())) {
+      if (line === '/') rows.push(INFRA_ROW);
+      else rows.unshift(INFRA_ROW);
+    }
+    if (canAuthor && AUTHOR_COMMAND.startsWith(line.toLowerCase())) {
+      if (line === '/') rows.push(AUTHOR_ROW);
+      else rows.unshift(AUTHOR_ROW);
+    }
+    return rows;
+  }, [v2Line, v2View, line, looks, freeWords, callerHandlesWorkflows, canAuthor, canPlan, listCommands]);
   const v2Open = v2Line && (v2View === null || v2State?.open === true);
   const firstWord = line.slice(1).split(/\s/u)[0] ?? '';
   // The "Add a step" rows match a single word only: a line of words lists no step (`\u0000` matches none).
-  const token = v2Line ? (v2Open ? { trigger: '/' as const, query: /\s/u.test(line) ? '\u0000' : firstWord, start: 0 } : null) : menuToken(text, caret);
-  // A bound box takes `/` and `@` as the answer's own words: no command or helper menu opens, so none dispatches.
-  const menuOpen = !answerOnly && token !== null && closedAt !== `${token.trigger}${token.start}`;
+  const token = v2Line ? (v2Open ? { trigger: '/' as const, query: /\s/u.test(line) ? '\u0000' : firstWord, start: 0 } : null) : canPlan && infraRequest(line) ? null : menuToken(text, caret);
+  const menuOpen = (!answerOnly || (callerHandlesWorkflows && v2Line)) && token !== null && closedAt !== `${token.trigger}${token.start}`;
   useEffect(() => {
     if (menuOpen && token?.trigger === '/') loadCatalog();
   }, [menuOpen, token?.trigger]);
@@ -350,7 +415,7 @@ export function Composer({
   // workflow is already named (a second pick replaces the chip).
   const startCommands = token?.trigger === '/' && token.start === 0 && wfChip === null;
   // slash-catalog: the rows are New job's catalog for this box's project, read each time a `/` line starts.
-  const catalogLoad = useWorkflowCatalog(catalogProjectOf(project?.projectId ?? contextProjectId), text.trimStart().startsWith('/') || wfChip !== null);
+  const catalogLoad = useWorkflowCatalog(catalogProjectOf(project?.projectId ?? contextProjectId), text.trimStart().startsWith('/') || wfChip !== null, scope === undefined);
   const catalogView = useMemo(() => jobCatalogView(catalogLoad, defs, presets), [catalogLoad, defs, presets]);
   // An older daemon's list is today's workflows: still being read until they land.
   const wfCatalogState: 'loading' | 'error' | 'ready' = catalogLoad.state === 'error' ? 'error'
@@ -383,8 +448,8 @@ export function Composer({
   const wordsOptional = chipEntry !== null && entryWords(chipEntry).optional;
 
   const slash: SlashItem[] = useMemo(
-    () => (token?.trigger === '/' ? slashItems(token.query, target, catalog) : []),
-    [token?.trigger, token?.query, target, catalog],
+    () => (token?.trigger === '/' && !callerHandlesWorkflows ? slashItems(token.query, target, catalog) : []),
+    [token?.trigger, token?.query, target, catalog, callerHandlesWorkflows],
   );
   // B-P7: a running job whose steps are all crew's / estate's own tools needs no helper, so the
   // no-helper line is noise under its composer — an index + annotate run fine with nobody signed in.
@@ -396,7 +461,7 @@ export function Composer({
   }, [liveRun]);
   // P7 (review r2): every send still needs a helper (a question about this job opens an Ask, which needs one), so the
   // refusal always gates Send. Under a helper-free job it says so plainly: the job itself is fine.
-  const baseRefusal = composerSendRefusal(roster, project !== null);
+  const baseRefusal = scope ? null : composerSendRefusal(roster, project !== null);
   const refusal = baseRefusal !== null && jobHelperFree && project === null && wfChip === null
     ? { ...baseRefusal, line: 'This job runs without a helper. Asking about it needs one.' }
     : baseRefusal;
@@ -459,10 +524,11 @@ export function Composer({
   // open `@` menu never lets a send past the refusals below (codex r2 on S3).
   // A new app is made by crew's own helpers (the app's turn): no helpers row for it.
   // A command typed whole on a capable daemon is a job, like a picked one (pi r2): no seat row, no seat refusal.
-  const commandLine = v2Line && v2View !== null && parseCommandLine(v2View, line) !== null;
+  const parsedCommand = v2Line && v2View !== null ? (callerHandlesWorkflows ? parseChatCommand : parseCommandLine)(v2View, line) : null;
+  const commandLine = parsedCommand !== null;
   const seatsApply = !answerOnly && jobChip === null && !commandLine && eligibleSeats.length > 0 && ((wfChip !== null && chipEntry?.launchKind !== 'app') || (wfChip === null && opensChat && text.trim() !== ''));
   // The command list stands in the same place: while it is open over a `/` line the row steps aside (one list shows).
-  const chatHelpers = !answerOnly && jobChatId !== null && chatHasPersonMessage === false && project === null;
+  const chatHelpers = (!answerOnly || callerHandlesWorkflows) && jobChatId !== null && chatHasPersonMessage === false && project === null;
   const showSeats = seatsApply && !chatHelpers && !atMenuOpen && !v2Line;
   // A job's helpers (New job's J4 rule, codex r1 on #982): one that cannot take work now (signed out, benched) is off
   // unless turned on by hand, and the row shows exactly what the launch sends.
@@ -471,9 +537,11 @@ export function Composer({
     return st.state === 'ready' || st.state === 'unknown' ? [] : [s.key];
   })), [wfChip, roster]);
   const workOnly = useMemo(() => new Set(wfChip === null ? [] : (roster ?? []).filter((s) => worksOnly(s)).map((s) => s.key)), [wfChip, roster]);
-  const offUnlessPicked = (key: string): boolean => unusable.has(key) || workOnly.has(key);
-  const isOffSeat = (key: string): boolean => (offUnlessPicked(key) ? !picked.includes(key) : seatOff(key, dropped, picked));
-  const sendSeats = wfChip === null ? chosenSeats(eligibleSeats, dropped, picked) : eligibleSeats.filter((k) => !isOffSeat(k));
+  // A helper not picked for new work (Agents) starts off here too, so the row shows who will be sent; a press adds it.
+  const { seats: newWorkSeats } = useNewWorkSeats();
+  const offUnlessPicked = (key: string): boolean => unusable.has(key) || workOnly.has(key) || offByDefault(key, newWorkSeats);
+  const isOffSeat = (key: string): boolean => (offUnlessPicked(key) ? !picked.includes(key) : seatOff(key, dropped, picked, newWorkSeats));
+  const sendSeats = wfChip === null ? chosenSeats(eligibleSeats, dropped, picked, newWorkSeats) : eligibleSeats.filter((k) => !isOffSeat(k));
   // (studio#1459 F1) The stand-in card's "Pick another helper": focus the helpers row, at the first helper left out.
   const seatsRow = useRef<HTMLDivElement | null>(null);
   // The latest focus asked for wins: a box focus still waiting for its frame (focusEnd) is dropped once a later one
@@ -490,7 +558,9 @@ export function Composer({
   const namedHelper = wfChip === null && opensChat && askPathOn
     ? chips.find((c) => c.kind === 'about' && c.key.startsWith('h:'))
     : undefined;
-  const namedDropped = namedHelper !== undefined && seatOff(namedHelper.key.slice(2), dropped, picked);
+  // Naming a helper is choosing it: only one switched off here (or an opt-in one nobody turned on) is refused.
+  const namedKey = namedHelper?.key.slice(2) ?? null;
+  const namedDropped = namedKey !== null && (offByDefault(namedKey, newWorkSeats) ? isOptInKey(namedKey) && !picked.includes(namedKey) : dropped.includes(namedKey));
   // B-C6b: when NO helper can be turned on (the roster refusal already stands), never tell the person
   // to "turn one on in the helpers row" — the one line + Sign-one-in link says it. NO_SEAT_PICKED is only
   // for when a helper COULD be turned on but every one was dropped.
@@ -507,13 +577,13 @@ export function Composer({
   const jobRestOn = offerJobRest && restPicked;
   const jobBusyRef = useRef(false);
 
-  const canSend = answerOnly ? answerOptional || text.trim() !== ''
+  const canSend = answerOnly ? answerOptional || (selected?.author ? visible : text).trim() !== ''
     // A job's proposal is not a message to a seat: the seat refusals do not gate it (crew's proposal names its seats).
     : jobChip !== null || commandLine ? !jobBusy
       : (text.trim() !== '' || (wfChip !== null && wordsOptional)) && refusal === null && seatRefusal === null
         && (wfChip === null || startBlocker === null);
 
-  const syncCaret = (el: HTMLTextAreaElement): void => setCaret(el.selectionStart ?? el.value.length);
+  const syncCaret = (el: HTMLTextAreaElement): void => setCaret((selected?.prefix.length ?? 0) + (el.selectionStart ?? el.value.length));
   const focusEnd = (value: string): void => {
     const ask = ++focusAsk.current;
     requestAnimationFrame(() => {
@@ -523,6 +593,14 @@ export function Composer({
       el.setSelectionRange(value.length, value.length);
       setCaret(value.length);
     });
+  };
+
+  const clearSelection = (): void => {
+    setText(visible);
+    setNote(null);
+    setBrowsing(false);
+    setClosedAt(null);
+    focusEnd(visible);
   };
 
   // S19b: a seed a command left for THIS composer (⌘K "New Build" → `/workflow-`) is taken once —
@@ -608,6 +686,19 @@ export function Composer({
   // Lane E2: a v2 row goes on the composer as the job chip, exactly as picked (card, option, depth); free words typed
   // in the line stay as the job's words. Nothing is sent until Enter. A Yours row starts by its workflow (ux-tonight).
   const pickCommand = (row: CommandRow): void => {
+    const words = freeWords === null || (row.kind !== 'looks' && v2View !== null && exactRow(v2View, line)?.key === row.key) ? '' : freeWords;
+    if (callerHandlesWorkflows && row.command !== null) {
+      // Choosing a different workflow replaces the command, keeping the person's brief.
+      const prior = browse ? parseChatCommand(v2View, text) : null;
+      const brief = browse ? (selected ? visible : prior?.words ?? text.replace(/^\s*\/\s*/u, '')) : words;
+      const command = [row.command, row.depth, brief].filter(Boolean).join(' ') + (brief === '' ? ' ' : '');
+      setBrowsing(false);
+      setText(command);
+      setNote(null);
+      setClosedAt('/0');
+      focusEnd(command);
+      return;
+    }
     if (row.kind === 'yours') {
       const known = workflowEntry(catalogView, row.launchId);
       if (known === null || !entryOffered(known)) { setNote(known === null ? `${row.title} is not listed now.` : notOfferedLine(known)); return; }
@@ -615,7 +706,6 @@ export function Composer({
       return;
     }
     // The command typed whole is the pick itself, not the job's words (e2e-1105 CJ9).
-    const words = freeWords === null || (row.kind !== 'looks' && v2View !== null && exactRow(v2View, line)?.key === row.key) ? '' : freeWords;
     addAboutChip(composerKey, jobChipFor({
       card: row.card, wireCard: row.kind === 'alias' && row.command !== null ? row.command : row.card,
       option: row.option, depth: row.depth, title: row.title, launchId: row.launchId,
@@ -635,9 +725,13 @@ export function Composer({
 
 
   const send = (): void => {
+    if (locked || browse || sendBlocked) return;
     if (answerOnly) {
-      if (!answerOptional && text.trim() === '') return;
-      onSend(text, {});
+      if (!canSend) return;
+      // What is selected in a document open here goes along by its exact element. The chat clears it once it is sent.
+      const parts = callerHandlesWorkflows && !text.trim().startsWith('/') ? chips.filter(isSelectedPart) : [];
+      const picked = artifactOfChips(parts);
+      onSend(messageWithAbout(text, parts), picked === null ? {} : { artifact: { ...picked, composerKey } });
       return;
     }
     // Lane E2 (§4.6, §8.4): a job chip, or a command typed whole, posts the person-made proposal: into this chat, or as
@@ -692,7 +786,7 @@ export function Composer({
     // The artifact the message is about: a chip names it, else the one this composer's surface shows (full screen,
     // its pane, its newest card).
     const shown = inViewFor(composerKey);
-    const artifact = artifactOfChips(chips) ?? (shown !== null ? { ref: shown.ref, anchors: [] } : null);
+    const artifact = artifactOfChips(chips) ?? (shown !== null ? { ref: shown.ref, anchors: [], beside: true as const } : null);
     onSend(message, {
       ...(project === null ? {} : { projectId: project.projectId, fresh: started }),
       ...(helper !== undefined ? { primary: helper.key.slice(2) } : {}),
@@ -755,10 +849,15 @@ export function Composer({
   }, [text, capsLoaded, cmdsOn, v2Load.state]);
 
   return (
-    <div className={`wk-composer ${className}`} data-testid="composer" data-composer={composerKey}>
+    <div ref={container} onClickCapture={(event) => {
+      if (!browse || !(event.target instanceof Element)) return;
+      const btn = event.target.closest('button');
+      if (btn && btn !== workflowTrigger.current && !btn.closest('[role="listbox"]')) setBrowsing(false);
+    }} className={`wk-composer ${className}`} data-testid={scope?.testId ?? /* testid */ 'composer'} data-composer={composerKey}>
       {menuOpen && token !== null && (
         <SlashMenu
           menuKey={composerKey}
+          {...(callerHandlesWorkflows && v2Line ? { head: 'Workflows', ariaLabel: 'Workflows' } : {})}
           trigger={token.trigger}
           startCommands={startCommands}
           catalogState={!capsLoaded ? 'loading' : cmdsOn ? wfStateV2 : wfCatalogState}
@@ -775,12 +874,18 @@ export function Composer({
           onPickAt={pickAt}
         />
       )}
-      {(chips.length > 0 || note !== null || refusal !== null || startNote !== null) && (
-        <div className="wk-composer-chips">
+      {(selected !== null || chips.length > 0 || note !== null || refusal !== null || startNote !== null) && (
+        <div className="wk-composer-chips" data-testid={scope ? `${scope.testId}-chips` : undefined}>
+          {selected && (
+            <span data-testid="composer-chip" data-kind="workflow" data-key={selected.prefix.trim()} className="wk-composer-chip" title={selected.prefix.trim()}>
+              {selected.label}
+              <button type="button" data-testid="composer-chip-remove" aria-label={'Remove ' + selected.label} className="wk-composer-chip-x" onClick={clearSelection}>×</button>
+            </span>
+          )}
           {chips.map((c) => (
-            <span key={c.key} data-testid="composer-chip" data-kind={c.kind} data-key={c.key} className="wk-composer-chip" title={c.kind === 'project' ? 'Where your next message goes' : c.kind === 'workflow' ? (c.job === true ? 'The job Enter puts in the chat' : 'The workflow this starts') : 'Your next message is about this'}>
+            <span key={c.key} data-testid={scope ? `${scope.testId}-chip` : 'composer-chip'} data-kind={c.kind} data-key={c.key} className="wk-composer-chip" title={c.kind === 'project' ? 'Where your next message goes' : c.kind === 'workflow' ? (c.job === true ? 'The job Enter puts in the chat' : 'The workflow this starts') : 'Your next message is about this'}>
               {chipText(c)}
-              <button type="button" data-testid="composer-chip-remove" aria-label={`Remove ${chipText(c)}`} onClick={() => { removeAboutChip(composerKey, c.key); box.current?.focus(); }} className="wk-composer-chip-x">×</button>
+              {!locked && <button type="button" data-testid="composer-chip-remove" aria-label={scope ? 'Not about ' + c.label : 'Remove ' + chipText(c)} onClick={() => { removeAboutChip(composerKey, c.key); box.current?.focus(); }} className="wk-composer-chip-x">{scope ? <X size={11} aria-hidden /> : "×"}</button>}
             </span>
           ))}
           {refusal !== null && (
@@ -855,7 +960,7 @@ export function Composer({
                 data-key={key}
                 aria-pressed={on}
                 title={on ? `${name} takes part — click to leave it out` : `${name} is left out — click to include it`}
-                onClick={() => toggleSeat(key, offUnlessPicked(key))}
+                onClick={() => toggleSeat(key, offUnlessPicked(key) || 'drop')}
                 className={`wk-composer-chip wk-composer-seat${on ? '' : ' wk-composer-seat--off'}`}
               >
                 <span className="wk-composer-seat-name">{name}</span>
@@ -885,18 +990,21 @@ export function Composer({
         />
       )}
       {suggestions.length > 0 && text === '' && !menuOpen && wfChip === null && (
-        <div data-testid="composer-suggestions" role="group" aria-label="Suggestions" className="wk-composer-chips">
+        <div data-testid={scope ? `${scope.testId}-suggestions` : 'composer-suggestions'} role="group" aria-label="Suggestions" className="wk-composer-chips">
           {suggestions.map((sg) => (
-            <button key={sg.id} type="button" data-testid="composer-suggestion" data-id={sg.id} title={sg.title}
+            <button key={sg.id} type="button" data-testid={scope ? `${scope.testId}-suggestion` : 'composer-suggestion'} data-id={sg.id} title={sg.title}
               onClick={sg.onPick} className="wk-composer-chip wk-composer-suggestion">{sg.label}</button>
           ))}
         </div>
       )}
-      <form className="wk-desk-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <form className={controls === undefined ? 'wk-desk-composer' : 'wk-desk-composer wk-desk-composer--controls'} onSubmit={(e) => { e.preventDefault(); send(); }}>
+        {pendingAttachments}
         <textarea
           ref={box}
-          data-testid={variant === 'desk' ? 'desk-composer-input' : 'session-composer-input'}
-          data-type-target="page"
+          data-testid={scope ? `${scope.testId}-input` : variant === 'desk' ? 'desk-composer-input' : 'session-composer-input'}
+          data-type-target={scope ? undefined : 'page'}
+          {...scope?.inputProps}
+          readOnly={locked}
           aria-label={ariaLabel}
           // studio#1472: the question a waiting job asks is read with the box, not only shown beside it.
           aria-describedby={jobAsk !== null && refusal === null ? `composer-job-line-${composerKey}` : undefined}
@@ -904,35 +1012,54 @@ export function Composer({
           aria-controls={menuOpen ? `composer-menu-list-${composerKey}` : undefined}
           aria-activedescendant={menuOpen && count > 0 ? `composer-menu-option-${composerKey}-${active}` : undefined}
           rows={1}
-          value={text}
+          value={visible}
           onChange={(e) => {
+            if (locked) return;
             heldEnter.current = null;
-            setText(e.target.value); syncCaret(e.target); setCursor(0); setCursorKey(null); if (note !== null && e.target.value !== '') setNote(null);
+            setBrowsing(false);
+            setText((selected?.prefix ?? '') + e.target.value); syncCaret(e.target); setCursor(0); setCursorKey(null); if (note !== null && e.target.value !== '') setNote(null);
             // studio#623 (#620's launch-form rule): an Escape closes THIS token's menu; once that token
             // is gone (or the caret is in another one), a new `/` or `@` opens the menu again.
             // A v2 command line is one token (the whole line): an Escape keeps it closed while the line is a `/` line.
             const tok = cmdsOn && wfChip === null && e.target.value.startsWith('/') ? { trigger: '/' as const, start: 0 } : menuToken(e.target.value, e.target.selectionStart ?? e.target.value.length);
-            if (tok === null || `${tok.trigger}${tok.start}` !== closedAt) setClosedAt(null);
+            const freshSlash = e.target.value.trim() === '/' && text.trim() !== '/';
+            if (freshSlash || tok === null || `${tok.trigger}${tok.start}` !== closedAt) setClosedAt(null);
           }}
           onSelect={(e) => syncCaret(e.currentTarget)}
           onKeyDown={(e) => {
             // An IME confirming its composition with Enter picks nothing and sends nothing (codex on S7).
-            if (e.nativeEvent.isComposing) return;
+            if (locked || e.nativeEvent.isComposing) return;
             if (menuOpen && count > 0) {
               if (e.key === 'ArrowDown') { e.preventDefault(); moveCursor((active + 1) % count); return; }
               if (e.key === 'ArrowUp') { e.preventDefault(); moveCursor((active - 1 + count) % count); return; }
               if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); pick(active); return; }
             }
-            if (menuOpen && e.key === 'Escape' && token !== null) { e.preventDefault(); e.stopPropagation(); setClosedAt(`${token.trigger}${token.start}`); return; }
+            if (menuOpen && e.key === 'Escape' && token !== null) { e.preventDefault(); e.stopPropagation(); setBrowsing(false); setClosedAt(`${token.trigger}${token.start}`); return; }
+            if (e.key === 'Backspace' && selected && visible === '') { e.preventDefault(); clearSelection(); return; }
             if (e.key === 'Backspace' && text === '' && backspaceAboutChip(composerKey, text)) { e.preventDefault(); return; }
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
           }}
-          placeholder={jobChip !== null ? jobAsk ?? 'Add words for the job, or press Enter' : wfChip !== null ? (chipEntry !== null ? entryWords(chipEntry).label : 'Describe the work to start') : phone || !roomy ? shortPlaceholder(placeholder) : placeholder}
+          placeholder={selected && infraRequest(text) ? 'What do you want to set up or check?' : selected ? (selected.author ? 'Describe a task you repeat…' : 'What should this workflow work on?') : jobChip !== null ? jobAsk ?? 'Add words for the job, or press Enter' : wfChip !== null ? (chipEntry !== null ? entryWords(chipEntry).label : 'Describe the work to start') : phone || !roomy ? shortPlaceholder(placeholder) : placeholder}
           className="wk-desk-input"
         />
-        <VoiceMicButton size="xs" testId={variant === 'desk' ? 'desk-composer-voice' : 'session-composer-voice'} focus={variant === 'session' ? runs[runs.length - 1]?.session.id ?? null : null} />
-        <button type="submit" data-testid={variant === 'desk' ? 'desk-composer-send' : 'session-composer-send'} aria-label={jobChip !== null ? 'Put the job in the chat' : wfChip !== null ? 'Start' : 'Send'} disabled={!canSend} className="wk-desk-send">↑</button>
+        {typeof controls === 'function' ? controls(!callerHandlesWorkflows || !cmdsOn || wfChip !== null ? null : (
+          <button type="button" className="wk-btn wk-btn--quiet wk-btn--icon" aria-label="Choose a workflow"
+            ref={workflowTrigger} data-testid="composer-workflows" title="Choose a workflow (/)" aria-haspopup="listbox"
+            aria-expanded={menuOpen && v2Line}
+            onClick={() => {
+              if (menuOpen && v2Line) { setClosedAt('/0'); setBrowsing(false); }
+              else {
+                setClosedAt(null); setCursor(0); setCursorKey(null);
+                setBrowsing(true);
+              }
+              box.current?.focus();
+            }}><ListChecks size={17} aria-hidden /></button>
+        )) : controls}
+        {!locked && !voiceContextLoading && (!scope || voiceFocusRun != null) && <VoiceMicButton size="xs" testId={scope ? `${scope.testId}-voice` : variant === 'desk' ? 'desk-composer-voice' : 'session-composer-voice'}
+          focus={voiceFocusRun ?? (variant === 'session' ? runs[runs.length - 1]?.session.id ?? null : null)} />}
+        <button type="submit" data-testid={scope ? `${scope.testId}-send` : variant === 'desk' ? 'desk-composer-send' : 'session-composer-send'} aria-label={jobChip !== null ? 'Put the job in the chat' : wfChip !== null ? 'Start' : 'Send'} {...scope?.sendProps} disabled={locked || sendBlocked || !canSend || browse} className="wk-desk-send">↑</button>
       </form>
+      {callerHandlesWorkflows && parsedCommand?.refused === null && workflowNotice}
       {(hint || footer !== null) && (
         <div className="wk-composer-foot">
           {hint && !menuOpen && chips.length === 0 && (
@@ -942,5 +1069,48 @@ export function Composer({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The composer while a job's reply binds it (the thread's and full screen's chat drawer alike): "Answering: …" with ×,
+ * and Send hands the typed words alone to the job, only while its target is what the binding was made on and its
+ * reply can still be pressed. A refused Send keeps the words in the box and says why.
+ */
+export function JobBoundComposer({ binding, composerProps, className }: {
+  binding: NonNullable<ReturnType<typeof useJobBinding.getState>['binding']>;
+  composerProps: React.ComponentProps<typeof Composer>;
+  className: string;
+}): React.ReactElement {
+  const [refused, setRefused] = useState<string | null>(null);
+  const leave = (): void => { useJobBinding.getState().clear(); setRefused(null); };
+  // A binding is made by a press in the passage: the box it becomes takes the caret (it is a new box).
+  const fallbackBox = useRef<HTMLTextAreaElement | null>(null);
+  const box = composerProps.inputRef ?? fallbackBox;
+  useEffect(() => { box.current?.focus(); setRefused(null); }, [binding.replyKey, box]);
+  return (
+    <Composer {...composerProps} callerHandlesWorkflows={false} inputRef={box} answerOnly answerOptional={binding.optional === true} placeholder={binding.placeholder}
+      footer={(
+        <p data-testid="job-binding" role="note" className="wk-composer-hint wk-reply-switch">
+          {/* One stable polite region: a refused Send is announced, not only drawn. */}
+          <span role="status" aria-live="polite" className="wk-reply-why">{refused !== null && <span data-testid="job-binding-moved">{refused} · </span>}</span>
+          <span data-testid="job-binding-label">{binding.label}{binding.optional === true ? ' (words optional)' : ''}</span>{' '}
+          <button type="button" data-testid="job-binding-leave" aria-label="Stop answering the job" onClick={leave} className="wk-reply-flip">×</button>
+        </p>
+      )}
+      onSend={(text) => {
+        if (binding.current() !== binding.instance) {
+          setRefused('Not sent: the job changed since you began. Read it, then answer again, or leave with ×');
+          return;
+        }
+        if (!binding.send(text)) {
+          setRefused('Not sent: the job can’t take this answer now. Read it, then answer again, or leave with ×');
+          return;
+        }
+        setRefused(null);
+        composerProps.setText?.('');
+        useJobBinding.getState().clear(binding.replyKey);
+      }}
+      className={className} />
   );
 }

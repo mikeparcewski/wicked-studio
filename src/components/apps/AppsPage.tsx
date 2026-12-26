@@ -1,3 +1,4 @@
+import type { Navigate } from '../../hooks/useRoute.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { listEditors } from '../../api/editors.js';
@@ -9,8 +10,10 @@ import { APPS_EDITOR } from '../../editors/protocol.js';
 import { knowledgeAvailable, type SuggestionGrounds } from '../../editors/apps/suggestionGrounds.js';
 import { TileScheduler, TILE_TICK_MS } from '../../editors/apps/liveTiles.js';
 import { useProjectsStore } from '../../store/projects.js';
+import { sharedKinds } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { useReportShown } from '../../store/reportShown.js';
-import { PageFrame } from '../ui/index.js';
+import { PageFrame, WaitingUpdate } from '../ui/index.js';
 import { AppCard, appPath, type PreviewEditor } from './AppCard.js';
 import { NewAppChat } from './NewAppChat.js';
 import { ShareSheet } from './ShareSheet.js';
@@ -63,7 +66,7 @@ export function projectFilterOf(search: string): string | null {
   return v !== null && /^[A-Za-z0-9_-]{1,128}$/u.test(v) ? v : null;
 }
 
-export function AppsPage({ navigate, search = '' }: { navigate: (path: string) => void; search?: string }): React.ReactElement {
+export function AppsPage({ navigate, search = '' }: { navigate: Navigate; search?: string }): React.ReactElement {
   const filter = projectFilterOf(search);
   const origin = originOf(search);
   const back = useOriginTarget(search);
@@ -130,6 +133,18 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
     return () => { cancelled = true; };
   }, [attempt, filter, scope]);
 
+  // A teammate's app, version or archive: the cards stay until the new list lands, and when the read fails.
+  const listed = useRef({ filter, scope });
+  listed.current = { filter, scope };
+  const update = useSharedRefresh(sharedKinds('app'), async () => {
+    // The list could not be read before: the page's own load starts over (it asks crew what it serves first).
+    if (dir?.source === 'error') { setAttempt((n) => n + 1); return undefined; }
+    const asked = listed.current;
+    const next = await loadAppsDirectory(true, asked.filter, asked.scope);
+    if (next.source !== 'crew') return false;
+    return () => { if (listed.current.filter === asked.filter && listed.current.scope === asked.scope) setDir((cur) => (cur === null ? cur : next)); };
+  }, { enabled: dir !== null && (dir.source === 'crew' || dir.source === 'error'), blocked: acting !== null });
+
   /** (G16) Archive (`to` true) or restore an app; the list is read again after it, and the line says what happened. */
   const setTileArchived = async (t: AppTileData, to: boolean, undoable: boolean): Promise<void> => {
     if (framed || acting !== null) return;
@@ -138,6 +153,7 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
       const r = await setArchived(t.slug, to);
       if (!r.ok) { setLine({ text: `${to ? 'Not archived' : 'Not restored'}: ${r.message}`, undo: null, fail: true }); return; }
       setLine({ text: to ? `Archived “${t.name}”. It is under Archived; nothing was deleted.` : `Restored “${t.name}” to Apps.`, undo: undoable ? { tile: t, to: !to } : null, fail: false });
+      update.covered();
       setAttempt((n) => n + 1);
       // The card (and the control that was focused) leaves this list: the focus goes to the line that says so.
       requestAnimationFrame(() => lineRef.current?.focus());
@@ -147,6 +163,16 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
   };
   // What shows on Report: the cards' "On Report" pill and their ⋯ menu's switch read it.
   const crewDir = dir !== null && dir.source === 'crew';
+  // `?new=1` (Create an app): the box for a new app takes the focus once this page can offer it; the address drops it.
+  const startApp = new URLSearchParams(search).get('new') === '1';
+  useEffect(() => {
+    if (!startApp) return;
+    if (scope !== 'active') { setScope('active'); setLine(null); return; }
+    if (!turnsOn || !crewDir) return;
+    const params = new URLSearchParams(search);
+    params.delete('new');
+    navigate('/apps' + (params.size === 0 ? '' : '?' + params.toString()), { replace: true });
+  }, [startApp, search, scope, turnsOn, crewDir, navigate]);
   useEffect(() => { if (crewDir) void useReportShown.getState().loadShown(); }, [crewDir]);
   const apps = dir !== null && dir.source !== 'error' ? dir.apps : [];
   // Archive is offered only where crew says it archives (its records carry `archived`, read from the whole list, so the
@@ -192,7 +218,7 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
         </p>
       )}
       {turnsOn && dir !== null && dir.source === 'crew' && scope === 'active' && (
-        <NewAppChat onProject={setChosenProject} onGrounds={setGrounds} navigate={navigate} projectOfApps={filter ?? dir.apps.find((a) => a.detail !== null)?.detail?.projectId ?? null} framed={framed} />
+        <NewAppChat focusComposer={startApp} onProject={setChosenProject} onGrounds={setGrounds} navigate={navigate} projectOfApps={filter ?? dir.apps.find((a) => a.detail !== null)?.detail?.projectId ?? null} framed={framed} />
       )}
       {dir === null && <div className="wk-apps-grid" data-testid="apps-loading">{[0, 1, 2].map((i) => <div key={i} className="wk-appcard wk-appcard--ghost" />)}</div>}
       {dir !== null && dir.source === 'error' && (
@@ -203,6 +229,7 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
       {skipped > 0 && (
         <p className="wk-apps-dash-line" data-testid="apps-skipped">{skipped === 1 ? 'One app crew lists has' : `${skipped} apps crew lists have`} an address studio can’t open, so {skipped === 1 ? 'it is' : 'they are'} not shown.</p>
       )}
+      <WaitingUpdate update={update} />
       {dir !== null && dir.source === 'sample' && (
         <p className="wk-apps-dash-line" data-testid="apps-samples-note">This daemon has no app store yet: these are two sample apps, with made-up rows. Nothing reaches a source.</p>
       )}
@@ -215,7 +242,7 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
         </div>
       )}
       {apps.length > 0 && (
-        <div className="wk-apps-grid" data-testid="apps-grid">
+        <div ref={update.ref} className="wk-apps-grid" data-testid="apps-grid">
           {apps.map((t) => t.archived != null ? (
             // (G16) An archived app: open it to look (read-only), or Restore it to Apps. No Edit, Share or menu.
             <AppCard key={t.slug} tile={t} editor={editor} navigate={navigate} scheduler={dir?.source === 'crew' && queriesOn ? scheduler : null} origin={carry}

@@ -82,7 +82,7 @@ with sync_playwright() as p:
                 extra_frames=[], reset_decisions=True)
 
     # ── 1. B10: the line under the reply that cited a rule ─────────────────────────────
-    page.goto(f"{origin}/s/chat-pay", wait_until="networkidle")
+    page.goto(f"{origin}/s/chat-pay?size=pane", wait_until="networkidle")
     d2 = page.locator(LINE.format("considered:chat-pay:d2"))
     try:
         d2.wait_for(state="visible", timeout=15000)
@@ -181,7 +181,7 @@ with sync_playwright() as p:
     check("rule-origin", origin_block.get_attribute("data-decision-id") == "dec-auto"
           and words == "“from now on, always check the payment provider’s records, not just our database”"
           and meta.startswith("operator · ") and "remembered on the spot" in meta
-          and where_link.inner_text() == "in a conversation →" and where_link.get_attribute("href") == "/s/chat-pay"
+          and where_link.inner_text() == "in a conversation →" and where_link.get_attribute("href") == "/?workspace=chat&conversation=chat-pay"
           and any("Remembered — remembered on the spot" in h for h in history),
           words=words, meta=meta, history=history)
 

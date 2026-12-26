@@ -1,25 +1,21 @@
-"""The chat flow (operator 2026-10-16): "No option in new job modal for just starting with chat" and
-"Clicking checking the don't show box on 'New Job' modal means new job just opens ask after - it should
-bring to chat flow." Plus "In the chat view we're not putting bubbles for the agent messages".
+"""The chat flow (operator 2026-10-16): New job "should bring to chat flow", and "In the chat view we're not putting
+bubbles for the agent messages".
 
-The operator's path, through the real buttons, on the fixture's ask path (a real team path replay):
-  1. Desk → New job: the picker's FIRST card is "Start with chat", focused. Clicking it lands on a NEW
-     CHAT'S OWN PAGE (`/s/<id>`, "New chat", its composer) — not the Ask side dock.
-  2. Typing a question there and pressing Send opens the chat under THAT page's id (the fixture's POST
-     /chats/:id/messages names it), the page stays where it is, the operator's words are a bubble on
-     the right and the helper's reply is a bubble on the left, labelled with the helper.
-  3. New job → tick "Don't show this again — start in chat": the picker closes onto a new chat's page;
-     after a reload, New job goes straight to a new chat's page (no picker, no dock).
-  4. Settings → View → "Show New job" turns it back.
-At 1440x700 and on a 390px phone (1 and 3), light and dark; 0 page errors.
+The operator's path, through the real buttons, on the fixture's capable crew (`chat_workspace`):
+  1. Desk → New job, from the sidebar and from ⌘K while another chat is open: a NEW chat, unsent, with the `/` command
+     list open on its box. Nothing is posted; the chat that was open keeps its draft.
+  2. Typing a question there and pressing Send opens ONE chat with ONE message; the draft address becomes the chat's
+     own; the operator's words are a bubble on the right and the helper's reply one on the left, marked with who answered.
+  3. Each New job is a new chat, also after a reload.
+At 1440x700 and on a 390px phone (1 and 3), light and dark; 0 page errors. The older crew's picker and its
+"Don't show this again — start in chat" choice are desk_newjob_chat's.
 
 Captures: e2e/shots/desk-chat-flow-*.png. Env: FEEDBACK_PORT (default 4602).
 """
 import json
 import os
-import re
 import sys
-import time
+import urllib.parse
 import urllib.request
 
 from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
@@ -38,33 +34,28 @@ def check(step: str, ok: bool, **detail) -> None:
         sys.exit(1)
 
 
-def ask_posts(origin: str) -> list:
-    with urllib.request.urlopen(f"{origin}/__fixture/ask-posts", timeout=10) as res:
+def chat_posts(origin: str) -> list:
+    with urllib.request.urlopen(f"{origin}/__fixture/chat-posts", timeout=10) as res:
         return json.loads(res.read())["posts"]
 
 
 dist = ensure_build(lambda step, why: check(step, False, error=why))
 origin = start_server(PORT, dist)
-set_fixture(origin, sessions=True, run_chat_id=True, ask_path=True, ask_one_seat=False, extra_frames=[])
+set_fixture(origin, sessions=True, run_chat_id=True, chat_workspace=True, reset_chat_posts=True, extra_frames=[])
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 SHOTS.mkdir(parents=True, exist_ok=True)
 errors: list[str] = []
-SESSION_RE = re.compile(r"/s/([0-9a-f-]{20,})$")
-STORED = "async () => ((await (await fetch('/api/v1/settings')).json()).settings || {})['studio.composer'] || null"
+BOX = "session-composer-input"
 
 # A bubble: a box with its own background and rounded corners, on one side of the thread.
 BUBBLES = """() => {
-  const thread = document.querySelector('[data-testid="session-thread"]').getBoundingClientRect();
-  return [...document.querySelectorAll('[data-testid="session-turn"]')].map((t) => {
-    // DES-CHAT-NATIVE-RUN: the speaker's name sits above the bubble; the bubble is the turn's text box.
-    const b = t.querySelector(':scope > .wk-session-text') ?? t;
-    const cs = getComputedStyle(b); const r = b.getBoundingClientRect();
-    return { who: t.dataset.who, kickoff: t.dataset.kickoff === 'true', pending: t.dataset.pending === 'true',
-      bg: cs.backgroundColor, radius: parseFloat(cs.borderTopRightRadius), border: cs.borderTopStyle,
-      side: (r.left - thread.left) < (thread.right - r.right) ? 'left' : 'right',
-      label: t.querySelector('[data-testid="turn-who"]')?.innerText ?? null, text: t.innerText.slice(0, 80) };
+  const thread = document.querySelector('.wk-chatws-timeline').getBoundingClientRect();
+  return [...document.querySelectorAll('[data-testid="user-bubble"], [data-testid="seat-bubble"]')].map((t) => {
+    const r = t.getBoundingClientRect();
+    return { who: t.dataset.testid === 'user-bubble' ? 'you' : 'helper', agent: t.dataset.agent ?? null,
+      side: (r.left - thread.left) < (thread.right - r.right) ? 'left' : 'right', text: t.innerText.replace(/\\s+/g, ' ').slice(0, 120) };
   });
 }"""
 
@@ -74,19 +65,20 @@ def theme(page, t: str) -> None:
     page.wait_for_timeout(150)
 
 
-def landed_on_new_chat(page, step: str) -> str:
-    page.wait_for_url(SESSION_RE, timeout=8000)
-    page.get_by_test_id("session").wait_for(state="visible", timeout=8000)
-    page.get_by_test_id("session-fresh").wait_for(state="visible", timeout=8000)
-    chat_id = SESSION_RE.search(page.url).group(1)
-    got = page.evaluate("""() => ({ conv: document.querySelector('[data-testid="session"]').dataset.conversation,
-      title: document.querySelector('[data-testid="session-title"]')?.innerText ?? null,
-      composer: !!document.querySelector('[data-testid="session-composer-input"]'),
-      dock: document.querySelectorAll('[data-testid="assist-dock"], [data-testid="assist-input"]').length,
+def address(page) -> dict:
+    return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(page.url).query).items()}
+
+
+def landed_on_new_chat(page, step: str, before: str | None = None) -> str:
+    """An unsent chat at its one address, the command list open on its box, no other chat window and no picker."""
+    page.wait_for_function("(b) => { const d = new URLSearchParams(location.search).get('draft'); return !!d && d !== b; }", arg=before, timeout=8000)
+    page.get_by_test_id(BOX).wait_for(state="visible", timeout=8000)
+    page.get_by_test_id("composer-menu-item").first.wait_for(state="visible", timeout=8000)
+    got = page.evaluate("""() => ({ workspace: new URLSearchParams(location.search).get('workspace'), box: document.querySelector('[data-testid="session-composer-input"]').value,
+      other: document.querySelectorAll('[data-testid^="assist-"], [data-testid="ask-panel"], [data-testid="chat-tray"]').length,
       wizard: document.querySelectorAll('[data-testid="launch-wizard"]').length })""")
-    check(step, got["conv"] == "fresh" and got["title"] == "New chat" and got["composer"] and got["dock"] == 0 and got["wizard"] == 0,
-          url=page.url, got=got)
-    return chat_id
+    check(step, got == {"workspace": "chat", "box": "/", "other": 0, "wizard": 0}, url=page.url, got=got)
+    return address(page)["draft"]
 
 
 with sync_playwright() as p:
@@ -97,114 +89,58 @@ with sync_playwright() as p:
     page.add_init_script(
         "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
         f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
-    page.goto(f"{origin}/", wait_until="networkidle")
-    page.evaluate("""() => fetch('/api/v1/settings', { method: 'PUT', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ 'studio.composer': { deliverPr: true, startInChat: false } }) })""")
-    page.goto(f"{origin}/", wait_until="networkidle")
 
-    # 1. New job offers "Talk it through first" beside its search (launch-modal; was the first card,
-    #    "Start with chat"), and it lands on a new chat's page — and an Ask panel left open (another
-    #    conversation) closes (codex r1).
-    page.get_by_test_id("desk-rail-chat").click()
-    page.get_by_test_id("assist-input").wait_for(state="visible", timeout=8000)
-    # The Ask panel covers the Desk's buttons: New job from ⌘K, as an operator in Ask would reach it.
+    # 1. New job from the sidebar, then from ⌘K beside a chat that holds a draft.
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+    page.get_by_test_id("desk-rail-new-job").click()
+    first = landed_on_new_chat(page, "newjob-is-a-new-chat")
+    for t in ("wicked-light", "wicked-dark"):
+        theme(page, t)
+        page.screenshot(path=str(SHOTS / f"desk-chat-flow-newjob-{t}.png"))
+    page.get_by_test_id(BOX).fill("half a thought")
     page.keyboard.press("ControlOrMeta+k")
     page.get_by_test_id("palette-input").wait_for(state="visible", timeout=5000)
     page.get_by_test_id("palette-input").fill("> New job")
     page.keyboard.press("Enter")
-    page.get_by_test_id("launch-catalog-results").wait_for(state="visible", timeout=8000)
-    page.wait_for_timeout(300)
-    first = page.evaluate("""() => { const b = document.querySelector('[data-testid="launch-wizard-start-chat"]');
-      return { id: b?.dataset.testid, text: b?.innerText,
-        focused: document.activeElement?.dataset?.testid === 'launch-catalog-search' }; }""")
-    for t in ("wicked-light", "wicked-dark"):
-        theme(page, t)
-        page.screenshot(path=str(SHOTS / f"desk-chat-flow-newjob-{t}.png"))
-    check("newjob-offers-chat-first", first["id"] == "launch-wizard-start-chat" and "Talk it through first" in (first["text"] or "") and first["focused"], first=first)
-    page.get_by_test_id("launch-wizard-start-chat").click()
-    chat_id = landed_on_new_chat(page, "start-with-chat-lands-in-chat")
-    for t in ("wicked-light", "wicked-dark"):
-        theme(page, t)
-        page.screenshot(path=str(SHOTS / f"desk-chat-flow-fresh-{t}.png"))
+    second = landed_on_new_chat(page, "newjob-beside-a-draft", before=first)
+    page.go_back()
+    page.wait_for_function("(d) => new URLSearchParams(location.search).get('draft') === d", arg=first, timeout=8000)
+    check("the-draft-is-kept", page.get_by_test_id(BOX).input_value() == "half a thought" and chat_posts(origin) == [], posts=chat_posts(origin))
 
-    # 2. The first Send opens THIS chat; the page stays; bubbles on both sides.
-    box = page.get_by_test_id("session-composer-input")
-    box.click()
-    box.fill("why does greet() not trim its input?")
+    # 2. The first Send opens one chat, at its own address; bubbles on both sides.
+    page.get_by_test_id(BOX).fill("why does greet() not trim its input?")
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled")
     page.get_by_test_id("session-composer-send").click()
-    posts = []
-    for _ in range(60):
-        posts = ask_posts(origin)
-        if posts:
-            break
-        time.sleep(0.25)
-    check("first-send-opens-this-chat", len(posts) == 1 and posts[0]["chatId"] == chat_id, posts=posts, page_chat=chat_id)
     try:
-        page.wait_for_function("""() => document.querySelectorAll('[data-testid="session-turn"][data-who="helper"]:not([data-pending])').length >= 1""", timeout=20000)
+        page.get_by_text("Answer 1: why does greet() not trim its input?").wait_for(state="visible", timeout=20000)
     except Exception:
         page.screenshot(path=str(SHOTS / "desk-chat-flow-reply-missing.png"))
         check("reply", False, bubbles=page.evaluate(BUBBLES), url=page.url)
-    page.wait_for_timeout(400)
-    page.evaluate("() => { const t = document.querySelector('[data-testid=session-thread]'); t.scrollTop = t.scrollHeight; }")
-    page.wait_for_timeout(200)
+    posts = chat_posts(origin)
+    chat_id = posts[0]["body"]["chatId"]
+    check("first-send-opens-this-chat", [x["path"] for x in posts] == ["/api/v1/chats", f"/api/v1/chats/{chat_id}/messages"]
+          and address(page).get("conversation") == chat_id and "draft" not in address(page), posts=posts, url=page.url)
     bubbles = page.evaluate(BUBBLES)
     for t in ("wicked-light", "wicked-dark", "light", "dark"):
         theme(page, t)
         page.screenshot(path=str(SHOTS / f"desk-chat-flow-bubbles-{t}.png"))
-    you = [b for b in bubbles if b["who"] == "you" and not b["kickoff"]]
-    helper = [b for b in bubbles if b["who"] == "helper" and not b["pending"]]
-    check("stays-on-its-page", SESSION_RE.search(page.url) is not None and SESSION_RE.search(page.url).group(1) == chat_id
-          and page.get_by_test_id("assist-dock").count() == 0, url=page.url)
-    check("helper-reply-is-a-bubble-on-the-left",
-          # The Wicked synthesis sets a helper's words unboxed (spacing groups messages; no fill, no border): the reply
-          # is on the left and says who answered.
-          len(helper) >= 1 and all(b["side"] == "left" and (b["label"] or "").strip() != "" for b in helper)
-          and len(you) >= 1 and all(b["side"] == "right" for b in you), bubbles=bubbles)
+    check("helper-reply-is-a-bubble-on-the-left", [b["who"] for b in bubbles] == ["you", "helper"]
+          and bubbles[0]["side"] == "right" and bubbles[1]["side"] == "left" and bubbles[1]["agent"] == "claude", bubbles=bubbles)
 
-    # 3. "Don't show this again" lands in the chat flow, now and after a reload.
-    page.goto(f"{origin}/", wait_until="networkidle")
+    # 3. After a reload, New job is again a new chat.
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-new-job").click()
-    page.get_by_test_id("launch-wizard-skip-toggle").click()
-    second = landed_on_new_chat(page, "ticked-lands-in-chat")
-    stored = None
-    for _ in range(40):
-        stored = page.evaluate(STORED)
-        if isinstance(stored, dict) and stored.get("startInChat") is True:
-            break
-        page.wait_for_timeout(100)
-    check("ticked-saved", isinstance(stored, dict) and stored.get("startInChat") is True and second != chat_id, stored=stored)
-    page.goto(f"{origin}/", wait_until="networkidle")
-    page.get_by_test_id("desk-rail-new-job").click()
-    third = landed_on_new_chat(page, "reload-new-job-is-chat")
-    check("each-new-job-is-a-new-chat", third not in (chat_id, second))
-    page.screenshot(path=str(SHOTS / "desk-chat-flow-after-reload.png"))
-
-    # 4. Settings → View turns it back.
-    page.goto(f"{origin}/system", wait_until="networkidle")
-    toggle = page.get_by_test_id("show-new-job-toggle")
-    toggle.wait_for(state="visible", timeout=8000)
-    toggle.click()
-    for _ in range(40):
-        stored = page.evaluate(STORED)
-        if isinstance(stored, dict) and stored.get("startInChat") is False:
-            break
-        page.wait_for_timeout(100)
-    page.goto(f"{origin}/", wait_until="networkidle")
-    page.get_by_test_id("desk-rail-new-job").click()
-    page.get_by_test_id("launch-catalog-results").wait_for(state="visible", timeout=8000)
-    check("settings-restores-picker", True)
+    third = landed_on_new_chat(page, "each-new-job-is-a-new-chat")
+    check("nothing-more-was-sent", third not in (first, second) and len(chat_posts(origin)) == 2, posts=chat_posts(origin))
     ctx.close()
 
-    # Phone: the card and the new chat's page.
+    # Phone: New job is the top bar's.
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1, is_mobile=True, has_touch=True)
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto(f"{origin}/", wait_until="networkidle")
-    page.get_by_test_id("topbar-new-job").click()  # the phone's rail is a drawer: New job is the top bar's
-    page.get_by_test_id("launch-wizard-start-chat").wait_for(state="visible", timeout=8000)
-    page.screenshot(path=str(SHOTS / "desk-chat-flow-newjob-phone.png"))
-    page.get_by_test_id("launch-wizard-start-chat").click()
-    landed_on_new_chat(page, "phone-start-with-chat-lands-in-chat")
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+    page.get_by_test_id("topbar-new-job").click()
+    landed_on_new_chat(page, "phone-newjob-is-a-new-chat")
     over = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
     page.screenshot(path=str(SHOTS / "desk-chat-flow-fresh-phone.png"))
     check("phone-no-sideways", over <= 0, over=over)

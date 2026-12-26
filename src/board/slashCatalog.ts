@@ -1,6 +1,9 @@
 import type {
   CatalogAliasV2, CatalogCardV2, CatalogInputKindV2, CatalogOptionV2, CatalogResolved, ShapeGuess, WorkflowCatalogV2Response,
 } from 'wicked-crew-api-types';
+import { INFRA_ROW, infraDraft, infraRequest } from './runtimeSetup.js';
+import { AUTHOR_ROW, isWorkflowDraftRequest } from './workflowDraft.js';
+import { workflowLabel } from './workflowNames.js';
 import { rankCards } from './commandSearch.js';
 import { entryOffered, topEntries, type CatalogEntry, type CatalogView } from './workflowCatalog.js';
 
@@ -272,6 +275,69 @@ export function parseCommandLine(view: WorkflowCatalogV2Response | null, text: s
 /** What the `/` list shows for a line at the box's start. `closed`: a command was typed whole and words follow (Enter
  *  posts it); `rows`: the list, filtered. `freeWords`: the line is words, not a command (a pick keeps them as the job's
  *  words, and crew's words layer may lead with Looks like). */
+/** Only a saved, visible workflow from the current catalog can be picked by name.
+ * Send the server's card id, which can differ from that name when a built-in already uses it. */
+export function savedCommand(name: string): string {
+  return '/use ' + name;
+}
+
+export function isSavedCommand(text: string): boolean {
+  return /^\s*\/use(?:\s|$)/iu.test(text);
+}
+
+function savedCard(view: WorkflowCatalogV2Response, name: string): CatalogCardV2 | undefined {
+  return view.cards.find((c) => c.category === 'yours' && c.source === 'saved' && !c.hidden
+    && c.launch.kind === 'run' && c.launch.workflow === name);
+}
+
+export function parseChatCommand(view: WorkflowCatalogV2Response | null, text: string): CommandHit | null {
+  if (view === null) return null;
+  if (!isSavedCommand(text)) {
+    const hit = parseCommandLine(view, text);
+    if (!hit) return null;
+    // The word parser resolves the option/depth. The actual brief keeps
+    // line breaks, indentation and spacing, including on a workflow switch.
+    const prefix = commandPrefix(view, text, hit);
+    return prefix !== null ? { ...hit, words: text.slice(prefix.length).trim() } : hit;
+  }
+  const match = /^\/use\s+(\S+)(?:\s+([\s\S]*))?$/iu.exec(text.trim());
+  const card = match?.[1] ? savedCard(view, match[1]) : undefined;
+  if (!card) return null;
+  return { card, option: null, depth: null, words: match?.[2] ?? '', wireCard: card.id, refused: refusalOf(card, null) };
+}
+
+function commandPrefix(view: WorkflowCatalogV2Response, text: string, hit: CommandHit): string | null {
+  const head = /^\s*(\/\S+)\s/u.exec(text);
+  if (!head?.[1]) return null;
+  // An alias already includes its option. Never consume a word of the brief.
+  const two = isSavedCommand(text) || hit.depth !== null || (hit.option !== null && !aliasOf(view, lower(head[1])));
+  return two ? /^\s*\/\S+\s+\S+\s/u.exec(text)?.[0] ?? null : head[0];
+}
+
+/** Only a complete workflow followed by a separator becomes a selection.
+ *  Keep the full command in the draft. The text box edits just its brief. */
+export function selectedWorkflow(view: WorkflowCatalogV2Response | null, text: string, author: boolean, infra = false):
+  { label: string; prefix: string; author: boolean } | null {
+  if (infra && infraRequest(text)) {
+    const prefix = /^\s*\/infra\s/iu.test(text) ? infraDraft(text)?.prefix : null;
+    return prefix ? { label: INFRA_ROW.title, prefix, author: false } : null;
+  }
+  if (author && isWorkflowDraftRequest(text)) {
+    const prefix = /^\s*\/workflow\s/iu.exec(text)?.[0];
+    return prefix ? { label: AUTHOR_ROW.title, prefix, author: true } : null;
+  }
+  if (!view || !text.trimStart().startsWith('/')) return null;
+  const hit = parseChatCommand(view, text);
+  if (!hit || hit.refused !== null) return null;
+  const prefix = commandPrefix(view, text, hit);
+  if (!prefix) return null;
+  const option = hit.card.variant?.options.find((o) => o.id === hit.option);
+  const label = isSavedCommand(text) && hit.card.launch.kind === 'run'
+    ? workflowLabel(hit.card.launch.workflow)
+    : [hit.card.title, option?.title ?? hit.depth].filter(Boolean).join(' · ');
+  return { label, prefix, author: false };
+}
+
 export type CommandListState =
   | { open: false }
   | { open: true; rows: CommandRow[]; freeWords: string | null; query: string };
@@ -301,6 +367,22 @@ export function commandList(view: WorkflowCatalogV2Response, text: string, looks
   const lead = at > 0 ? rows.splice(at, 1)[0]! : { ...exact, group: rows[0]?.group ?? exact.group, groupTitle: rows[0]?.groupTitle ?? exact.groupTitle };
   rows.unshift(lead);
   return { ...st, rows };
+}
+
+/** In the chat a saved workflow goes through the same visible, unsent draft as a built-in command. */
+export function chatCommandList(view: WorkflowCatalogV2Response, text: string, looks: ShapeGuess | null): CommandListState {
+  const use = isSavedCommand(text);
+  if (use && /^\/use\s+\S+\s/iu.test(text)) return { open: false };
+  const st = commandList(view, use ? '/' : text, looks);
+  if (!st.open) return st;
+  const query = use ? lower(text.slice('/use'.length).trim()) : '';
+  const rows = st.rows.flatMap((row): CommandRow[] => {
+    if (row.kind !== 'yours') return use ? [] : [row];
+    const card = savedCard(view, row.launchId);
+    if (!card || card.id !== row.card || refusalOf(card, null) !== null || !lower(row.launchId).includes(query)) return [];
+    return [{ ...row, command: savedCommand(row.launchId), groupTitle: 'Saved workflows' }];
+  });
+  return { ...st, rows, ...(use ? { query } : {}) };
 }
 
 /**

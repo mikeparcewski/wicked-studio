@@ -9,6 +9,8 @@ import { useLaunchWizard, resetLaunchWizard } from '../src/store/launchWizard.js
 import { useComposerPrefsStore } from '../src/store/composerPrefs.js';
 import { NOW, deskRun } from './fixtures/deskV2.js';
 import { useCapabilities } from '../src/store/capabilities.js';
+import { freshChat, takePendingSend, useChatFlow } from '../src/store/chatFlow.js';
+import { useSessionDrafts } from '../src/store/sessionDrafts.js';
 
 // An older daemon whose capabilities are read (cat2-commands: New job waits for them; a daemon that takes job
 // proposals gets the v2 command list instead, pinned in tests/commandList.e2.test.tsx).
@@ -119,12 +121,15 @@ describe('the landing', () => {
     expect(screen.getByTestId('desk-story')).toHaveTextContent('Nothing needs you. Four jobs are running.');
   });
 
-  it('the ask box starts the New job flow with the words typed', () => {
+  it('the ask box continues in the chat with the words typed, and sends nothing', () => {
     mount();
     fireEvent.change(screen.getByTestId('desk-ask-input'), { target: { value: 'Fix the flaky test' } });
     fireEvent.click(screen.getByTestId('desk-ask-start'));
-    expect(useLaunchWizard.getState().open).toBe(true);
-    expect(useLaunchWizard.getState().draft?.intent).toBe('Fix the flaky test');
+    expect(useLaunchWizard.getState().open).toBe(false);
+    const chat = useChatFlow.getState().request!.chatId;
+    expect(freshChat(chat)).toEqual({ projectId: null });
+    expect(useSessionDrafts.getState().drafts[chat]).toBe('Fix the flaky test');
+    expect(takePendingSend(chat)).toBe(false);
   });
 
   it('closes with what shipped today and a link to the report', () => {

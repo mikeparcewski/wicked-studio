@@ -38,6 +38,14 @@ const openGate = (over: Partial<OpenGate>): OpenGate => ({ runId: 'r1', lifecycl
 const planGate = (ord = 2): OpenGate => openGate({ prompt: PLAN_PROMPT, ord, gateKind: 'plan_approval' });
 
 describe('the proposal: the plan, in one sentence, with Go / Not now', () => {
+  it('keeps a note or draft on the opening it was written for, even within the same clock tick', () => {
+    const held = { ...planGate(2), gateSeq: 7, planRev: 3 };
+    expect(gateInstance({ ...held })).toBe(gateInstance(held));
+    expect(gateInstance({ ...held, gateSeq: 8 })).not.toBe(gateInstance(held));
+    expect(gateInstance({ ...held, planRev: 4 })).not.toBe(gateInstance(held));
+    expect(gateInstance(planGate(2))).toBe('2:1');
+  });
+
   it('a plan gate proposes its steps, from the prompt before the team plan reaches the bus', () => {
     const c = proposalCard({ view: run('r1', 'awaiting_human'), gate: planGate(), chain: EMPTY, action: IDLE_GATE_ACTION, ui: NO_UI })!;
     expect(c.kind).toBe('plan');
@@ -363,6 +371,9 @@ describe('the floor-filled plan (studio#470)', () => {
       floor: ['test_plan', 'architecture', 'security_review'],
     });
     expect(gatePlanOf('Approve unit 1 before it runs: triage')).toBeNull();
+    expect(gatePlanOf('Approve plan rev 1 before unit 2 runs: understand → build → review (floor).')).toStrictEqual({
+      ids: ['understand', 'build', 'review'], floor: ['review'],
+    });
   });
 
   it('the proposal counts and names the 11 steps the run will run, as the chain names them after Go', () => {

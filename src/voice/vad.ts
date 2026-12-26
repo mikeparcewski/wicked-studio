@@ -15,6 +15,9 @@ export interface VadOptions {
 
 export const VAD_DEFAULTS: VadOptions = { threshold: 0.02, startMs: 120, endMs: 900 };
 
+/** While a spoken “yes” would send something, this much quiet ends the turn instead (studio#1659). */
+export const CONFIRM_END_MS = 2000;
+
 export type VadEvent = 'start' | 'end' | null;
 
 export class Vad {
@@ -26,8 +29,9 @@ export class Vad {
 
   get active(): boolean { return this.speaking; }
 
-  /** Feed one level; returns `start` when a turn begins, `end` when it ends, else null. */
-  feed(level: number, now: number): VadEvent {
+  /** Feed one level; returns `start` when a turn begins, `end` when it ends, else null. `endMs`: the quiet that ends a
+   *  turn now, when it is not the usual one. */
+  feed(level: number, now: number, endMs = this.o.endMs): VadEvent {
     const loud = level >= this.o.threshold;
     if (!this.speaking) {
       if (!loud) { this.loudSince = null; return null; }
@@ -37,7 +41,7 @@ export class Vad {
     }
     if (loud) { this.quietSince = null; return null; }
     this.quietSince ??= now;
-    if (now - this.quietSince >= this.o.endMs) { this.speaking = false; this.loudSince = null; this.quietSince = null; return 'end'; }
+    if (now - this.quietSince >= endMs) { this.speaking = false; this.loudSince = null; this.quietSince = null; return 'end'; }
     return null;
   }
 

@@ -3,6 +3,7 @@ import { useNewWorkSeats } from '../../store/newWorkSeats.js';
 import { Check } from 'lucide-react';
 import { setPickedForNewWork } from './useAgentRows.js';
 import { deliveryStep, gitAuthorCommands, goodEnough, newWorkHelpers, setupAgents, setupMove, setupSteps, skillsWords, withRowRuntime } from '../../board/firstUse.js';
+import { WORKSPACE_OVERVIEW } from '../../board/navModel.js';
 import { authOf, commandDisplay, type AgentRow } from '../../board/agentsModel.js';
 import { helperRuntimeCommand, runtimeStart, runtimeStep } from '../../board/agentsCopy.js';
 import { displayText } from '../../board/homePath.js';
@@ -112,7 +113,7 @@ export function SetupPanel({ rows, open, navigate, create, author, setAuthor, he
 
   // crew#1568 D05: only the helpers new work will use (ready and picked), and the ready ones left off.
   const { using: picked, off } = newWorkHelpers(rows, newWorkSeats.seats === null);
-  const skip = (): void => { void f.save({ skippedAt: Date.now() }); navigate('/'); };
+  const skip = (): void => { void f.save({ skippedAt: Date.now() }); navigate(WORKSPACE_OVERVIEW); };
 
   return (
     <section className="wk-card wk-agents-setup" data-testid="agents-setup" aria-labelledby={titleId}>
@@ -227,7 +228,7 @@ export function SetupPanel({ rows, open, navigate, create, author, setAuthor, he
         </p>}
         <div className="wk-agents-setup-foot">
           {ready
-            ? <button type="button" data-testid="agents-setup-desk" className="wk-btn wk-btn--primary" onClick={() => navigate('/')}>You’re ready: go to the Desk</button>
+            ? <button type="button" data-testid="agents-setup-desk" className="wk-btn wk-btn--primary" onClick={() => navigate(WORKSPACE_OVERVIEW)}>You’re ready: go to the Desk</button>
             : <button type="button" data-testid="agents-setup-skip" className="wk-btn wk-btn--quiet" onClick={skip} disabled={reading}>Skip setup and go to the Desk</button>}
           {f.saveFailed && <span className="wk-agents-sub" data-testid="agents-setup-unsaved" role="status">Studio couldn’t save that this time; it asks again the next time it opens.</span>}
         </div>

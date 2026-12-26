@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RepoEntry, RosterSeat, WorkflowDef } from '../src/api/types.js';
 import type { CatalogInputKindV2, WorkflowCatalogV2Response } from 'wicked-crew-api-types';
 import { SLASH_COMMANDS } from '../src/board/planDraft.js';
-import { allCommandRows, cardForWorkflow, commandList, exactRow, KNOWN_INPUT_KINDS, parseCommandLine } from '../src/board/slashCatalog.js';
+import { allCommandRows, cardForWorkflow, commandList, chatCommandList, selectedWorkflow, parseChatCommand, isSavedCommand, exactRow, KNOWN_INPUT_KINDS, parseCommandLine } from '../src/board/slashCatalog.js';
 import { Composer } from '../src/components/session/Composer.js';
 import { TEST_WORKFLOW_ID } from '../src/components/RouteRedirect.js';
 import { CREATE_EDITOR_WORKFLOW_ID } from '../src/components/editors/EditorPluginsSettings.js';
@@ -163,6 +163,58 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+describe('saved workflows in Chat', () => {
+  const base = V2.cards.find((c) => c.category === 'yours')!;
+  const card = {
+    ...base, id: 'run:brief', title: 'Reading brief', source: 'saved' as const,
+    launch: { kind: 'run' as const, workflow: 'brief' },
+  };
+  const catalog = { ...V2, cards: [...V2.cards, card] };
+  it('presents exact completed selections, preserving the brief in storage and in the proposal', () => {
+    const brief = 'Rain day\n  Hold  40 seats\n  3 maybes';
+    for (const [prefix, label] of [
+      ['/use brief ', 'Brief'], ['/communicate meeting ', ''], ['/bug ', ''],
+    ] as const) {
+      const text = prefix + brief;
+      const chip = selectedWorkflow(catalog, text, true);
+      expect(chip?.prefix).toBe(prefix);
+      expect(chip?.label).toContain(label);
+      expect(parseChatCommand(catalog, text)?.words).toBe(brief);
+    }
+    expect(selectedWorkflow(catalog, '/use brief', true)).toBeNull();
+    expect(selectedWorkflow(catalog, '/use gone ', true)).toBeNull();
+    expect(selectedWorkflow(catalog, '/model test ', true)).toBeNull();
+    expect(selectedWorkflow(catalog, '/workflow ', false)).toBeNull();
+    expect(selectedWorkflow(catalog, '/workflow ', true)?.author).toBe(true);
+    expect(selectedWorkflow(catalog, '/communicate meeting', true)).toBeNull();
+  });
+  it('only offers the person’s saved workflows and keeps the wire id separate from the name', () => {
+    for (const text of ['/', '/use', '/use br']) {
+      const list = chatCommandList(catalog, text, null);
+      if (!list.open) throw new Error('expected the workflow picker');
+      expect(list.rows.filter((r) => r.kind === 'yours').map((r) => [r.command, r.card])).toEqual([['/use brief', 'run:brief']]);
+    }
+    expect(chatCommandList(catalog, '/use brief ', null).open).toBe(false);
+    expect(parseChatCommand(catalog, '/use brief  Notes:\n  read the whole record')).toMatchObject({
+      wireCard: 'run:brief', words: 'Notes:\n  read the whole record', refused: null,
+    });
+    expect(parseChatCommand(catalog, '/use brief')?.words).toBe('');
+    expect(parseCommandLine(catalog, '/use brief')).toBeNull();
+    expect(parseChatCommand(catalog, '/bug fix this')).toEqual(parseCommandLine(catalog, '/bug fix this'));
+  });
+  it('does not substitute a built-in, missing, hidden or differently scoped card', () => {
+    expect(isSavedCommand('/use')).toBe(true);
+    expect(isSavedCommand('/useful')).toBe(false);
+    expect(parseChatCommand(catalog, '/use demo-human-review')).toBeNull();
+    expect(parseChatCommand(catalog, '/use BRIEF')).toBeNull();
+    expect(parseChatCommand(V2, '/use brief')).toBeNull();
+    expect(parseChatCommand({ ...catalog, cards: [{ ...card, hidden: true }] }, '/use brief')).toBeNull();
+    const inactive = { ...catalog, cards: [{ ...card, status: 'unavailable' as const }] };
+    expect(parseChatCommand(inactive, '/use brief')?.refused).toBeTruthy();
+    expect(chatCommandList(inactive, '/use', null)).toMatchObject({ open: true, rows: [] });
+  });
+});
+
 describe('the v2 command list (pure)', () => {
   const all = allCommandRows(V2);
   it('lists verbs in order, each card’s command, its variants as sub-commands, then Yours', () => {
@@ -273,6 +325,18 @@ describe('the v2 command list (pure)', () => {
 });
 
 describe('picking into the composer, and Enter', () => {
+  it('shows the live job notice before a workflow brief, leaving chat and /model alone', async () => {
+    const view = (text: string) => <Composer composerKey="c1" text={text} setText={() => {}}
+      onSend={() => {}} variant="session" ariaLabel="Chat" placeholder="Type" answerOnly callerHandlesWorkflows
+      workflowNotice="Demo video needs a decision." />;
+    const { rerender } = render(view('/demo Record the chart'));
+    expect(await screen.findByText('Demo video needs a decision.')).not.toBeNull();
+    for (const text of ['What did the reviewer find?', '/model', '/model gpt-5', '/not-a-command']) {
+      rerender(view(text));
+      expect(screen.queryByText('Demo video needs a decision.')).toBeNull();
+    }
+    expect(nonGets()).toEqual([]);
+  });
   it('lists the v2 commands on `/`, from the wire', async () => {
     render(<Harness />);
     await list();
@@ -941,7 +1005,7 @@ describe('review folds (r2)', () => {
   it('a seed whose chat could not be filed in the project says so on that chat', async () => {
     seedExtra = { projectAttachError: 'project p1 is archived' };
     act(() => openLaunchWizard({ workflowId: CREATE_EDITOR_WORKFLOW_ID, projectId: 'p1' }));
-    await waitFor(() => expect(useStartNotes.getState().notes['seeded-1']).toMatch(/not filed in the project \(project p1 is archived\)/));
+    await waitFor(() => expect(useStartNotes.getState().notes['chatws:seeded-1']).toMatch(/not filed in the project \(project p1 is archived\)/));
     expect(useChatFlow.getState().request?.chatId).toBe('seeded-1');
   });
 });
@@ -989,8 +1053,8 @@ describe('review folds (r3)', () => {
     seedExtra = { projectAttachError: 'project p1 is archived' };
     proposalStatuses = [500];
     act(() => openLaunchWizard({ workflowId: DRAFT_EPICS_ID, projectId: 'p1', requirements: [{ repoId: 'r1', key: 'REQ-1', title: 'One' }] }));
-    await waitFor(() => expect(useStartNotes.getState().notes['seeded-1']).toMatch(/requirements you chose were not added/));
-    expect(useStartNotes.getState().notes['seeded-1']).toMatch(/not filed in the project/);
+    await waitFor(() => expect(useStartNotes.getState().notes['chatws:seeded-1']).toMatch(/requirements you chose were not added/));
+    expect(useStartNotes.getState().notes['chatws:seeded-1']).toMatch(/not filed in the project/);
   });
   it('free words and Looks like keep an available sub-command under an unavailable default', () => {
     const sub = structuredClone(V2);

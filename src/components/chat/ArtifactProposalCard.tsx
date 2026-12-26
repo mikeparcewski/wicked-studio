@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Clapperboard, FileText, GitBranch, Palette } from 'lucide-react';
 import { api } from '../../api/client.js';
+import { JobVisibilityNotice } from '../JobVisibilityNotice.js';
 import type { AskAnswer } from '../../api/ask.js';
 import { parseArtifactRef, type ArtifactProposal, type ChatProposalView, type ProposalEdits, type ProposalSource, type ProtectedEdit } from '../../api/chatArtifacts-wire.js';
 import type { SessionView } from '../../api/types.js';
@@ -38,6 +39,10 @@ import {
   type ProposalEntry,
 } from '../../board/artifactProposal.js';
 import { SETTINGS_THEME_PATH } from '../../board/settingsTabs.js';
+import { seatKeyName } from '../../board/seatNames.js';
+import { getCachedRoster } from '../../store/rosterCache.js';
+import { useGateActionStore } from '../../board/gateActions.js';
+import { decisionWord } from '../../board/decisionWait.js';
 import { canonicalDelta, effectiveAppearance, mergedAppearance, themePatchOf, useAppearanceStore } from '../../theming/appearance.js';
 import { contrastWords, measureTheme, type ContrastCheck } from '../../theming/themeContrast.js';
 import { ThemeSwatches } from '../ThemeSwatches.js';
@@ -62,6 +67,7 @@ export interface ArtifactProposalCardProps {
   entry: ProposalEntry;
   /** The proposing seat's display name ("Claude Code"). */
   seatName: string;
+  compact?: boolean;
   /** The daemon runs the test configuration (Go starts nothing): said on the card. */
   stub: boolean;
   /** Something was recorded (or refused): re-read the chat. */
@@ -84,7 +90,7 @@ const goTo = (path: string): void => {
   window.dispatchEvent(new PopStateEvent('popstate'));
 };
 
-export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged, run = null }: ArtifactProposalCardProps): React.ReactElement {
+export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged, run = null, compact = false }: ArtifactProposalCardProps): React.ReactElement {
   const [busy, setBusy] = useState(false);
   /** A Go of this tab is on its way (from the card or its helpers-only form). */
   const [going, setGoing] = useState(false);
@@ -323,6 +329,16 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
   }, [view.state, view.acceptingAt, view.proposal.kind, busy]);
   const line = proposalRecordLine(view, starting, cutPending);
   const result = proposalResultWords(view);
+  const activeStep = run?.session.status === 'executing' ? run.units[run.session.unit_ix] : undefined;
+  const reviewer = activeStep?.role === 'evaluator' && activeStep.assigned_cli
+    ? seatKeyName(activeStep.assigned_cli, getCachedRoster() ?? []) : null;
+  // The run's hold stays on the wire until the engine takes the person's answer: say so when they have already chosen.
+  const answerState = useGateActionStore((s) => (run === null ? undefined : s.byGate[run.session.id]));
+  let reviewProgress: string | null = null;
+  if (compact && outcome.kind === 'pending') {
+    if (run?.session.status === 'awaiting_human') reviewProgress = decisionWord(run.session.status, answerState);
+    else if (reviewer !== null) reviewProgress = `${reviewer} is reviewing`;
+  }
   return (
     <section
       data-testid="artifact-proposal"
@@ -338,15 +354,21 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
         <span>{p.kind === 'theme'
           ? (open ? `Theme proposal from ${seatName} · nothing changes until you apply it` : `Theme proposal from ${seatName}`)
           : p.kind === 'cut' ? (open ? `Video change from ${seatName} · nothing changes until you choose` : `Video change from ${seatName}`)
-          : (open ? `Proposal from ${seatName} · nothing starts until you choose` : `Proposal from ${seatName}`)}</span>
+          : (open && !compact ? `Proposal from ${seatName} · nothing starts until you choose` : `Proposal from ${seatName}`)}</span>
       </p>
       <p className="wk-ask-q" data-testid="artifact-proposal-what">{p.what.label}</p>
-      {open || view.state === 'accepting' ? (
+      {(open || view.state === 'accepting') && (compact ? (
+        <details className="wk-proposal-disclosure">
+          <summary>Proposal details</summary>
+          {p.what.outcome !== null && p.what.outcome !== '' && <p className="wk-ask-sub">{p.what.outcome}</p>}
+          <ProposalLines p={p} id={detailsId} theme={themeFacts} />
+        </details>
+      ) : (
         <>
           {p.what.outcome !== null && p.what.outcome !== '' && <p className="wk-ask-sub">{p.what.outcome}</p>}
           <ProposalLines p={p} id={detailsId} theme={themeFacts} />
         </>
-      ) : null}
+      ))}
       {open && p.blocked !== null && (
         <p data-testid="artifact-proposal-blocked" className="wk-proposal-blocked">
           {p.kind === 'cut'
@@ -361,6 +383,8 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
       {open && p.kind === 'refine' && p.protected !== undefined && (
         <ProtectedEditsBlock p={p} letChange={letChange} onToggle={toggle} disabled={busy} />
       )}
+      {!stub && !answering && p.kind !== 'theme' && p.kind !== 'cut'
+        && ((open && p.blocked === null) || (view.state === 'accepting' && !starting)) && <JobVisibilityNotice />}
       {open && previewingThis ? (
         <div className="wk-proposal-again" data-testid="artifact-proposal-previewing" role="group" aria-label={`Previewing ${p.theme?.name ?? 'the theme'}`}>
           <AskRecord line={`Previewing ${p.theme?.name ?? 'the theme'} on this tab only`} testId="artifact-proposal-record" />
@@ -369,7 +393,7 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
           <button type="button" data-testid="artifact-proposal-theme-open" className="wk-btn wk-btn--quiet wk-btn--sm" onClick={() => goTo(SETTINGS_THEME_PATH)}>Open in Theme</button>
         </div>
       ) : open && answering ? null : open ? (
-        <AskCard ask={proposalAsk(view, { stub, themeRefused, cutRefused })} header={false} busy={busy} onAnswer={onAnswer}
+        <AskCard ask={proposalAsk(view, { stub, themeRefused, cutRefused })} header={false} compact={compact} busy={busy} onAnswer={onAnswer}
           confirmLabel={(o) => (o.id === 'change' ? (p.kind === 'theme' ? 'Open in Theme' : 'Change something') : o.label)}
           testIds={{ root: 'artifact-proposal-ask', confirm: 'artifact-proposal-confirm' }} />
       ) : view.state === 'accepting' ? (
@@ -389,7 +413,7 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
             {p.kind === 'refine' && (
               <p data-testid="artifact-proposal-outcome" data-outcome={outcome.kind} role="status"
                 className={`wk-proposal-outcome${outcome.kind === 'failed' ? ' wk-proposal-outcome--failed' : ''}`}>
-                {refineOutcomeLine(outcome) ?? ''}
+                {reviewProgress ?? refineOutcomeLine(outcome) ?? ''}
               </p>
             )}
             <button type="button" data-testid="artifact-proposal-details" className="wk-btn wk-btn--quiet wk-btn--sm"

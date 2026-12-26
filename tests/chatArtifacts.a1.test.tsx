@@ -54,6 +54,7 @@ const { addChip, artifactChip, artifactOfChips, messageWithAbout } = await impor
 const { askAbout, askAboutRoute } = await import('../src/board/askAbout.js');
 const { useComposerChips } = await import('../src/store/composerChips.js');
 const { useAskDock } = await import('../src/store/askDock.js');
+const { freshChat, resetChatFlow, useChatFlow } = await import('../src/store/chatFlow.js');
 const { artifactRefOf, parseArtifactRef } = await import('../src/api/chatArtifacts-wire.js');
 
 const ROSTER = [
@@ -65,6 +66,7 @@ function scopeOf(kind: ChatScope['kind']): ChatScope {
 }
 
 beforeEach(() => {
+  resetChatFlow();
   useNewWorkSeatsStore.setState({ seats: null, state: 'idle', loaded: false, saving: false, error: null });
   cleanup();
   resetInView();
@@ -95,11 +97,11 @@ async function ask(text: string): Promise<void> {
 }
 
 /** A placement on screen whose editor is mid-write: its shown version moves to `after` once the write settles. */
-function placeDeck(opts: { surface: 'full' | 'pane' | 'inline'; composerKey?: string; before: number; after: number; ref?: string }): { flushed: () => boolean; remove: () => void } {
+function placeDeck(opts: { surface: 'full' | 'pane' | 'inline'; composerKey?: string; before: number; after: number; ref?: string; key?: string }): { flushed: () => boolean; remove: () => void } {
   let shown = opts.before;
   let flushed = false;
   const remove = registerInView({
-    key: `card:${opts.ref ?? 'mikes/deck'}:${opts.surface}`,
+    key: opts.key ?? `card:${opts.ref ?? 'mikes/deck'}:${opts.surface}`,
     ref: opts.ref ?? 'mikes/deck',
     title: 'Domain coverage',
     composerKey: opts.composerKey ?? 'made:mikes/deck',
@@ -391,27 +393,30 @@ describe('Ask about this', () => {
     expect(askAboutRoute({ ...base, composerOnScreen: false, projectId: 'default', seedable: false })).toEqual({ to: 'new', projectId: null, seed: false });
   });
 
-  it('on Made (no composer) opens a chat in the document’s project with the deck chip', async () => {
+  const asked = () => useChatFlow.getState().request!.chatId;
+  const attached = (key: string) => useComposerChips.getState().byComposer[key] ?? [];
+
+  it('on Made (no composer) opens a new chat in the document’s project with the document attached, unsent', async () => {
     listRunsForDoc.mockResolvedValue({ runs: [] });
     useCapabilities.setState({ chatContext: true });
+    placeDeck({ surface: 'full', before: 4, after: 4, key: binding.artifactKey });
     await askAbout(binding);
-    const req = useAskDock.getState().request;
-    expect(req).toMatchObject({ fresh: true, projectId: 'mikes' });
-    render(<AskDock runs={[]} pathname="/projects/mikes/made" onClose={() => undefined} startProjectId="mikes" startFresh />);
-    expect(screen.getAllByTestId('chat-scope-chip').map((c) => c.getAttribute('data-key'))).toContain('doc:mikes/deck');
+    expect(freshChat(asked())).toEqual({ projectId: 'mikes' });
+    expect(attached(asked())).toMatchObject([{ kind: 'artifact', ref: 'mikes/deck', label: 'Domain coverage', origin: { projectId: 'mikes', version: 4 } }]);
+    expect(useAskDock.getState().request).toBeNull();
+    expect(sendChatMessage).not.toHaveBeenCalled();
   });
 
-  it('brings back the open chat the document was made in, with the document chip and its artifact', async () => {
+  it('brings back the open chat the document was made in, with the document and its version attached there', async () => {
     useCapabilities.setState({ chatContext: true });
     listRunsForDoc.mockResolvedValue({ runs: [{ session: { id: 'r1', chat_id: 'c-made', project_id: 'mikes', created_at: 5 }, units: [] }] });
-    placeDeck({ surface: 'full', before: 4, after: 4 });
-    useLiveChatsStore.setState({ sessions: { 'c-made': { chatId: 'c-made', seats: ['claude'] } as never } });
+    getChat.mockResolvedValue({ chatId: 'c-made', seats: ['claude'], scope: { kind: 'project', projectId: 'mikes', repos: [] } });
+    placeDeck({ surface: 'full', before: 4, after: 4, key: binding.artifactKey });
     await askAbout(binding);
-    render(<AskDock runs={[]} pathname="/projects/mikes/made" onClose={() => undefined} />);
-    expect(screen.getAllByTestId('chat-scope-chip').map((c) => c.getAttribute('data-key'))).toContain('doc:mikes/deck');
-    await ask('what does slide 4 say?');
-    expect(sendChatMessage.mock.calls[0]![0]).toBe('c-made');
-    expect(sendChatMessage.mock.calls[0]![4]).toMatchObject({ artifact: { ref: 'mikes/deck', version: 4 } });
+    expect(asked()).toBe('c-made');
+    expect(freshChat('c-made')).toBeNull();
+    expect(attached('chatws:c-made')).toMatchObject([{ ref: 'mikes/deck', origin: { version: 4 } }]);
+    expect(sendChatMessage).not.toHaveBeenCalled();
   });
 
   it('a later press supersedes an earlier one whose lookup is slower', async () => {
@@ -421,16 +426,21 @@ describe('Ask about this', () => {
     listRunsForDoc.mockResolvedValueOnce({ runs: [] });
     const a = askAbout({ ...binding, artifactKey: 'made:mikes/a', docId: 'a', title: 'A' });
     await askAbout({ ...binding, artifactKey: 'made:mikes/b', docId: 'b', title: 'B' });
+    const chosen = asked();
     releaseA();
     await a;
-    expect(peekAskAboutSeed()?.ref).toBe('mikes/b');
+    expect(asked()).toBe(chosen);
+    expect(attached(chosen)).toMatchObject([{ ref: 'mikes/b' }]);
   });
 
   it('with the session composer on screen, adds the artifact chip there and focuses it', async () => {
+    useCapabilities.setState({ chatContext: true });
+    placeDeck({ surface: 'full', before: 4, after: 4, key: binding.artifactKey });
     document.body.innerHTML = '<div data-testid="composer" data-composer="s-1"><textarea></textarea></div>';
     await askAbout({ ...binding, composerKey: 's-1' });
-    expect(useComposerChips.getState().byComposer['s-1']).toEqual([{ kind: 'artifact', key: 'art:mikes/deck', label: 'Domain coverage', ref: 'mikes/deck' }]);
+    expect(attached('s-1')).toMatchObject([{ kind: 'artifact', key: 'art:mikes/deck', label: 'Domain coverage', ref: 'mikes/deck' }]);
     expect(document.activeElement?.tagName).toBe('TEXTAREA');
     expect(listRunsForDoc).not.toHaveBeenCalled();
+    expect(useChatFlow.getState().request).toBeNull();
   });
 });

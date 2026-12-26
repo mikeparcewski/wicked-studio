@@ -1,4 +1,5 @@
 import type { RosterSeat } from '../api/types.js';
+import { isReviewerOnly } from './seatNames.js';
 
 /**
  * S16a-4i: the chat-open helpers kept code uses — the Ask dock's seat default and refusal wording, the
@@ -44,6 +45,12 @@ export function chatAdmissionOf(seat: RosterSeat, scoped: boolean): ChatAdmissio
  */
 export function defaultSelection(roster: RosterSeat[], scoped = false): string[] {
   return roster.filter((s) => chatAdmissionOf(s, scoped).ok).map((s) => s.key);
+}
+
+/** The seats a chat's first send may open it with in this scope mode: the daemon's admitted
+ *  seats (studio#713: never a reviewer-only one). */
+export function askEligible(roster: readonly RosterSeat[], scoped: boolean): string[] {
+  return defaultSelection(roster.filter((s) => !isReviewerOnly(s)), scoped);
 }
 
 /**

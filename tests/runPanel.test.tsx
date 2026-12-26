@@ -119,6 +119,21 @@ describe('the panel', () => {
     expect(within(toggle('changes')).getByTestId('run-panel-summary')).toHaveTextContent('Pull request #12');
   });
 
+  it('shows a dispatched retry as current and keeps earlier failed phases marked', async () => {
+    const id = 'run-retry-with-history';
+    const steps = [
+      makeUnit({ ord: 1, status: 'rejected', description: 'build — earlier failure' }),
+      makeUnit({ ord: 2, status: 'rejected', description: 'review — current retry' }),
+    ];
+    useRunEventStore.getState().hydrate(id, [{ type: 'unitDispatched', session: id, seq: 3, ord: 2, attempt: 1 }]);
+    await mount(makeView({ id, status: 'executing', unit_ix: 1, attempt: 1 }, steps));
+    const phases = screen.getAllByTestId('run-tab-phase');
+    expect(phases[0]).toHaveAttribute('data-state', 'failed');
+    expect(phases[1]).toHaveAttribute('data-state', 'running');
+    expect(phases[1]).toHaveAttribute('data-current', 'true');
+    expect(phases[1]).not.toHaveTextContent('failed');
+  });
+
   it('a run at its plan gate opens the plan; a step’s question opens checks', async () => {
     const view = makeView({ status: 'awaiting_human', unit_ix: 1 }, [makeUnit({ ord: 0, status: 'done', assigned_cli: 'claude' }), makeUnit({ ord: 1 })]);
     useGateStore.setState({ gates: { 'run-1': { runId: 'run-1', ord: 1, prompt: 'Approve plan rev 1 before unit 1 runs', lifecycle: 'open', receivedAt: 1, gateKind: 'plan_approval' } } });

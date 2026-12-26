@@ -145,7 +145,12 @@ with sync_playwright() as p:
     page.goto(f"{origin}/everything?tab=made&project={PID}&kind=pages&open={DOC}", wait_until="networkidle")
     page.wait_for_function("() => document.querySelector('[data-testid=\"made-draft-status\"]')?.dataset.state === 'landing'")
     page.get_by_test_id("made-draft-open").click()
-    page.get_by_test_id("editor-frame").wait_for(state="visible")
+    opened = page.get_by_test_id("full-shell").get_by_test_id("plugin-card-frame").get_by_test_id("editor-frame")
+    opened.wait_for(state="visible")
+    # The options panel mounts its own frame a moment after the document's.
+    page.get_by_test_id("host-panel").get_by_test_id("editor-frame").first.wait_for(state="attached", timeout=10000)
+    check("separate-options", opened.get_attribute("data-editor") == "wicked-page"
+          and page.get_by_test_id("host-panel").get_by_test_id("editor-frame").count() == 1)
     check("landing-opens-anyway", page.get_by_test_id("made-draft-status").count() == 0)
     browser.close()
 

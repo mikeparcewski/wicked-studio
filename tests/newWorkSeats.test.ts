@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RosterSeat } from '../src/api/types.js';
+import { agentRows } from '../src/board/agentsModel.js';
+import { setPickedForNewWork } from '../src/components/agents/useAgentRows.js';
+import { chosenSeats } from '../src/store/composerSeats.js';
 import { useNewWorkSeatsStore } from '../src/store/newWorkSeats.js';
 
 const getSettings = vi.fn();
@@ -83,5 +87,29 @@ describe('crew’s new-work seat pool', () => {
     answer({ settings: { newWorkSeats: ['old-seat'] } });
     await refresh;
     expect(useNewWorkSeatsStore.getState().seats).toEqual(['pi']);
+  });
+});
+
+describe('the first change of the pick', () => {
+  const DOCS = 'codex#studio_0123456789abcdef0123456789abcdef';
+  const roster = ['claude', 'codex', 'opencode', DOCS].map((key) => ({ key, display_name: key, binary: key.split('#')[0], enabled_for_council: true, signed_in: true, ...(key === 'opencode' ? { optIn: true } : {}) })) as unknown as RosterSeat[];
+  const rows = () => agentRows({ roster, acpByCli: null, record: null, defaults: useNewWorkSeatsStore.getState().seats, now: 1 } as never);
+
+  it('with nothing saved, shows as picked exactly the helpers a new chat takes', () => {
+    expect(rows().filter((row) => row.picked).map((row) => row.key)).toEqual(chosenSeats(roster.map((seat) => seat.key), [], [], null));
+    expect(rows().find((row) => row.key === DOCS)?.picked).toBe(false);
+  });
+
+  it('turning one helper off saves only what was shown as picked: never a named profile nobody chose', async () => {
+    await useNewWorkSeatsStore.getState().load();
+    setPickedForNewWork(rows(), 'codex', false);
+    await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+    expect(updateSettings).toHaveBeenCalledWith({ newWorkSeats: ['claude'] });
+  });
+
+  it('a profile is saved once the person picks it', async () => {
+    await useNewWorkSeatsStore.getState().load();
+    setPickedForNewWork(rows(), DOCS, true);
+    await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ newWorkSeats: ['claude', 'codex', DOCS] }));
   });
 });

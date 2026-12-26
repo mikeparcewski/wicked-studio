@@ -21,7 +21,7 @@ import { openEveryHeading } from './sidebarOpen.js';
  * orders/freeze controls are the Desk sheet's); (8) the foot carries a "Workspace" group label.
  */
 
-let modelBag: BoardModel = { items: [], unfiled: [], failedAt: {}, stalledAt: {}, repos: [], loading: false, error: null };
+let modelBag: BoardModel = { items: [], unfiled: [], failedAt: {}, stalledAt: {}, repos: [], loading: false, error: null, stale: new Set<string>() };
 
 vi.mock('../src/hooks/useBoardModel.js', () => ({
   useBoardModel: () => modelBag,
@@ -94,7 +94,7 @@ function withProject(): void {
 }
 
 function cleanModel(): void {
-  modelBag = { items: [], unfiled: [], failedAt: {}, stalledAt: {}, repos: [], loading: false, error: null };
+  modelBag = { items: [], unfiled: [], failedAt: {}, stalledAt: {}, repos: [], loading: false, error: null, stale: new Set<string>() };
 }
 
 beforeEach(() => {

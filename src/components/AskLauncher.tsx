@@ -51,7 +51,7 @@ function useViewportSize(): { vw: number; vh: number } {
   return size;
 }
 
-const ASK_LABEL = 'Ask — governed answers about your projects, repos, and this studio (Ctrl/⌘+Shift+A)';
+const ASK_LABEL = 'New chat (Ctrl/⌘+Shift+A)';
 
 /** A speech-bubble glyph — chat, not help. */
 function ChatGlyph(): React.ReactElement {
@@ -126,7 +126,7 @@ export function AskLauncher({ open, onToggle, rightOffsetPx = 0, bottomOffsetPx 
         aria-label={ASK_LABEL}
         aria-keyshortcuts="Control+Shift+A Meta+Shift+A"
         aria-expanded={open}
-        title="Ask"
+        title="New chat"
         onClick={onToggle}
         className="flex items-center justify-center transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2"
         style={{

@@ -83,10 +83,10 @@ export class InteractiveDocSurfaceAdapter extends InteractiveDocAdapter implemen
     if (attempt?.state === 'stopped') return [{ id: 'version', text: 'Stopped', tone: 'bad', why: 'The job stopped before it made a first version.' }];
     return [{ id: 'version', text: 'Building…', tone: 'warn' }];
   }
-  async exportFile(format: string, version: number): Promise<ExportOutcome> {
+  async exportFile(format: string, version: number, opts: { allowRemote?: boolean } = {}): Promise<ExportOutcome> {
     const label = this.exports().find((x) => x.format === format)?.label ?? format;
-    const out = await runExport({ projectId: this.binding.projectId, docId: this.binding.docId ?? '', version, format: format as ExportFormat });
-    if (out.ok) return { ok: true, text: exportReadyText(format as ExportFormat, out.file, out.report), href: interactiveUrl(this.binding.projectId, out.result.download), file: out.file };
+    const out = await runExport({ projectId: this.binding.projectId, docId: this.binding.docId ?? '', version, format: format as ExportFormat, ...(opts.allowRemote === true ? { allowRemote: true } : {}) });
+    if (out.ok) return { ok: true, text: exportReadyText(format as ExportFormat, out.file, out.report, out.gap), href: interactiveUrl(this.binding.projectId, out.result.download), file: out.file, ...(out.gap !== null ? { missing: out.gap } : {}) };
     return { ok: false, text: `The ${label} was not made — ${out.hint}` };
   }
   /** studio#234: what is on disk for `version`, from the bridge's listing (`GET /d/:doc/api/export`), in the formats

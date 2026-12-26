@@ -298,7 +298,7 @@ with sync_playwright() as p:
 
     # ── 7. #468: the operator's message keeps what they typed; the pack folds and says ~ ──
     set_fixture(origin, sessions=True)
-    page.goto(f"{origin}/s/chat-pay", wait_until="networkidle")
+    page.goto(f"{origin}/s/chat-pay?size=pane", wait_until="networkidle")
     first = page.locator('[data-testid="session-turn"][data-who="you"]').first
     first.wait_for(state="visible", timeout=15000)
     folded = first.inner_text()

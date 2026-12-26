@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TeamRow } from '../src/api/teamPlan.js';
 import { askProposal, askLines } from '../src/board/askThread.js';
-import { askProposalWords } from '../src/board/proposalCard.js';
+import { askNotNowNotice, askProposalWords } from '../src/board/proposalCard.js';
 
 /**
  * ASK-S2 (DES-ASK-TEAM-CHAT-001 §4.7): the PA's pending proposal to BUILD — the first-creator change,
@@ -159,5 +159,22 @@ describe('askProposalWords — the card', () => {
     const bare = row('plan.proposed', { by: 'claude', proposal_id: 'p-9', base_rev: 1, kind: 'change', preset: null, monitors: { asked: 1 }, asks: [], touch: [], override: null, rationale: '', steps: [{ catalog: 'build', id: 'build-1' }] });
     const p = askProposal([started, accepted1, bare])!;
     expect(askProposalWords(p, 'claude').why.startsWith('high risk — the helper declared no scope ·')).toBe(true);
+  });
+});
+
+describe('Not now in guided chat', () => {
+  it('does not promise a stop when earlier work can run', () => {
+    const first = { catalog: 'build', id: 'build-1' };
+    const second = { catalog: 'review', id: 'review-2' };
+    for (const message of Object.values(askNotNowNotice({ acceptedSteps: [first, second] }))) {
+      expect(message).toContain('2 previously approved steps can still run');
+      expect(message).not.toMatch(/nothing (?:is|was) built/i);
+    }
+  });
+
+  it('makes no claim of existing work for an empty accepted plan', () => {
+    const message = askNotNowNotice({ acceptedSteps: [] });
+    expect(message.preview).toContain('No steps will run from this proposal.');
+    expect(message.sent).not.toContain('previously approved');
   });
 });

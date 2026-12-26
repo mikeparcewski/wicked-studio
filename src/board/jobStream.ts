@@ -1,5 +1,8 @@
+import { seatsLeftOut } from './leftOut.js';
 import type { ArtifactProposal, CatalogGateId, ChatPlanOffer, ProposalQuestion, ProposalResult, ProposalRevisionEdits, ProposalSuggestion, ProposalToken, SessionView } from '../api/types.js';
 import { choicesForAction, noteAsk, type GateAction } from './gateContract.js';
+import type { ArtifactProposal as ChatArtifactProposal } from '../api/chatArtifacts-wire.js';
+import { planHistoryBefore } from './planModel.js';
 import { PLAN_STOP } from './proposalCard.js';
 import { emissionPrint } from '../api/emission.js';
 
@@ -18,7 +21,7 @@ import { emissionPrint } from '../api/emission.js';
  */
 
 /** A job proposal as crew resolved it: a `job`, or a v2-catalog `create` (it carries the same conversational fields). */
-export type JobProposal = ArtifactProposal;
+export type JobProposal = ArtifactProposal & Pick<ChatArtifactProposal, 'helperGateSeats' | 'helperGateChoice' | 'rigorProfile'>;
 
 export interface JobVersion {
   pid: string;
@@ -63,6 +66,18 @@ export interface JobLineage {
   marks: JobMark[];
   /** Where the passage sits in the thread: the newest record that changed it (§2.8.1). */
   at: number;
+}
+
+/** A person can open a job directly from the composer. The service stores that
+ * request on the first proposal instead of creating a second user turn. Never present
+ * a helper's wording or a later revision as the person's original message. */
+export function originalJobRequest(job: JobLineage): { text: string; at: number } | null {
+  const first = job.versions[0];
+  const request = first?.proposal;
+  if (!first || !request || request.seat !== 'person' || request.turnId !== null
+      || request.shape?.by !== 'person' || (request.shape.source !== 'command' && request.shape.source !== 'pick')
+      || typeof request.words !== 'string' || request.words.trim() === '') return null;
+  return { text: request.words, at: first.at };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -342,7 +357,7 @@ export interface JobRunInputs {
   /** A run question (elicitation) is open. */
   question: boolean;
   /** The undo queue's pending decision for this run, if any (studio's own receipt, never a crew record). */
-  pending: { id: number; queuedAt: number; dueAt: number; verb: string } | null;
+  pending: { id: number; queuedAt: number; dueAt: number; verb: string; /** The wire `action` of the queued answer (`request_changes`, a listed arm), when it has one. */ action?: string } | null;
 }
 
 export const NO_RUN: JobRunInputs = { view: null, gate: null, plan: null, planReading: false, planUnknown: false, answering: false, reshapeOn: true, planDecided: false, sentBack: null, question: false, pending: null };
@@ -353,6 +368,8 @@ export interface JobPlanStep {
   label: string;
   /** The step's own instructions, first line (crew's plan record), or `null`. */
   detail: string | null;
+  /** Complete instructions for this version only when the preview omits some of them. */
+  instructions?: string;
   /** The step raises a human gate: it asks the person always, or only if its check fails (`GateSpec`); `null` = never
    *  (an automatic gate, or none). */
   asks: 'always' | 'if-fails' | 'maybe' | null;
@@ -378,6 +395,8 @@ export function planStepControls(rec: Readonly<Record<string, unknown>> | undefi
   if (rec['executes_code'] === true) out.push('code work: code checks apply');
   if (rec['writes_nothing'] === true) out.push("no file changes in the run's tree");
   if (rec['answer_only'] === true) out.push('answer only: checked only that it replies');
+  if (rec['auto_rework_on_fail'] === true) out.push('sends failed reviews back automatically');
+  if (typeof rec['reviewer_seat'] === 'string') out.push(`reviewer: ${rec['reviewer_seat']}`);
   const pin = strOf(rec['validator_pin']);
   if (pin !== null) out.push(`pinned check: ${pin}`);
   const due = Array.isArray(rec['required_deliverables']) ? rec['required_deliverables'].filter((d): d is string => typeof d === 'string' && d.trim() !== '') : [];
@@ -403,21 +422,32 @@ function asksOf(gate: unknown): JobPlanStep['asks'] {
 }
 
 /**
+ * A step's first instruction line says "(independent evaluator)" (or "architect") as the step's role. The plan is held
+ * BEFORE any seat has been assigned, so whether the check will really be independent is not yet known: a role that its
+ * helpers are short of is filled by a labelled stand-in, which is not an independent review. The held plan therefore
+ * says who is asked to check, never that the check IS independent; the run's recorded independence (the verdict and
+ * the checks panel) says that once it is known. Text only: the instruction sent to the helper is unchanged.
+ */
+export function plainStepWords(line: string): string {
+  return line
+    .replace(/\(independent evaluator\)/giu, '(checked by a different helper where one is available)')
+    .replace(/\(independent architect\)/giu, '(scored by a different helper where one is available)');
+}
+
+/**
  * The held plan's steps, enriched from the team record (`plan.proposed`): the step's instructions as its detail, a
  * raised gate as "asks you", a floor step as such, and what is new against the revision before it ("Plan v2: added
  * Roll back if parity fails"). The order and the step list are the plan gate's own (`steps`, floor steps in place);
  * a step the record cannot describe keeps its name only.
  */
-export function enrichPlan(steps: ReadonlyArray<{ id: string | null; catalog: string | null; label: string }>, rows: readonly Row[], planRev: number, floorAdded: readonly string[] = []): { steps: JobPlanStep[]; changed: string | null } {
+export function enrichPlan(steps: ReadonlyArray<{ id: string | null; catalog: string | null; label: string; floor?: boolean }>, rows: readonly Row[], planRev: number, floorAdded: readonly string[] = []): { steps: JobPlanStep[]; changed: string | null } {
   // The proposal the held gate holds: the newest `plan.proposed` recorded before the gate for THIS revision opened, and
   // never one crew refused; its predecessor the one before it. A later or refused proposal never describes this plan.
   const gateRow = [...rows].filter((r) => r.event_type === 'wicked.team.gate.opened' && r.payload['kind'] === 'plan_approval' && r.payload['plan_rev'] === planRev)
     .sort((a, b) => a.event_id - b.event_id).pop();
-  const refused = new Set(rows.filter((r) => r.event_type === 'wicked.team.plan.refused').map((r) => String(r.payload['proposal_id'])));
   // No gate on record for this revision yet (the team record lags the plan read): nothing describes it but its names.
-  if (gateRow === undefined) return { steps: steps.map((s) => ({ id: s.id, label: s.label, detail: null, asks: null, floor: false, added: false, controls: [] })), changed: null };
-  const proposed = rows.filter((r) => r.event_type === 'wicked.team.plan.proposed' && r.event_id < gateRow.event_id
-    && !(typeof r.payload['proposal_id'] === 'string' && refused.has(r.payload['proposal_id']))).sort((a, b) => a.event_id - b.event_id);
+  if (gateRow === undefined) return { steps: steps.map((s) => ({ id: s.id, label: s.label, detail: null, asks: null, floor: s.floor === true, added: false, controls: [] })), changed: null };
+  const { proposals: proposed } = planHistoryBefore(rows, gateRow.event_id);
   const stepsOf = (r: Row | undefined): Array<Record<string, unknown>> => (Array.isArray(r?.payload['steps']) ? (r!.payload['steps'] as unknown[]).filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null) : []);
   const held = proposed[proposed.length - 1];
   const before = proposed.length > 1 ? proposed[proposed.length - 2] : undefined;
@@ -426,13 +456,15 @@ export function enrichPlan(steps: ReadonlyArray<{ id: string | null; catalog: st
   const out = steps.map((s): JobPlanStep => {
     const rec = s.id !== null ? byId.get(s.id) : undefined;
     const instr = strOf(rec?.['instructions']);
-    const first = instr === null ? null : instr.split('\n')[0]!.trim();
+    const first = plainStepWords(instr?.trim().split('\n')[0]?.trim() ?? '');
+    const detail = !first ? null : first.length > 90 ? first.slice(0, 89).trimEnd() + '…' : first;
     return {
       id: s.id,
       label: s.label,
-      detail: first === null || first === '' ? null : first.length > 90 ? `${first.slice(0, 89).trimEnd()}…` : first,
+      detail,
+      ...(instr && plainStepWords(instr).trim() !== detail ? { instructions: plainStepWords(instr) } : {}),
       asks: asksOf(rec?.['gate']),
-      floor: rec?.['added_by'] === 'floor' || (s.catalog !== null && floorAdded.includes(s.catalog) && rec === undefined),
+      floor: s.floor === true || rec?.['added_by'] === 'floor' || (s.catalog !== null && floorAdded.includes(s.catalog) && rec === undefined),
       added: prevIds !== null && planRev > 1 && s.id !== null && !prevIds.has(s.id),
       controls: planStepControls(rec),
     };
@@ -659,12 +691,53 @@ export interface JobView {
   checks: Array<{ id: string; label: string }>;
 }
 
-/** Why the held plan's answers are held now, or `undefined` when they can be pressed. */
-function planHold(run: JobRunInputs): string | undefined {
-  if (run.pending !== null) return 'your answer is queued';
-  if (run.answering) return 'your answer is being sent';
-  if (run.plan === null || !run.plan.fresh || run.planReading || run.planUnknown) return 'reading the plan…';
+// A proposal can predate required checks even at the same revision. Show and answer only
+// the plan read for this gate opening. A queued decision still shows the plan it answers.
+function planReady(run: JobRunInputs): boolean {
+  return run.plan?.fresh === true && !run.planReading && !run.planUnknown;
+}
+
+/** The words of an answer in flight: ONE spelling for the passage's held text, the status and the run panel's Progress. */
+export const ANSWER_QUEUED = 'your answer is queued';
+export const ANSWER_SENDING = 'your answer is being sent';
+
+/** Where an answer to the held plan stands: queued behind its Undo window, being sent, or none . */
+export function answerState(run: Pick<JobRunInputs, 'pending' | 'answering'>): 'queued' | 'sending' | null {
+  return run.pending !== null ? 'queued' : run.answering ? 'sending' : null;
+}
+
+/** The reply a queued plan answer belongs to, or `null` when it can't be told (a batch, a stop, a mid-run edit). */
+export function pendingReplyId(p: { verb: string; action?: string }): JobReplyId | null {
+  if (p.verb === 'request-changes') return 'change';
+  if (p.verb === 'reject') return 'reject';
+  if (p.verb !== 'approve') return null;
+  return p.action === undefined || p.action === 'approve' ? 'approve' : `act:${p.action}`;
+}
+
+/**
+ * Why the held plan's answers are held now, or `undefined` when they can be pressed. `reply` is the reply asking:
+ * only the reply whose answer is queued says "your answer is queued"; the others are disabled with NO text
+ * (`null`), so one pending choice never reads as several queued answers. Every other hold still shows for all.
+ */
+function planHold(run: JobRunInputs, reply?: JobReplyId): string | null | undefined {
+  if (run.pending !== null) {
+    const mine = pendingReplyId(run.pending);
+    return reply === undefined || mine === null || mine === reply ? ANSWER_QUEUED : null;
+  }
+  if (run.answering) return ANSWER_SENDING;
+  if (!planReady(run)) return 'reading the plan…';
   return undefined;
+}
+
+/**
+ * Whether the plan's "couldn't be read / hasn't loaded, Retry" alert is drawn . It is a statement about a read
+ * that is still missing, so it never stands beside an answer that is queued or in flight ("Approved plan v2").
+ */
+export function showsPlanRetry(o: { phase: JobPhase; planLoaded: boolean; gateLoaded: boolean; retry: boolean; run: Pick<JobRunInputs, 'pending' | 'answering'> }): boolean {
+  // Not `planDecided`: that flag is true for ANY plan approval ever decided (a send-back leaves one), so a revised plan
+  // whose read failed would lose its Retry. `answering` already covers an answer that was sent.
+  const answered = o.run.pending !== null || o.run.answering;
+  return o.phase === 'planHeld' && (!o.planLoaded || !o.gateLoaded) && o.retry && !answered;
 }
 
 /** A short digest of a string (FNV-1a), for press targets: equal text, equal digest. */
@@ -676,7 +749,7 @@ function digest(text: string): string {
 
 /** What a Start launches beyond what it shows: a press is bound to these too (a re-resolution onto another repository
  *  of the same name, another project, other inputs or another catalog revision is another target). */
-const LAUNCH_KEYS = ['repoRefs', 'repos', 'filedIn', 'brief', 'words', 'details', 'inputs', 'launch', 'catalogRev', 'resolution', 'skipQe', 'powerChoice'] as const;
+const LAUNCH_KEYS = ['repoRefs', 'repos', 'filedIn', 'brief', 'words', 'details', 'inputs', 'launch', 'catalogRev', 'resolution', 'skipQe', 'powerChoice', 'helperGateChoice', 'rigorProfile'] as const;
 
 /** The press target of a proposal: its pid and a digest of everything a press on it answers. */
 export function proposalTarget(p: JobProposal): string {
@@ -769,6 +842,7 @@ function phaseOf(l: JobLineage, run: JobRunInputs, ui: { swapPending: string | n
   const v = run.view;
   if (v === null) return 'starting';
   const status = v.session.status;
+  if (v.session.landing_failed != null) return 'failed';
   if (status === 'completed') return 'delivered';
   if (status === 'cancelled') return 'stopped';
   if (status === 'failed') return 'failed';
@@ -787,6 +861,10 @@ function phaseOf(l: JobLineage, run: JobRunInputs, ui: { swapPending: string | n
   if (!run.planDecided) return 'planning';
   return 'running';
 }
+
+// Crew saves this reminder with the refreshed proposal. Once Start has a run,
+// the reminder is history. Keep the other notes, including consent and scope.
+export const CATALOG_CHANGED_NOTE = 'The catalog changed since this was proposed: check it again before starting.';
 
 const STATUS: Readonly<Record<JobPhase, string>> = {
   proposed: 'waiting for Start',
@@ -829,7 +907,9 @@ export function jobView(l: JobLineage, run: JobRunInputs, opts: {
   const version = l.versions.length;
   const previous = version > 1 ? l.versions[version - 2]!.proposal : null;
   const preStart = phase === 'proposed' || phase === 'asking' || phase === 'revising' || phase === 'swapPending' || phase === 'coming';
-  const plan = run.plan !== null && (phase === 'planHeld' || phase === 'replanning') ? { ord: run.plan.ord, planRev: run.plan.planRev, steps: run.plan.steps, changed: run.plan.changed ?? null } : null;
+  const decisionReading = phase === 'planHeld' && run.planUnknown && run.plan === null;
+  const plan = run.plan !== null && ((phase === 'planHeld' && planReady(run)) || phase === 'replanning')
+    ? { ord: run.plan.ord, planRev: run.plan.planRev, steps: run.plan.steps, changed: run.plan.changed ?? null } : null;
   const progress = run.view !== null && (phase === 'running' || phase === 'gate' || phase === 'runQuestion' || phase === 'delivered' || phase === 'stopped' || phase === 'failed')
     ? progressOf(run.view, opts.stepName, phase === 'gate' && run.gate !== null ? run.gate.ord : null) : null;
   // The proposal's target is its pid AND what it says: a re-resolution under the same pid (crew changed the sentence,
@@ -858,11 +938,14 @@ export function jobView(l: JobLineage, run: JobRunInputs, opts: {
     // F43: Go again can be refused for good (a helper that can't work, which an interrupted job can't change); crew
     // takes Not now for an interrupted job, so the passage is never a dead end.
     replies.push({ id: 'not_now', label: 'Not now', target: pt, enabled: !busy, tone: 'quiet' });
-  } else if (phase === 'planHeld' && run.view !== null) {
+  } else if (phase === 'planHeld' && run.view !== null && !decisionReading) {
     const p = run.plan;
     const key = p === null ? `plan:${run.view.session.id}:?` : `plan:${run.view.session.id}:${p.ord}:${p.planRev}`;
-    const held = planHold(run);
-    const common = { target: key, enabled: held === undefined, ...(held !== undefined ? { held } : {}) };
+    // One hold per reply: the pending answer's own reply says it is queued, its siblings are disabled without text.
+    const common = (id: JobReplyId): { target: string; enabled: boolean; held?: string } => {
+      const held = planHold(run, id);
+      return { target: key, enabled: held === undefined, ...(typeof held === 'string' ? { held } : {}) };
+    };
     const actions: readonly GateAction[] = run.actions ?? [
       { action: 'approve', intent: 'approve_plan', note: 'none' },
       { action: 'request_changes', intent: 'send_back', note: 'required' },
@@ -871,13 +954,18 @@ export function jobView(l: JobLineage, run: JobRunInputs, opts: {
     for (const a of [...actions.filter((a) => a.action !== 'reject'), ...actions.filter((a) => a.action === 'reject')]) {
       const ask = noteAsk(a.note);
       const words = { ...(ask.box ? { binds: true as const } : {}), ...(ask.optional ? { optional: true as const } : {}) };
-      if (a.action === 'approve') replies.push({ ...common, id: 'approve', label: p === null ? 'Approve plan' : `Approve plan v${p.planRev}`, tone: 'go' });
-      else if (a.action === 'request_changes') replies.push({ ...common, id: 'change', label: 'Change', tone: 'plain', ...words });
-      else if (a.action === 'reject') replies.push({ ...common, id: 'reject', label: PLAN_STOP, tone: 'quiet', ...words });
+      if (a.action === 'approve') replies.push({ ...common('approve'), id: 'approve', label: plan === null ? 'Approve plan' : `Approve plan v${plan.planRev}`, tone: 'go' });
+      else if (a.action === 'request_changes') replies.push({ ...common('change'), id: 'change', label: 'Change', tone: 'plain', ...words });
+      else if (a.action === 'reject') replies.push({ ...common('reject'), id: 'reject', label: PLAN_STOP, tone: 'quiet', ...words });
       else if (a.action !== 'edit_plan' && a.action !== 'reassign') {
         const [choice] = choicesForAction(a, (cli) => cli);
-        if (choice !== undefined) replies.push({ ...common, id: `act:${a.action}`, label: choice.label, tone: 'plain', ...words });
+        if (choice !== undefined) replies.push({ ...common(`act:${a.action}`), id: `act:${a.action}`, label: choice.label, tone: 'plain', ...words });
       }
+    }
+    // A queued answer whose reply is not in the engine's list (a batch Approve over a reject-only list) would leave every
+    // reply disabled and silent: then the text goes on all of them, as before.
+    if (run.pending !== null && replies.length > 0 && !replies.some((r) => r.held === ANSWER_QUEUED)) {
+      for (let i = 0; i < replies.length; i += 1) replies[i] = { ...replies[i]!, held: ANSWER_QUEUED };
     }
   } else if (phase === 'replanning') {
     const n = run.plan?.planRev ?? run.sentBack ?? 0;
@@ -888,21 +976,33 @@ export function jobView(l: JobLineage, run: JobRunInputs, opts: {
     replies.push({ id: 'stop', label: 'Stop the job', target: `run:${run.view.session.id}`, enabled: true, tone: 'quiet' });
   }
   // Offers answer only the plan held now: the same ord and planRev (an offer for another version is never pressable).
-  const offers = phase === 'planHeld' && run.plan !== null
-    ? l.offers.filter((o) => o.runId === run.view?.session.id && o.ord === run.plan!.ord && o.planRev === run.plan!.planRev) : [];
+  const offers = phase === 'planHeld' && plan !== null
+    ? l.offers.filter((o) => o.runId === run.view?.session.id && o.ord === plan.ord && o.planRev === plan.planRev) : [];
   // An offer's choices are held exactly as Approve is (a queued answer, a read not made for this gate).
   const offerHeld = phase === 'planHeld' ? planHold(run) ?? null : 'the plan isn’t held now';
   const runId = l.runId;
-  const status = phase === 'planHeld' && run.plan !== null ? `plan v${run.plan.planRev} waiting for you` : STATUS[phase];
+  const said = (shown.sentence?.notes ?? []).filter((n) => runId === null || n !== CATALOG_CHANGED_NOTE);
+  // The status and the replies read the same answer state: queued while pending, sending while answering.
+  const answer = phase === 'planHeld' ? answerState(run) : null;
+  const status = decisionReading ? 'reading the decision' : phase !== 'planHeld' ? STATUS[phase]
+    : plan === null ? 'loading the full plan'
+      : answer === 'queued' ? `plan v${plan.planRev}: ${ANSWER_QUEUED}`
+        : answer === 'sending' ? `plan v${plan.planRev}: ${ANSWER_SENDING}`
+          : `plan v${plan.planRev} waiting for you`;
   return {
     lineage: l.lineage,
     phase,
     version,
     label: preStart || phase === 'notStarted' || phase === 'replaced' ? 'what Start runs' : 'the job',
-    versionLabel: plan !== null ? `plan v${plan.planRev}` : `v${version}`,
+    versionLabel: plan !== null ? `plan v${plan.planRev}` : phase === 'planHeld' ? '' : `v${version}`,
     proposal: shown,
     previous,
-    notes: [...(shown.sentence?.notes ?? []), ...(l.note !== null && preStart ? [l.note] : [])],
+    notes: [
+      ...said,
+      // Who the start left off the job, unless the accepted proposal already says it.
+      ...seatsLeftOut(l.result).map((s) => s.why).filter((why, i, all) => why !== '' && all.indexOf(why) === i && !said.some((n) => n.includes(why))),
+      ...(l.note !== null && preStart ? [l.note] : []),
+    ],
     sketch: shown.sketch !== undefined ? shown.sketch.steps.map((s) => s.label) : null,
     sketchAsks: shown.sketch !== undefined ? shown.sketch.steps.map((s) => s.asks) : [],
     question: phase === 'asking' ? head.question ?? null : null,
@@ -971,6 +1071,7 @@ export function sentenceWords(p: JobProposal): string {
 /** The region's accessible name (§2.8.6): "wicked, what Start runs: Migrate · Move, version 2". */
 export function regionName(v: JobView): string {
   const what = v.proposal.what.label;
+  if (v.phase === 'planHeld' && v.plan === null) return `wicked, ${v.label}: ${what}, ${v.status}`;
   return `wicked, ${v.label}: ${what}, ${v.plan !== null ? `plan version ${v.plan.planRev}` : `version ${v.version}`}, ${v.status}`;
 }
 

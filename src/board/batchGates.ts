@@ -87,6 +87,11 @@ export function eligibleSelection(selected: readonly string[]): string[] {
   return selected.filter((id) => !isDecisionPending(id));
 }
 
+/** Whether two groups are the same requests, each still the opening that was shown. */
+export function sameGroupShown(a: readonly OpenGate[], b: readonly OpenGate[]): boolean {
+  return a.length === b.length && a.every((g) => sameGateShown(g, b.find((o) => o.runId === g.runId)));
+}
+
 /** Toggle one run's membership. Callers guard eligibility (simple + answerable); a gate that
  *  already has a decision queued, in flight, or answered never enters. */
 export function toggleBatchSelect(runId: string): void {
@@ -213,12 +218,12 @@ export function runBatchDecision(decision: GateDecision, group?: readonly OpenGa
       },
       onUndo: () => {
         release();
-        if (amend !== null) restoreNote(BATCH_NOTE_KEY, amend);
+        if (amend !== null) restoreNote(BATCH_NOTE_KEY, amend, Object.values(instances));
         resolve();
       },
       onCancel: () => {
         release();
-        if (amend !== null) restoreNote(BATCH_NOTE_KEY, amend);
+        if (amend !== null) restoreNote(BATCH_NOTE_KEY, amend, Object.values(instances));
         resolve();
       },
     });

@@ -40,6 +40,39 @@ describe('S16a-2c — #governance on a run session', () => {
     await waitFor(() => expect(screen.queryByText('Loading governance claims…')).toBeNull());
   });
 
+  it.each(['#governance', '#gate'])('keeps the run selected when a link to %s becomes a chat address', async hash => {
+    const { useCapabilities } = await import('../src/store/capabilities.js');
+    useCapabilities.setState({ loaded: true, runChatId: true } as never);
+    window.history.replaceState(null, '', '/s/run%3Ar1' + hash);
+    const navigate = vi.fn();
+    const run = makeView({ id: 'r1', status: 'completed', chat_id: 'thread' });
+    render(<SessionPage sessionId="run:r1" runs={[run]} runsLoaded needRows={[]} navigate={navigate} onAsk={() => {}} />);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/s/thread?jumpRun=r1' + hash, { replace: true }));
+  });
+
+  it.each([
+    ['?jumpRun=r1', 'r1'], ['?jumpRun=r2', 'r2'], ['?jumpRun=unrelated', null],
+  ])('reopening a copied governance link %s stays in the requested conversation', async (query, selected) => {
+    const { useCapabilities } = await import('../src/store/capabilities.js');
+    useCapabilities.setState({ loaded: true, runChatId: true } as never);
+    vi.spyOn(client.api, 'getChat').mockResolvedValue({ chatId: 'thread', seats: [], scope: null, messages: [] } as never);
+    resetRunPanel();
+    window.history.replaceState(null, '', '/s/thread' + query + '#governance');
+    const runs = ['r1', 'r2', 'unrelated'].map(id => makeView({
+      id, status: 'completed', chat_id: id === 'unrelated' ? 'another' : 'thread',
+    }));
+    render(<SessionPage sessionId="thread" runs={runs} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
+    if (selected === null) {
+      expect(useRunPanel.getState().picked).toBeNull();
+      expect(useSheets.getState().open).toBeNull();
+      expect(useRunPanel.getState().focus).toBeNull();
+    } else {
+      await waitFor(() => expect(useRunPanel.getState().picked).toEqual({ sessionId: 'thread', runId: selected }));
+      expect(useRunPanel.getState().focus).toMatchObject({ section: 'checks', item: 'governance' });
+      await waitFor(() => expect(screen.queryByText('Loading governance claims…')).toBeNull());
+    }
+  });
+
   it('without the hash the sheet stays closed', () => {
     window.history.replaceState(null, '', '/s/run%3Ar1');
     render(<SessionPage sessionId="run:r1" runs={[makeView({ id: 'r1', status: 'completed' })]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);

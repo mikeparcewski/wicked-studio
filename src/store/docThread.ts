@@ -18,7 +18,7 @@ import {
 } from '../interactive/threadStopgap.js';
 import { UNFILED_MOUNT } from '../api/interactive.js';
 import type { ConversationEntry, DocGrounding, ExportFormat } from '../api/interactive.js';
-import { describeExportReport, exportReportOf } from '../interactive/exportReport.js';
+import { exportGapOf, exportReadyText, exportReportOf } from '../interactive/exportReport.js';
 import { parseRunFailure, type RunFailureSeam } from '../interactive/runFailure.js';
 import type { CoreEvent, SessionStatus, SessionView } from '../api/types.js';
 
@@ -575,8 +575,7 @@ export const useDocThreadStore = create<DocThreadStore>((set) => {
         )) return s;
         // F-4R2-016 / interactive#219: the additive layout report rides the event too —
         // rendered when present, silent on an older bridge.
-        const report = describeExportReport(exportReportOf(payload));
-        const text = `${format.toUpperCase()} export ready — ${file}${report === null ? '' : ` · ${report}`}`;
+        const text = exportReadyText(format, file, exportReportOf(payload), exportGapOf(payload));
         // Round-3 minor: the announce history carries no exports, so the entry is
         // ALSO recorded in the session stopgap — the reload restores the download.
         if (href !== null) exportEntry = { text, href, file };

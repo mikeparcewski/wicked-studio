@@ -7,13 +7,15 @@ import type { Project, ProjectDetail, ProjectMember, RepoEntry, SessionView } fr
 import { ApiError } from '../../api/errors.js';
 import type { NeedRow } from '../../board/needsYou.js';
 import { projectMeta, projectRuns, reposUsed } from '../../board/projectModel.js';
-import { sessionPath, sessionTitle } from '../../board/sessionModel.js';
+import { readingPath, sessionPath, sessionTitle } from '../../board/sessionModel.js';
 import { relTime } from '../../board/relTime.js';
 import { useMembershipStore } from '../../store/membership.js';
 import { fetchReposCached, getCachedRepos } from '../../store/repoCache.js';
 import { openLaunchWizard } from '../../store/launchWizard.js';
-import { openAskDock } from '../../store/askDock.js';
+import { seedNewChat } from '../../board/chatMoves.js';
 import { projectDetailPath, type Navigate } from '../../hooks/useRoute.js';
+import { sharedChangeOf } from '../../api/shared-wire.js';
+import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { ProjectRepositories } from '../ProjectRepositories.js';
 import { ProjectTrackers } from '../ProjectTrackers.js';
 import { ProjectDocumentsRoot } from '../ProjectDocumentsRoot.js';
@@ -52,7 +54,7 @@ function OtherMemberRow({ member, onDetach, navigate }: { member: ProjectMember;
     }, () => undefined);
     return () => { live = false; };
   }, [isChat, member.member_ref]);
-  const href = sessionPath(member.member_ref);
+  const href = isChat ? readingPath(member.member_ref) : sessionPath(member.member_ref);
   return (
     <li data-testid="project-member-row" data-kind={member.member_kind} className="wk-list-row wk-pg-proj-row">
       <div>
@@ -129,6 +131,18 @@ export function ProjectDesk({ projectId, navigate, runs, needRows, now, search, 
     void load();
     return () => { loadVersion.current += 1; };
   }, [load]);
+  // This project renamed or archived, or something filed in it or taken out: read again in place.
+  useSharedRefresh((e) => { const f = sharedChangeOf(e); return f !== null && (f.kind === 'project' || f.kind === 'member') && f.project_id === projectId; }, async () => {
+    const version = loadVersion.current;
+    const loaded = await api.getProject(projectId);
+    if (loadVersion.current !== version) return;
+    // Newer than a page read still on its way, and the end of whatever that or an earlier one could not read.
+    loadVersion.current += 1;
+    setDetail(loaded);
+    setError(null);
+    setErrorStatus(null);
+    setLoading(false);
+  });
   const base = projectDetailPath(projectId);
   // No `?tab=` is the project's home (the calm page); its views keep their tabs (`?tab=work`, `?tab=runs`…).
   const rawTab = new URLSearchParams(search).get('tab');
@@ -213,7 +227,7 @@ export function ProjectDesk({ projectId, navigate, runs, needRows, now, search, 
   const failure = failures.find((f) => readErrorKind(f.error) === 'offline') ?? failures[0];
   const go = (path: string) => (e: React.MouseEvent): void => { e.preventDefault(); navigate(path); };
   const newJob = (workflowId: string | null = null): void => openLaunchWizard({ projectId: isDefault ? null : projectId, workflowId, composerKey: 'desk' });
-  const chatHere = (): void => openAskDock({ projectId: isDefault ? null : projectId });
+  const chatHere = (): void => seedNewChat(isDefault ? null : projectId);
   const attachedRepos = used.filter((u) => u.attached && u.repo !== null);
   const title = isDefault ? 'Not in a project' : project?.name ?? 'Project';
 

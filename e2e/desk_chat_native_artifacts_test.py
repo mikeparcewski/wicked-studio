@@ -7,7 +7,7 @@ INSIDE the producing agent's message bubble, in the 768 px column, and it morphs
 
   a. A DOCUMENT (wicked-page plugin, r-doc-bound): its card (live frame, title, version) sits in an agent bubble
      ("… · made this"); Full screen opens the editor over the page and Escape brings back the SAME card in the
-     same bubble (one plugin frame throughout).
+     same bubble. The editor frame survives opening and closing the separate Options frame.
   b. A DECK (wicked-deck plugin): the same, in a bubble.
   c. A DEMO VIDEO (r-walk-demo): an inline player in the bubble that fits at 1440x700 (its bottom on screen);
      Open → the side pane with the conversation still visible beside it → Shrink → back in the bubble.
@@ -138,16 +138,35 @@ with sync_playwright() as p:
               # The Wicked synthesis unboxes messages (no fill; wicked-synthesis.css "Messages"): the card sits in an
               # unfilled message body.
               and d["bubbleBg"] == "rgba(0, 0, 0, 0)" and not d["hscroll"], where=d)
-        page.locator('[data-testid="plugin-card"][data-editor="wicked-page"]').get_by_test_id("plugin-card-full").click()
+        card = page.locator('[data-testid="plugin-card"][data-editor="wicked-page"]')
+        editor = card.get_by_test_id("editor-frame").element_handle()
+        card.get_by_test_id("plugin-card-full").click()
         page.get_by_test_id("full-shell").wait_for(state="visible", timeout=8000)
         page.wait_for_timeout(500)
+        # Options owns the first Escape. The same editor must fill the screen before Escape returns to the card.
+        panel_close = page.get_by_test_id("host-panel-close")
+        panel_close.wait_for(state="visible", timeout=5000)
+        expanded = card.element_handle()
+        options = page.get_by_test_id("host-panel-frame").get_by_test_id("editor-frame")
+        options.wait_for(state="attached", timeout=5000)
         full = page.evaluate(WHERE, '[data-testid="plugin-card"][data-editor="wicked-page"]')
         page.screenshot(path=str(SHOTS / f"desk-chat-native-art-doc-full-{theme}.png"))
+        before_escape = page.url
+        docked = expanded.evaluate("a => [a.dataset.surface, Math.round(a.getBoundingClientRect().width)]")
+        page.keyboard.press("Escape")
+        panel_close.wait_for(state="hidden", timeout=5000)
+        options.wait_for(state="detached", timeout=5000)
+        page.wait_for_function("""a => a.isConnected && a.dataset.surface === 'full'
+            && Math.round(a.getBoundingClientRect().width) === window.innerWidth""", arg=expanded, timeout=5000)
+        width = expanded.evaluate("a => Math.round(a.getBoundingClientRect().width)")
+        check(f"{theme}-esc-undocks-page", docked[0] == "full" and 0 < docked[1] < width == W
+              and page.get_by_test_id("full-shell").is_visible() and page.url == before_escape, docked=docked, width=width)
         page.keyboard.press("Escape")
         page.get_by_test_id("full-shell").wait_for(state="detached", timeout=8000)
         page.wait_for_timeout(400)
         back = page.evaluate(WHERE, '[data-testid="plugin-card"][data-editor="wicked-page"]')
-        check(f"{theme}-doc-full-and-back", full["fullShell"] and full["frames"] == 1 and back["inBubble"] and back["frames"] == 1
+        check(f"{theme}-doc-full-and-back", full["fullShell"] and full["frames"] == 2
+              and editor.evaluate("frame => frame.isConnected") and back["inBubble"] and back["frames"] == 1
               and not back["fullShell"], full=full, back=back)
 
         # ── b. a deck: in a bubble too ──────────────────────────────────────────────────────────
