@@ -37,6 +37,9 @@ export function noteRunsKnown(runs: readonly SessionView[]): void {
   for (const id of requested) if (!known.has(id)) requested.delete(id);
 }
 
+/** One run of the newest list. */
+export const knownRun = (runId: string): SessionView | undefined => known.get(runId);
+
 /**
  * The waiting runs the newest list names whose gate this page has not read (`held` = the gate store's gates). A surface
  * that counts decisions from the gate store alone undercounts by these: it adds them, and never reads a single held

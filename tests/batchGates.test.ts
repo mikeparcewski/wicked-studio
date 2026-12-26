@@ -17,10 +17,13 @@ const {
   clearBatchSelection, retryBatchOne, runBatchDecision, toggleBatchSelect, useBatchGateStore,
 } = await import('../src/board/batchGates.js');
 const { useGateActionStore } = await import('../src/board/gateActions.js');
+const { useGateStore: gateStore } = await import('../src/store/gates.js');
 
 const confirmGate = vi.mocked(api.confirmGate);
 
 beforeEach(() => {
+  // Each member's own open, ordinary gate: a batch answers nothing it cannot see.
+  gateStore.setState({ gates: Object.fromEntries(['r-a', 'r-b', 'r-c'].map((runId) => [runId, { runId, ord: 1, prompt: 'Go on?', lifecycle: 'open', receivedAt: 50, gateKind: 'def' }])) });
   confirmGate.mockReset().mockResolvedValue({ status: 'resumed' });
   useGateActionStore.setState({ byGate: {} });
   useBatchGateStore.setState({
@@ -76,8 +79,8 @@ describe('the sequential fan-out (§9.2)', () => {
     toggleBatchSelect('r-b');
     await runBatchDecision({ approve: false, amend: 'wrong branch' });
     expect(confirmGate.mock.calls.map((c) => c[1])).toEqual([
-      { approve: false, amend: 'wrong branch' },
-      { approve: false, amend: 'wrong branch' },
+      { approve: false, amend: 'wrong branch', ord: 1 },
+      { approve: false, amend: 'wrong branch', ord: 1 },
     ]);
   });
 
@@ -123,7 +126,7 @@ describe('per-id failure honesty (§9.2/§9.5)', () => {
     confirmGate.mockClear().mockResolvedValue({ status: 'resumed' });
     await retryBatchOne('r-a');
     expect(confirmGate).toHaveBeenCalledTimes(1);
-    expect(confirmGate).toHaveBeenCalledWith('r-a', { approve: true });
+    expect(confirmGate).toHaveBeenCalledWith('r-a', { approve: true, ord: 1 });
     const s = useBatchGateStore.getState();
     expect(s.failures).toEqual([]);
     expect(s.selected).toEqual([]);
@@ -142,7 +145,7 @@ describe('per-id failure honesty (§9.2/§9.5)', () => {
 it('D: a batch response reports sent while preserving a newer open gate', async () => {
   const { useGateStore } = await import('../src/store/gates.js');
   const runId = 'batch-new-gate';
-  const gate = { runId, ord: 2, prompt: 'Proceed?', receivedAt: 100, lifecycle: 'open' };
+  const gate = { runId, ord: 2, prompt: 'Proceed?', receivedAt: 100, lifecycle: 'open', gateKind: 'def' };
   useGateStore.getState().setGate(gate);
   let release!: () => void;
   confirmGate.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ status: 'resumed' }); }));
@@ -161,7 +164,7 @@ it('D: a batch response reports sent while preserving a newer open gate', async 
 
 
 describe('batch target identity', () => {
-  const shown = { runId: 'private-review', ord: 2, gateSeq: 31, prompt: 'Continue?', lifecycle: 'open', receivedAt: 100 };
+  const shown = { runId: 'private-review', ord: 2, gateSeq: 31, prompt: 'Continue?', lifecycle: 'open', receivedAt: 100, gateKind: 'def' };
 
   it('will not bind to the latest opening after selection', async () => {
     const { useGateStore } = await import('../src/store/gates.js');

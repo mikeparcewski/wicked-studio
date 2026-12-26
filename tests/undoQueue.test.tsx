@@ -80,6 +80,10 @@ describe('a single decision waits out the window', () => {
 });
 
 describe('a batch is one window, then the sequential fan-out', () => {
+  beforeEach(async () => {
+    const { useGateStore: gateStore } = await import('../src/store/gates.js');
+    for (const runId of ['r-a', 'r-b']) gateStore.getState().setGate({ runId, ord: 1, prompt: 'Go on?', lifecycle: 'open', receivedAt: 5, gateKind: 'def' });
+  });
   it('queues ONE entry for every selected id and sends them in order after 10 s', async () => {
     toggleBatchSelect('r-a');
     toggleBatchSelect('r-b');
@@ -139,7 +143,7 @@ describe('the copy', () => {
 describe('the approval group bar shows the queue inline (studio 0.16.4: no toast)', () => {
   it('shows "Approving in 10 s" with Undo under the bar; Undo clears it and the group row is answerable again', async () => {
     const { useGateStore } = await import('../src/store/gates.js');
-    useGateStore.getState().setGate({ runId: 'r1', ord: 3, gateSeq: 4, prompt: 'Continue?', lifecycle: 'open', receivedAt: Date.now() });
+    useGateStore.getState().setGate({ runId: 'r1', ord: 3, gateSeq: 4, prompt: 'Continue?', lifecycle: 'open', receivedAt: Date.now(), gateKind: 'def' });
     render(
       <div data-undo-host="batch-bar">
         <ApprovalGroupActions runIds={['r1']} label="Approve all 1" navigate={() => {}} />
