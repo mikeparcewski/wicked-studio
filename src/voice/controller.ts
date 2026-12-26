@@ -44,7 +44,7 @@ import { loadDashboard, readDashboardData, useDashStore } from './dashboardStore
 import { INITIAL_VOICE, lineId, useVoiceStore, type ListenMode, type VoiceAskContext, type VoiceLine } from '../store/voice.js';
 import { isLeave, parseConfirm, parseEntry, parseGateAnswer, parseMode, startsWithConfirmation } from './intent.js';
 import { BrowserMic, BrowserSpeaker, crewStt, type MicSource, type Speaker, type SttEngine } from './io.js';
-import { Vad } from './vad.js';
+import { CONFIRM_END_MS, Vad } from './vad.js';
 import { dashboardWidgets, isRunningJob, jobsOnTile, loadWord } from './widgets.js';
 import { voiceGround } from './ground.js';
 import { needsSource } from '../board/attention.js';
@@ -296,8 +296,13 @@ function patchLine(id: number, p: Partial<VoiceLine>): void {
 }
 
 function openAsk(ask: Ask, context: VoiceAskContext, text = ''): number {
+  // One question at a time: the one asked last is the one words go to, so an earlier one still open is closed.
+  const before = openCard();
+  if (before !== null) patchLine(before.id, { record: 'Not sent · another question came up' });
   const id = pushLine({ who: 'it', text, ask: { ask, context } });
   set({ openAsk: id });
+  const run = runOf(context);
+  if (run !== null) turnTo(run);
   return id;
 }
 
@@ -313,6 +318,115 @@ async function itSays(text: string): Promise<void> {
   await say(text);
 }
 
+// ── One job at a time (studio#1658) ───────────────────────────────────────────────────────────
+//
+// The job shown, the job spoken about and the job an answer goes to are the same one. While the person has a question
+// open, or has pinned a job, a decision that arrives on another job is kept here and said nothing about: a bare
+// "confirm" would otherwise go to the open question while the last words heard named the other job. It is offered once
+// that job is settled, unpinned or closed.
+
+/** Decisions (by run) held back and not said yet, oldest first. */
+let waiting: string[] = [];
+/** The job whose matter was settled last: its pin no longer holds others back. */
+let settledRun: string | null = null;
+/** Answers on their way (a decision's undo window included) and words still being acted on. */
+let settling = 0;
+let offerSoon = false;
+
+/** The job a question is about, or null (the listening mode, which job). */
+function runOf(c: VoiceAskContext): string | null {
+  return c.kind === 'gate' || c.kind === 'job' || c.kind === 'steer' || c.kind === 'stopReason' ? c.runId : null;
+}
+
+/** The unanswered question about a job (or which job) on screen; the listening-mode question is not one. */
+function openCard(): VoiceLine | null {
+  const s = S.getState();
+  const line = s.openAsk === null ? undefined : s.lines.find((l) => l.id === s.openAsk);
+  return line?.ask === undefined || line.record !== undefined || line.ask.context.kind === 'mode' ? null : line;
+}
+
+/** Whether a decision on `runId` has to wait for the job the person is with. */
+function heldBack(runId: string): boolean {
+  if (openCard() !== null) return true;
+  const p = S.getState().preview;
+  if (p === null || !p.pinned || p.runId === runId || p.runId === settledRun) return false;
+  // A pinned job that ended holds nothing back.
+  const snap = snapshotNow();
+  return snap === null || snap.runs.some((r) => r.runId === p.runId);
+}
+
+/** The person is with `runId` now: a decision read out for another job no longer takes the next answer. */
+function turnTo(runId: string): void {
+  waiting = waiting.filter((id) => id !== runId);
+  const { awaitingGate } = S.getState();
+  if (awaitingGate !== null && awaitingGate !== runId) set({ awaitingGate: null });
+}
+
+/** A question about a decision that was answered elsewhere, or asked again, meanwhile: another job's decision no longer
+ *  waits behind it. With nothing waiting it stays, and answering it says that it has moved on. */
+function closeSettledCard(): void {
+  const card = openCard();
+  if (card === null || card.ask!.context.kind !== 'gate') return;
+  const { runId } = card.ask!.context;
+  if (sameOpening(confirmationOpening.get(card.ask!.ask), useGateStore.getState().gates[runId])) return;
+  patchLine(card.id, { record: 'Not sent · that gate has moved on' });
+  set({ openAsk: null });
+  void itSays(`The decision for “${titleOf(runId)}” has moved on; nothing was sent.`);
+}
+
+/** Read a decision out: from here it is the one in view, and the one an answer goes to. */
+function announce(g: OpenGate): void {
+  turnTo(g.runId);
+  const title = snapshotNow()?.runs.find((r) => r.runId === g.runId)?.title ?? 'A job';
+  const shown = S.getState().preview;
+  if (shown !== null && shown.pinned && shown.runId !== g.runId) {
+    // The pinned job stays in view, so this one is only named: answering it starts with going to it.
+    void itSays(`${title} is waiting on you too. “${titleOf(shown.runId)}” stays pinned. To answer the other one, say “show me” and its name first.`);
+    return;
+  }
+  set({ awaitingGate: g.runId });
+  // The job that needs you comes into view.
+  if (shown === null || shown.runId !== g.runId) showJob(g.runId, { quiet: true });
+  void itSays(`${title} is waiting on you: ${plainGateQuestion(g.prompt, g.gateKind)} You can say approve, or send it back with a note.`);
+}
+
+/** Offer the next waiting decision, when nothing holds it back. After the turn at hand: one question can lead to another. */
+function offerNext(): void {
+  if (offerSoon) return;
+  offerSoon = true;
+  const gen = generation;
+  setTimeout(() => {
+    offerSoon = false;
+    const s = S.getState();
+    if (gen !== generation || s.phase !== 'full' || settling > 0 || s.awaitingGate !== null) return;
+    const { gates } = useGateStore.getState();
+    waiting = waiting.filter((id) => gates[id] !== undefined);
+    if (waiting.length === 0) return;
+    closeSettledCard();
+    const next = waiting.find((id) => !heldBack(id));
+    if (next !== undefined) announce(gates[next]!);
+  }, 0);
+}
+
+/** Hold offers back until `p` is done. `settles`: the job it settles. */
+function until(p: Promise<unknown>, settles?: () => string | null): void {
+  const gen = generation;
+  settling += 1;
+  const done = (): void => {
+    if (gen !== generation) return;
+    settling -= 1;
+    settledRun = settles?.() ?? settledRun;
+    offerNext();
+  };
+  p.then(done, done);
+}
+
+function resetTurns(): void {
+  waiting = [];
+  settledRun = null;
+  settling = 0;
+}
+
 // ── Listening ─────────────────────────────────────────────────────────────────────────────────
 
 /** Streaming listens by pauses: the modal, the mode question, and streaming mode. Space bar listens while held. */
@@ -320,6 +434,13 @@ function listensByPause(): boolean {
   const s = S.getState();
   if (s.phase === 'ask') return true;
   return s.phase === 'full' && s.mode !== 'space';
+}
+
+/** A spoken "yes" would send something now: the pause that ends a turn is longer, so one in mid-sentence is not taken for
+ *  the end (studio#1659). A pause of that length or longer still ends it, and a "yes" before it still counts. */
+function confirmsNext(): boolean {
+  const kind = openCard()?.ask?.context.kind;
+  return kind === 'gate' || kind === 'job' || kind === 'steer';
 }
 
 function onFrame(level: number, bars: number[]): void {
@@ -331,7 +452,7 @@ function onFrame(level: number, bars: number[]): void {
   if (!listening) { set({ bars }); dropPauseTurn(); return; }
   set({ bars, speaking: level > 0.02 ? 'you' : s.speaking === 'you' ? 'idle' : s.speaking });
   if (!listensByPause()) { dropPauseTurn(); return; }
-  const ev = vad.feed(level, deps.now());
+  const ev = vad.feed(level, deps.now(), confirmsNext() ? CONFIRM_END_MS : undefined);
   if (ev === 'start') { turn = 'pause'; turnSeq += 1; recordingAsk = S.getState().openAsk; recordingGates = gateTurn(); mic?.record(); startPartials(); }
   // The turn is over: a partial still on its way for it shows nothing (the final words replace it).
   if (ev === 'end' && turn === 'pause') { turn = null; turnSeq += 1; stopPartials(); void finishTurn('pause'); }
@@ -393,7 +514,7 @@ function gateTurn() {
   const { preview, awaitingGate } = S.getState();
   const ids = Object.keys(gates);
   const id = preview?.runId ?? awaitingGate ?? (ids.length === 1 ? ids[0] : undefined);
-  return { gates, shown: id === undefined ? undefined : gates[id] };
+  return { gates, shown: id === undefined ? undefined : gates[id], focus: focused() };
 }
 type GateTurn = ReturnType<typeof gateTurn>;
 const pickOpenings = new WeakMap<Ask, GateTurn['gates']>();
@@ -514,7 +635,13 @@ export async function hear(raw: string, how: 'spoken' | 'typed' = 'spoken'): Pro
   return hearTurn(raw, how, gateTurn());
 }
 
-async function hearTurn(raw: string, how: 'spoken' | 'typed', start: GateTurn | undefined): Promise<void> {
+function hearTurn(raw: string, how: 'spoken' | 'typed', start: GateTurn | undefined): Promise<void> {
+  const p = actOn(raw, how, start);
+  until(p);
+  return p;
+}
+
+async function actOn(raw: string, how: 'spoken' | 'typed', start: GateTurn | undefined): Promise<void> {
   const text = raw.trim();
   const s = S.getState();
   if (s.phase === 'off') return;
@@ -543,7 +670,7 @@ async function hearTurn(raw: string, how: 'spoken' | 'typed', start: GateTurn | 
       // A reply that opens like a confirmation and says more (“send it back …”, “okay, reject the other job”) neither
       // confirms nor starts something else: its job can no longer be told for certain, so the card stays. Any other
       // instruction replaces the card.
-      if (startsWithConfirmation(text) || parseJobWords(text) === null) {
+      if (startsWithConfirmation(text) || ASKING.test(text.toLowerCase()) || parseJobWords(text) === null) {
         await itSays(`Say “confirm” or “not that”, or tap one. Nothing is sent until you confirm.${ctx.kind === 'gate' ? ' To send it back, say “not that” first.' : ''}`);
         return;
       }
@@ -565,10 +692,12 @@ async function hearTurn(raw: string, how: 'spoken' | 'typed', start: GateTurn | 
     }
   }
 
-  if (await hearJobWords(text, start)) return;
+  // “How do I approve a plan?” asks about deciding; it decides nothing.
+  const asks = ASKING.test(text.trim().toLowerCase());
+  if (!asks && await hearJobWords(text, start)) return;
 
   // A decision read out, or the only one waiting: a spoken answer proposes it, never sends it.
-  const words = parseGateAnswer(text);
+  const words = asks ? null : parseGateAnswer(text);
   const held = useGateStore.getState().gates;
   const gates = Object.values(held);
   // A waiting run can still be loading. A single loaded decision is not necessarily the only one.
@@ -578,6 +707,17 @@ async function hearTurn(raw: string, how: 'spoken' | 'typed', start: GateTurn | 
   if (words !== null && target !== undefined) { await proposeGate(target, text, words, start?.shown); return; }
   if (words !== null && count > 1) { await itSays(`${count} decisions are waiting. Open one and say your answer there, or tell me which job.`); return; }
   if (words !== null && unread === 1) { await itSays('One decision is waiting. Open it and say your answer there, or tell me which job.'); return; }
+  // An answer to a decision, with no decision left to take it: it was answered elsewhere, or never waited. It is not a
+  // question for the chat, and its note stays here (studio#1660).
+  if (words !== null) { await itSays('No decision is waiting. Nothing was sent. Check the job if you meant one that was already answered.'); return; }
+  // "Confirm" with no question open answers nothing, whatever was read out last: it is never a guess.
+  if (!replacesCard && parseConfirm(text) === 'confirm') {
+    const only = target ?? (count === 1 ? gates[0] : undefined);
+    await itSays(only !== undefined
+      ? `There is nothing to confirm yet, so nothing was sent. “${titleOf(only.runId)}” is waiting on you: say “approve”, or send it back with a note.`
+      : 'There is nothing to confirm, so nothing was sent. Which job do you mean? Say its name and what to do.');
+    return;
+  }
   // The words answered a card. With nothing left for them to act on they are not a question for the chat.
   if (replacesCard) { await itSays('That is no longer waiting. Nothing was sent. Check the job and try again.'); return; }
 
@@ -596,6 +736,8 @@ async function hearTurn(raw: string, how: 'spoken' | 'typed', start: GateTurn | 
   await askChat(text);
 }
 
+/** Words that open a question about how something works, never an instruction (“can you approve it” is one). */
+const ASKING = /^(?:(?:so|and|ok|okay|hey|please)[ ,]+)*(?:how|what|why|when|where|who|which|tell me (?:how|what|why|when|where|who|which|about)|explain)\b/;
 const QUESTION_WORDS = /\?$|^(what|how|is|are|does|do|can|could|will|why|where|who|when|which|tell me about)\b/;
 const capFirst = (t: string): string => { const x = t.trim().replace(/[.!]+$/, ''); return x.charAt(0).toUpperCase() + x.slice(1); };
 
@@ -621,7 +763,9 @@ function titleOf(runId: string): string {
   return jobRefs().find((j) => j.runId === runId)?.title ?? gateLabel(runId);
 }
 
-const focused = (): string | null => S.getState().preview?.runId ?? S.getState().pageFocus;
+/** The page's job when voice opened. The page can move to another job (or none) while voice is open. */
+let pageAtOpen: string | null = null;
+const focused = (): string | null => S.getState().preview?.runId ?? (pageRun === pageAtOpen ? S.getState().pageFocus : pageRun);
 
 const ORDINALS: Record<string, number> = { first: 0, one: 0, '1': 0, second: 1, two: 1, '2': 1, third: 2, three: 2, '3': 2, fourth: 3, four: 3, '4': 3, last: -1 };
 
@@ -662,6 +806,14 @@ function describeJob(runId: string): string {
 export function showJob(runId: string, opts: { quiet?: boolean; pinned?: boolean } = {}): void {
   const cur = S.getState().preview;
   const pinned = opts.pinned ?? (cur?.runId === runId ? cur.pinned : false);
+  // Turning to another job closes a question about the one before: a "confirm" said next never answers that.
+  const card = openCard();
+  const about = card === null ? null : runOf(card.ask!.context);
+  if (card !== null && about !== null && about !== runId) {
+    patchLine(card.id, { record: 'Not sent · you went to another job' });
+    set({ openAsk: null });
+  }
+  if (opts.quiet !== true) { turnTo(runId); settledRun = null; }
   set({ preview: { runId, pinned } });
   if (pinned) savePin(runId);
   else if (savedPin() === runId || cur?.pinned === true) savePin(null);
@@ -678,6 +830,7 @@ export function closeJob(): void {
 export function pinJob(on: boolean): void {
   const cur = S.getState().preview;
   if (cur === null) return;
+  if (on) settledRun = null;
   set({ preview: { ...cur, pinned: on } });
   savePin(on ? cur.runId : null);
 }
@@ -694,7 +847,7 @@ async function hearJobWords(text: string, start: GateTurn | undefined): Promise<
   if (w.kind === 'pin') {
     if (S.getState().preview === null) { await itSays('No job is open to pin. Say “show me” and its name first.'); return true; }
     pinJob(w.on);
-    await itSays(w.on ? 'Pinned. It stays here, even when another job needs you.' : 'Unpinned.');
+    await itSays(w.on ? 'Pinned. It stays here, even when another job needs you. I’ll tell you about that one when this is settled or unpinned.' : 'Unpinned.');
     return true;
   }
   const jobs = await jobsForNaming();
@@ -714,6 +867,11 @@ async function hearJobWords(text: string, start: GateTurn | undefined): Promise<
     return true;
   }
   if (w.kind === 'show') { showJob(r.job.runId); return true; }
+  // "Stop it" said about the job in view, while another one came into view: it is for neither.
+  if (r.how !== 'named' && start !== undefined && start.focus !== null && start.focus !== r.job.runId) {
+    await itSays('Another job came up while you were speaking, so nothing was sent. Which job do you mean? Say its name.');
+    return true;
+  }
   await proposeJobAction(r.job, w.action, text, r.how === 'named' ? start?.gates[r.job.runId] : start?.shown);
   return true;
 }
@@ -745,7 +903,7 @@ async function proposeJobAction(job: JobRef, action: JobAction, heard: string, s
         if (preview === null || !preview.pinned) showJob(job.runId, { quiet: true });
         await itSays(`I haven’t read the decision for “${job.title}” yet. Review it first, then say your answer again.`);
       } else {
-        await itSays(`“${job.title}” has no decision waiting.`);
+        await itSays(`“${job.title}” has no decision waiting. Nothing was sent.`);
       }
       return;
     }
@@ -821,6 +979,7 @@ async function runJobAction(lineIdOf: number, ctx: Extract<VoiceAskContext, { ki
       try { await deps.editDoc(runId, action.section, action.text); done(actionWords(action, title).record); void say('Added.'); } catch (e) { fail(e); }
       return;
     case 'stop':
+      settledRun = runId;
       deps.stop(runId, title, action.reason === null || action.reason.trim() === '' ? null : action.reason);
       done(`Stopping ${title} in 10 s · by voice, confirmed (Undo below)`);
       void say('Confirmed. It stops in 10 seconds unless you undo it.');
@@ -838,10 +997,12 @@ async function runJobAction(lineIdOf: number, ctx: Extract<VoiceAskContext, { ki
       if (gen !== generation) return;
       done(`Checked ${title} · by voice`);
       const verdict = rec.verdict === null ? 'It could not tell' : { progressing: 'It’s progressing', looping: 'It looks like it’s looping', stuck: 'It looks stuck', wasteful: 'It’s wasting tokens' }[rec.verdict];
-      const words = `${verdict}.${rec.doing !== null ? ` ${rec.doing}` : ''}${rec.progress !== null ? ` ${rec.progress}` : ''}`;
+      const elsewhere = S.getState().preview?.runId !== runId || openCard() !== null;
+      const words = `${elsewhere ? `“${title}”: ` : ''}${verdict}.${rec.doing !== null ? ` ${rec.doing}` : ''}${rec.progress !== null ? ` ${rec.progress}` : ''}`;
       await itSays(words);
       // The check's recommended move is offered, never taken: the same confirm.
       const job = { runId, title, running: true };
+      if (openCard() !== null) return; // it would take the place of a question the person is on
       if (rec.action === 'steer' && rec.note !== null && rec.note.trim() !== '') await proposeJobAction(job, { kind: 'steer', note: rec.note.trim() }, 'the check’s suggestion');
       else if (rec.action === 'stop') await proposeJobAction(job, { kind: 'stop', reason: rec.why ?? `The check found it ${rec.verdict ?? 'not progressing'}` }, 'the check’s suggestion');
       return;
@@ -906,7 +1067,7 @@ async function proposeGate(gate: OpenGate, heard: string, words: NonNullable<Ret
   };
   confirmationOpening.set(ask, gate);
   openAsk(ask, { kind: 'gate', runId: gate.runId, ord: gate.ord, receivedAt: gate.receivedAt, heard, decision, record });
-  await say(`${q} Say confirm, or not that.`);
+  await say(`${label}: ${q} Say confirm, or not that.`);
 }
 
 /** The system read voice shows (its own poll first, as {@link snapshotNow}), only while it is fresh enough to call
@@ -966,7 +1127,13 @@ export function answerAsk(lineIdOf: number, answer: AskAnswer): void {
     return;
   }
   if (context.kind === 'gate') {
-    if (answer.option !== 'yes') { patchLine(lineIdOf, { record: 'Not sent · you said not that' }); void say('Okay, nothing was sent.'); return; }
+    if (answer.option !== 'yes') {
+      patchLine(lineIdOf, { record: 'Not sent · you said not that' });
+      // Another job waits behind this one: it is offered now. This decision stays open, to be named again.
+      if (waiting.length > 0) set({ awaitingGate: null });
+      void say('Okay, nothing was sent.');
+      return;
+    }
     // The card is for ONE gate instance: once the run's gate is another (answered elsewhere, the run moved on, the
     // same ord asked again), confirming it sends nothing rather than answering whatever is open now.
     const now = useGateStore.getState().gates[context.runId];
@@ -980,7 +1147,11 @@ export function answerAsk(lineIdOf: number, answer: AskAnswer): void {
     patchLine(lineIdOf, { record: `${context.record} · sending in 10 s (Undo below)` });
     set({ awaitingGate: null });
     const decision = { ...context.decision, input: 'voice' } as GateAnswer;
-    void deps.decide(context.runId, decision, context.record, { ord: context.ord, receivedAt: context.receivedAt }).then(
+    // The next decision is offered once this one is sent, undone or refused: until then Undo is about this job.
+    let settled = false;
+    const deciding = deps.decide(context.runId, decision, context.record, { ord: context.ord, receivedAt: context.receivedAt });
+    until(deciding.then((outcome) => { settled = outcome === 'sent' || outcome === 'cancelled'; }), () => (settled ? context.runId : null));
+    void deciding.then(
       (outcome) => patchLine(lineIdOf, { record: outcome === 'sent' ? context.record : outcome === 'undone' ? 'Undone · nothing was sent' : outcome === 'cancelled' ? 'Not sent · that gate has moved on' : `Not sent (${outcome})` }),
       (e: unknown) => patchLine(lineIdOf, { record: `Not sent: ${e instanceof Error ? e.message : String(e)}` }),
     );
@@ -993,7 +1164,7 @@ export function answerAsk(lineIdOf: number, answer: AskAnswer): void {
     const job = jobRefs().find((j) => j.runId === pick) ?? { runId: pick, title: titleOf(pick), running: true };
     patchLine(lineIdOf, { record: `You chose: ${job.title}` });
     if (context.then.kind === 'show') showJob(pick);
-    else void proposeJobAction(job, context.then.action, context.heard, pickOpenings.get(ask)?.[pick]);
+    else until(proposeJobAction(job, context.then.action, context.heard, pickOpenings.get(ask)?.[pick]));
     return;
   }
   if (context.kind === 'stopReason') {
@@ -1005,7 +1176,7 @@ export function answerAsk(lineIdOf: number, answer: AskAnswer): void {
     const reason = said === '' || /^(?:no reason|none|nothing|no|skip|without a reason)\b/i.test(said) ? null : capFirst(said);
     patchLine(lineIdOf, { record: reason !== null ? `Reason: ${reason}` : 'No reason given' });
     const job = { runId: context.runId, title: context.title, running: true };
-    void proposeJobAction(job, { kind: 'stop', reason: reason ?? '' }, said);
+    until(proposeJobAction(job, { kind: 'stop', reason: reason ?? '' }, said));
     return;
   }
   if (context.kind === 'job') {
@@ -1027,26 +1198,34 @@ export function answerAsk(lineIdOf: number, answer: AskAnswer): void {
 
 function watchGates(): void {
   gateUnsub?.();
+  resetTurns();
   const openedAt = Date.now();
-  gateUnsub = useGateStore.subscribe((st, prev) => {
+  const offGates = useGateStore.subscribe((st, prev) => {
     if (S.getState().phase !== 'full' || st.gates === prev.gates) return;
     // The decision read out was answered elsewhere (or left): a spoken answer no longer goes to it.
     const awaiting = S.getState().awaitingGate;
     if (awaiting !== null && st.gates[awaiting] === undefined) set({ awaitingGate: null });
+    const inView = S.getState().preview?.runId;
+    if (inView !== undefined && prev.gates[inView] !== undefined && st.gates[inView] === undefined) settledRun = inView;
     for (const g of Object.values(st.gates)) {
       // A delayed page read can include a decision that predates this Voice session.
       if (g.fromRead && g.receivedAt < openedAt) continue;
       const before = prev.gates[g.runId];
-      if (before !== undefined && before.ord === g.ord && before.receivedAt === g.receivedAt) continue;
-      const title = snapshotNow()?.runs.find((r) => r.runId === g.runId)?.title ?? 'A job';
-      const question = plainGateQuestion(g.prompt, g.gateKind);
-      set({ awaitingGate: g.runId });
-      // The job that needs you comes into view, unless the person pinned another one there.
-      const shown = S.getState().preview;
-      if (shown === null || (!shown.pinned && shown.runId !== g.runId)) showJob(g.runId, { quiet: true });
-      void itSays(`${title} is waiting on you: ${question} You can say approve, or send it back with a note.`);
+      if (before !== undefined && ((before.ord === g.ord && before.receivedAt === g.receivedAt) || sameOpening(before, g))) continue;
+      if (settledRun === g.runId) settledRun = null;
+      if (!heldBack(g.runId)) announce(g);
+      else if (!waiting.includes(g.runId)) waiting.push(g.runId);
     }
+    offerNext();
   });
+  // Offers wait for the question, the pin and the job in view; each can end on its own.
+  const offs = [
+    offGates,
+    S.subscribe((s, p) => { if (s.openAsk !== p.openAsk || s.preview !== p.preview || s.awaitingGate !== p.awaitingGate) offerNext(); }),
+    useDashStore.subscribe((s, p) => { if (s.system !== p.system) offerNext(); }),
+    useSystemStore.subscribe((s, p) => { if (s.snapshot !== p.snapshot) offerNext(); }),
+  ];
+  gateUnsub = () => { for (const off of offs) off(); };
 }
 
 // ── Open, enter, choose, leave ─────────────────────────────────────────────────────────────────
@@ -1062,6 +1241,7 @@ export async function openVoice(opts: { focus?: string | null } = {}): Promise<v
   finals.length = 0;
   recentCache = null;
   set({ ...INITIAL_VOICE, phase: 'ask', readAloud: savedReadAloud(), heard: null, pageFocus: opts.focus ?? pageRun });
+  pageAtOpen = pageRun;
   // The dashboard's first read starts now, so full screen opens on the live system (and says what it sees).
   void loadDashboard().then(() => readDashboardData());
   await refreshStatus();
@@ -1221,6 +1401,7 @@ export function closeVoice(): void {
   mic = null;
   gateUnsub?.();
   gateUnsub = null;
+  resetTurns();
   summaryUnsub?.();
   summaryUnsub = null;
   deps.speaker.cancel();
