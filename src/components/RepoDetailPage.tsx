@@ -1,5 +1,6 @@
+import { JobVisibilityNotice } from './JobVisibilityNotice.js';
 import { healthText } from '../board/rowHeadline.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import { useTrackerLinksSupported } from '../api/trackers.js';
 import type { CodeGraphData, GitCommit, GitContributor, RepoEntry, SessionView } from '../api/types.js';
@@ -159,6 +160,7 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
   const [error, setError] = useState<unknown>(null);
   const [reload, setReload] = useState(0);
   const [onboarding, setOnboarding] = useState(false);
+  const onboardingSeq = useRef(0);
   const [rerunError, setRerunError] = useState<unknown>(null);
   const [capturing, setCapturing] = useState(false);
   /** The capture launch in flight (a double click must not launch twice); only the newest launch may land its answer. */
@@ -192,16 +194,20 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
   const sharedProjects = useProjectsStore((s) => s.projects);
   const nameByRun = useMembershipStore((s) => s.projectNameByRun);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setRequirementsOpen(false);
     setRerunError(null);
     setOnboarding(false);
     setCaptureError(null);
     standInNow.current.ask(null, []);
-    // Another repository's launch in flight does not disable this one's, and its answer is dropped (even back here).
-    captureSeq.current += 1;
     setCapturing(false);
     capturingRef.current = null;
-  }, [repoId]);
+    // A started job keeps running. Its response can only open a run in the originating visit.
+    return () => {
+      onboardingSeq.current += 1;
+      captureSeq.current += 1;
+    };
+  }, [repoId, ambientProject]);
 
   // A shortcut inside a panel (All jobs, Manage trackers) unmounts the link that had focus: the tab it opens takes it.
   const focusTab = useRef(false);
@@ -447,17 +453,17 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
   }
 
   async function startOnboarding(): Promise<void> {
-    const forRepo = repoId;
+    const mine = ++onboardingSeq.current;
     setOnboarding(true);
     setRerunError(null);
     clearRegistrationError();
     try {
-      const { runId } = await api.rerunOnboarding(forRepo);
-      if (repoRef.current === forRepo) onSelectRun(runId);
+      const { runId } = await api.rerunOnboarding(repoId);
+      if (onboardingSeq.current === mine) onSelectRun(runId);
     } catch (e: unknown) {
-      if (repoRef.current === forRepo) setRerunError(e);
+      if (onboardingSeq.current === mine) setRerunError(e);
     } finally {
-      if (repoRef.current === forRepo) setOnboarding(false);
+      if (onboardingSeq.current === mine) setOnboarding(false);
     }
   }
 
@@ -515,6 +521,7 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
                 {jobProjects.length > 0 && <> · used by {jobProjects.join(', ')}’s jobs</>}
                 {' · '}<span aria-hidden className="wk-rp-meta-dot" data-tone={watchDotTone(watchLine(watch, repo.id, now)) ?? map.tone} />{map.size === null ? map.words : `${map.words} · ${map.size}`}
               </p>
+              <JobVisibilityNotice />
             </div>
             <div className="wk-desk2-actions">
               <button type="button" className="wk-btn wk-btn--primary" data-testid="repo-open-graph" onClick={() => onOpenGraph()}>Open graph</button>
