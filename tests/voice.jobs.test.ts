@@ -140,6 +140,8 @@ describe('the preview tile’s facts', () => {
     const ev = (checks: Array<{ name: string; exitCode: number }>, passed: boolean): CoreEvent => ({ type: 'repoChecksEvaluated', session: 'r', passed, criterion: 'x', checks: checks.map((c) => ({ ...c, argv: [], source: 'x', timedOut: false, spawnError: null, durationMs: 1 })) } as unknown as CoreEvent);
     expect(checksLine([ev([{ name: 'lint', exitCode: 0 }, { name: 'test', exitCode: 1 }], false)])).toEqual({ line: '1 of 2 passed · test failed', tone: 'fail' });
     expect(checksLine([ev([{ name: 'test', exitCode: 1 }], false), ev([{ name: 'test', exitCode: 0 }], true)])).toEqual({ line: 'all 1 passed', tone: 'ok' });
+    expect(checksLine([ev([], true)])).toEqual({ line: 'no repository checks ran', tone: 'idle' });
+    expect(checksLine([ev([], false)])).toEqual({ line: 'failed', tone: 'fail' });
   });
 });
 

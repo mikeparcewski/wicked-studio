@@ -171,7 +171,7 @@ function passFrame(ord: number, over: Record<string, unknown> = {}): Record<stri
 }
 const OWN_EVENTS = [
   { type: 'unitDispatched', session: 'r1', ord: 1, attempt: 0 },
-  { type: 'repoChecksEvaluated', session: 'r1', ord: 1, attempt: 0, passed: true, criterion: 'checks pass', skipped: [], checks: [] },
+  { type: 'repoChecksEvaluated', session: 'r1', ord: 1, attempt: 0, passed: true, criterion: 'checks pass', skipped: [], checks: [{ name: 'test', exitCode: 0 }] },
   passFrame(1),
   { type: 'unitDispatched', session: 'r1', ord: 2, attempt: 0 },
   passFrame(2),
@@ -183,6 +183,14 @@ describe('studio#577: ownEvidenceOf — the run’s floor and reviewer gates, of
   it('counts the latest gate per unit and the floor per unit', () => {
     expect(ownEvidenceOf(OWN_EVENTS)).toStrictEqual({ floor: 'passed', gatesPassed: 2, gatesTotal: 3 });
     expect(ownEvidenceWords(ownEvidenceOf(OWN_EVENTS))).toBe('floor passed · 2 of 3 reviewer gates passed');
+  });
+  it('a floor with no check to run is said as that, never as passed; a failure before any check ran stays a failure', () => {
+    const floor = (ord: number, passed: boolean, checks: unknown[]) => ({ type: 'repoChecksEvaluated', session: 'r1', ord, passed, checks });
+    const words = (...e: unknown[]) => ownEvidenceWords(ownEvidenceOf(e as CoreEvent[]));
+    expect(words(floor(1, true, []))).toBe('no repository checks ran');
+    expect(words(floor(1, true, [{ name: 'test', exitCode: 0 }]))).toBe('floor passed');
+    expect(words(floor(1, false, []))).toBe('floor failed');
+    expect(words(floor(1, true, []), floor(2, false, []))).toBe('floor failed');
   });
   it('a later evaluation of the same unit supersedes the earlier one; a failed floor says so', () => {
     const retried = [...OWN_EVENTS, { type: 'unitDispatched', session: 'r1', ord: 3, attempt: 1 }, passFrame(3)] as unknown as CoreEvent[];

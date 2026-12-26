@@ -314,6 +314,12 @@ export function floorOf(ev: CoreEvent): GateFloorView {
   };
 }
 
+/** The floor let the step through with no check to run: nothing was tested, so it is never said as a pass. A floor that
+ *  FAILED before any check ran is a real failure and is not this. */
+export function noChecksRan(floor: GateFloorView | null): boolean {
+  return floor !== null && floor.passed && floor.checks.length === 0;
+}
+
 /** Narrow a wire `ChangedPath[]` — anything that is not `{path, status}` strings is dropped. */
 function changedPaths(v: unknown): WorktreeChangedPath[] {
   return Array.isArray(v)

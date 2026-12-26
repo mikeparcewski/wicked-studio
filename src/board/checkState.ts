@@ -120,19 +120,22 @@ export type AcceptanceTone = 'ok' | 'bad' | 'quiet' | 'overridden';
 /** The run's OWN evidence for a hand-over (studio#577), read off its event log: the latest floor
  *  result per unit, and how many of the units the engine evaluated passed their gate. */
 export interface OwnEvidence {
-  floor: 'passed' | 'failed' | null;
+  /** `not_run`: every floor let its step through with no check to run. */
+  floor: 'passed' | 'failed' | 'not_run' | null;
   gatesPassed: number;
   gatesTotal: number;
 }
 
 /** {@link OwnEvidence} from the run's events; `null` when the log carries neither a floor nor a gate. */
 export function ownEvidenceOf(events: readonly CoreEvent[]): OwnEvidence | null {
-  const floors = new Map<number, boolean>();
+  const floors = new Map<number, OwnEvidence['floor']>();
   const ords = new Set<number>();
   for (const e of events) {
-    const r = e as unknown as { type?: unknown; ord?: unknown; passed?: unknown };
+    const r = e as unknown as { type?: unknown; ord?: unknown; passed?: unknown; checks?: unknown };
     if (typeof r.ord !== 'number') continue;
-    if (r.type === 'repoChecksEvaluated' && typeof r.passed === 'boolean') floors.set(r.ord, r.passed);
+    if (r.type === 'repoChecksEvaluated' && typeof r.passed === 'boolean') {
+      floors.set(r.ord, !r.passed ? 'failed' : Array.isArray(r.checks) && r.checks.length === 0 ? 'not_run' : 'passed');
+    }
     if (r.type === 'gateEvaluated') ords.add(r.ord);
   }
   if (floors.size === 0 && ords.size === 0) return null;
@@ -152,7 +155,8 @@ export function ownEvidenceOf(events: readonly CoreEvent[]): OwnEvidence | null 
     if (latest !== null && v.attempt !== null && v.attempt !== latest) continue;
     gatesPassed++;
   }
-  const floor = floors.size === 0 ? null : [...floors.values()].every(Boolean) ? 'passed' : 'failed';
+  const results = [...floors.values()];
+  const floor = results.includes('failed') ? 'failed' : results.includes('passed') ? 'passed' : floors.size > 0 ? 'not_run' : null;
   if (floor === null && gatesTotal === 0) return null;
   return { floor, gatesPassed, gatesTotal };
 }
@@ -161,7 +165,7 @@ export function ownEvidenceOf(events: readonly CoreEvent[]): OwnEvidence | null 
 export function ownEvidenceWords(own: OwnEvidence | null | undefined): string | null {
   if (own === null || own === undefined) return null;
   const parts: string[] = [];
-  if (own.floor !== null) parts.push(`floor ${own.floor}`);
+  if (own.floor !== null) parts.push(own.floor === 'not_run' ? 'no repository checks ran' : `floor ${own.floor}`);
   if (own.gatesTotal > 0) parts.push(`${own.gatesPassed} of ${own.gatesTotal} reviewer gate${own.gatesTotal === 1 ? '' : 's'} passed`);
   return parts.length === 0 ? null : parts.join(' · ');
 }

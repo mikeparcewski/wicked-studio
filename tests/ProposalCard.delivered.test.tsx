@@ -76,7 +76,7 @@ describe('studio#577: the deliver card’s acceptance line says what this Delive
   const gate: OpenGate = { runId: RUN, ord: 2, prompt: 'deliver: push the run branch and open a PR on origin — confirm to deliver, reject to keep it local', lifecycle: 'open', receivedAt: NOW, gateKind: 'deliver' };
   const EVENTS = [
     { type: 'unitDispatched', session: RUN, ord: 1, attempt: 0 },
-    { type: 'repoChecksEvaluated', session: RUN, ord: 1, attempt: 0, passed: true, criterion: 'checks pass', skipped: [], checks: [] },
+    { type: 'repoChecksEvaluated', session: RUN, ord: 1, attempt: 0, passed: true, criterion: 'checks pass', skipped: [], checks: [{ name: 'test', exitCode: 0 }] },
     { type: 'gateEvaluated', session: RUN, ord: 1, criterion: null, hasDeterministicFloor: true, deterministicPass: true, agentVerdict: 'PASS', agentReasoning: null, evaluatorPass: true, evaluatorPolicies: [], denialReason: null, denial: null, combined: true, judgeCli: 'pi', judgeDistinct: true },
   ] as unknown as CoreEvent[];
   const view = (): SessionView => makeView({ id: RUN, status: 'awaiting_human' }, [

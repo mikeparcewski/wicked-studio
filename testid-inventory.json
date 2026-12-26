@@ -3267,6 +3267,12 @@
       ]
     },
     {
+      "testId": "assurance-stand-in",
+      "files": [
+        "src/components/session/AssuranceReceipt.tsx"
+      ]
+    },
+    {
       "testId": "assurance-tool-check-overridden",
       "files": [
         "src/components/session/AssuranceReceipt.tsx"

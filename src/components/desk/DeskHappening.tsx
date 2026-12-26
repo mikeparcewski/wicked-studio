@@ -226,7 +226,7 @@ function sayLong(it: StreamItem, v: SessionView | undefined, agentName: (cli: st
       return { text: `${who(cli)} lost its live session; ${step} went on single-shot, without per-action checks`, agent: cli, tone: 'fail' };
     }
     case 'failureTriaged': return { text: `Studio looked into why ${step} failed`, agent: null, tone: 'quiet' };
-    case 'repoChecksEvaluated': return { text: 'The repository’s own checks ran', agent: null, tone: 'quiet' };
+    case 'repoChecksEvaluated': return { text: Array.isArray(e.checks) && e.checks.length === 0 ? 'No repository checks ran' : 'The repository’s own checks ran', agent: null, tone: 'quiet' };
     default: return { text: it.type, agent: null, tone: 'quiet' };
   }
 }
