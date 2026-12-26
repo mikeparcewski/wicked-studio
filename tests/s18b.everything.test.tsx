@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { getVersions, type DocSummary } from '../src/api/interactive.js';
@@ -23,6 +24,7 @@ vi.mock('../src/api/client.js', () => ({
     get: (_t, k) => (k === 'updateProject' ? updateProject : () => Promise.resolve({})),
   }),
   apiFetch: () => Promise.resolve({}),
+  apiBase: () => '/api/v1',
 }));
 vi.mock('../src/hooks/useBoardModel.js', async (orig) => {
   const real = await orig<typeof import('../src/hooks/useBoardModel.js')>();
@@ -119,22 +121,57 @@ describe('the Sessions search and the Made tab on /everything', () => {
       .toEqual([bound, scoped, '/everything?tab=made&project=docs&open=guide'].sort());
   });
 
-  it.each(['present', 'absent', 'failed'] as const)('a partial list never opens a cached namesake automatically (index %s)', async (index) => {
-    useDocsCache.setState({ index, census: 'opened', byProject: { docs: [memo] } });
+  it('never opens a cached match while the full list is still being read', async () => {
+    useDocsCache.setState({ index: 'present', census: 'opened', byProject: { docs: [memo] } });
     const show = (search: string) => <EverythingPage runs={[]} runsLoaded needRows={[]} navigate={vi.fn()} search={search} />;
     const { rerender } = render(show('?tab=made&open=memo'));
     expect(screen.queryByLabelText('Editing document')).toBeNull();
     rerender(show('?tab=made&open=memo&v=2'));
     expect(screen.queryByTestId('made-linked-version')).toBeNull();
     expect(getVersions).not.toHaveBeenCalled();
-    if (index === 'present') {
-      act(() => useDocsCache.setState({ census: 'daemon', byProject: { pay: [memo], docs: [memo] } }));
-      expect(getVersions).not.toHaveBeenCalled();
-    }
+    act(() => useDocsCache.setState({ census: 'daemon', byProject: { pay: [memo], docs: [memo] } }));
+    expect(getVersions).not.toHaveBeenCalled();
     expect(screen.getByTestId('made-link-missing').querySelector('a[href="' + scoped + '"]')).not.toBeNull();
     rerender(show('?tab=made&project=docs&open=memo&v=2'));
     await screen.findByText('Version 2 is unavailable for this file.');
     expect(getVersions).toHaveBeenCalledWith('docs', 'memo');
+  });
+
+  it.each(['absent', 'failed'] as const)('opens the only match by itself when there is no full list (index %s); several still ask', (index) => {
+    useDocsCache.setState({ index, census: 'opened', byProject: { docs: [memo] } });
+    render(<EverythingPage runs={[]} runsLoaded needRows={[]} navigate={vi.fn()} search="?tab=made&open=memo" />);
+    expect(screen.getByLabelText('Editing document')).toBeTruthy();
+    expect(screen.queryByTestId('made-link-missing')).toBeNull();
+    act(() => useDocsCache.setState({ byProject: { pay: [memo], docs: [memo] } }));
+    expect(screen.queryByLabelText('Editing document')).toBeNull();
+    expect(screen.getByTestId('made-link-missing').querySelectorAll('a')).toHaveLength(2);
+  });
+
+  it.each([
+    ['absent', '?tab=made&project=docs&open=memo'],
+    ['failed', '?tab=made&open=memo'],
+    ['present', '?tab=made&project=docs&open=memo'],
+  ] as const)('a file that is not listed is not called unavailable (index %s, %s)', (index, search) => {
+    useDocsCache.setState({ index, census: index === 'present' ? 'daemon' : 'opened', byProject: {} });
+    render(<EverythingPage runs={[]} runsLoaded needRows={[]} navigate={vi.fn()} search={search} />);
+    const note = screen.getByTestId('made-link-missing');
+    expect(note).toHaveTextContent('This file isn’t in the list yet.');
+    expect(note).not.toHaveTextContent(/available|selected project/u);
+  });
+
+  it('a link to the current version opens the working document; an older one is read-only in a frame with a height', async () => {
+    vi.mocked(getVersions).mockResolvedValue({ head: 5, versions: [2, 5].map((v) => ({ version: v, parent: null, feedback_file: null, html_file: `v${v}.html`, created_at: '2026-10-01T00:00:00Z' })) });
+    useDocsCache.setState({ index: 'present', census: 'daemon', byProject: { docs: [memo] } });
+    const show = (v: number) => <EverythingPage runs={[]} runsLoaded needRows={[]} navigate={vi.fn()} search={`?tab=made&project=docs&open=memo&v=${v}`} />;
+    const { rerender } = render(show(5));
+    expect(await screen.findByLabelText('Editing document')).toBeTruthy();
+    expect(screen.queryByTestId('made-linked-version')).toBeNull();
+    rerender(show(2));
+    const frame = await screen.findByTestId('artifact-version-frame');
+    expect(screen.queryByLabelText('Editing document')).toBeNull();
+    // jsdom has no layout: the frame's 100% needs this rule's height, else it falls back to 150px.
+    expect(frame.matches('.wk-made-open > .wk-artifact-body:not(.wk-version-message)')).toBe(true);
+    expect(readFileSync('src/styles/components.css', 'utf8')).toMatch(/^\.wk-made-open > \.wk-artifact-body:not\(\.wk-version-message\) \{ height: 80vh; \}$/mu);
   });
 
   it('opens the only match automatically once the full list arrives', () => {

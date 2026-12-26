@@ -58,7 +58,7 @@ export function MadeOpen({ projectId, docId, title, style, artifactKind, onClose
       {waiting ? draft : (
         <div className="wk-made-open-row">
           <div className="wk-made-open-card">
-            <ArtifactMorph artifactKey={key} title={title} projectId={projectId} docId={docId} composerKey={`made:${projectId}/${docId}`} kind={editorKindOf(style, artifactKind)} />
+            <ArtifactMorph artifactKey={key} title={title} projectId={projectId} docId={docId} composerKey={`made:${projectId}/${docId}`} kind={editorKindOf(style, artifactKind)} styleKind={editorKindOf(style)} />
           </div>
           {grouped && <HostPanel />}
         </div>

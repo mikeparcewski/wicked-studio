@@ -78,6 +78,8 @@ describe('documentsFor / openDocumentHref', () => {
     const rows = madeRows(useDocsCache.getState().byProject, [], {}, 'all');
     expect(documentsFor(rows, ['workshop-checklist']).map((r) => r.doc?.name)).toEqual(['checklist']);
     expect(documentsFor(rows, ['document'])).toEqual([]);
+    // No installed editor claims the kind: its style's editor opens it, so that editor lists it.
+    expect(documentsFor(rows, ['document'], () => false).map((r) => r.doc?.name)).toEqual(['checklist']);
   });
 
   it('a document opens full size on its project’s Made list, whatever its kind lens', () => {

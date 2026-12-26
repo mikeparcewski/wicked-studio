@@ -17,8 +17,8 @@ const getDemo = vi.fn();
 vi.mock('../src/api/demo.js', async (orig) => ({ ...(await orig<typeof import('../src/api/demo.js')>()), getDemo: (id: string) => getDemo(id) }));
 // The cards themselves are the host's (tested elsewhere): here, which artifact is placed, where, and bound to what.
 vi.mock('../src/components/session/ArtifactMorph.js', () => ({
-  ArtifactMorph: (p: { projectId: string; docId: string; kind?: string; slot?: { kind: string }; artifactKey: string }) => (
-    <div data-testid="placed" data-project={p.projectId} data-doc={p.docId} data-kind={p.slot?.kind ?? p.kind ?? ''} data-key={p.artifactKey} />
+  ArtifactMorph: (p: { projectId: string; docId: string; kind?: string; styleKind?: string; slot?: { kind: string }; artifactKey: string }) => (
+    <div data-testid="placed" data-project={p.projectId} data-doc={p.docId} data-kind={p.slot?.kind ?? p.kind ?? ''} data-style-kind={p.styleKind ?? ''} data-key={p.artifactKey} />
   ),
 }));
 vi.mock('../src/components/session/RunAppCard.js', async (orig) => ({
@@ -63,6 +63,7 @@ describe('G1: an Unfiled run finds the document it made', () => {
     const placed = await screen.findByTestId('placed');
     expect(placed.dataset['doc']).toBe(DOC.name);
     expect(placed.dataset['kind']).toBe(expected);
+    expect(placed.dataset['styleKind']).toBe('document');
   });
 
   it('a form-made Unfiled run (no ref): its seam write root names the document', async () => {

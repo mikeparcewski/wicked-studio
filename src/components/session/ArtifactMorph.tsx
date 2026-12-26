@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { grow, shrink, type ArtifactSize } from '../../board/artifactMorph.js';
 import { artifactSizeOf, artifactSizeWrites, registerArtifact, setArtifactSize, topmostArtifact, useArtifactSizes } from '../../store/artifactSizes.js';
 import { useArtifactAddress } from './ArtifactAddress.js';
-import { ArtifactVersions, lensVersion, useVersionList, VersionLens } from './ArtifactVersions.js';
+import { ArtifactVersions, lensVersion, useVersionRead, VersionLens } from './ArtifactVersions.js';
 import { NoEditorPage, PluginArtifact } from './PluginArtifact.js';
 import { useEditorFor, useEditors } from '../../store/editors.js';
 import { OpenWith, PluginCard } from '../editorHost/PluginCard.js';
@@ -42,6 +42,8 @@ type ArtifactMorphProps = {
   docId: string;
   composerKey: string;
   kind?: string;
+  /** The kind its style alone gives: what opens it while no installed editor claims `kind`. */
+  styleKind?: string;
   repoId?: string | null;
   slot?: ArtifactSlot;
   /** Who produced the version shown (H3 passes the seat), for the card's turn line. */
@@ -61,9 +63,14 @@ const SLOT_SOURCE: Readonly<Record<ArtifactSlot['kind'], AdapterSource | null>> 
 
 export function ArtifactMorph(props: ArtifactMorphProps): React.ReactElement {
   // A slot (walkthrough, demo video) is claimed by its slot kind; anything else by the document's kind.
-  const kind: string = props.slot?.kind ?? props.kind ?? 'page';
+  const recorded: string = props.slot?.kind ?? props.kind ?? 'page';
   const source: AdapterSource | null = props.slot === undefined ? 'interactive-doc' : SLOT_SOURCE[props.slot.kind];
-  const editor = useEditorFor(kind);
+  // A recorded custom kind no installed editor claims opens in the editor for the document's style.
+  const styled = props.slot === undefined ? props.styleKind ?? recorded : recorded;
+  const recordedEditor = useEditorFor(recorded);
+  const styledEditor = useEditorFor(styled);
+  const kind = recordedEditor === null ? styled : recorded;
+  const editor = recordedEditor === null ? styledEditor : recordedEditor;
   // A protocol-1 plugin keeps rendering exactly as today (DES §7.1, codex h2a-r1 P2); a plugin that speaks 2 is drawn
   // from its declaration (and falls back to the v1 mapping inside the card if its declaration is refused).
   // While the registry is read, nothing that registers or sizes the artifact mounts: the legacy section would take a
@@ -91,7 +98,7 @@ export function ArtifactMorph(props: ArtifactMorphProps): React.ReactElement {
     <>
       {/* A slot (walkthrough, demo video) draws its own recording body whatever editor is picked: no choice there. */}
       {props.slot === undefined && editor !== null && editor !== undefined && <OpenWith kind={kind} current={editor} />}
-      <MorphingArtifact {...props} />
+      <MorphingArtifact {...props} {...(props.slot === undefined ? { kind } : {})} />
     </>
   );
 }
@@ -149,15 +156,19 @@ function MorphingArtifact({ artifactKey, title, projectId, docId, composerKey, k
   // read-only lens on one (touch-editing is off while it is shown).
   const editorKind = slot === undefined;
   const versionsOn = editorKind && size === 'full';
-  const versions = useVersionList(projectId, docId, head, versionsOn);
+  const read = useVersionRead(projectId, docId, head, versionsOn);
+  const versions = read?.list ?? null;
+  // A link to a version shows the lens before the editor has reported a head: the manifest's own head stands in.
+  const working = head ?? read?.head ?? null;
   // With no address to write (a document opened on the Made list, `MadeOpen`), the lens is this
   // artifact's own state, so picking a version still shows it (codex r1, editors-document).
   const [localLens, setLocalLens] = useState<number | null>(null);
   const pinned = address === null ? localLens : address.routeKey === artifactKey ? address.routeVersion : null;
   // An address may point to an unavailable revision. Never show the editable
   // working file in place of that revision while the manifest is being read.
+  // The current version is the working file itself, so a link to it stays editable.
   const linked = address?.routeKey === artifactKey && pinned !== null;
-  const lens = versionsOn ? (linked ? pinned : lensVersion(pinned, head, versions)) : null;
+  const lens = versionsOn ? (linked ? (pinned === working ? null : pinned) : lensVersion(pinned, head, versions)) : null;
   const look = (v: number | null): void => { if (address === null) setLocalLens(v); else address.pickVersion(artifactKey, v, 'push'); };
 
   // Esc shrinks one step (rule 1) — the topmost open artifact only, and not while something inside
@@ -257,7 +268,7 @@ function MorphingArtifact({ artifactKey, title, projectId, docId, composerKey, k
         <ArtifactVersions
           projectId={projectId}
           docId={docId}
-          head={head}
+          head={working}
           list={versions}
           lens={lens}
           onLook={look}

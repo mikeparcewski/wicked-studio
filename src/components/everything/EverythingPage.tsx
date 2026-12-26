@@ -35,7 +35,7 @@ import { runTechParts, Tech } from '../Tech.js';
 import { ProjectsTab } from './ProjectsTab.js';
 import { GroundingChip } from '../GroundingChip.js';
 import { madeOpenAddress } from '../../board/madeMoves.js';
-import { VersionLens } from '../session/ArtifactVersions.js';
+import { useVersionRead, VersionLens } from '../session/ArtifactVersions.js';
 import { MadeOpen } from './MadeOpen.js';
 import { DraftStatus } from './DraftStatus.js';
 import { draftCard, draftRunOf } from '../../board/draftStatus.js';
@@ -741,9 +741,12 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
     if (!q.open) return [];
     return madeRows(byProject, [], {}, 'all', q.project).filter(r => r.doc?.name === q.open);
   }, [byProject, q.open, q.project]);
-  // Before the full list lands, a single cached match can still have a namesake in another project.
-  const scoped = q.project !== null || (index === 'present' && census === 'daemon');
-  const opened = scoped && matches.length === 1 ? matches[0]! : null;
+  const reading = index === 'untried' || (index === 'present' && census === 'opened');
+  // While the full list is being read, a single cached match can still have a namesake in another project.
+  const opened = (q.project !== null || !reading) && matches.length === 1 ? matches[0]! : null;
+  // A link to an older version is read-only; the current version is the working document, so it opens editable.
+  const linkedRead = useVersionRead(opened?.projectId ?? 'default', opened?.doc?.name ?? '', null, opened !== null && q.version != null);
+  const linked = q.version != null && q.version !== linkedRead?.head ? q.version : null;
   const hrefOf = (r: MadeRow): string => {
     if (r.runId !== undefined) return madeOpenAddress('video', r.projectId ?? 'default', r.runId, runs, runChatId);
     const version = opened === null && r.doc!.name === q.open ? q.version : null;
@@ -759,7 +762,6 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
   const askable = projects.filter((p) => p.id !== 'default').map((p) => p.id);
   const loadAll = (): void => { void useDocsCache.getState().loadAll(askable); };
   // studio#687 row 75: plain words — no "daemon", no "index". The complete list says nothing about itself.
-  const reading = index === 'untried' || (index === 'present' && census === 'opened');
   const censusLine = reading || census === 'daemon'
     ? null
     : census === 'fanout' ? 'What each project listed.'
@@ -771,10 +773,9 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
     <div data-testid="everything-made" data-count={rows.length} data-kind={q.kind} data-census={census} data-index={index}>
       {q.open && !reading && opened === null && (
         <div role="status" className="wk-everything-note" data-testid="made-link-missing">
-          {matches.length === 0 ? 'This file isn’t available in the selected project. Check the link or choose another file below.' : (
+          {matches.length === 0 ? 'This file isn’t in the list yet. If it’s new, reload the page. Otherwise check the link or choose another file.' : (
             <>
-              {matches.length > 1 && 'Several projects have a file with that name. '}
-              Choose a project to open {showText(q.open)}{q.version != null && <> (version {q.version})</>}.
+              Several projects have a file with that name. Choose a project to open {showText(q.open)}{q.version != null && <> (version {q.version})</>}.
               <ul>
                 {matches.map((r) => (
                   <li key={r.key}><a className="wk-link" href={hrefOf(r)} onClick={go(hrefOf(r))}>{nameOf(r.projectId)}</a></li>
@@ -784,13 +785,13 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
           )}
         </div>
       )}
-      {opened !== null && opened.doc !== undefined && q.version != null && (
+      {opened !== null && opened.doc !== undefined && linked !== null && (
         <section className="wk-made-open" aria-label={showText(opened.title)} data-testid="made-linked-version">
-          <VersionLens verify projectId={opened.projectId ?? 'default'} docId={opened.doc.name} version={q.version}
+          <VersionLens verify projectId={opened.projectId ?? 'default'} docId={opened.doc.name} version={linked}
             onBack={() => navigate(everythingPath({ tab: 'made', project: opened.projectId ?? 'default', open: opened.doc!.name }), { replace: true })} />
         </section>
       )}
-      {opened !== null && opened.doc !== undefined && q.version == null && (
+      {opened !== null && opened.doc !== undefined && linked === null && (
         <MadeOpen key={opened.key} projectId={opened.projectId ?? 'default'} docId={opened.doc.name} title={showText(opened.title)} style={opened.doc.style ?? null} artifactKind={opened.doc.artifact_kind} onClose={() => navigate(everythingPath({ tab: 'made', kind: q.kind, project: q.project }), { replace: true })}
           draft={draft === null ? undefined
             : <DraftStatus projectId={opened.projectId ?? 'default'} docId={opened.doc.name} title={showText(opened.title)} state={draft} run={draftRun} runChatId={runChatId} navigate={(p) => navigate(p)} onOpenAnyway={openAnyway} />} />

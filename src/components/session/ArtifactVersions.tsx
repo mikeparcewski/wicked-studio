@@ -11,16 +11,16 @@ import { AgeStamp } from '../AgeStamp.js';
  * head says so and creates nothing. Compare, takes (pick / remix) and the theme tab are not carried.
  */
 
-/** The manifest's versions (newest first) for the artifact, re-read when the head moves. */
-function useVersionRead(projectId: string, docId: string, head: number | null, enabled: boolean) {
+/** The manifest's head and versions (newest first) for the artifact, re-read when the head moves. */
+export function useVersionRead(projectId: string, docId: string, head: number | null, enabled: boolean) {
   const key = JSON.stringify([projectId, docId, head]);
-  const [read, setRead] = useState<{ key: string; list: VersionEntry[] | null } | null>(null);
+  const [read, setRead] = useState<{ key: string; head: number | null; list: VersionEntry[] | null } | null>(null);
   useEffect(() => {
     if (!enabled) { setRead(null); return; }
     let cancelled = false;
     getVersions(projectId, docId)
-      .then((m) => { if (!cancelled) setRead({ key, list: [...m.versions].sort((a, b) => b.version - a.version) }); })
-      .catch(() => { if (!cancelled) setRead({ key, list: null }); });
+      .then((m) => { if (!cancelled) setRead({ key, head: m.head, list: [...m.versions].sort((a, b) => b.version - a.version) }); })
+      .catch(() => { if (!cancelled) setRead({ key, head: null, list: null }); });
     return () => { cancelled = true; };
   }, [projectId, docId, key, enabled]);
   return enabled && read?.key === key ? read : null;
