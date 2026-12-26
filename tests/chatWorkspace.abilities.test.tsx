@@ -8,6 +8,8 @@ import { useCapabilities } from '../src/store/capabilities.js';
 import { resetCatalogV2 } from '../src/store/catalogV2.js';
 import { openChatFlow, prepareChatDraft, resetChatFlow } from '../src/store/chatFlow.js';
 import { useComposerChips } from '../src/store/composerChips.js';
+import { resetComposerSeats, useComposerSeats } from '../src/store/composerSeats.js';
+import { useNewWorkSeatsStore } from '../src/store/newWorkSeats.js';
 import { useLiveChatsStore } from '../src/store/liveChats.js';
 import { usePageChat } from '../src/store/pageChat.js';
 import { useProjectsStore } from '../src/store/projects.js';
@@ -51,6 +53,9 @@ beforeEach(() => {
     return null;
   } });
   setCachedRoster(CHAT_ROSTER);
+  resetComposerSeats();
+  // Read already, and nobody picked for new work: every ready helper may join.
+  useNewWorkSeatsStore.setState({ seats: null, state: 'ok', loaded: true, saving: false, error: null });
   clearRepoCache();
   useProjectsStore.setState({ projects: [PROJECT] as never });
   useLiveChatsStore.setState({ sessions: {}, retired: new Set() });
@@ -439,6 +444,136 @@ describe('who answers', () => {
     await waitFor(() => expect(sends()).toHaveLength(1));
     // Without the others there is nobody to review the answer or to build what it proposes.
     expect(opened()[0]).toMatchObject({ primary: 'claude', clis: ['claude', 'codex'] });
+  });
+
+  /** Settings > "Use <helper> for new work", as Crew answers it. `null` seats: nothing picked. */
+  function picks(answer: () => Response | Promise<Response>): void {
+    useNewWorkSeatsStore.setState({ seats: null, state: 'idle', loaded: false });
+    crew.answer = ((prior) => (path, init, url) => (path === '/settings' ? answer() : prior(path, init, url)))(crew.answer);
+    useCapabilities.setState({ askPath: true });
+  }
+  const setting = (seats: string[] | null) => () => Response.json({ settings: { newWorkSeats: seats } });
+  async function team(lead?: string): Promise<unknown> {
+    if (lead !== undefined) await choose(lead);
+    await say('Hello');
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    return opened()[0]!['clis'];
+  }
+
+  it.each([
+    ['only Claude is picked', ['claude'], undefined, ['claude']],
+    ['both are picked', ['claude', 'codex'], 'claude', ['claude', 'codex']],
+    ['Codex was chosen to answer and only Claude is picked', ['claude'], 'codex', ['codex', 'claude']],
+    ['the setting names a helper that is gone', ['old-helper'], 'claude', ['claude']],
+  ])('only the helpers picked for new work join by themselves: %s', async (_name, seats, lead, joined) => {
+    picks(setting(seats));
+    fresh();
+    expect(await team(lead)).toEqual(joined);
+    expect(screen.queryByTestId('chatws-team-note')).toBeNull();
+  });
+
+  it('a helper switched off here stays off, and one added by hand joins though it is not picked', async () => {
+    picks(setting(['claude', 'codex']));
+    useComposerSeats.setState({ dropped: ['codex'], picked: [] });
+    fresh();
+    expect(await team('claude')).toEqual(['claude']);
+    cleanup();
+    crew.writes.length = 0;
+    useNewWorkSeatsStore.setState({ seats: ['claude'] });
+    useComposerSeats.setState({ dropped: [], picked: ['codex'] });
+    fresh();
+    expect(await team('claude')).toEqual(['claude', 'codex']);
+  });
+
+  it('waits for a setting that is still being read, and then follows it', async () => {
+    let go!: () => void;
+    const ready = new Promise<void>((resolve) => { go = resolve; });
+    picks(() => ready.then(() => setting(['claude'])()) as never);
+    fresh();
+    await choose('claude');
+    await say('Hello');
+    await settle();
+    expect(crew.writes).toEqual([]);
+    await act(async () => { go(); });
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    expect(opened()[0]!['clis']).toEqual(['claude']);
+  });
+
+  it('with nobody chosen, the message waits for the setting too, and goes to a picked helper, once', async () => {
+    let go!: () => void;
+    const ready = new Promise<void>((resolve) => { go = resolve; });
+    picks(() => ready.then(() => setting(['claude'])()) as never);
+    fresh();
+    await say('Hello');
+    await settle();
+    expect(crew.writes).toEqual([]);
+    expect(box()).toHaveValue('Hello');
+    await act(async () => { go(); });
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    await settle();
+    expect(opened()).toHaveLength(1);
+    expect(opened()[0]).toMatchObject({ primary: 'claude', clis: ['claude'] });
+  });
+
+  it('adds nobody when the setting could not be read, and says so', async () => {
+    picks(() => Response.json({ error: 'busy' }, { status: 503 }));
+    fresh();
+    expect(await team('claude')).toEqual(['claude']);
+    expect(await screen.findByTestId('chatws-team-note')).toHaveTextContent(/could not read which helpers are picked/i);
+  });
+
+  it.each([['codex', 'codex'], ['codex#studio_0123456789abcdef0123456789abcdef', 'Codex for docs']])('Codex and a named Codex profile are both offered under their own names, and %s is the one sent', async (key, name) => {
+    const profile = { ...CHAT_ROSTER[0]!, key: 'codex#studio_0123456789abcdef0123456789abcdef', name: 'Codex for docs', display_name: 'Codex for docs',
+      seat_defaults: { name: 'Codex for docs', provider: { kind: 'cli', key: 'codex' }, model: null, effort: null } } as never;
+    setCachedRoster([...CHAT_ROSTER, profile]);
+    picks(setting([key]));
+    fresh();
+    await waitFor(() => expect(picker()).toBeEnabled());
+    fireEvent.click(picker());
+    expect(screen.getAllByTestId('chat-cli-option').map((b) => b.dataset['key'])).toEqual(['codex', 'claude', 'codex#studio_0123456789abcdef0123456789abcdef']);
+    fireEvent.click(screen.getAllByTestId('chat-cli-option').find((b) => b.dataset['key'] === key)!);
+    expect(picker()).toHaveAccessibleName(new RegExp(name, 'i'));
+    await say('Hello');
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    expect(opened()[0]).toMatchObject({ primary: key, clis: [key] });
+    expect(sends()[0]!.body.targets).toEqual([key]);
+  });
+
+  const DOCS = 'codex#studio_0123456789abcdef0123456789abcdef';
+  it.each([
+    ['nothing is picked: the profile waits to be asked', null, ['claude', 'codex']],
+    ['Claude and Codex are picked, the profile is not', ['claude', 'codex'], ['claude', 'codex']],
+    ['the profile is picked and Codex is not', ['claude', DOCS], ['claude', DOCS]],
+    ['both are picked', ['claude', 'codex', DOCS], ['claude', 'codex', DOCS]],
+  ])('a chat and a job opened beside it take the same helpers when %s', async (_name, seats, joined) => {
+    setCachedRoster([...CHAT_ROSTER, { ...CHAT_ROSTER[0]!, key: DOCS, name: 'Codex for docs', display_name: 'Codex for docs',
+      seat_defaults: { name: 'Codex for docs', provider: { kind: 'cli', key: 'codex' }, model: null, effort: null } } as never].map((seat) => ({ ...seat, binary: seat.key.split('#')[0]! })) as never);
+    picks(setting(seats));
+    fresh();
+    expect(await team('claude')).toEqual(joined);
+    expect(opened()[0]!['primary']).toBe('claude');
+    expect(picker()).toHaveAccessibleName(/claude/i);
+    crew.writes.length = 0;
+    const { postJob } = await import('../src/store/inlineStart.js');
+    await act(async () => { await postJob({ card: 'bug', option: null, depth: null, words: 'Fix it', source: 'pick', chatId: null, projectId: null, pickKey: 'same' + String(seats), lead: 'claude' }).catch(() => undefined); });
+    expect(opened()[0]!['clis']).toEqual(joined);
+  });
+
+  it('a remembered Codex is not swapped for its profile', async () => {
+    localStorage.setItem('wicked.chat.cli', JSON.stringify('codex'));
+    setCachedRoster([{ ...CHAT_ROSTER[0]!, key: 'codex#studio_0123456789abcdef0123456789abcdef', display_name: 'Codex for docs', seat_defaults: { name: 'Codex for docs', provider: { kind: 'cli', key: 'codex' }, model: null, effort: null } } as never, ...CHAT_ROSTER]);
+    fresh();
+    await say('Hello');
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    expect(sends()[0]!.body.targets).toEqual(['codex']);
+  });
+
+  it('a page’s own chat follows the same setting', async () => {
+    picks(setting(['claude']));
+    window.history.replaceState(null, '', '/repos');
+    render(<PageChat kind="repos" runs={[]} navigate={vi.fn()} variant="inline" provider={{ knows: 'Repositories', data: () => [] }} />);
+    await screen.findByTestId('session-composer-input');
+    expect(await team('claude')).toEqual(['claude']);
   });
 
   it('hands the chat over before the message, in the same conversation', async () => {

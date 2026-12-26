@@ -29,7 +29,8 @@ import { useRoster } from '../../hooks/useRoster.js';
 import { useSignInHere } from '../agents/useSignInHere.js';
 import { useLaunchPreview } from '../../hooks/useLaunchPlan.js';
 import { useCapabilities } from '../../store/capabilities.js';
-import { isOptInKey, OPT_IN_NOTE, seatOff, useLaunchSeats } from '../../store/composerSeats.js';
+import { useNewWorkSeats } from '../../store/newWorkSeats.js';
+import { isOptInKey, offByDefault, OPT_IN_NOTE, seatOff, useLaunchSeats } from '../../store/composerSeats.js';
 import { loadPresets, usePlanCatalog } from '../../store/planCatalog.js';
 import { useProjectsStore } from '../../store/projects.js';
 import { useProvenanceStore } from '../../store/provenance.js';
@@ -299,8 +300,10 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
     const st = seatJoinStanding(s);
     return st.state === 'ready' || st.state === 'unknown' ? [] : [[s.key, st.state === 'signed-out' ? 'signed out' : st.note] as const];
   })), [eligible]);
-  const offUnlessPicked = (key: string): boolean => unusable.has(key) || workOnly.has(key);
-  const isOff = (key: string): boolean => (offUnlessPicked(key) ? !picked.includes(key) : seatOff(key, dropped, picked));
+  // A helper not picked for new work (Agents), or a named profile nobody picked, starts off too, as crew draws a job's.
+  const { seats: newWorkSeats } = useNewWorkSeats();
+  const offUnlessPicked = (key: string): boolean => unusable.has(key) || workOnly.has(key) || offByDefault(key, newWorkSeats);
+  const isOff = (key: string): boolean => (offUnlessPicked(key) ? !picked.includes(key) : seatOff(key, dropped, picked, newWorkSeats));
   const seats = eligible.filter((s) => !isOff(s.key));
   // studio#1436 (codex r1): the card answers the helpers that were sent. A changed pick is a different request, so the
   // card is not shown (its "not picked" words would be stale); Launch asks crew again. Back and Next alone keep it.
@@ -871,7 +874,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
                           aria-describedby={why !== undefined ? 'launch-wizard-unusable-note' : isOptInKey(s.key) ? 'launch-wizard-optin-note' : undefined}
                           title={why !== undefined ? `${seatLabel(s)} cannot take work now: ${why}` : undefined}
                           className={`wk-composer-chip wk-composer-seat${on ? '' : ' wk-composer-seat--off'}${why !== undefined ? ' wk-composer-seat--unusable' : ''}`}
-                          onClick={() => toggleSeat(s.key, offUnlessPicked(s.key))}
+                          onClick={() => toggleSeat(s.key, offUnlessPicked(s.key) || 'drop')}
                         >
                           <span className="wk-composer-seat-name">{seatLabel(s)}</span>
                           {reviewsOnly(s) && <span className="wk-composer-seat-role" data-testid="launch-wizard-seat-role"> · {REVIEWS_ONLY_WORDS}</span>}

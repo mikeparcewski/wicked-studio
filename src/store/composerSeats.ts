@@ -26,9 +26,23 @@ export function defaultOn(key: string, picked: readonly string[] = useComposerSe
   return !isOptInKey(key) || picked.includes(key);
 }
 
-/** Whether `key` is OFF for a send: dropped, or an opt-in seat the operator has not picked. */
-export function seatOff(key: string, dropped: readonly string[], picked: readonly string[]): boolean {
-  return isOptInKey(key) ? !picked.includes(key) : dropped.includes(key);
+/** A named profile of a CLI (`codex#studio_…`, crew's managed seat): a helper of its own beside the CLI it runs on. */
+export function isProfileKey(key: string): boolean {
+  return /^[^#]+#studio_[0-9a-f]{32}$/u.test(key);
+}
+
+/**
+ * Whether a helper joins a send only when the person turned it on here. `pool` is the saved pick of helpers for new work
+ * (Agents), and the rule is crew's for a job (`jobSeatPool`): with a pick, exactly the picked ones join by themselves, an
+ * opt-in one included; with none saved, everyone but the opt-in ones and the named profiles.
+ */
+export function offByDefault(key: string, pool: readonly string[] | null): boolean {
+  return pool !== null ? !pool.includes(key) : isOptInKey(key) || isProfileKey(key);
+}
+
+/** Whether `key` is OFF for a send: not turned on when it is off by default, else dropped. */
+export function seatOff(key: string, dropped: readonly string[], picked: readonly string[], pool: readonly string[] | null = null): boolean {
+  return offByDefault(key, pool) ? !picked.includes(key) : dropped.includes(key);
 }
 
 function load(storeKey: string): string[] {
@@ -51,8 +65,8 @@ interface ComposerSeatsStore {
   picked: string[];
   /** Turn one seat off (or back on); an opt-in seat toggles its explicit pick. `asPick`: toggle the
    *  explicit pick for any seat that is off by default (PRODUCT-WORKS J4: a signed-out or benched
-   *  helper in the New job wizard). */
-  toggle: (key: string, asPick?: boolean) => void;
+   *  helper in the New job wizard). `drop`: toggle whether it is left out, for an opt-in one that is on by the saved pick. */
+  toggle: (key: string, asPick?: boolean | 'drop') => void;
 }
 
 /** One composer's saved helper choice, under its own storage keys (studio#840). */
@@ -63,7 +77,7 @@ function createSeatChoice(droppedKey: string, pickedKey: string) {
     toggle: (key, asPick = false) => {
       // Re-read the stored choice first: another tab may have changed it since this one loaded
       // (codex r2 on #631) — a toggle applies to the latest choice, never overwrites it.
-      if (asPick || isOptInKey(key)) {
+      if (asPick !== 'drop' && (asPick || isOptInKey(key))) {
         const cur = load(pickedKey);
         const picked = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
         save(picked, pickedKey);
@@ -105,14 +119,15 @@ export const LAUNCH_PICKED_KEY = 'wicked_launch_picked_optin_seats';
 const launchChoice = createSeatChoice(LAUNCH_DROPPED_KEY, LAUNCH_PICKED_KEY);
 export const useLaunchSeats = launchChoice.store;
 
-/** The seats a send uses: the eligible ones, in roster order, minus the dropped — and an opt-in
- *  seat only when the operator picked it. */
+/** The seats a send uses: the eligible ones, in roster order, minus the dropped, and one that is off by default
+ *  ({@link offByDefault}) only when the operator turned it on here. */
 export function chosenSeats(
   eligible: readonly string[],
   dropped: readonly string[],
   picked: readonly string[] = useComposerSeats.getState().picked,
+  pool: readonly string[] | null = null,
 ): string[] {
-  return eligible.filter((k) => !seatOff(k, dropped, picked));
+  return eligible.filter((k) => !seatOff(k, dropped, picked, pool));
 }
 
 /** The refusal when every eligible seat is dropped — the send would otherwise fall back to them all. */

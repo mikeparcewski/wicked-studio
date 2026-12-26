@@ -13,7 +13,7 @@ import { useDocsCache } from '../../store/docsCache.js';
 import { chosenSeats, useComposerSeats } from '../../store/composerSeats.js';
 import { useAskThreadStore } from '../../store/askThread.js';
 import { askEligible } from '../../board/chatOpen.js';
-import { useNewWorkSeats } from '../../store/newWorkSeats.js';
+import { newWorkPool, useNewWorkSeats } from '../../store/newWorkSeats.js';
 import { chatWorkflowFor, indexOfferFor } from '../../board/analyzeChat.js';
 import { addChip, chipsOpenFields, chipsScoped, chipsSignature, clickChip, defaultScopeChips, WIRE_KINDS, type ScopeChip } from '../../board/chatScopes.js';
 import { jobTitle } from '../../board/deskWords.js';
@@ -445,6 +445,9 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
   const [missingTranscript, setMissingTranscript] = useState<string | null>(null);
   const [expandedJobs, setExpandedJobs] = useState(() => new Set<string>());
   const [consult, setConsult] = useState<string[]>([]);
+  // The chat opened with its lead alone: which helpers are picked for new work could not be read.
+  const [teamUnread, setTeamUnread] = useState(false);
+  const [heldSend, setHeldSend] = useState<{ words: string; submittedDraft: string; selection: ComposerSend['artifact'] } | null>(null);
   const [consultations, setConsultations] = useState<Consultation[]>([]);
   const [opinionRoot, setOpinionRoot] = useState<string | null>(null);
   // Crew has said it takes opinions on the conversation that is open now. Unread, off or another chat's answer: no.
@@ -498,10 +501,6 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
   }, [ancestors, awaiting, chat, transcripts]);
   const usableAuth = roster?.filter((seat) => seat.key !== 'agy' && (seat.auth === undefined
     ? seat.signed_in === true : seat.auth === 'signed_in' || seat.auth === 'not_required')) ?? null;
-  const profileProviders = new Set((usableAuth ?? []).flatMap((seat) => {
-    const provider = seatDefaultsOf(seat)?.provider.key;
-    return provider === undefined ? [] : [provider];
-  }));
   const knownScope = resolvedScope?.chatId === chat ? resolvedScope : null;
   const scope = knownScope?.value ?? null;
   const scopesRepos = chat === null ? (pageChat?.chips !== undefined && chipsScoped(pageChat.chips)) || seedDocument || contextChoice.kind === 'repos' || contextChoice.kind === 'everything'
@@ -525,10 +524,10 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
   // An open conversation keeps its helper and model unless Crew says a change can take effect on the next turn.
   const mayChange = chat === null || (canSwitch && pageWorkflow === null);
   const picked = mayChange || currentLead === null ? selected : null;
-  const pickerOptions = options.filter((seat) => !profileProviders.has(seat.key) || seat.key === (picked ?? currentLead));
-  const readyOptions = pickerOptions.filter((seat) => seat.ok);
-  const { seats: newWorkSeats } = useNewWorkSeats();
-  const active = picked ?? currentLead ?? defaultChatCli(pickerOptions, undefined, newWorkSeats);
+  // A named profile stands beside the CLI it runs on: both are offered, each under its own name.
+  const readyOptions = options.filter((seat) => seat.ok);
+  const { seats: newWorkSeats, state: newWorkState } = useNewWorkSeats();
+  const active = picked ?? currentLead ?? defaultChatCli(options, undefined, newWorkSeats);
   const provider = active === null ? null : cliFamily(active).family;
   const localSeat: LocalModelSeat | null = provider === 'opencode' || provider === 'pi' ? provider : null;
   // A new chat whose Crew takes no model as it opens sets it with the same change, before its first message.
@@ -1038,6 +1037,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
     uploaded.current = null;
     setProfile('auto');
     setConsult([]);
+    setTeamUnread(false);
     setConsultations([]);
     setAwaiting(null);
     setError(null);
@@ -1253,6 +1253,9 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
       setError('Wait for Stop to finish or choose Undo before sending.');
       return;
     }
+    // Nobody was chosen to answer and the helpers picked for new work are still being read: the message waits for them, so
+    // it never goes to a helper the person left out.
+    if (chat === null && picked === null && newWorkState === 'idle') { setHeldSend({ words, submittedDraft, selection }); return; }
     const turn = recovery.begin();
     if (turn === null) return;
     sendLock.current = true;
@@ -1349,6 +1352,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           ? (await api.getChat(id)).model ?? null : currentModel;
         const openingWorkflow = id === null && workflow !== null;
         if (id === null) {
+          const newWork = await newWorkPool();
           const scopeKind = contextChoice.kind === 'project-default' ? project === '' ? 'system' : 'project'
             : contextChoice.kind === 'repos' ? 'repo' : contextChoice.kind;
           const requestedScope: ChatOpenBody = pageChat?.chips !== undefined
@@ -1360,9 +1364,12 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           };
           // Crew's team answer takes its reviewer and any build step from the chat's own helpers, so every ready one joins.
           // The person's choice leads and is the only one asked. A read-only workflow runs on that one helper.
+          // Only the helpers picked for new work join by themselves (Agents); with that setting unread, nobody does.
           const { dropped, picked: optedIn } = useComposerSeats.getState();
-          const team = analysis === null && useCapabilities.getState().askPath
-            ? chosenSeats(askEligible(usableAuth ?? [], scopesRepos), dropped, optedIn)
+          const teams = analysis === null && useCapabilities.getState().askPath;
+          setTeamUnread(teams && !newWork.known);
+          const team = teams && newWork.known
+            ? chosenSeats(askEligible(usableAuth ?? [], scopesRepos), dropped, optedIn, newWork.seats)
               .filter((key) => !targets.includes(key) && readyOptions.some((seat) => seat.key === key)) : [];
           const opening = { ...requestedScope, clis: [...targets, ...team], primary,
             ...(pageSpec ? { startedOn: { route: window.location.pathname, label: pageSpec.title } } : {}) };
@@ -1536,6 +1543,12 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
     if (seed.send && !reviewFirst) void send(seed.text, seed.text);
     else requestAnimationFrame(() => inputRef.current?.focus());
   });
+  useEffect(() => {
+    if (heldSend === null || newWorkState === 'idle') return;
+    setHeldSend(null);
+    if (heldSend.submittedDraft === draft) void send(heldSend.words, heldSend.submittedDraft, heldSend.selection);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the read answers: `send` and the draft are this render's.
+  }, [heldSend, newWorkState]);
   // A message the person already sent on another page: it goes once, when the helpers and the scope are known. Words or
   // a scope changed meanwhile, files, or leaving the page mean the person is still deciding, so nothing is sent for them.
   const pendingScope = JSON.stringify([project, contextChoice, selected, sources.map((c) => [c.key, c.on]), question?.key ?? null]);
@@ -1893,7 +1906,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           disabled={sending || consult.length > 0 || preparedWorkflow} onClick={() => fileInput.current?.click()}><Paperclip size={15} aria-hidden /></button>
       </>}
       {workflowPicker}
-      <ChatCliPicker options={pickerOptions} value={active} onChange={(key) => { setSelected(key); saveChatCli(key); setConsult([]); }}
+      <ChatCliPicker options={options} value={active} onChange={(key) => { setSelected(key); saveChatCli(key); setConsult([]); }}
         locked={!mayChange && currentLead !== null} onSignIn={navigate} moreHelpersHref={AGENTS_PATH} moreHelpersLabel="Add a helper or connect a CLI" />
       <div ref={modelMenu} className="wk-chatws-model-control">
         <OverflowMenu key={active} label={active === null ? 'Model' : 'Model for ' + helper}
@@ -2349,6 +2362,9 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
             <p className="wk-composer-hint wk-workflow-brief" data-testid="workflow-draft-hint">
               Describe the inputs, the result you want and how to check it. You’ll review the steps before saving.
             </p>}
+          {teamUnread && chat !== null && <p role="status" className="wk-composer-hint" data-testid="chatws-team-note">
+            Studio could not read which helpers are picked for new work, so only {seatKeyName(currentLead ?? '', roster)} is in this chat.
+          </p>}
           {preparedWorkflow && files.length > 0 && <p role="status" className="wk-composer-hint" data-testid="chatws-workflow-files">{NO_WORKFLOW_FILES}</p>}
           {voiceHeld && <p role="status" className="wk-composer-hint" data-testid="chatws-voice-held">{jobsUnknown
             ? 'Voice starts once this conversation is loaded.' : 'Voice cannot tell yet which job you mean here. Nothing was started.'}</p>}

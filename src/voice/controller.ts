@@ -31,6 +31,7 @@ import { actionWords, CLASSIFY_PROMPT, nextRigor, otherJob, parseJobWords, readC
 import type { RosterSeat } from '../api/types.js';
 import { downloadVoiceModel, getVoiceStatus, isVoiceUnsupported, voiceErrorCode, type VoiceStatus } from '../api/voice.js';
 import { defaultSelection } from '../board/chatOpen.js';
+import { newWorkPool } from '../store/newWorkSeats.js';
 import { commitGateDecision, gateLabel, type GateAnswer } from '../board/gateActions.js';
 import { plainGateQuestion } from '../board/deskWords.js';
 import { useAskThreadStore } from '../store/askThread.js';
@@ -100,7 +101,10 @@ async function chatSeats(): Promise<string[]> {
     setCachedRoster(fetched);
     roster = fetched;
   }
-  return defaultSelection(roster, false).slice(0, 1);
+  // One helper answers: the first one picked for new work, when some are.
+  const able = defaultSelection(roster, false);
+  const { seats } = await newWorkPool();
+  return [able.find((key) => seats === null || seats.includes(key)) ?? able[0]].filter((key) => key !== undefined);
 }
 
 async function openVoiceChat(): Promise<string> {

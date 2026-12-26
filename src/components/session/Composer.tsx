@@ -31,7 +31,8 @@ import { useRoster } from '../../hooks/useRoster.js';
 import { seatLabel, userSeats } from '../../board/seatNames.js';
 import { NO_WORKER_PICKED, onlyReviewersChosen, REVIEWS_ONLY_WORDS, reviewsOnly, seatJoinStanding, WORKS_ONLY_WORDS, worksOnly } from '../gateVerdictModel.js';
 import { defaultSelection } from '../../board/chatOpen.js';
-import { chosenSeats, NO_SEAT_PICKED, seatOff, useComposerSeats, useLaunchSeats } from '../../store/composerSeats.js';
+import { useNewWorkSeats } from '../../store/newWorkSeats.js';
+import { chosenSeats, isOptInKey, NO_SEAT_PICKED, offByDefault, seatOff, useComposerSeats, useLaunchSeats } from '../../store/composerSeats.js';
 import { loadCatalog, loadPresets, usePlanCatalog } from '../../store/planCatalog.js';
 import { usePlanGate } from '../../store/planGates.js';
 import { addGateDraftStep, queueMidRunStep } from '../../store/planDrafts.js';
@@ -536,9 +537,11 @@ export function Composer({
     return st.state === 'ready' || st.state === 'unknown' ? [] : [s.key];
   })), [wfChip, roster]);
   const workOnly = useMemo(() => new Set(wfChip === null ? [] : (roster ?? []).filter((s) => worksOnly(s)).map((s) => s.key)), [wfChip, roster]);
-  const offUnlessPicked = (key: string): boolean => unusable.has(key) || workOnly.has(key);
-  const isOffSeat = (key: string): boolean => (offUnlessPicked(key) ? !picked.includes(key) : seatOff(key, dropped, picked));
-  const sendSeats = wfChip === null ? chosenSeats(eligibleSeats, dropped, picked) : eligibleSeats.filter((k) => !isOffSeat(k));
+  // A helper not picked for new work (Agents) starts off here too, so the row shows who will be sent; a press adds it.
+  const { seats: newWorkSeats } = useNewWorkSeats();
+  const offUnlessPicked = (key: string): boolean => unusable.has(key) || workOnly.has(key) || offByDefault(key, newWorkSeats);
+  const isOffSeat = (key: string): boolean => (offUnlessPicked(key) ? !picked.includes(key) : seatOff(key, dropped, picked, newWorkSeats));
+  const sendSeats = wfChip === null ? chosenSeats(eligibleSeats, dropped, picked, newWorkSeats) : eligibleSeats.filter((k) => !isOffSeat(k));
   // (studio#1459 F1) The stand-in card's "Pick another helper": focus the helpers row, at the first helper left out.
   const seatsRow = useRef<HTMLDivElement | null>(null);
   // The latest focus asked for wins: a box focus still waiting for its frame (focusEnd) is dropped once a later one
@@ -555,7 +558,9 @@ export function Composer({
   const namedHelper = wfChip === null && opensChat && askPathOn
     ? chips.find((c) => c.kind === 'about' && c.key.startsWith('h:'))
     : undefined;
-  const namedDropped = namedHelper !== undefined && seatOff(namedHelper.key.slice(2), dropped, picked);
+  // Naming a helper is choosing it: only one switched off here (or an opt-in one nobody turned on) is refused.
+  const namedKey = namedHelper?.key.slice(2) ?? null;
+  const namedDropped = namedKey !== null && (offByDefault(namedKey, newWorkSeats) ? isOptInKey(namedKey) && !picked.includes(namedKey) : dropped.includes(namedKey));
   // B-C6b: when NO helper can be turned on (the roster refusal already stands), never tell the person
   // to "turn one on in the helpers row" — the one line + Sign-one-in link says it. NO_SEAT_PICKED is only
   // for when a helper COULD be turned on but every one was dropped.
@@ -955,7 +960,7 @@ export function Composer({
                 data-key={key}
                 aria-pressed={on}
                 title={on ? `${name} takes part — click to leave it out` : `${name} is left out — click to include it`}
-                onClick={() => toggleSeat(key, offUnlessPicked(key))}
+                onClick={() => toggleSeat(key, offUnlessPicked(key) || 'drop')}
                 className={`wk-composer-chip wk-composer-seat${on ? '' : ' wk-composer-seat--off'}`}
               >
                 <span className="wk-composer-seat-name">{name}</span>

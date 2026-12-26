@@ -848,7 +848,7 @@ export function AskDock({ runs, pathname, onClose, navigate, sendText, onHandoff
             const { dropped, picked } = useComposerSeats.getState();
             // crew#1157: an analysis chat runs on ONE seat, the picked CLI (crew narrows to it too).
             const workflow = chatWorkflowFor(workflowAsk.current, useCapabilities.getState().chatWorkflows);
-            const seats = askPath && workflow === null ? [pick, ...chosenSeats(eligible, dropped, picked).filter((k) => k !== pick)] : [pick];
+            const seats = askPath && workflow === null ? [pick, ...(savedSettings.loaded ? chosenSeats(eligible, dropped, picked, savedSeats) : []).filter((k) => k !== pick)] : [pick];
             // A failed open keeps the page's id for the retry; only a chat the daemon opened spends it.
             id = openIdRef.current ?? crypto.randomUUID();
             // DES-CHAT-ARTIFACTS-001 §6.3: "Ask about this" on an Unfiled document opens a chat in NO project — never the

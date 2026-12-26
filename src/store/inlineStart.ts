@@ -16,6 +16,7 @@ import { addAboutChip } from './composerChips.js';
 import { defaultSelection } from '../board/chatOpen.js';
 import { userSeats } from '../board/seatNames.js';
 import { chosenSeats, NO_SEAT_PICKED, useComposerSeats } from './composerSeats.js';
+import { newWorkPool } from './newWorkSeats.js';
 import { getCachedRoster, setCachedRoster } from './rosterCache.js';
 
 /**
@@ -209,10 +210,16 @@ export async function postJob(p: JobPost): Promise<{ chatId: string; proposal: C
     const addressable = new Set(userSeats(roster).map((s) => s.key));
     const eligible = defaultSelection(roster, scope.projectId !== undefined || (scope.repoRefs?.length ?? 0) > 0).filter((k) => addressable.has(k));
     const { dropped, picked } = useComposerSeats.getState();
-    const chosen = chosenSeats(eligible, dropped, picked);
-    if (chosen.length === 0) throw new Error(NO_SEAT_PICKED);
-    const clis = p.lead !== undefined && chosen.includes(p.lead) ? [p.lead, ...chosen.filter((k) => k !== p.lead)] : chosen;
-    seedClis = clis;
+    const able = chosenSeats(eligible, dropped, picked);
+    // Only the helpers picked for new work join by themselves; with that setting unread, nobody is added to the lead.
+    const pool = await newWorkPool();
+    if (!wanted()) return null;
+    const chosen = pool.known ? chosenSeats(eligible, dropped, picked, pool.seats) : [];
+    const lead = p.lead !== undefined && eligible.includes(p.lead) ? p.lead : chosen[0] ?? able[0];
+    if (lead === undefined) throw new Error(NO_SEAT_PICKED);
+    const clis = [lead, ...chosen.filter((k) => k !== lead)];
+    // A helper the person left out is taken off the job too; with the setting unread, only what they turned off here is known.
+    seedClis = pool.known ? clis : able;
     const body = JSON.stringify(['seed', fields, scope, clis]);
     const seedReq = requestFor(p.pickKey, body);
     mine = seedReq;

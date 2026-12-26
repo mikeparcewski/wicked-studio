@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import type { ChatOpenBody } from '../api/types.js';
 import { defaultSelection } from '../board/chatOpen.js';
+import { newWorkPool } from '../store/newWorkSeats.js';
 import { getCachedRoster, setCachedRoster } from '../store/rosterCache.js';
 import { useAskThreadStore } from '../store/askThread.js';
 
@@ -36,8 +37,10 @@ async function seats(): Promise<string[]> {
     setCachedRoster(fetched);
     roster = fetched;
   }
-  // One seat answers (the first chat-eligible one, as the dock's default selection orders them).
-  return defaultSelection(roster, false).slice(0, 1);
+  // One seat answers: the first chat-eligible one picked for new work, when some are.
+  const able = defaultSelection(roster, false);
+  const { seats: picks } = await newWorkPool();
+  return [able.find((key) => picks === null || picks.includes(key)) ?? able[0]].filter((key) => key !== undefined);
 }
 
 /** Per key, the newest request: an older one that answers late never overwrites it. */
