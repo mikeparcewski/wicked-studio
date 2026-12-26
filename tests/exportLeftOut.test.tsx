@@ -25,12 +25,51 @@ const LEFT = { ...FILE, dependencies: { self_contained: false, embedded: [], rem
 
 describe('exportGapOf', () => {
   it('names each item once from the answer, and counts from the event', () => {
-    expect(exportGapOf(LEFT)).toEqual({ count: 2, refs: ['https://cdn.example.com/logo.png', 'https://fonts.example.com/a.woff2'] });
+    expect(exportGapOf(LEFT)).toEqual({ count: 2, refs: ['cdn.example.com/logo.png', 'fonts.example.com/a.woff2'] });
     expect(exportGapOf({ remote_blocked: 3 })).toEqual({ count: 3, refs: [] });
   });
   it('an older interactive, an HTML export and wrong types say nothing is missing', () => {
     for (const bag of [FILE, null, { remote_blocked: 0 }, { remote_blocked: '3' }, { remote_blocked: -1 }, { dependencies: null }, { dependencies: { remote: 'x' } },
       { dependencies: { remote: [null, { ref: 'https://a.example.com', kind: 'image' }, { blocked: true }] } }]) expect(exportGapOf(bag)).toBeNull();
+  });
+});
+
+const blocked = (ref: string, kind = 'image'): Record<string, unknown> => ({ ref, kind, blocked: true });
+const names = (...remote: Record<string, unknown>[]): string[] => exportGapOf({ dependencies: { remote } })!.refs;
+/** Each secret part of an address a document may carry; none may reach the screen. */
+const SECRET = blocked('https://s3cret-user:s3cret-pass@files.example.com:8443/s3cret-folder/chart.png?X-Signature=s3cret-query#s3cret-fragment');
+
+describe('the name shown for a blocked item', () => {
+  it.each([
+    ['user name, password, folders, query and fragment', SECRET, 'files.example.com:8443/…/chart.png'],
+    ['no scheme', blocked('//u:s3cret@cdn.example.com/a.css?k=s3cret', 'style'), 'cdn.example.com/a.css'],
+    ['no file', blocked('https://u:s3cret@api.example.com/?key=s3cret', 'runtime'), 'api.example.com'],
+    ['a socket', blocked('wss://live.example.com/feed?token=s3cret', 'runtime'), 'live.example.com/feed'],
+    ['path parameters', blocked('https://a.example.com/x.png;session=s3cret'), 'a.example.com/x.png'],
+    ['an encoded query', blocked('https://a.example.com/x.png%3Ftoken=s3cret%23s3cret'), 'a.example.com/x.png'],
+    ['embedded data', blocked('data:image/png;base64,s3cret'), 'image'],
+    ['a script', blocked('javascript:s3cret()', 'link'), 'link'],
+    ['a mail address', blocked('mailto:s3cret@example.com', 'link'), 'link'],
+    ['a relative path', blocked('s3cret/x.png'), 'image'],
+    ['a broken address', blocked('https://u:s3cret@'), 'image'],
+    ['a kind that is not a word', blocked('data:s3cret', '<b>s3cret</b>'), 'item'],
+    ['no kind', { ref: 'data:s3cret', blocked: true }, 'item'],
+  ])('%s', (_name, item, want) => {
+    expect(names(item)).toEqual([want]);
+    expect(names(item).join()).not.toContain('s3cret');
+  });
+
+  it('shortens a long file name and a long host, keeping the ending and the site', () => {
+    const [file, host] = names(blocked(`https://cdn.example.com/${'a'.repeat(300)}.png`), blocked(`https://${Array(5).fill('b'.repeat(40)).join('.')}.example.com/x.png`));
+    expect(file).toMatch(/^cdn\.example\.com\/a+…a+\.png$/);
+    expect(file!.length).toBeLessThan(80);
+    expect(host).toMatch(/^…b.*\.example\.com\/x\.png$/);
+    expect(host!.length).toBeLessThan(80);
+  });
+
+  it('items that read the same are one line with their number, and still counted', () => {
+    expect(exportGapOf({ dependencies: { remote: [blocked('https://a.example.com/x.png?v=1'), blocked('https://a.example.com/x.png?v=2'), blocked('data:1')] } }))
+      .toEqual({ count: 3, refs: ['a.example.com/x.png (2)', 'image'] });
   });
 });
 
@@ -118,7 +157,7 @@ describe('the card', () => {
     answer = (b) => (b['allow_remote'] === true ? FILE : LEFT);
     await open();
     const gap = await screen.findByTestId('artifact-export-missing');
-    expect(screen.getAllByTestId('artifact-export-missing-ref').map((x) => x.textContent)).toEqual(['https://cdn.example.com/logo.png', 'https://fonts.example.com/a.woff2']);
+    expect(screen.getAllByTestId('artifact-export-missing-ref').map((x) => x.textContent)).toEqual(['cdn.example.com/logo.png', 'fonts.example.com/a.woff2']);
     expect(gap).toHaveTextContent('Do that only for a document you trust');
     expect(`${gap.textContent}${screen.getByTestId('page-line').textContent}`).not.toMatch(/complete/i);
     head = 4;
@@ -128,6 +167,14 @@ describe('the card', () => {
     expect(sent.map((s) => s.body)).toEqual([{ version: 3, format: 'pdf' }, { version: 3, format: 'pdf', allow_remote: true }]);
     expect(new Set(sent.map((s) => s.url)).size).toBe(1);
     expect(sent[0]!.url).toContain(`/projects/${PROJECT}/interactive/d/${DOC}/`);
+  });
+
+  it('no secret part of an address is anywhere in the page', async () => {
+    answer = () => ({ ...FILE, dependencies: { remote: [SECRET, blocked('data:image/png;base64,s3cret')] } });
+    await open();
+    expect(await screen.findByTestId('artifact-export-missing')).toHaveTextContent('files.example.com:8443/…/chart.png');
+    expect(document.documentElement.outerHTML).not.toContain('s3cret');
+    expect(JSON.stringify([useDocThreadStore.getState().messages, { ...window.sessionStorage }])).not.toContain('s3cret');
   });
 
   it('still missing after remote content was allowed: it says so and does not offer the same thing again', async () => {

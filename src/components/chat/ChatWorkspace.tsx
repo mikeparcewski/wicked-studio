@@ -33,6 +33,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { ArrowDown, ArrowLeft, Maximize2, ChevronDown, Cpu, Folder, Gauge, History, Layers, LayoutGrid, MessageSquare, Paperclip, Users, X } from 'lucide-react';
 import { api, apiFetch, apiStatus } from '../../api/client.js';
 import { LaunchAssuranceNote } from '../session/LaunchAssuranceNote.js';
+import { LeftOutNote } from '../session/LeftOutNote.js';
 import { TrackerSet } from '../trackers/TrackerSet.js';
 import { artifactRefOf, parseArtifactRef } from '../../api/chatArtifacts-wire.js';
 import { getVersions } from '../../api/interactive.js';
@@ -2276,6 +2277,8 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           {[...chatIds].map((source) => <ChatProposalCards key={source} chatId={source} compact inlineJobs={inlineJobs}
             onReviewJob={(lineage) => { setReviewJob(lineage); setJobRev(v => v + 1); }} />)}
           {unplacedJobs}
+          {/* At the conversation's end, where an open chat stands. A proposal's own notes say it for the jobs it starts. */}
+          {chat !== null && <LeftOutNote sessionId={chat} />}
           {currentDocument === undefined && deck !== null && <ChatDeck deck={deck} runs={runs}
             runsLoaded={runsLoaded} runChatId={runChatId} navigate={navigate}
             {...(!closed ? { onAsk: () => inputRef.current?.focus() } : {})} />}
