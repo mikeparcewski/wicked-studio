@@ -214,6 +214,39 @@ describe('the setup steps (§5.2)', () => {
     expect(putSetup).not.toHaveBeenCalled();
   });
 
+  it('a refresh, answered or failed, keeps the open New project dialog and what was typed', async () => {
+    const { useFirstUseReads } = await import('../src/store/firstUseReads.js');
+    render(<AgentsPage search="?setup=1" navigate={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('agents-setup-project'));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'First pro' } });
+    const kept = (): void => { expect(screen.getByLabelText('Name')).toHaveValue('First pro'); };
+    let answer: (v: { repos: unknown[] }) => void = () => undefined;
+    listRepos.mockReturnValue(new Promise((r) => { answer = r; }));
+    let refresh: Promise<void> = Promise.resolve();
+    await act(async () => { refresh = useFirstUseReads.getState().load(true); await new Promise((r) => setTimeout(r, 0)); });
+    kept();
+    await act(async () => { answer({ repos: [] }); await refresh; });
+    kept();
+    listRepos.mockRejectedValue(new Error('down'));
+    await act(async () => { await useFirstUseReads.getState().load(true); });
+    expect(useFirstUseReads.getState().state).toBe('failed');
+    kept();
+  });
+
+  it('the page’s own 30-second timer keeps the dialog while it reads', async () => {
+    const every = vi.spyOn(globalThis, 'setInterval');
+    render(<AgentsPage search="?setup=1" navigate={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('agents-setup-project'));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'First pro' } });
+    const reads = listRepos.mock.calls.length;
+    listRepos.mockReturnValue(new Promise(() => undefined));
+    const ticks = every.mock.calls.filter(([, ms]) => ms === 30_000).map(([run]) => run as () => void);
+    await act(async () => { ticks.forEach((run) => run()); await new Promise((r) => setTimeout(r, 0)); });
+    expect(listRepos.mock.calls.length).toBe(reads + 1);
+    expect(screen.getByLabelText('Name')).toHaveValue('First pro');
+    every.mockRestore();
+  });
+
   it('without ?setup a ready install carries a quiet Setup guide back to the steps', async () => {
     getRoster.mockResolvedValue({ roster: [ready('claude', 'Claude Code')] });
     getSettings.mockResolvedValue({ settings: { 'studio.setup': { completedAt: 1 } } });
