@@ -22305,6 +22305,12 @@
       ]
     },
     {
+      "testId": "seat-name",
+      "files": [
+        "src/components/ChatThread.tsx"
+      ]
+    },
+    {
       "testId": "seat-usage",
       "files": [
         "src/components/ChatThread.tsx"

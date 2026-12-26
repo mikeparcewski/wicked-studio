@@ -66,6 +66,8 @@ export interface SeatMsg {
    * as "verified".
    */
   citations?: ChatCitations;
+  /** When the answer was saved. Absent while it streams. */
+  at?: number;
 }
 /** A surface-recorded moment (§11.1: seat joined / could not join) — already
  *  narration; it never renders as a bubble in either view. */
@@ -190,7 +192,7 @@ export function replayTranscript(
         break;
       }
     } else if (r.kind === 'seat') {
-      messages.push({ kind: 'seat', cliKey: r.cliKey, text: r.text, pending: false, ok: r.ok, turn, usage: r.usage });
+      messages.push({ kind: 'seat', cliKey: r.cliKey, text: r.text, pending: false, ok: r.ok, turn, usage: r.usage, ...(Number.isFinite(r.at) ? { at: r.at } : {}) });
     }
     // `decisions` and `system` records (api-types 0.84.0 / 0.85.0) are folded by their own readers.
   }
@@ -368,7 +370,7 @@ function CompactReply({ message }: { message: SeatMsg }): React.ReactElement {
   </>;
 }
 
-function bubbleBody(m: SeatMsg, compactReplies = false): React.ReactElement {
+function bubbleBody(m: SeatMsg, compactReplies = false, name?: string): React.ReactElement {
   const figures = compactReplies && !m.pending && m.ok && containsFigure(m.text);
   const qualified = figures && missingEvidence(m.text);
   return (
@@ -387,6 +389,12 @@ function bubbleBody(m: SeatMsg, compactReplies = false): React.ReactElement {
         border: `1px solid ${m.pending ? 'var(--status-run-dim)' : m.ok ? 'var(--surface-raised)' : 'var(--status-fail-dim)'}`,
       }}
     >
+      {name !== undefined && (
+        <div className="wk-chatws-you-head" data-testid="seat-name">
+          <span>{name}</span>
+          {m.at !== undefined && <time dateTime={new Date(m.at).toISOString()}>{messageClock.format(m.at)}</time>}
+        </div>
+      )}
       {figures &&
         <details className="wk-answer-evidence" data-studio-part="AnswerConfidence" data-confidence={qualified ? 'limited' : 'one'}>
           <summary>Confidence · {qualified ? 'Limited evidence' : 'Single answer'}</summary>
@@ -434,17 +442,18 @@ function bubbleBody(m: SeatMsg, compactReplies = false): React.ReactElement {
   );
 }
 
-/** The seat avatar + bubble row — a seat turn in list/narrated dress. */
-function seatRow(m: SeatMsg, key: React.Key, compactReplies = false): React.ReactElement {
+/** The seat avatar + bubble row — a seat turn in list/narrated dress. With a `name` the two letters are decoration. */
+function seatRow(m: SeatMsg, key: React.Key, compactReplies = false, name?: string): React.ReactElement {
   return (
     <div key={key} className="self-start max-w-[80%] flex gap-2">
       <span
+        aria-hidden={name !== undefined ? true : undefined}
         className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono font-bold mt-0.5"
         style={{ background: SEAT_CHIP.bg, color: SEAT_CHIP.fg }}
       >
         {m.cliKey.slice(0, 2).toUpperCase()}
       </span>
-      {bubbleBody(m, compactReplies)}
+      {bubbleBody(m, compactReplies, name)}
     </div>
   );
 }
@@ -478,6 +487,9 @@ interface Props {
   items: ChatFeedItem[];
   compactReplies?: boolean;
   userDetails?: UserMessageDetails;
+  /** Names the helper on each answer of the list, by the key saved with it. Left out where the host names it beside the
+   *  answer (an opinion, an app's change). Columns have their own header. */
+  answerName?: (cliKey: string) => string;
 }
 
 /**
@@ -485,7 +497,7 @@ interface Props {
  * keeps the container (and its boundary notes) so the dock stays a structural
  * sibling of the scroll region.
  */
-export function ChatThread({ messages, view, layout, seatOrder, items, compactReplies = false, userDetails }: Props): React.ReactElement {
+export function ChatThread({ messages, view, layout, seatOrder, items, compactReplies = false, userDetails, answerName }: Props): React.ReactElement {
   // §11.1 expanders: which narration lines have their raw output open. Keyed by
   // message index — stable, because the log is append-only. Collapsed default:
   // the narration is the headline; the bytes are one click below it. The raw
@@ -630,7 +642,7 @@ export function ChatThread({ messages, view, layout, seatOrder, items, compactRe
   }
   return (
     <>
-      {transcript.map((m, i) => (m.kind === 'user' ? userBubble(m, i, userDetails) : seatRow(m, i, compactReplies)))}
+      {transcript.map((m, i) => (m.kind === 'user' ? userBubble(m, i, userDetails) : seatRow(m, i, compactReplies, answerName?.(m.cliKey))))}
     </>
   );
 }

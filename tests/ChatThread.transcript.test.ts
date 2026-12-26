@@ -20,10 +20,10 @@ describe('replayTranscript — records → the log this surface would have built
     expect(turns).toBe(2);
     expect(messages).toEqual([
       { kind: 'user', text: 'first', turn: 1 },
-      { kind: 'seat', cliKey: 'claude', text: 'r1', pending: false, ok: true, turn: 1, usage: null },
+      { kind: 'seat', cliKey: 'claude', text: 'r1', pending: false, ok: true, turn: 1, usage: null, at: 2 },
       { kind: 'user', text: 'second', turn: 2 },
-      { kind: 'seat', cliKey: 'codex', text: 'late r1', pending: false, ok: false, turn: 1, usage: null },
-      { kind: 'seat', cliKey: 'claude', text: 'r2', pending: false, ok: true, turn: 2, usage: { inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheCreationTokens: 4, costUsd: null } },
+      { kind: 'seat', cliKey: 'codex', text: 'late r1', pending: false, ok: false, turn: 1, usage: null, at: 4 },
+      { kind: 'seat', cliKey: 'claude', text: 'r2', pending: false, ok: true, turn: 2, usage: { inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheCreationTokens: 4, costUsd: null }, at: 5 },
     ]);
   });
 
