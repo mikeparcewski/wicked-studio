@@ -1,2 +1,2 @@
 category: fixed
-Opening a cell in the Rules table and leaving it unchanged saves nothing, even when someone else changed that rule meanwhile. When two people change the same field of a rule, Studio shows both values and saves nothing until you choose.
+Opening a cell in the Rules table and leaving it unchanged saves nothing, even when someone else changed that rule meanwhile. When two people change the same field of a rule, Studio shows both values and saves nothing until you choose; if a value changes again before you choose, it shows the new one first. A new rule is not saved over one a teammate just made with the same id: your words stay so you can pick another id.

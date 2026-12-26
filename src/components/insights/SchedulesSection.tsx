@@ -48,7 +48,8 @@ export function SchedulesSection({ navigate }: { navigate: Navigate }): React.Re
     const mine = ++readTurn.current;
     try {
       const next = await insightsApi.schedules();
-      if (mine === readTurn.current) setRows(next);
+      if (mine !== readTurn.current) return;
+      setRows(next);
       setSaid((prev) => ({ ...prev, _: '' }));
     } catch (e) {
       if (mine !== readTurn.current) return;
@@ -61,8 +62,13 @@ export function SchedulesSection({ navigate }: { navigate: Navigate }): React.Re
   // A teammate's schedule: the rows stay until the new ones can be shown, and when the read fails. An answer from before
   // a save here ends is never shown over it.
   const update = useSharedRefresh(sharedKinds('schedule'), async () => {
+    // Its turn is taken when the answer is here: the page's own read still counts when this one fails, and a slower
+    // answer from before this one is not shown over it.
+    const at = readTurn.current;
     const next = await insightsApi.schedules();
-    return () => setRows(next);
+    if (at !== readTurn.current) return undefined;
+    const mine = ++readTurn.current;
+    return () => { if (mine === readTurn.current) { setRows(next); setSaid((prev) => ({ ...prev, _: '' })); } };
   }, { blocked: busy !== null });
 
   const save = async (s: WorkflowSchedule, patch: Partial<Pick<WorkflowSchedule, 'enabled' | 'everyHours' | 'reducedAssurance'>> & { projectIds?: (now: string[]) => string[] }): Promise<void> => {

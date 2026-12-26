@@ -13,15 +13,14 @@ import {
 import { sessionProjectId } from './ambientProject.js';
 import { sharedChangeOf } from '../api/shared-wire.js';
 import { useConnectionStore } from '../store/connection.js';
-import { useDocsCache } from '../store/docsCache.js';
+import { askDocs, useDocsCache } from '../store/docsCache.js';
 import { inBatches } from '../api/sharedRead.js';
-import { readProjects } from '../store/projects.js';
+import { askProjects, readProjects, showProjects } from '../store/projects.js';
 import { useSharedRefresh } from './useSharedRefresh.js';
 import { useActivityClocks } from '../store/activityClocks.js';
 import { useFailureClocks } from '../store/failureClocks.js';
 import { useGateStore, type OpenGate } from '../store/gates.js';
 import { useMembershipStore } from '../store/membership.js';
-import { useProjectsStore } from '../store/projects.js';
 import { activityEvidence, stalledRuns } from '../board/stalls.js';
 import { lastActivityAt, lastLoggedActivity } from '../board/silentStep.js';
 import { HOME_FRESH_MS, useNeedsSources } from '../store/needsSources.js';
@@ -247,8 +246,8 @@ async function loadBindings(p: Project, repoNames: Map<string, string>, held?: B
     // A landed doc list is DEPOSITED into the session cache (slice O §4.2.2):
     // the Make dashboard lists what the session has loaded, never refetching.
     held !== undefined ? Promise.resolve(held.docs) : interactiveRootOf(p)
-      ? listDocs(p.id)
-          .then((d) => { useDocsCache.getState().deposit(p.id, d); return d; })
+      ? ((asked) => listDocs(p.id)
+          .then((d) => { useDocsCache.getState().deposit(p.id, d, asked); return d; }))(askDocs())
           .catch((): DocSummary[] => [])
       : Promise.resolve([]),
   ]);
@@ -341,9 +340,51 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
     return () => clearInterval(t);
   }, []);
 
+  // Three readers write this board (the first load, a teammate's change, a run it cannot place). They finish in any
+  // order, so each takes its place BEFORE it asks, and an answer is shown only over older ones: the project list as a
+  // whole, and the members project by project.
+  const order = useRef({ turn: 0, projects: 0, members: new Map<string, number>() });
+  const latest = useRef<{ projects: Project[]; bindings: Record<string, Bindings>; stale: Set<string> }>({ projects: [], bindings: {}, stale: new Set() });
+  const showList = (asked: number, storeAsked: number, active: Project[]): void => {
+    if (asked < order.current.projects) return;
+    order.current.projects = asked;
+    latest.current.projects = active;
+    setProjects(active);
+    // Mirror into the shared projects store (a store WRITE of already-fetched data, no extra request) so the command
+    // palette's corpus (DES-FEEDBACK-002 §1.4 — "already loaded by the board/shell") is true on the board too.
+    showProjects(storeAsked, () => active);
+    setError(null);
+    setLoading(false);
+  };
+  /** Shows what was read of the members, and answers which projects still need asking. */
+  const showMembers = (asked: number, got: { next: Record<string, Bindings>; failed: ReadonlySet<string> }): boolean => {
+    const { projects: listed, bindings: have, stale: was } = latest.current;
+    const next = { ...have };
+    const stillStale = new Set(was);
+    for (const [id, read] of Object.entries(got.next)) {
+      if (asked < (order.current.members.get(id) ?? 0)) continue;
+      // A failed read holds what was known when it began: it says so, and never replaces what is known now.
+      if (got.failed.has(id)) { next[id] ??= read; stillStale.add(id); continue; }
+      order.current.members.set(id, asked);
+      next[id] = read;
+      stillStale.delete(id);
+    }
+    const ids = new Set(listed.map((p) => p.id));
+    const shown = Object.fromEntries(Object.entries(next).filter(([id]) => ids.has(id)));
+    const stale = new Set([...stillStale].filter((id) => ids.has(id)));
+    latest.current = { projects: listed, bindings: shown, stale };
+    setBindings(shown);
+    setStale(stale);
+    mirrorMembership(listed, shown);
+    return stale.size === 0;
+  };
+  const ask = (): number => (order.current.turn += 1);
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      const asked = ask();
+      const storeAsked = askProjects();
       let active: Project[];
       try {
         // The repo register rides the app-level needs source: the shell's board model and
@@ -357,45 +398,35 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
         // same reason: a hit there means *no project*. Its runs surface through
         // `unfiled` below, as the last, collapsed shelf.
         active = all.filter((p) => p.status === 'active' && p.id !== 'default');
-        repoNames.current = new Map(repos.map((r) => [r.id, r.name]));
-        if (!cancelled) setRepoList(repos);
+        if (cancelled) return;
+        if (asked >= order.current.projects) {
+          repoNames.current = new Map(repos.map((r) => [r.id, r.name]));
+          setRepoList(repos);
+        }
       } catch (e) {
-        if (!cancelled) {
+        // A newer read already answered: this failure is old news.
+        if (!cancelled && asked >= order.current.projects) {
           setError(e instanceof Error ? e.message : String(e));
           setLoading(false);
         }
         return;
       }
-      if (cancelled) return;
       // Cards render as soon as the projects are known; tiles and chips fill in behind
       // them, so a slow bridge never holds the whole board on a spinner (§3.3).
-      setProjects(active);
-      // Mirror into the shared projects store (a store WRITE of already-fetched
-      // data, no extra request) so the command palette's corpus (DES-FEEDBACK-002
-      // §1.4 — "already loaded by the board/shell") is true on the board too.
-      useProjectsStore.setState({ projects: active });
-      setLoading(false);
-      const { next, failed } = await readBindings(active, repoNames.current, {});
-      if (!cancelled) {
-        setBindings(next);
-        mirrorMembership(active, next);
-        setStale(failed);
-        if (failed.size > 0) againRef.current();
-      }
+      showList(asked, storeAsked, active);
+      const membersAsked = ask();
+      const got = await readBindings(active, repoNames.current, {});
+      if (!cancelled && !showMembers(membersAsked, got)) againRef.current();
     })();
     return () => { cancelled = true; };
   }, []);
 
   // A teammate created, renamed or archived a project, or filed something in one: the project list, and the members of
   // the projects named (all of them only after a reconnect, when the frames were missed).
-  const held = useRef({ bindings, projects });
-  held.current = { bindings, projects };
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const named = useRef<Set<string>>(new Set());
   const readEpoch = useRef(useConnectionStore.getState().epoch);
-  const staleRef = useRef(stale);
-  staleRef.current = stale;
   const refreshing = useSharedRefresh((e) => {
     const f = sharedChangeOf(e);
     if (f === null || (f.kind !== 'project' && f.kind !== 'member')) return false;
@@ -407,6 +438,8 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
     const all = epoch !== readEpoch.current;
     const ids = named.current;
     named.current = new Set();
+    const asked = ask();
+    const storeAsked = askProjects();
     let read: Project[];
     try { ({ projects: read } = await readProjects()); } catch {
       // What is on screen stays; the projects named are asked for again with the retry or the next change.
@@ -417,21 +450,16 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
     const repos = useNeedsSources.getState().repos ?? [];
     repoNames.current = new Map(repos.map((r) => [r.id, r.name]));
     const active = read.filter((p) => p.status === 'active' && p.id !== 'default');
-    const have = held.current.bindings;
-    const ask = active.filter((p) => all || ids.has(p.id) || have[p.id] === undefined || staleRef.current.has(p.id));
-    const { next: got, failed } = await readBindings(ask, repoNames.current, have);
+    if (!mounted.current) return undefined;
+    setRepoList(repos);
+    showList(asked, storeAsked, active);
+    const have = latest.current.bindings;
+    const due = active.filter((p) => all || ids.has(p.id) || have[p.id] === undefined || latest.current.stale.has(p.id));
+    const membersAsked = ask();
+    const got = await readBindings(due, repoNames.current, have);
     if (!mounted.current) return undefined;
     readEpoch.current = epoch;
-    const now = held.current.bindings;
-    const next = Object.fromEntries(active.map((p) => [p.id, got[p.id] ?? now[p.id] ?? EMPTY]));
-    setRepoList(repos);
-    setProjects(active);
-    useProjectsStore.setState({ projects: active });
-    setBindings(next);
-    mirrorMembership(active, next);
-    setStale(failed);
-    setError(null);
-    return failed.size > 0 ? false : undefined;
+    return showMembers(membersAsked, got) ? undefined : false;
   }, { retry: true });
   againRef.current = refreshing.reread;
 
@@ -451,17 +479,12 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
       && !known.has(v.session.id) && !placed.current.has(v.session.id));
     if (unplaced.length === 0) return;
     for (const v of unplaced) placed.current.add(v.session.id);
-    let cancelled = false;
+    // Not cancelled by the next change of the board (this run would then never be placed): the order above decides.
     void (async () => {
-      const { next, failed } = await readBindings(projects, repoNames.current, held.current.bindings);
-      if (!cancelled) {
-        setBindings(next);
-        mirrorMembership(projects, next);
-        setStale(failed);
-        if (failed.size > 0) againRef.current();
-      }
+      const membersAsked = ask();
+      const got = await readBindings(projects, repoNames.current, latest.current.bindings);
+      if (mounted.current && !showMembers(membersAsked, got)) againRef.current();
     })();
-    return () => { cancelled = true; };
   }, [runs, projects, bindings]);
 
   // D3 step 2: a FAILED run's age lives only in its durable event log, so it is

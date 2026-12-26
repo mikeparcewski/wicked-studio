@@ -26,6 +26,15 @@ export function ruleConflictOf(mine: SteeringRule, prev: SteeringRule, current: 
   return { id: current.id, retired, fields: shown.map((f) => ({ name: f, mine: valueWords(of(mine, f)), theirs: valueWords(of(current, f)) })) };
 }
 
+/**
+ * What "Save mine instead" stands for: the rule as this person made it and the current values it would write over. A
+ * choice counts only while this is still exactly what was on screen; anything else is a new conflict, shown again.
+ */
+export function shownConflict(mine: SteeringRule, current: SteeringRule, fields: readonly string[]): string {
+  const of = (f: string): unknown => (current as unknown as Record<string, unknown>)[f] ?? null;
+  return JSON.stringify([mine, [...fields].sort().map((f) => [f, of(f)])]);
+}
+
 export function RuleConflict({ conflict, onMine, onTheirs }: { conflict: RuleConflictView; onMine: () => void; onTheirs: () => void }): React.ReactElement {
   return (
     <div role="alert" data-testid="rule-conflict" data-rule-id={conflict.id} className="wk-rule-conflict">

@@ -8,6 +8,7 @@ import { CampaignsPage } from '../src/components/CampaignsPage.js';
 import { KnowledgeView } from '../src/components/desk/KnowledgeView.js';
 import { ProjectSettings } from '../src/components/desk/ProjectSettings.js';
 import { EverythingPage } from '../src/components/everything/EverythingPage.js';
+import { SchedulesSection } from '../src/components/insights/SchedulesSection.js';
 import { MemoryPage } from '../src/components/memory/MemoryPage.js';
 import { SteerSurface } from '../src/components/steer/SteerSurface.js';
 import { publishCoreEvent } from '../src/hooks/eventTap.js';
@@ -16,6 +17,7 @@ import { useSharedStores } from '../src/hooks/useSharedStores.js';
 import { useCampaignsStore } from '../src/store/campaigns.js';
 import { useConnectionStore } from '../src/store/connection.js';
 import { resetDecisionsStoreForTest, useDecisionsStore } from '../src/store/decisions.js';
+import { askDocs, useDocsCache } from '../src/store/docsCache.js';
 import { useNeedsSources } from '../src/store/needsSources.js';
 import { useProjectsStore } from '../src/store/projects.js';
 
@@ -61,6 +63,7 @@ beforeEach(() => {
   useConnectionStore.setState({ status: 'connected', epoch: 0 });
   useProjectsStore.setState({ projects: [], loading: false, error: null });
   useCampaignsStore.setState({ support: 'unknown', campaigns: [], groups: [], testSets: null, malformedTestSets: 0, live: {} });
+  useDocsCache.setState({ byProject: {}, unavailable: {}, census: 'opened', index: 'present', fanoutDone: false, fanoutProgress: null });
   resetDecisionsStoreForTest();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -321,5 +324,100 @@ describe('a project\'s name, typed while a teammate saved it', () => {
     fireEvent.click(screen.getByTestId('project-settings-save'));
     await settle();
     expect(sent).toEqual([{ name: 'Mine' }]);
+  });
+});
+
+describe('a slow first answer never replaces a newer one', () => {
+  /** The first request to `path` answers `old`, when let go; every later one answers what `wire` holds then. */
+  const slowFirst = (path: string, old: unknown): (() => void) => {
+    let go: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { go = r; });
+    let n = 0;
+    const usual = fetch as unknown as ReturnType<typeof vi.fn>;
+    const plain = usual.getMockImplementation() as (u: unknown) => Promise<Response>;
+    usual.mockImplementation(async (u: unknown) => {
+      if (String(u).endsWith(path) && (n += 1) === 1) { await gate; return old instanceof Response ? old : json(old); }
+      return plain(u);
+    });
+    return go;
+  };
+  const board = (): React.ReactElement => <EverythingPage runs={[]} runsLoaded needRows={[]} search="?tab=projects" navigate={() => {}} />;
+  const names = (): string[] => screen.getAllByTestId('projects-row').map((r) => r.querySelector('h2')?.textContent ?? '').sort();
+
+  it.each([['the old list', { projects: [project('a')] }], ['a failure', json({ error: 'down' }, 500)]])('projects: %s', async (_what, old) => {
+    for (const id of ['a', 'b']) wire[`/projects/${id}/members`] = { projectId: id, members: [] };
+    wire['/projects'] = { projects: [project('a'), project('b')] };
+    const go = slowFirst('/projects', old);
+    await show(board());
+    shared('project', { id: 'b', project_id: 'b' });
+    await settle(1_000);
+    expect(names()).toEqual(['Project a', 'Project b']);
+    go();
+    await settle(1_000);
+    expect(names()).toEqual(['Project a', 'Project b']);
+    expect(useProjectsStore.getState().projects.map((p) => p.id).sort()).toEqual(['a', 'b']);
+  });
+
+  it('members: a repository filed while the first read was out stays', async () => {
+    wire['/projects'] = { projects: [project('a')] };
+    wire['/repos'] = { repos: [{ id: 'r1', name: 'shop' }] };
+    wire['/projects/a/members'] = { projectId: 'a', members: [member('a', 'crew.repo', 'r1')] };
+    const go = slowFirst('/projects/a/members', { projectId: 'a', members: [] });
+    await show(board());
+    shared('member', { project_id: 'a', member: { kind: 'crew.repo', ref: 'r1' } });
+    await settle(1_000);
+    expect(screen.getByTestId('projects-row').textContent).toContain('shop');
+    go();
+    await settle(1_000);
+    expect(screen.getByTestId('projects-row').textContent).toContain('shop');
+  });
+
+  it('documents: a project\'s own slow list replaces neither a newer index nor a deletion', async () => {
+    const doc = (name: string, head: number): Record<string, unknown> => ({ projectId: 'a', name, kind: 'doc', head, versions: head, updatedAt: null });
+    wire['/interactive/docs'] = { docs: [doc('plan', 2), doc('gone', 1)], unreachable: [] };
+    const asked = askDocs();
+    const apply = await useDocsCache.getState().refreshIndex();
+    if (apply !== false) apply();
+    useDocsCache.getState().deposit('a', [{ name: 'plan', kind: 'doc', head: 1, versions: 1, updated_at: null }] as never, asked);
+    const heads = (): Record<string, unknown> => Object.fromEntries((useDocsCache.getState().byProject['a'] ?? []).map((d) => [d.name, d.head]));
+    expect(heads()).toEqual({ plan: 2, gone: 1 });
+    const before = askDocs();
+    useDocsCache.getState().remove('a', 'gone');
+    useDocsCache.getState().deposit('a', [{ name: 'plan', kind: 'doc', head: 3, versions: 3, updated_at: null }, { name: 'gone', kind: 'doc', head: 1, versions: 1, updated_at: null }] as never, before);
+    expect(heads()).toEqual({ plan: 3 });
+  });
+
+  const schedule = (id: string): unknown => ({ id, workflow: 'run-evals', everyHours: 48, enabled: true, projectIds: [], nextDueAt: '2026-12-26T00:00:00.000Z', lastOutcome: null, lastNote: null });
+  it('schedules: the old list, and an error that is over leaves the page', async () => {
+    wire['/schedules'] = { schedules: [schedule('a'), schedule('b')] };
+    const go = slowFirst('/schedules', { schedules: [schedule('a')] });
+    const page = await show(<SchedulesSection navigate={() => {}} />);
+    shared('schedule', { id: 'b' });
+    await settle();
+    go();
+    await settle();
+    expect(screen.getAllByTestId('schedule-row')).toHaveLength(2);
+    page.unmount();
+    const good = wire['/schedules'];
+    wire['/schedules'] = () => json({ error: 'down' }, 500);
+    await show(<SchedulesSection navigate={() => {}} />);
+    expect(screen.getByRole('alert').textContent).toContain('could not be read');
+    wire['/schedules'] = good;
+    reconnect();
+    await settle();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByTestId('schedule-row')).toHaveLength(2);
+  });
+
+  it('apps: a list that could not be read is read when the connection comes back', async () => {
+    wire['/health'] = { status: 'ok', capabilities: { apps: { store: true } } };
+    wire['/apps'] = () => json({ error: 'down' }, 500);
+    await show(<AppsPage navigate={() => {}} />);
+    expect(screen.getByTestId('apps-error')).toBeTruthy();
+    wire['/apps'] = { apps: [{ slug: 'sales', name: 'App sales', projectId: 'p1', createdAt: 1, head: { version: 1, receipt: null, at: 1 }, archived: null }] };
+    reconnect();
+    await settle(1_000);
+    expect(screen.queryByTestId('apps-error')).toBeNull();
+    expect(screen.getByTestId('apps-grid').textContent).toContain('App sales');
   });
 });

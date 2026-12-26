@@ -175,3 +175,192 @@ describe('the full rule form', () => {
     expect(upsertConformanceRule.mock.calls[0]![0]).toMatchObject({ statement: 'C', severity: 'warn' });
   });
 });
+
+describe('"Save mine instead" counts for exactly what was shown', () => {
+  const mine = (): HTMLElement => screen.getByTestId('rule-conflict-use-mine');
+  const words = (side: 'mine' | 'theirs'): string[] => screen.getAllByTestId(`rule-conflict-${side}`).map((e) => e.textContent ?? '');
+  /** A changed statement and weight in the form; B changed the statement: the conflict on the statement is on screen. */
+  const formConflict = async (): Promise<{ now: (r: SteeringRule | Error) => void; click: (id: string) => Promise<void> }> => {
+    let current: SteeringRule | Error = rule({ statement: 'B' });
+    render(<SteeringRuleFormModal type="architecture" initial={rule()} current={async () => { if (current instanceof Error) throw current; return current; }} onClose={() => {}} onSaved={() => {}} />);
+    const click = async (id: string): Promise<void> => { fireEvent.click(screen.getByTestId(id)); await tick(); };
+    fireEvent.change(screen.getByTestId('steering-form-statement'), { target: { value: 'C' } });
+    fireEvent.change(screen.getByTestId('steering-form-weight'), { target: { value: '2' } });
+    await click('steering-form-save');
+    expect(words('theirs')).toHaveLength(1);
+    return { now: (r) => { current = r; }, click };
+  };
+
+  it('form: another edited field changed after the display shows both, and sends nothing', async () => {
+    const { now, click } = await formConflict();
+    now(rule({ statement: 'B', weight: 5 }));
+    await click('rule-conflict-use-mine');
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(words('theirs').join('|')).toMatch(/B.*\|.*5/);
+    await click('rule-conflict-use-mine');
+    expect(upsertConformanceRule).toHaveBeenCalledTimes(1);
+    expect(upsertConformanceRule.mock.calls[0]![0]).toMatchObject({ statement: 'C', weight: 2 });
+  });
+
+  it('form: a third value of the same field is shown, and sends nothing', async () => {
+    const { now, click } = await formConflict();
+    now(rule({ statement: 'D' }));
+    await click('rule-conflict-use-mine');
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(words('theirs')).toEqual([expect.stringContaining('D')]);
+  });
+
+  it('form: words changed after the display are shown again, and send nothing', async () => {
+    const { click } = await formConflict();
+    fireEvent.change(screen.getByTestId('steering-form-statement'), { target: { value: 'E' } });
+    await click('rule-conflict-use-mine');
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(words('mine')).toEqual([expect.stringContaining('E')]);
+  });
+
+  it('form: a rule that cannot be read again sends nothing and keeps both values', async () => {
+    const { now, click } = await formConflict();
+    now(new Error('down'));
+    await click('rule-conflict-use-mine');
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(words('theirs')).toEqual([expect.stringContaining('B')]);
+    expect(screen.getByTestId('steering-form-error')).toHaveTextContent('down');
+  });
+
+  it('form: nothing changed since the display saves once, pressed twice', async () => {
+    await formConflict();
+    fireEvent.click(mine());
+    fireEvent.click(screen.queryByTestId('rule-conflict-use-mine') ?? screen.getByTestId('steering-form-save'));
+    await tick();
+    expect(upsertConformanceRule).toHaveBeenCalledTimes(1);
+    expect(upsertConformanceRule.mock.calls[0]![0]).toMatchObject({ statement: 'C', weight: 2 });
+  });
+
+  /** The same conflict from a table cell. */
+  const cellConflict = async (): Promise<void> => {
+    await open();
+    const input = await edit('statement');
+    fireEvent.change(input, { target: { value: 'C' } });
+    await teammate([rule({ statement: 'B' }), other]);
+    fireEvent.blur(input);
+    await tick(1_000);
+    expect(words('theirs')).toEqual([expect.stringContaining('B')]);
+    // Everything heard so far is on screen: what changes next is known only by asking.
+    const waiting = screen.queryByTestId('shared-update-show');
+    if (waiting !== null) fireEvent.click(waiting);
+    await tick(1_000);
+  };
+
+  it.each([['a third value', { statement: 'D' }, 'D'], ['a retired rule', { statement: 'B', retired: true }, 'B']] as [string, Partial<SteeringRule>, string][])('cell: %s nobody announced is shown, and nothing is sent', async (_name, change, theirs) => {
+    await cellConflict();
+    stored = [rule(change), other];
+    fireEvent.click(mine());
+    await tick(1_000);
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(words('theirs')).toEqual([expect.stringContaining(theirs)]);
+  });
+
+  it('cell: a rule that is no longer there is not made again', async () => {
+    await cellConflict();
+    stored = [other];
+    fireEvent.click(mine());
+    await tick(1_000);
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(words('mine')).toEqual([expect.stringContaining('C')]);
+  });
+
+  it('cell: a field this person did not touch, changed after the display, is kept; unchanged values save once', async () => {
+    await cellConflict();
+    stored = [rule({ statement: 'B', weight: 5 }), other];
+    fireEvent.click(mine());
+    await tick(1_000);
+    expect(upsertConformanceRule).toHaveBeenCalledTimes(1);
+    expect(stored[0]).toMatchObject({ statement: 'C', weight: 5 });
+    expect(screen.queryByTestId('rule-conflict')).toBeNull();
+  });
+
+  it('cell: a rule that cannot be read again sends nothing and keeps both values', async () => {
+    await cellConflict();
+    listConformanceRules.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(mine());
+    await tick(1_000);
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(words('mine')).toEqual([expect.stringContaining('C')]);
+    expect(words('theirs')).toEqual([expect.stringContaining('B')]);
+  });
+});
+
+describe('a new rule never replaces one a teammate made with the same id', () => {
+  const field = (name: string): HTMLInputElement => screen.getByTestId(`steering-draft-${name}`) as HTMLInputElement;
+  const type = (name: string, value: string): void => { act(() => field(name).focus()); fireEvent.change(field(name), { target: { value } }); };
+  const enter = async (): Promise<void> => { fireEvent.keyDown(field('statement'), { key: 'Enter' }); await tick(1_000); };
+  /** B opened Add and got the next free id. */
+  const draft = async (): Promise<string> => { await open(); fireEvent.click(screen.getByTestId('steering-grid-add')); await tick(); return field('id').value; };
+
+  it.each(['announced, still waiting behind the button', 'not announced'])('the id both were offered (%s): nothing is sent, the words stay, another id saves once', async (how) => {
+    const id = await draft();
+    type('statement', 'B\'s rule');
+    const theirs = rule({ id, statement: 'A\'s rule' });
+    if (how.startsWith('announced')) await teammate([rule(), other, theirs]);
+    else stored = [rule(), other, theirs];
+    await enter();
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(screen.getByTestId('steering-draft-error')).toHaveTextContent('A\'s rule');
+    expect(field('statement').value).toBe('B\'s rule');
+    type('id', 'PAT-777');
+    await enter();
+    expect(upsertConformanceRule).toHaveBeenCalledTimes(1);
+    expect(stored.find((r) => r.id === id)?.statement).toBe('A\'s rule');
+  });
+
+  it('once the teammate\'s rule is on screen the row says the id was taken, never "will UPDATE"', async () => {
+    const id = await draft();
+    type('statement', 'B\'s rule');
+    await teammate([rule(), other, rule({ id, statement: 'A\'s rule' })]);
+    fireEvent.click(screen.getByTestId('shared-update-show'));
+    await tick();
+    expect(screen.getByTestId('steering-draft-issue')).toHaveTextContent('was taken');
+    expect(screen.getByTestId('steering-draft-issue')).not.toHaveTextContent('UPDATE');
+    await enter();
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+  });
+
+  it('an id typed on purpose updates the rule it named, unless that rule changed since', async () => {
+    await draft();
+    type('id', 'PAT-002');
+    expect(screen.getByTestId('steering-draft-issue')).toHaveTextContent('UPDATE');
+    type('statement', 'Mine');
+    stored = [rule(), { ...other, statement: 'Changed since' }];
+    await enter();
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(screen.getByTestId('steering-draft-error')).toHaveTextContent('Changed since');
+    stored = [rule(), other];
+    await enter();
+    expect(upsertConformanceRule).toHaveBeenCalledTimes(1);
+  });
+
+  it('a list that cannot be read again sends nothing and keeps the words', async () => {
+    await draft();
+    type('statement', 'B\'s rule');
+    listConformanceRules.mockRejectedValueOnce(new Error('down'));
+    await enter();
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(screen.getByTestId('steering-draft-error')).toHaveTextContent('down');
+    expect(field('statement').value).toBe('B\'s rule');
+  });
+
+  it('the new-rule form checks the same way', async () => {
+    let taken: SteeringRule | undefined = rule({ id: 'PAT-100', statement: 'A\'s rule' });
+    render(<SteeringRuleFormModal type="architecture" initial={rule({ id: 'PAT-100', statement: '' })} create current={async () => taken} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.change(screen.getByTestId('steering-form-statement'), { target: { value: 'B\'s rule' } });
+    fireEvent.click(screen.getByTestId('steering-form-save'));
+    await tick();
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+    expect(screen.getByTestId('steering-form-error')).toHaveTextContent('A\'s rule');
+    expect((screen.getByTestId('steering-form-statement') as HTMLTextAreaElement).value).toBe('B\'s rule');
+    taken = undefined;
+    fireEvent.click(screen.getByTestId('steering-form-save'));
+    await tick();
+    expect(upsertConformanceRule).toHaveBeenCalledTimes(1);
+  });
+});

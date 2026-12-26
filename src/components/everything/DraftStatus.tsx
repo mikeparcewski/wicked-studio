@@ -6,7 +6,7 @@ import { DRAFT_WORDS, type DraftState } from '../../board/draftStatus.js';
 import { failureWhy } from '../../board/failureWhy.js';
 import { sessionIdOf, sessionPath } from '../../board/sessionModel.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
-import { useDocsCache } from '../../store/docsCache.js';
+import { askDocs, useDocsCache } from '../../store/docsCache.js';
 import { TechDetails } from '../ui/TechDetails.js';
 
 /**
@@ -49,7 +49,8 @@ export function DraftStatus({ projectId, docId, title, state, run, runChatId, na
     let live = true;
     const read = (): void => {
       tries += 1;
-      void listDocs(projectId).then((docs) => { if (live) useDocsCache.getState().deposit(projectId, docs); }).catch(() => undefined);
+      const asked = askDocs();
+      void listDocs(projectId).then((docs) => { if (live) useDocsCache.getState().deposit(projectId, docs, asked); }).catch(() => undefined);
     };
     read();
     const t = setInterval(() => {

@@ -135,7 +135,13 @@ export function ProjectDesk({ projectId, navigate, runs, needRows, now, search, 
   useSharedRefresh((e) => { const f = sharedChangeOf(e); return f !== null && (f.kind === 'project' || f.kind === 'member') && f.project_id === projectId; }, async () => {
     const version = loadVersion.current;
     const loaded = await api.getProject(projectId);
-    if (loadVersion.current === version) setDetail(loaded);
+    if (loadVersion.current !== version) return;
+    // Newer than a page read still on its way, and the end of whatever that or an earlier one could not read.
+    loadVersion.current += 1;
+    setDetail(loaded);
+    setError(null);
+    setErrorStatus(null);
+    setLoading(false);
   });
   const base = projectDetailPath(projectId);
   // No `?tab=` is the project's home (the calm page); its views keep their tabs (`?tab=work`, `?tab=runs`…).

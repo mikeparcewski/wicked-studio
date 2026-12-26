@@ -358,6 +358,8 @@ interface DraftState {
   weight: string;
   applies_to: string[];
   excludes: string[];
+  /** The rule that already had this id when it was typed (the row says saving updates it), else null: a new rule. */
+  replaces: SteeringRule | null;
   saving: boolean;
   error: string | null;
 }
@@ -375,6 +377,7 @@ function freshDraft(rules: SteeringRule[], type: GridScope): DraftState {
     weight: '1.0',
     applies_to: [],
     excludes: [],
+    replaces: null,
     saving: false,
     error: null,
   };
@@ -416,8 +419,9 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
   /** A cell commit: the full next rule (one field changed). The shell owns optimistic
    *  apply / revert-on-error / the server-answer reload + honesty note. */
   onCommit: (next: SteeringRule, prev: SteeringRule) => void;
-  /** The draft row's save — resolves when the server accepted (the grid then clears the draft). */
-  onCreate: (rule: SteeringRule) => Promise<void>;
+  /** The draft row's save — resolves when the server accepted (the grid then clears the draft), rejects with what to say
+   *  on the row. `replaces`: the rule this person was told the id belongs to, or null for a new rule. */
+  onCreate: (rule: SteeringRule, replaces: SteeringRule | null) => Promise<void>;
   /** After the retire wire succeeded (the shared modal fired it). */
   onRetired: (rule: SteeringRule, reason: string) => void;
   /** Increment to open a draft row from outside (the Add ▾ menu's "Add row"). */
@@ -479,13 +483,15 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
     : ruleIdIssue(draft.id, ruleTypeOfId(draft.id))
       ?? (!Number.isFinite(Number(draft.weight)) || Number(draft.weight) < 0 ? 'weight must be a number ≥ 0' : null);
   const draftCollision = draft !== null && rules.some((r) => r.id === draft.id.trim());
+  /** Someone else made a rule with this id after it was chosen here: it is not this person's to update. */
+  const draftTaken = draftCollision && draft !== null && draft.replaces === null;
   const draftReady = draft !== null && draftIssue === null && draft.statement.trim() !== '' && !draft.saving;
 
   const saveDraft = async (): Promise<void> => {
     if (draft === null || !draftReady) return;
     setDraft({ ...draft, saving: true, error: null });
     try {
-      await onCreate(draftRule(draft));
+      await onCreate(draftRule(draft), draft.replaces);
       setDraft(null);
     } catch (e) {
       setDraft((cur) => (cur === null ? null : { ...cur, saving: false, error: e instanceof Error ? e.message : String(e) }));
@@ -691,7 +697,7 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
                     autoFocus
                     value={draft.id}
                     spellCheck={false}
-                    onChange={(e) => setDraft({ ...draft, id: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, id: e.target.value, replaces: rules.find((r) => r.id === e.target.value.trim()) ?? null })}
                     onKeyDown={(e) => { if (e.key === 'Escape') setDraft(null); }}
                     className="w-full rounded px-1.5 py-1 font-mono text-xs focus:outline-none"
                     style={{
@@ -808,7 +814,9 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
 
       {(draftIssue !== null || draftCollision) && draft !== null && (
         <p data-testid="steering-draft-issue" className="text-xs" style={{ color: draftIssue !== null ? 'var(--status-fail)' : 'var(--status-gate)' }}>
-          {draftIssue ?? `id ${draft.id.trim()} already exists — saving will UPDATE that rule (the wire is an upsert)`}
+          {draftIssue ?? (draftTaken
+            ? `id ${draft.id.trim()} was taken by a new rule while you were typing. Use another id, for example ${nextRuleId(rules, ruleTypeOfId(draft.id))}.`
+            : `id ${draft.id.trim()} already exists — saving will UPDATE that rule (the wire is an upsert)`)}
         </p>
       )}
       {draft?.error != null && (

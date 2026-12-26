@@ -72,6 +72,7 @@ export function LearnTopics({ navigate }: { navigate: (p: string) => void; embed
 
   // A topic's refresh schedule changed, or a refresh started: the schedules, never every repository's topics again.
   const update = useSharedRefresh((e) => sharedKinds('learn_schedule')(e) || (e.type as string) === 'learnRefreshLaunched', async () => {
+    if (error !== null) return load(); // nothing was read before: the whole page is read again
     const next = (await learnApi.schedules()).schedules;
     return () => setSchedules((cur) => (cur === null ? cur : next));
   }, { blocked: busy !== null });

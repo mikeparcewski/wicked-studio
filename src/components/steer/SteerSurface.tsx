@@ -362,24 +362,30 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
     newest.current = f(newest.current);
     setRead((cur) => (cur.kind === 'ok' ? { kind: 'ok', rules: f(cur.rules) } : cur));
   };
-  /** The rule as it is now. Asked of crew when a change was heard that has not been read yet. */
-  const ruleNow = async (id: string): Promise<SteeringRule | undefined> => {
-    if (update.pending()) newest.current = (await api.listConformanceRules()).rules as SteeringRule[];
+  /** The rule as it is now. Asked of crew when a change was heard that has not been read yet, and always for `fresh`. */
+  const ruleNow = async (id: string, fresh = false): Promise<SteeringRule | undefined> => {
+    if (fresh || update.pending()) newest.current = (await api.listConformanceRules()).rules as SteeringRule[];
     return newest.current.find((r) => r.id === id);
   };
   /** An edit that met someone else's: both values stay on screen until the person chooses. */
   const [conflict, setConflict] = useState<{ view: RuleConflictView; made: SteeringRule; current: SteeringRule; fields: string[] } | null>(null);
-  const commitRule = (made: SteeringRule, prev: SteeringRule): void => {
+  /** `chosen`: the person saw `prev`'s values beside their own and chose theirs, so crew is asked again first: the choice
+   *  counts for those values only, and any other value is a new conflict. */
+  const commitRule = (made: SteeringRule, prev: SteeringRule, chosen = false): void => {
     // Left as it was: nothing to save, whatever the row says by now.
     if (planCommit(made, prev, prev).kind === 'nothing') return;
     setNote(null);
-    if (!update.pending()) { commitOnto(made, prev, newest.current.find((r) => r.id === prev.id)); return; }
-    void ruleNow(prev.id).then((current) => commitOnto(made, prev, current), (e: unknown) => {
-      // The rule may have changed and could not be read: nothing is sent, and the words stay to be saved again.
+    if (!chosen && !update.pending()) { commitOnto(made, prev, newest.current.find((r) => r.id === prev.id)); return; }
+    // Nothing is sent without knowing what it would write over; the words stay to be saved again.
+    const unsent = (why: string): void => {
       const fields = Object.keys(made).filter((f) => JSON.stringify((made as unknown as Record<string, unknown>)[f]) !== JSON.stringify((prev as unknown as Record<string, unknown>)[f]));
       setConflict({ view: ruleConflictOf(made, prev, prev, fields), made, current: prev, fields });
-      setNote({ tone: 'fail', text: `Not saved: ${prev.id} may have changed and could not be read again (${e instanceof Error ? e.message : String(e)}).` });
-    });
+      setNote({ tone: 'fail', text: `Not saved: ${why}` });
+    };
+    void ruleNow(prev.id, chosen).then((current) => {
+      if (chosen && current === undefined) unsent(`${prev.id} is no longer there.`);
+      else commitOnto(made, prev, current);
+    }, (e: unknown) => unsent(`${prev.id} may have changed and could not be read again (${e instanceof Error ? e.message : String(e)}).`));
   };
   const commitOnto = (made: SteeringRule, prev: SteeringRule, current: SteeringRule | undefined): void => {
     const plan = planCommit(made, prev, current);
@@ -405,7 +411,16 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
       });
   };
   /** The grid's draft row save — the grid clears the draft when this resolves, and shows a refusal on the row. */
-  const createRule = async (rule: SteeringRule): Promise<void> => {
+  const createRule = async (rule: SteeringRule, replaces: SteeringRule | null): Promise<void> => {
+    // The id is checked against crew's rules now, not the list on screen: two people are offered the same next id, and
+    // the write would silently replace the other's rule. Only the rule this person was shown may be updated.
+    const current = await ruleNow(rule.id, true);
+    if (current !== undefined && (replaces === null || planCommit(current, replaces, replaces).kind !== 'nothing')) {
+      throw new Error(replaces === null
+        ? `Not saved: ${rule.id} was just used for another rule (“${current.statement}”). Your words are kept; use another id, for example ${nextRuleId(newest.current, rule.rule_type === 'policy' ? 'policy' : 'pattern')}.`
+        : `Not saved: someone else changed ${rule.id} (it now says “${current.statement}”). Your words are kept; use another id, or edit that rule.`);
+    }
+    if (current === undefined && replaces !== null) throw new Error(`Not saved: ${rule.id} is no longer there. Your words are kept.`);
     await api.upsertConformanceRule(rule);
     afterSaved(rule.id, steeringTypeOf(rule));
   };
@@ -653,7 +668,7 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
               onMine={() => {
                 const { made, current, fields } = conflict;
                 setConflict(null);
-                commitRule({ ...current, ...Object.fromEntries(fields.map((f) => [f, (made as unknown as Record<string, unknown>)[f]])) }, current);
+                commitRule({ ...current, ...Object.fromEntries(fields.map((f) => [f, (made as unknown as Record<string, unknown>)[f]])) }, current, true);
               }} />
           )}
           <div ref={update.ref}><WaitingUpdate update={update} />
@@ -763,7 +778,7 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
           onSaved={(id) => { const mine = editing.token; const t = steeringTypeOf(editing.rule); setEditing((cur) => (cur !== null && cur.token === mine ? null : cur)); afterSaved(id, t); }} />
       )}
       {creating !== null && (
-        <SteeringRuleFormModal key={creating.token} type={creating.type} initial={creating.rule} create existingIds={rules.map((r) => r.id)}
+        <SteeringRuleFormModal key={creating.token} type={creating.type} initial={creating.rule} create current={ruleNow} existingIds={rules.map((r) => r.id)}
           onClose={() => setCreating(null)}
           onSaved={(id) => { const mine = creating.token; const t = creating.type; setCreating((cur) => (cur !== null && cur.token === mine ? null : cur)); afterSaved(id, t); }} />
       )}

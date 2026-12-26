@@ -6,6 +6,18 @@ import type { Project } from '../api/types.js';
 /** The project list, one request for the readers that ask together (the store and the board after a reconnect). */
 export const readProjects = sharedRead(() => api.listProjects());
 
+/** One order over every write of the shared project list: a slower, older answer never replaces a newer one. */
+let turn = 0;
+let shown = 0;
+export const askProjects = (): number => (turn += 1);
+/** Put an answer in the shared list, unless a newer one is there. */
+export function showProjects(asked: number, list: (held: Project[]) => Project[]): boolean {
+  if (asked < shown) return false;
+  shown = asked;
+  useProjectsStore.setState((s) => ({ projects: list(s.projects), error: null }));
+  return true;
+}
+
 interface ProjectsStore {
   projects: Project[];
   loading: boolean;
@@ -26,23 +38,27 @@ export const useProjectsStore = create<ProjectsStore>((set) => ({
   error: null,
 
   load: async () => {
+    const asked = askProjects();
     set({ loading: true, error: null });
     try {
       const { projects } = await api.listProjects();
-      set({ projects, loading: false });
+      showProjects(asked, () => projects);
+      set({ loading: false });
     } catch (e) {
-      set({ loading: false, error: e instanceof Error ? e.message : String(e) });
+      // A newer answer is already shown: this failure is old news.
+      set(asked < shown ? { loading: false } : { loading: false, error: e instanceof Error ? e.message : String(e) });
     }
   },
 
   refresh: async () => {
+    const asked = askProjects();
     let read: Project[];
     try { ({ projects: read } = await readProjects()); } catch { return false; }
     // The board keeps the active projects only, other pages the whole list: the held list keeps its own scope.
-    set((s) => {
-      const unfiled = s.projects.some((p) => p.id === 'default');
-      const archived = s.projects.some((p) => p.status === 'archived');
-      return { projects: read.filter((p) => (unfiled || p.id !== 'default') && (archived || p.status !== 'archived')) };
+    showProjects(asked, (held) => {
+      const unfiled = held.some((p) => p.id === 'default');
+      const archived = held.some((p) => p.status === 'archived');
+      return read.filter((p) => (unfiled || p.id !== 'default') && (archived || p.status !== 'archived'));
     });
     return undefined;
   },
