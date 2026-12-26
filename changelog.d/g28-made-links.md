@@ -1,2 +1,2 @@
 category: fixed
-Made links and custom editors resolve the right artifact kind and version: opening something you made, or an installed custom editor, now goes to the matching editor and the version you picked.
+Links in Made keep your selected version when you choose between projects with a file of the same name. Custom editors can open by document kind when the connected services support it.
