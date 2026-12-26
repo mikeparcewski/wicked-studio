@@ -1,3 +1,4 @@
+import { observeRequest } from '../usage/collector.js';
 import type { SearchResponse, SearchType } from './search.js';
 import type {
   ActivityPage,
@@ -41,6 +42,7 @@ import type {
 
 import { ApiError, apiStatus } from './errors.js';
 import { useCapabilities } from '../store/capabilities.js';
+import { gateGen, useGateStore, type OpenGate } from '../store/gates.js';
 import type { GuidanceUpdate } from './guidance.js';
 import type { ElicitationAnswerBody } from './ask.js';
 import type { ChatAttachmentUploadResponse, ChatCloseResponse, ChatHistoryPage, ChatMessagesResponse } from './chatHistory-wire.js';
@@ -125,7 +127,91 @@ export const KEEPALIVE_MAX_BYTES = 48 * 1024;
 /** The catalog route New job reads (wf-catalog WIRE). */
 export const WORKFLOW_CATALOG_PATH = '/workflows/catalog';
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+// WebKit may reconnect live subscriptions as it tears down the old document.
+// Cancel only transient reads. Decisions and attachment uploads must finish.
+let pageReads: AbortController | undefined;
+let pendingExit: Promise<void> | undefined;
+if (typeof window !== 'undefined' && typeof AbortController !== 'undefined') {
+  pageReads = new AbortController();
+  // WebKit cancels in-flight reads before pagehide. A cancelled request
+  // otherwise frees a slot for another read in a document already leaving.
+  // Cross-document loads can take seconds under load. Restarting after
+  // 500 ms lets the whole question queue fail against the departing page.
+  // Input in this document means the operator stayed. The
+  // watchdog also covers a cancelled navigation without further input.
+  let settle: (() => void) | undefined;
+  window.addEventListener('beforeunload', (event) => {
+    if (event.defaultPrevented || pendingExit) return;
+    pendingExit = new Promise<void>(resolve => {
+      const resume = () => settle?.();
+      const timeout = window.setTimeout(resume, 10_000);
+      window.addEventListener('pointerdown', resume, true);
+      window.addEventListener('keydown', resume, true);
+      settle = () => {
+        window.clearTimeout(timeout);
+        window.removeEventListener('pointerdown', resume, true);
+        window.removeEventListener('keydown', resume, true);
+        pendingExit = undefined;
+        settle = undefined;
+        resolve();
+      };
+    });
+  });
+  window.addEventListener('pagehide', () => { pageReads?.abort(); settle?.(); });
+  window.addEventListener('pageshow', () => {
+    if (pageReads?.signal.aborted) pageReads = new AbortController();
+    settle?.();
+  });
+}
+
+// A saved file can open inside a long conversation. Fetching history for
+// every job at normal priority can queue the selected editor for seconds.
+// These are browser scheduling hints only. Always issue every read, and
+// leave approvals, questions, writes and explicit priorities alone.
+export function savedFileReadHints(path: string, init?: RequestInit): Pick<RequestInit, 'priority'> {
+  if ((init?.method ?? 'GET').toUpperCase() !== 'GET' || init?.keepalive || init?.priority !== undefined) return {};
+  const { pathname, search, hash } = window.location;
+  if (!/^\/s\/[^/]+\/a\/[^/]+\/?$/.test(pathname) || hash || new URLSearchParams(search).has('jump')) return {};
+  const [resource = ''] = path.split('?', 1);
+  if (/^\/editors(?:\/|$)|^\/interactive\/|^\/projects\/[^/]+\/interactive\//.test(resource)) return { priority: 'high' };
+  if (/^\/runs\/[^/]+\/(?:team|events|inventory|learnings|units\/[^/]+\/output)$/.test(resource)
+      || resource === '/audit' || resource === '/watch') return { priority: 'low' };
+  return {};
+}
+
+/**
+ * G19 request volume: the same `GET /runs/:id/team` or `/runs/:id/events` asked while it is still on its way shares that
+ * one request (two surfaces mounting together each paid one). Nothing outlives the answer: the entry goes the moment the
+ * request settles, so no later read is served from it. A write (any non-GET) bumps the epoch when it starts and again
+ * when it settles, and a read joins only a request begun in the current epoch: a read asked after a decision is never
+ * handed an answer to a question asked before it. Only a bare read with no signal, headers or body is shared.
+ */
+const SHARED_READ = /^\/runs\/([^/?#]+)\/(?:team|events)(?:\?[^#]*)?$/;
+// A new gate can arrive without a write in this window. Compare the opening
+// at request time, including a late refinement from the daemon. Its prompt
+// stays in the store and never becomes part of a request or cache key.
+const sharedReads = new Map<string, { gate: OpenGate | undefined; result: Promise<unknown> }>();
+let writeEpoch = 0;
+
+export function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  if ((init?.method ?? 'GET').toUpperCase() !== 'GET') {
+    writeEpoch += 1;
+    return fetchOnce<T>(path, init).finally(() => { writeEpoch += 1; });
+  }
+  const match = init === undefined ? SHARED_READ.exec(path) : null;
+  if (match === null) return fetchOnce<T>(path, init);
+  let id: string;
+  try { id = decodeURIComponent(match[1]!); } catch { return fetchOnce<T>(path, init); }
+  const gate = useGateStore.getState().gates[id];
+  const key = `${apiBase()} ${writeEpoch} ${gateGen(id)} ${path}`;
+  const pending = sharedReads.get(key);
+  if (pending !== undefined && pending.gate === gate) return pending.result as Promise<T>;
+  const read = fetchOnce<T>(path).finally(() => { if (sharedReads.get(key)?.result === read) sharedReads.delete(key); });
+  sharedReads.set(key, { gate, result: read });
+  return read;
+}
+
+async function fetchOnce<T>(path: string, init?: RequestInit): Promise<T> {
   // Only advertise a JSON body when we actually send one — Fastify v5 rejects
   // an empty body with Content-Type: application/json (FST_ERR_CTP_EMPTY_JSON_BODY),
   // which would 400 every bodyless POST (cancel / resume). This bit us before.
@@ -134,7 +220,21 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     init?.body !== undefined && init?.body !== null && !(typeof FormData !== 'undefined' && init.body instanceof FormData)
       ? { 'Content-Type': 'application/json', ...init?.headers }
       : { ...init?.headers };
-  const res = await fetch(`${apiBase()}${path}`, { ...init, headers });
+  const report = observeRequest(path, init?.method);
+  const reads = (init?.method ?? 'GET').toUpperCase() === 'GET' && !init?.keepalive ? pageReads : undefined;
+  if (reads && pendingExit) await pendingExit;
+  if (reads?.signal.aborted) throw new DOMException('Page closed', 'AbortError');
+  let signal = init?.signal;
+  if (reads && !signal) signal = reads.signal;
+  else if (reads && signal && typeof AbortSignal.any === 'function') signal = AbortSignal.any([reads.signal, signal]);
+  let res: Response;
+  try {
+    res = await fetch(apiBase() + path, { ...init, ...savedFileReadHints(path, init), headers, ...(signal ? { signal } : {}) });
+  } catch (err) {
+    if (!signal?.aborted) report?.(false);
+    throw err;
+  }
+  report?.(res.ok);
   // wicked-crew#1950: crew answered (the Nerve Center tells a slow crew from an unreachable one by it).
   noteCrewAnswer(res.status);
   if (!res.ok) {
@@ -213,8 +313,10 @@ export const api = {
   /** Run list, actionable-first (daemon-sorted). Reconciles the daemon gate cache.
    *  Archived runs are excluded server-side by default (crew#265); pass `includeArchived`
    *  to get the complete history. */
-  listRuns: (includeArchived?: boolean) =>
-    apiFetch<{ runs: SessionView[] }>(includeArchived ? '/runs?include=archived' : '/runs'),
+  listRuns: (includeArchived?: boolean, signal?: AbortSignal) =>
+    apiFetch<{ runs: SessionView[] }>(includeArchived ? '/runs?include=archived' : '/runs',
+      // On older browsers keep the page teardown signal if the two cannot be combined.
+      signal !== undefined && typeof AbortSignal.any === 'function' ? { signal } : undefined),
   /** The runs that answered one interactive document (`GET /runs?doc=<id>`, crew's doc↔run index): "Ask about this"
    *  finds the chat a document was made in from its draft run's `chat_id` (DES-CHAT-ARTIFACTS-001 §6.3). */
   listRunsForDoc: (docId: string) =>
@@ -273,8 +375,11 @@ export const api = {
   /** A run's durably-persisted event trail (`GET /runs/:id/events`). Used to backfill the event
    * store on a reload with no live `/ws` replay so Burn/insight panels are not empty (FINDING-013).
    * Rejects (503) when the engine build has no event-log binding — callers treat that as "no backfill". */
-  getRunEvents: (id: string, types?: readonly string[]) =>
-    apiFetch<{ events: CoreEvent[] }>(`/runs/${encodeURIComponent(id)}/events${types !== undefined && types.length > 0 ? `?type=${types.map(encodeURIComponent).join(',')}` : ''}`),
+  getRunEvents: (id: string, types?: readonly string[], opts?: { fresh?: boolean }) =>
+    // `fresh`: this read classifies a decision (an escalation, a held turn), so it is never joined to a read begun earlier
+    // (G19 in-flight sharing, `apiFetch`): a request with an init is its own.
+    apiFetch<{ events: CoreEvent[] }>(`/runs/${encodeURIComponent(id)}/events${types !== undefined && types.length > 0 ? `?type=${types.map(encodeURIComponent).join(',')}` : ''}`,
+      opts?.fresh === true ? { cache: 'no-store' } : undefined),
 
   /** The acceptance view (`GET /runs/:id/acceptance`): the QE gate plus — on crew ≥ 0.8 — the
    * conformance section (run-scoped governance claims with wiki-rule citations + enforcement
@@ -491,7 +596,7 @@ export const api = {
    * and the callers fall back rather than render an empty pane.
    */
   getUnitOutput: (id: string, unitKey: string) =>
-    apiFetch<{ output: string | null; outputUnavailable?: string }>(
+    apiFetch<{ output: string | null; outputUnavailable?: string; attempt?: number; latestAttempt?: number; attempts?: number[]; superseded?: boolean; partial?: boolean }>(
       `/runs/${encodeURIComponent(id)}/units/${encodeURIComponent(unitKey)}/output`,
     ),
 
@@ -501,9 +606,9 @@ export const api = {
   getGate: (id: string, signal?: AbortSignal) => apiFetch<GateInfo>(`/runs/${encodeURIComponent(id)}/gate`, signal !== undefined ? { signal } : undefined),
 
   /** The run's open elicitation, or null when there is none (404 -> null, DES-002). */
-  getElicitation: async (id: string): Promise<ElicitationInfo | null> => {
+  getElicitation: async (id: string, signal?: AbortSignal): Promise<ElicitationInfo | null> => {
     try {
-      return await apiFetch<ElicitationInfo>(`/runs/${encodeURIComponent(id)}/elicitation`);
+      return await apiFetch<ElicitationInfo>(`/runs/${encodeURIComponent(id)}/elicitation`, signal ? { signal } : undefined);
     } catch (e) {
       // A 404 is the normal "nothing pending" answer, not a failure. Anything else propagates —
       // swallowing a 500 here would show an empty panel for a broken daemon. Matched on the
