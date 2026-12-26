@@ -606,7 +606,7 @@ describe('holdToTalk outside space mode', () => {
 });
 
 describe('voice says it is a beta', () => {
-  const NOTE = 'Voice is in beta. A pause after “yes” can queue an approval before you finish speaking. Check the job and the decision on the screen, and use the on-screen buttons for decisions.';
+  const NOTE = 'Voice is in beta. When you stream, a pause of 2 seconds after “yes” confirms before you finish speaking. Check the job and the decision on the screen, and use the on-screen buttons for decisions.';
   /** One note, in the accessibility tree, read as the dialog's description, and never the focused element. */
   function expectNote(): void {
     const note = within(screen.getByRole('dialog', { name: 'Voice mode' })).getByRole('note');
