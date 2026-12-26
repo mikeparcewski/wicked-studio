@@ -15,7 +15,7 @@ records POST /runs):
   3. REFUSE: with no repository the wizard's Where step holds Next and says why; nothing is sent.
   4. LAUNCH: with a repository (the lone one is picked), Next → options → review → Launch makes
      exactly ONE POST /runs carrying workflow=bug, repoRef=studio-api, humanConfirm=before:1,
-     deliver=pr and the intent as `problem` — then the page opens the run's session.
+     deliver=pr and the intent as `problem` — then the page opens the NEW run's session.
   5. Escape closes the wizard, keeps the draft for the next open, and never launches.
   S19b (the removals, the launch form's grammar, discoverability):
   6. ⌘K `>New job` — from a page with no composer (/runs/new) and from the Desk — opens the wizard
@@ -78,6 +78,7 @@ def wait_posts(n: int, timeout: float = 6.0) -> list:
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 SESSION = "/s/run%3Ac1"  # a finished wave-1 run's session: its composer is the page's composer
+NEW_RUN = "/s/run%3Ar-chat-launch-1"  # the first job the fixture starts after a reset
 
 SHOTS.mkdir(parents=True, exist_ok=True)
 errors: list[str] = []
@@ -278,14 +279,35 @@ with sync_playwright() as p:
         "() => (document.querySelector('[data-testid=\"composer-start-line\"]')?.textContent ?? '').includes('studio-api')",
         timeout=8000)
     line = page.get_by_test_id("composer-start-line").inner_text()
+
+    def box_state() -> dict:
+        # What a person sees of the box: why a press of Enter would start nothing.
+        return page.evaluate("""() => { const send = document.querySelector('[data-testid="session-composer-send"]');
+            return { focused: document.activeElement?.dataset?.testid ?? null,
+                value: document.querySelector('[data-testid="session-composer-input"]')?.value ?? null,
+                send_enabled: send !== null && !send.disabled,
+                foot: document.querySelector('.wk-composer-foot')?.innerText ?? null, path: location.pathname }; }""")
+
+    # The line names the repository while the presets and the helpers may still be read: Enter counts once Send is on.
+    try:
+        page.wait_for_function(
+            "() => document.querySelector('[data-testid=\"session-composer-send\"]')?.disabled === false", timeout=8000)
+    except Exception:  # noqa: BLE001 — reported by the check
+        pass
+    before = box_state()
     page.screenshot(path=str(SHOTS / "desk-slash-workflows-ready.png"))
+    check("ready-to-start", before["send_enabled"] and before["focused"] == "session-composer-input"
+          and before["value"] == "the charge never clears" and launch_posts() == [], line=line, box=before)
+    # One press. The page is a session already, so only the NEW run's address says that it opened.
     page.keyboard.press("Enter")
     posts = wait_posts(1)
     try:
-        page.wait_for_function("() => location.pathname.startsWith('/s/')", timeout=8000)
-        went = page.evaluate("() => location.pathname")
-    except Exception:
-        went = page.evaluate("() => location.pathname")
+        page.wait_for_function("(old) => location.pathname.startsWith('/s/') && location.pathname !== old", arg=SESSION, timeout=8000)
+    except Exception:  # noqa: BLE001 — reported by the check
+        pass
+    page.wait_for_timeout(300)  # a second start from the one press would land here
+    posts = launch_posts()
+    after = box_state()
     page.screenshot(path=str(SHOTS / "desk-slash-workflows-launched.png"))
     body = posts[0] if posts else {}
     check("one-launch",
@@ -293,8 +315,8 @@ with sync_playwright() as p:
           and body.get("workflow") == "bug" and body.get("repoRef") == "studio-api"
           and body.get("humanConfirm") == "before:1" and body.get("deliver") == "pr"
           and body.get("problem") == "the charge never clears" and body.get("power") in (False, None),
-          line=line, count=len(posts), body=body)
-    check("opens-the-run", went.startswith("/s/"), path=went)
+          line=line, count=len(posts), body=body, before=before, after=after)
+    check("opens-the-run", after["path"] == NEW_RUN, path=after["path"], want=NEW_RUN)
 
     # ── 5: removing the card keeps the words and never launches ───────────
     set_fixture(origin, wave1=True, workflow_catalog=True, repo=True, sessions=True, reset_gate_posts=True)

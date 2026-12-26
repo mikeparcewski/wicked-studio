@@ -400,7 +400,8 @@ export function App(): React.ReactElement {
     // A project the person named wins over the job they were on: that job, and a document only on screen beside it,
     // stay behind when they belong to another project. A document they picked goes along, and the chat checks it.
     const projectOf = (id: string | null | undefined): string => id || 'default';
-    const elsewhere = opts.projectId !== undefined && projectOf(opts.projectId) !== projectOf(view?.session.project_id);
+    // A job Studio could not read may belong to any project, so it stays behind too.
+    const elsewhere = opts.projectId !== undefined && ((jobId !== null && view === undefined) || projectOf(opts.projectId) !== projectOf(view?.session.project_id));
     // An explicit new chat, or one in another project, is never put into this job's conversation.
     const own = opts.fresh === true || opts.projectId !== undefined ? undefined
       : opts.chatId ?? (view === undefined || !runChatIdCap ? undefined : runChatIdOf(view) ?? undefined);
