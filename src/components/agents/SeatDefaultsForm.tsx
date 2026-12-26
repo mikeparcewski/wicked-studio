@@ -71,7 +71,7 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
   /** The tool's models: `undefined` while they are read, `null` when they could not be. */
   const [catalog, setCatalog] = useState<AgentModelCatalog | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
-  /** Asked to save while the tools were still being read. */
+  /** Asked to save while the tools were still being read. Any further typing takes that back: it may be half done. */
   const [waiting, setWaiting] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   /** The last save got no answer, so it may have landed. */
@@ -197,7 +197,7 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
 
   return (
     <CalmSection label={seat === null ? 'Add a helper' : `Change ${seat.defaults?.name ?? 'this helper'}`}>
-      <form className="wk-seat-form" data-testid="agents-seat-form" noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form className="wk-seat-form" data-testid="agents-seat-form" noValidate onChange={() => setWaiting(false)} onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div>
           <label className="wk-field-label" htmlFor={`${id}-name`}>Name</label>
           <input ref={nameField} id={`${id}-name`} data-testid="agents-seat-name" className="wk-field" maxLength={80} autoComplete="off" value={name} {...invalid('name')}
@@ -270,7 +270,7 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
           <button type="submit" data-testid="agents-seat-save" className="wk-calm-btn wk-calm-btn--primary" disabled={busy} aria-busy={busy}>
             {waiting ? `Reading ${toolName}’s settings…` : saving ? 'Saving…' : seat === null ? 'Add helper' : 'Save'}
           </button>
-          <CalmButton testId="agents-seat-cancel" onClick={onClose} disabled={busy}>Cancel</CalmButton>
+          <CalmButton testId="agents-seat-cancel" onClick={onClose} disabled={saving}>Cancel</CalmButton>
         </div>
         <ul className="wk-seat-form-notes">
           <li data-testid="agents-seat-keeps-tool">You can’t change a helper’s tool. For another tool, add another helper.</li>

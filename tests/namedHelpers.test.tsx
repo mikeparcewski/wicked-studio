@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { RosterSeat } from '../src/api/types.js';
 import { useNewWorkSeatsStore } from '../src/store/newWorkSeats.js';
 
@@ -249,6 +249,39 @@ describe('change a helper', () => {
     answer({ providers: [{ key: 'claude', name: 'Claude Code', ready: true, modelCatalog: true, efforts: ['high'] }] });
     await waitFor(() => expect(screen.queryByTestId('agents-seat-form')).toBeNull());
     expect(save.mock.calls).toEqual([['PUT', expect.any(String), defaults({ name: 'Second Claude' })]]);
+  });
+
+  it('typing after an early Enter drops the waiting save, and the next press saves the finished name', async () => {
+    let answer: (v: unknown) => void = () => {};
+    wire.providers.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    page();
+    fireEvent.click(await screen.findByTestId('agents-seat-edit'));
+    type('agents-seat-name', 'Second Claude');
+    submit();
+    type('agents-seat-name', 'Second Cl');
+    expect(screen.getByTestId('agents-seat-save')).toHaveTextContent(/^Save$/);
+    answer({ providers: [{ key: 'claude', name: 'Claude Code', ready: true, modelCatalog: true, efforts: ['high'] }] });
+    await screen.findByTestId('agents-seat-model');
+    expect(save).not.toHaveBeenCalled();
+    type('agents-seat-name', 'Second Claude for docs');
+    submit();
+    await waitFor(() => expect(screen.queryByTestId('agents-seat-form')).toBeNull());
+    expect(save.mock.calls).toEqual([['PUT', expect.any(String), defaults({ name: 'Second Claude for docs' })]]);
+  });
+
+  it('Cancel works while an early Enter waits, and nothing is saved afterwards', async () => {
+    let answer: (v: unknown) => void = () => {};
+    wire.providers.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    page();
+    fireEvent.click(await screen.findByTestId('agents-seat-edit'));
+    type('agents-seat-name', 'Second Claude');
+    submit();
+    expect(screen.getByTestId('agents-seat-cancel')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('agents-seat-cancel'));
+    expect(screen.queryByTestId('agents-seat-form')).toBeNull();
+    await act(async () => { answer({ providers: [{ key: 'claude', name: 'Claude Code', ready: true, modelCatalog: true, efforts: ['high'] }] }); });
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByTestId('agents-seat-edit')).toHaveFocus();
   });
 
   it('Enter when the tools can’t be read keeps the entries and says why nothing was saved', async () => {
