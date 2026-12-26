@@ -12,15 +12,16 @@ desk_sidebar_test.py — THE SIDEBAR (operator 2026-12-21 and 2026-12-23) in a r
   5. EVERY PAGE of the old sidebar is still reached by pressing: Jobs, Understand and Build & settings among them; the
      button of the open page's group is marked, and the page in its list.
   6. NERVE CENTER is one line. Its overview is hidden at rest and shows on hover and on keyboard focus. A number shows
-     when something needs a look, never while all is well.
+     when something needs a look; a live connection that is down is not counted: alone it shows a
+     warning sign.
   7. NEW, SEARCH, INSIGHTS and PROJECTS stay while the rest scrolls; the foot stays on screen.
   8. THE ICON RAIL: 56 px, remembered; every control a named icon with a tooltip, in the same order; a group opens
      beside it; a press on an empty part unfolds it; Nerve Center keeps its colour. An old saved value is read.
   9. A PHONE keeps the full drawer; a group opens in place under its button; Escape closes only the group first.
  10. 0 page errors.
 
-Captures: e2e/shots/desk-sidebar-{full,govern,behaviors,filter,nerve,icons,icons-menu}-1440x900.png,
-desk-sidebar-drawer-390x844.png. Env: FEEDBACK_PORT (default 4717).
+Captures: e2e/shots/desk-sidebar-{full,govern,behaviors,filter,nerve,nerve-lost-connection,nerve-only-lost-connection,icons,
+icons-menu}-1440x900.png, desk-sidebar-drawer-390x844.png. Env: FEEDBACK_PORT (default 4717).
 """
 
 import json
@@ -299,6 +300,52 @@ with sync_playwright() as p:
           and page.get_by_test_id("nerve-center-words").count() == 1 and overview["text"] != "" and one["name"].startswith("Nerve Center: "),
           tile=one, overview=overview, focused=focused)
     check("6b-badge-when-needed", busy["tone"] in ("yellow", "red") and (busy["badge"] or "").isdigit() and int(busy["badge"]) >= 1, **busy)
+
+    # The live connection is down as well: Nerve Center lists both, and the number still counts only the job (1, not 2).
+    off = new_page(browser, W, H)
+    off.route_web_socket(lambda url: True, lambda ws: ws.close())
+    off.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+    off.wait_for_function("() => document.querySelector('[data-testid=\"desk-rail-nerve\"]')?.dataset.read === 'fresh'", timeout=15000)
+    # Wait until both are known: the lost connection, and the job that needs you (the wordmark's count).
+    off.get_by_test_id("desk-rail-badge").wait_for(state="visible", timeout=15000)
+    off.wait_for_function("() => document.querySelector('[data-testid=\"desk-rail-nerve\"]')?.dataset.needs === 'complete'", timeout=15000)
+    off.wait_for_timeout(500)
+    off.get_by_test_id("desk-rail-nerve").hover()
+    lost = {"overview": off.get_by_test_id("nerve-center-overview").inner_text(), "badge": off.get_by_test_id("nerve-center-badge").inner_text().strip() if off.get_by_test_id("nerve-center-badge").count() else None}
+    off.get_by_test_id("desk-rail-nerve").click()
+    off.get_by_test_id("nerve-center-page").wait_for(state="visible", timeout=8000)
+    off.get_by_test_id("nc-details").click()
+    off.locator('[data-testid="nc-attention-item"][data-id="waiting-on-you"]').wait_for(state="visible", timeout=8000)
+    items = off.locator('[data-testid="nc-attention-item"]').evaluate_all("(e) => e.map((x) => x.dataset.id)")
+    check("6c-lost-connection-is-not-counted", items.count("waiting-on-you") == 1 and "studio-socket" in items and len(items) == 2
+          and busy["badge"] == "1" and lost["badge"] == "1" and lost["overview"] != "", connected=busy, items=items, **lost)
+    off.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+    off.get_by_test_id("nerve-center-badge").wait_for(state="visible", timeout=15000)
+    shot(off, "nerve-lost-connection")
+    # Nothing needs a look: green, no number. Only the live connection is down: yellow, a warning sign, no number.
+    set_fixture(origin, wave1=False, wave2b=False, sessions=True)
+    CALM = """() => { const t = document.querySelector('[data-testid="desk-rail-nerve"]'); return { tone: t.dataset.tone, read: t.dataset.read,
+      badge: !!t.querySelector('[data-testid="nerve-center-badge"]'), sign: !!t.querySelector('[data-testid="nerve-center-light"] .lucide-triangle-alert'),
+      overview: document.querySelector('[data-testid="nerve-center-overview"]')?.textContent.trim() }; }"""
+    WORDS = "(w) => { const t = document.querySelector('[data-testid=\"desk-rail-nerve\"]'); return t?.dataset.read === 'fresh' && t.dataset.needs === 'complete' && (document.querySelector('[data-testid=\"nerve-center-overview\"]')?.textContent ?? '').includes(w); }"
+    calm = {}
+    on = new_page(browser, W, H)
+    for name, view, words in (("connected", on, "all clear"), ("lost", off, "live updates paused")):
+        view.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+        try:
+            view.wait_for_function(WORDS, arg=words, timeout=20000)
+        except Exception:  # noqa: BLE001 - the check below shows what it said
+            pass
+        view.wait_for_timeout(1000)  # settled: no late count changes it
+        calm[name] = {**view.evaluate(CALM), "needs": view.get_by_test_id("desk-rail-badge").count()}
+    off.get_by_test_id("desk-rail-nerve").hover()
+    off.wait_for_timeout(300)
+    shot(off, "nerve-only-lost-connection")
+    check("6d-a-sign-without-a-number", calm["connected"] == {"tone": "green", "read": "fresh", "badge": False, "sign": False, "overview": "all clear", "needs": 0}
+          and calm["lost"] == {"tone": "yellow", "read": "fresh", "badge": False, "sign": True, "overview": "live updates paused", "needs": 0}, **calm)
+    set_fixture(origin, wave1=True, wave2b=True, sessions=False)
+    on.context.close()
+    off.context.close()
 
     # ── 7. the start of the sidebar and its foot stay; the rest scrolls ──────────────────────────────
     page.set_viewport_size({"width": W, "height": 620})
