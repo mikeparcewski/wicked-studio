@@ -5,6 +5,7 @@ import { EmptyState, PageFrame, Skeleton, StateBanner } from '../ui/index.js';
 import { PAGE_NAMES } from '../../board/pageNames.js';
 import { OpenDocumentList } from './OpenDocumentList.js';
 import { mcpInspectPath } from '../../api/mcpInspect.js';
+import { withProject } from '../../hooks/ambientProject.js';
 import { MCP_SERVER_KIND } from '../../api/editors.js';
 import { PERMISSION_WORDS } from '../../editors/model.js';
 
@@ -70,9 +71,9 @@ export function devHostHref(e: Pick<EditorView, 'id' | 'version' | 'sha256' | 't
 }
 
 /** Where a row's Open goes: an MCP inspector opens on `/mcp/inspect` (a server, not a sample page,
- *  is what it opens: DES-MCP-INSPECTOR-001 §5); every other editor, the test page. */
-export function openHref(e: Pick<EditorView, 'id' | 'version' | 'sha256' | 'title' | 'kinds'>): { href: string; text: string } {
-  if (e.kinds.includes(MCP_SERVER_KIND)) return { href: mcpInspectPath(), text: 'Inspect an MCP server' };
+ *  is what it opens: DES-MCP-INSPECTOR-001 §5), keeping the project in view; every other editor, the test page. */
+export function openHref(e: Pick<EditorView, 'id' | 'version' | 'sha256' | 'title' | 'kinds'>, project: string | null = null): { href: string; text: string } {
+  if (e.kinds.includes(MCP_SERVER_KIND)) return { href: withProject(mcpInspectPath(), project), text: 'Inspect an MCP server' };
   // A deck editor's sample is a deck (P-D1).
   if (e.kinds.includes('app') && !e.kinds.includes('page')) return { href: devHostHref(e), text: 'Try it on a sample app' };
   return { href: devHostHref(e), text: e.kinds.includes('deck') && !e.kinds.includes('page') ? 'Try it on a sample deck' : 'Try it on a sample page' };
@@ -101,8 +102,8 @@ export function useEditorList(): { load: Load; retry: () => void; retrying: bool
   return { load, retry, retrying };
 }
 
-function EditorRow({ e, navigate, compact }: { e: EditorView; navigate: (p: string) => void; compact: boolean }): React.ReactElement {
-  const door = openHref(e);
+function EditorRow({ e, navigate, compact, project }: { e: EditorView; navigate: (p: string) => void; compact: boolean; project: string | null }): React.ReactElement {
+  const door = openHref(e, project);
   const href = door.href;
   const words = permissionsInWords(e.permissions);
   // A built-in editor of documents opens the real ones from here, not only the sample.
@@ -147,7 +148,7 @@ function EditorRow({ e, navigate, compact }: { e: EditorView; navigate: (p: stri
 }
 
 /** The list itself, with its loading, error, unsupported and empty states. */
-export function EditorPluginList({ navigate, compact = false }: { navigate: (p: string) => void; compact?: boolean }): React.ReactElement {
+export function EditorPluginList({ navigate, compact = false, project = null }: { navigate: (p: string) => void; compact?: boolean; project?: string | null }): React.ReactElement {
   const { load, retry, retrying } = useEditorList();
   if (load.state === 'loading') return <Skeleton rows={2} data-testid="editor-plugins-loading" />;
   if (load.state === 'error') {
@@ -161,27 +162,28 @@ export function EditorPluginList({ navigate, compact = false }: { navigate: (p: 
   }
   return (
     <ul data-testid="editor-plugins-list" aria-label="Editor plugins">
-      {load.editors.map((e) => <EditorRow key={e.id} e={e} navigate={navigate} compact={compact} />)}
+      {load.editors.map((e) => <EditorRow key={e.id} e={e} navigate={navigate} compact={compact} project={project} />)}
     </ul>
   );
 }
 
 /** The editor test page with no editor named (UX audit row 39): the installed editors to open. */
-export function EditorTestPagePicker({ navigate }: { navigate: (p: string) => void }): React.ReactElement {
+export function EditorTestPagePicker({ navigate, project = null }: { navigate: (p: string) => void; project?: string | null }): React.ReactElement {
+  const plugins = withProject('/plugins', project);
   return (
     <PageFrame
       data-testid="editor-host-pick"
       title="Editor test page"
       intro="Pick an editor to open it in the real sandbox over a sample page."
-      actions={<a href="/plugins" className="wk-link" data-testid="editor-host-back" onClick={(ev) => { ev.preventDefault(); navigate('/plugins'); }}>Back to {PAGE_NAMES.plugins}</a>}
+      actions={<a href={plugins} className="wk-link" data-testid="editor-host-back" onClick={(ev) => { ev.preventDefault(); navigate(plugins); }}>Back to {PAGE_NAMES.plugins}</a>}
     >
-      <EditorPluginList navigate={navigate} compact />
+      <EditorPluginList navigate={navigate} compact project={project} />
     </PageFrame>
   );
 }
 
-/** Open the launch wizard for the editor-plugin workflow (the one start point for a new job). */
-export function startCreateEditorPlugin(): void {
-  openLaunchWizard({ workflowId: CREATE_EDITOR_WORKFLOW_ID });
+/** Open the launch wizard for the editor-plugin workflow (the one start point for a new job), in the project in view. */
+export function startCreateEditorPlugin(projectId: string | null = null): void {
+  openLaunchWizard({ workflowId: CREATE_EDITOR_WORKFLOW_ID, projectId });
 }
 

@@ -283,7 +283,9 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
   const repoName = repoRef === null ? null : ((repos ?? []).find((r) => r.id === repoRef)?.name ?? repoRef);
   // The unfiled mount (`default`) is "not in a project" wherever the wizard shows the choice.
   const filedProject = draft.projectId === UNFILED_MOUNT ? null : draft.projectId;
-  const projectName = filedProject === null ? null : (projects.find((p) => p.id === filedProject)?.name ?? null);
+  // A project the list does not have (not read yet, failed or stale) is still sent, so it is still shown.
+  const projectListed = filedProject === null || projects.some((p) => p.id === filedProject);
+  const projectName = filedProject === null ? null : (projects.find((p) => p.id === filedProject)?.name ?? 'This project (name unknown)');
 
   // Options: the helpers a workflow launch convenes (council-enabled, addressable), minus the dropped.
   // studio#1311: a work-only helper (council off, seated for work) is listed too, off until the person turns it on.
@@ -834,6 +836,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
                 >
                   <option value="">Not in a project</option>
                   {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {filedProject !== null && !projectListed && <option value={filedProject}>{projectName}</option>}
                 </select>
                 <span className="wk-field-note" data-testid="launch-wizard-project-note">{projectRequired
                   ? 'Required by this workflow: it works within a project.'
@@ -1125,7 +1128,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
               <div><dt>Job</dt><dd>{jobName}</dd></div>
               <div><dt>What</dt><dd className="wk-launch-wizard-review-intent">{problemText.trim()}</dd></div>
               {offerRest && <div data-testid="launch-wizard-review-rest"><dt>REST API</dt><dd>{restOn ? 'Yes: HTTP routes and an OpenAPI description beside MCP' : 'No: MCP only'}</dd></div>}
-              <div><dt>Where</dt><dd>{repoName ?? 'No repository'}{projectName !== null ? ` · in ${projectName}` : ''}</dd></div>
+              <div><dt>Where</dt><dd>{repoName ?? 'No repository'}{projectName !== null ? ` · in ${projectListed ? projectName : 'this project (name unknown)'}` : ''}</dd></div>
               {/* studio#1431 (J6 W8): a domain model run uses its own writer and checker (the scope card says which), so
                   the helpers picked here are not listed beside them. */}
               {seats.length > 0 && !domainRun && <div><dt>Helpers</dt><dd>{seats.map(seatLabel).join(', ')}</dd></div>}

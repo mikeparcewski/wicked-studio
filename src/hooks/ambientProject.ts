@@ -37,6 +37,12 @@ export function registerRepoPath(ambient: string | null): string {
   return ambient === null ? '/repos/new' : `/repos/new?project=${encodeURIComponent(ambient)}`;
 }
 
+/** An in-app address with the ambient project carried as `?project=` (unchanged with no project in view). */
+export function withProject(path: string, ambient: string | null): string {
+  if (ambient === null || ambient === 'default') return path;
+  return `${path}${path.includes('?') ? '&' : '?'}project=${encodeURIComponent(ambient)}`;
+}
+
 /**
  * The run DTO's own project claim (CREW-UX-2, api-types 0.8.0 — `project_id`
  * echoed from the membership record on BOTH `GET /runs` and `GET /runs/:id`).

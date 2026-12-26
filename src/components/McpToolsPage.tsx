@@ -1,5 +1,6 @@
 import { PAGE_NAMES } from '../board/pageNames.js';
 import { mcpInspectPath } from '../api/mcpInspect.js';
+import { ambientProjectId, withProject } from '../hooks/ambientProject.js';
 import { useEditors, useInspectorInstalled } from '../store/editors.js';
 import { lastEditorsRead, listEditors } from '../api/editors.js';
 import { REGISTRY_FRESH_MS } from '../store/runPlugins.js';
@@ -245,7 +246,7 @@ function ToolRow({ server, tool, policy, roles, seats, mode, busy, onAct, naviga
   );
 }
 
-function ServerRow({ server, policies, usage, open, onToggle, mode, busy, onAct, onReread, navigate, inspectable, onSecret }: {
+function ServerRow({ server, policies, usage, open, onToggle, mode, busy, onAct, onReread, navigate, project, inspectable, onSecret }: {
   server: McpServer;
   /** Read the servers again (after a read acceptance settles). */
   onReread: () => void;
@@ -258,6 +259,8 @@ function ServerRow({ server, policies, usage, open, onToggle, mode, busy, onAct,
   busy: boolean;
   onAct: (label: string, fn: () => Promise<unknown>) => void;
   navigate: (p: string) => void;
+  /** The project in view, carried to the inspector. */
+  project: string | null;
   /** studio#1014: `false` when the editor registry lists no MCP inspector plugin, so Inspect would open only its
    *  empty state. The page's own Inspector action stays, and says how to add one. */
   inspectable: boolean;
@@ -298,7 +301,7 @@ function ServerRow({ server, policies, usage, open, onToggle, mode, busy, onAct,
         </span>
         <span className="ml-auto flex flex-wrap items-center gap-2">
           {inspectable && (server.kind === 'mcp-stdio' || server.kind === 'mcp-http') && (
-            <a href={mcpInspectPath(server.name)} data-testid="mcp-server-inspect" className="wk-btn wk-btn--secondary wk-btn--sm" aria-label={`Inspect ${server.name}`} onClick={(ev) => { ev.preventDefault(); navigate(mcpInspectPath(server.name)); }}>
+            <a href={withProject(mcpInspectPath(server.name), project)} data-testid="mcp-server-inspect" className="wk-btn wk-btn--secondary wk-btn--sm" aria-label={`Inspect ${server.name}`} onClick={(ev) => { ev.preventDefault(); navigate(withProject(mcpInspectPath(server.name), project)); }}>
               Inspect
             </a>
           )}
@@ -968,6 +971,8 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
   const [note, setNote] = useState<{ ok: boolean; text: string; said?: true } | null>(null);
   const deepLinked = readMcpServerDeepLink(search);
   const view: McpView = readMcpView(search);
+  const project = ambientProjectId('', search);
+  const inspector = withProject(mcpInspectPath(), project);
   const [usageFilter, setUsageFilter] = useState<McpUsageFilter>(DEFAULT_USAGE_FILTER);
   const [usageRefresh, setUsageRefresh] = useState(0);
   const [openServers, setOpenServers] = useState<Set<string>>(() => new Set(deepLinked !== null ? [deepLinked] : []));
@@ -1038,7 +1043,7 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
         actions={<>
           {/* Steering opens the Policies list on its MCP choice: the rules that govern MCP calls. */}
           <a className="wk-btn wk-btn--secondary" href={policiesPath(null, true)} onClick={(e) => { e.preventDefault(); navigate(policiesPath(null, true)); }} data-testid="mcp-steering-link">Steering</a>
-          <a className="wk-btn wk-btn--secondary" href={mcpInspectPath()} onClick={(e) => { e.preventDefault(); navigate(mcpInspectPath()); }} data-testid="mcp-inspector-link">Inspector</a>
+          <a className="wk-btn wk-btn--secondary" href={inspector} onClick={(e) => { e.preventDefault(); navigate(inspector); }} data-testid="mcp-inspector-link">Inspector</a>
           {view === 'servers' && loaded !== null && !adding && rotating === null && <button type="button" data-testid="mcp-add-open" onClick={() => setAdding(true)} className="wk-btn wk-btn--primary">Add existing server</button>}
           <button type="button" className="wk-btn wk-btn--secondary" onClick={() => { void load(); setUsageRefresh((n) => n + 1); void listEditors().catch(() => undefined); }}>Refresh</button>
         </>}>
@@ -1047,7 +1052,7 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
           <div data-testid="mcp-mode-option"><Segmented data-testid="mcp-mode" label="When helpers use tools" value={mode} options={MODES.map(m => ({value:m,label:MODE_LABELS[m]}))} onChange={setMode} /></div>
         </div>}
 
-        <div data-testid="mcp-view-tab"><Tabs data-testid="mcp-view" aria-label="MCP tools view" idBase="mcp-tools" active={view} tabs={[{id:'servers',label:'Servers'},{id:'usage',label:'Usage'}]} onChange={v => navigate(v === 'usage' ? mcpUsagePath() : mcpPath())} /></div>
+        <div data-testid="mcp-view-tab"><Tabs data-testid="mcp-view" aria-label="MCP tools view" idBase="mcp-tools" active={view} tabs={[{id:'servers',label:'Servers'},{id:'usage',label:'Usage'}]} onChange={v => navigate(withProject(v === 'usage' ? mcpUsagePath() : mcpPath(), project))} /></div>
 
         {view === 'usage' && <McpUsage navigate={navigate} filter={usageFilter} onFilter={setUsageFilter} refreshKey={usageRefresh} />}
 
@@ -1167,6 +1172,7 @@ export function McpToolsPage({ navigate, search }: { navigate: (p: string) => vo
                     onAct={onAct}
                     onReread={() => { void load(); }}
                     navigate={navigate}
+                    project={project}
                     inspectable={inspectorInstalled !== false}
                     onSecret={(sv) => {
                       const action = secretAction(sv);
