@@ -10,6 +10,8 @@
  */
 
 import { gatePlanOf } from './chainModel.js';
+import { workflowLabel } from './workflowNames.js';
+import type { GateInfo, SessionView } from '../api/types.js';
 import type {
   CatalogEntry,
   EditPlanResponse,
@@ -300,6 +302,10 @@ export interface PlanGateView {
 
 /** One step of the plan a gate holds: the name the card shows, and what the step IS. */
 export interface PlanGateStep {
+  /** The prompt confirms a required addition, even before its detail rows arrive. */
+  floor?: true;
+  /** A step occupying a required step's natural id is named by its actual role. */
+  label?: string;
   /** The step's own id, else its catalog, else `null` — nothing is invented for a nameless step. */
   id: string | null;
   /** The catalog the step instantiates (`deliver`, `understand`, …), or `null`. */
@@ -319,42 +325,134 @@ function nonEmpty(v: unknown): string | null {
 
 const SHA40 = /\b([0-9a-f]{7})[0-9a-f]{33}\b/g;
 
+function objectField(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/**
+ * A restart before the first team event leaves no event history for this plan.
+ * Read the engine's pending plan only while its original opening is still held.
+ * The committed steps, approval prompt and pending revision have to agree.
+ */
+export function savedPlanGate(run: SessionView, gate: GateInfo): PlanGateView | null {
+  const { session, units } = run;
+  const plan = objectField(session.team_plan);
+  const pending = objectField(plan?.['pending']);
+  const rev = gate.planRev;
+  const steps = objectField(pending?.['steps'])?.['steps'];
+  const gateId = nonEmpty(pending?.['gate_id']);
+  const held = gatePlanOf(gate.prompt);
+  if (session.id !== gate.runId || session.status !== 'awaiting_human' || session.unit_ix !== 0 || units[0]?.ord !== gate.ord ||
+    objectField(objectField(session)?.['team'])?.['transport'] !== 'none' || gate.lifecycle !== 'open' || gate.gateKind !== 'plan_approval' ||
+    !gate.actions?.some(a => a.action === 'approve' && a.intent === 'approve_plan' && a.needsPlanRev === true) ||
+    !plan || !pending || !gateId || typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 1 ||
+    plan['rev'] !== rev || pending['rev'] !== rev || plan['accepted_rev'] !== 0 ||
+    !gate.prompt?.startsWith(`Approve plan rev ${rev} before unit ${gate.ord} runs (`) ||
+    !held || !Array.isArray(steps) || steps.length === 0 || steps.length !== units.length || held.ids.length !== steps.length ||
+    typeof pending['high_risk'] !== 'boolean' || typeof pending['band'] !== 'string' || typeof pending['reason'] !== 'string') return null;
+  const floor = pending['floor_added'];
+  const reasons = pending['band_why'];
+  const isList = (items: unknown): items is string[] => Array.isArray(items) && items.every(v => typeof v === 'string');
+  if (!isList(floor) || !isList(reasons) || floor.length !== held.floor.length ||
+    floor.some(id => !held.floor.includes(id))) return null;
+  const planSteps: PlanGateStep[] = [];
+  const editSeed: string[] = [];
+  const editPools: Array<number | null> = [];
+  for (const [i, unit] of units.entries()) {
+    const step = objectField(steps[i]);
+    const id = nonEmpty(step?.['id']);
+    const catalog = nonEmpty(step?.['catalog']);
+    const pool = step?.['pool'];
+    if (!id || !catalog || unit.id !== session.id + ':' + id || unit.catalog !== catalog ||
+      (unit.status !== 'pending' && unit.status !== 'distributed') || held.ids[i] !== id ||
+      (pool != null && (typeof pool !== 'number' || !Number.isInteger(pool) || pool < 1))) return null;
+    planSteps.push({ id, catalog });
+    if (id !== PA_SCOPE_STEP && catalog !== DELIVER_STEP) {
+      editSeed.push(catalog);
+      editPools.push(pool ?? null);
+    }
+  }
+  return {
+    gateId, ord: gate.ord, planRev: rev, band: pending['band'], highRisk: pending['high_risk'], reason: pending['reason'],
+    score: null, reasons: reasons.map(r => r.replace(SHA40, '$1')), floorAdded: floor, editSeed, editPools, planSteps,
+  };
+}
+
+/**
+ * A declined edit is recorded (proposal, optional intent score, refusal) before Core
+ * reopens the original plan. The card, editor and step details must use the same
+ * history. A diff score or an older untagged score has no proposal id to exclude.
+ */
+export function planHistoryBefore(rows: readonly TeamRow[], opening: number): { proposals: TeamRow[]; scored: TeamRow | undefined } {
+  const before = rows.filter((r) => r.event_id < opening).sort((a, b) => a.event_id - b.event_id);
+  const refused = new Set<string>();
+  for (const row of before) {
+    const id = nonEmpty(row.payload['proposal_id']);
+    if (row.event_type === 'wicked.team.plan.refused' && id) refused.add(id);
+  }
+  const proposals = before.filter((r) => r.event_type === 'wicked.team.plan.proposed'
+    && !refused.has(str(r.payload['proposal_id']) ?? ''));
+  const scored = before.filter((r) => {
+    if (r.event_type !== 'wicked.team.path.scored') return false;
+    const source = str(r.payload['score_source']);
+    return !source?.startsWith('intent:') || !refused.has(source.slice('intent:'.length));
+  }).pop();
+  return { proposals, scored };
+}
+
 /**
  * The OPEN plan gate of a run: the newest `gate.opened{kind:"plan_approval"}` no `gate.decided`
  * answered. `null` when the run is not waiting on its plan (a unit gate, or nothing open).
  */
 export function planGateOf(
   team: RunTeamResponse,
-  /** The open gate's prompt (`Approve plan rev N before unit K runs (…): a → b (floor) → …`), when in hand. */
-  prompt?: string,
+  /** Only the current opening can seed an actionable plan. Text alone is a read-only preview. */
+  source?: string | Pick<GateInfo, 'ord' | 'prompt' | 'planRev'>,
 ): PlanGateView | null {
   const all: TeamRow[] = [...(team.rows ?? []), ...(team.units ?? []).flatMap((u) => u.rows ?? [])]
     .sort((a, b) => a.event_id - b.event_id);
   const decided = new Set(
     all.filter((r) => r.event_type === 'wicked.team.gate.decided').map((r) => str(r.payload['gate_id'])),
   );
-  const open = all
+  const unresolved = all
     .filter((r) => r.event_type === 'wicked.team.gate.opened' && r.payload['kind'] === 'plan_approval')
-    .filter((r) => !decided.has(str(r.payload['gate_id'])))
-    .pop();
+    .filter((r) => !decided.has(str(r.payload['gate_id'])));
+  const open = unresolved.at(-1);
   if (open === undefined) return null;
   const p = open.payload;
-  const before = all.filter((r) => r.event_id < open.event_id);
-  const scored = before.filter((r) => r.event_type === 'wicked.team.path.scored').pop();
-  const proposed = before.filter((r) => r.event_type === 'wicked.team.plan.proposed').pop();
+  const { proposals, scored } = planHistoryBefore(all, open.event_id);
+  const proposed = proposals[proposals.length - 1];
   const diff = p['diff'] as { added?: unknown } | undefined;
   const reasons = Array.isArray(scored?.payload['reasons'])
     ? (scored.payload['reasons'] as unknown[]).filter((x): x is string => typeof x === 'string')
     : [];
   const proposedSteps = Array.isArray(proposed?.payload['steps'])
-    ? (proposed.payload['steps'] as Array<{ catalog?: unknown; id?: unknown; pool?: unknown }>)
+    ? (proposed.payload['steps'] as ProposedStep[])
     : [];
   const floorAdded = Array.isArray(diff?.added) ? diff.added.filter((x): x is string => typeof x === 'string') : [];
-  // rig 0.15.8: the PA's proposal predates the floor fill, so it lacks the steps the floor added — the
-  // editor listed 6 steps under a card proposing 8. The gate's own plan (its prompt, for this rev) is
-  // what Approve releases: the same steps, the proposal's catalogs, a floor step's catalog its own id.
-  const steps = gateHeldSteps(proposedSteps, floorAdded, prompt, typeof p['plan_rev'] === 'number' ? p['plan_rev'] : null);
-  const authored = steps.filter((st) => st.id !== PA_SCOPE_STEP && st.catalog !== DELIVER_STEP && typeof st.catalog === 'string');
+  // The proposal can predate mandatory checks. Join it to this gate before
+  // deriving both the visible rows and the editable seed and pools.
+  const gate = typeof source === 'object' ? source : undefined;
+  const prompt = typeof source === 'string' ? source : gate?.prompt;
+  const plan = gatePlanOf(prompt);
+  const base = proposed?.payload['base_rev'];
+  const from = objectField(diff)?.['from_rev'];
+  const raised = (typeof base === 'number' && typeof from === 'number' && from > base) ||
+    all.some(r => r.event_id < open.event_id && (
+      (r.event_type === 'wicked.team.plan.accepted' && r.payload['proposal_id'] != null &&
+        r.event_id > (proposed?.event_id ?? 0)) ||
+      (r.event_type === 'wicked.team.plan.revised' && r.payload['plan_rev'] === p['plan_rev'])));
+  const held = raised
+    ? raisedPlanSteps(team, all, open, plan, prompt)
+    : gateHeldSteps(proposedSteps, floorAdded, plan, prompt, p['plan_rev'], p['ord']);
+  if (raised && typeof source !== 'string' && (!held || unresolved.length !== 1 ||
+      (gate && gate.planRev !== p['plan_rev']))) return null;
+  // A fallback proposal may omit checks. Never arm a draft or decision from it.
+  if (gate && (!held?.length || gate.ord !== p['ord'] || !Number.isSafeInteger(p['plan_rev']) ||
+      (gate.planRev !== undefined && gate.planRev !== p['plan_rev']))) return null;
+  const steps = held ?? proposedSteps;
+  const required = new Set(held ? plan?.floor : []);
+  const authored = raised && !held ? [] : steps.filter((st) => st.id !== PA_SCOPE_STEP && st.catalog !== DELIVER_STEP && typeof st.catalog === 'string');
   return {
     gateId: str(p['gate_id']) ?? '',
     ord: typeof p['ord'] === 'number' ? p['ord'] : 0,
@@ -370,41 +468,519 @@ export function planGateOf(
     // Nothing stripped, nothing renamed, NOTHING DROPPED: a step the payload could not name stays
     // in the list as `id: null`, because losing it would make the count disagree with the plan
     // again — which is the whole defect (codex review of the F4 PR, LOW).
-    planSteps: steps.map((st) => ({ id: nonEmpty(st.id) ?? nonEmpty(st.catalog), catalog: nonEmpty(st.catalog) })),
+    planSteps: steps.map((st) => {
+      const catalog = nonEmpty(st.catalog);
+      const id = nonEmpty(st.id) ?? catalog;
+      return { id, catalog, ...(id && required.has(id) ? { floor: true } : {}),
+        ...(id && catalog && id !== catalog && floorAdded.includes(id) ? { label: workflowLabel(catalog) } : {}) };
+    }),
   };
 }
 
-/** The plan a plan gate holds: the gate prompt's steps for THIS rev (floor steps in place), each with the
- *  proposal's catalog (and pool) by id; a floor step's catalog is its own id when that id is a catalog the
- *  floor added. The proposal as it stands when there is no prompt, it names another rev, or the prompt's list
- *  cannot be matched to it with certainty. */
+type ProposedStep = { catalog?: unknown; id?: unknown; pool?: unknown };
+
+type RecordedStep = ProposedStep & { id: string; catalog: string; added_by: 'floor' | 'plan'; instructions?: unknown; late?: boolean };
+
+function recordedSteps(value: unknown): RecordedStep[] | null {
+  if (!Array.isArray(value) || new Set(value.map(s => objectField(s)?.['id'])).size !== value.length ||
+      value.some(s => !nonEmpty(s?.id) || !nonEmpty(s.catalog) || !['floor', 'plan'].includes(s.added_by) ||
+        (s.pool != null && (!Number.isSafeInteger(s.pool) || s.pool < 1)))) return null;
+  return value;
+}
+
+function matchesStep(s: RecordedStep, other: unknown): boolean {
+  const original = objectField(other);
+  return s.id === original?.['id'] && s.catalog === original['catalog'] && s.pool === original['pool'] &&
+    s.instructions === original['instructions'];
+}
+
+/** The held order keeps the completed prefix, even when an added requirement
+ * belongs earlier in catalog order. The engine records accepted steps in
+ * logical order and lists the additions in the same order. */
+function preservesOrder(
+  steps: RecordedStep[], before: RecordedStep[], added: RecordedStep[], ran: number, carried?: ReadonlySet<string>,
+): boolean {
+  const ids = new Set(added.map(s => s.id));
+  const old = steps.filter(s => !ids.has(s.id));
+  const extra = steps.filter(s => ids.has(s.id));
+  // An earlier human addition can itself precede a completed step in
+  // logical order. Only that proven late work can share the cursor.
+  const cursor = steps.slice(ran).filter(s => !carried?.has(s.id));
+  return old.length === before.length && extra.length === added.length && ran <= old.length &&
+    old.every((s, i) => matchesStep(s, before[i]) && s.added_by === before[i]!.added_by) &&
+    extra.every((s, i) => matchesStep(s, added[i]) && s.added_by === added[i]!.added_by &&
+      steps.indexOf(s) >= ran && (!added[i]!.late || cursor[i] === s));
+}
+
+function requestedStep(s: RecordedStep, other: unknown): boolean {
+  const t = objectField(other);
+  return !!t && (t['id'] === '' ? matchesStep(s, { ...t, id: t['catalog'] }) : matchesStep(s, t));
+}
+
+function creatorStep(s: RecordedStep): boolean {
+  return s.catalog === 'produce' || s.catalog === 'build' || objectField(s)?.['executes_code'] === true;
+}
+
+/** A gate edit revises the held proposal, not the accepted base. Core's
+ * revise_with_ran keeps every accepted step. Only a whole restatement
+ * declines unnamed additions. The receipt contains the resulting floor. */
+function amendedBatch(
+  gate: TeamRow['payload'], edit: TeamRow['payload'], receipt: TeamRow['payload'], seen: Set<string>,
+  running: RecordedStep[], groups: RecordedStep[][], logical: RecordedStep[], ran: number,
+): { before: RecordedStep[]; groups: RecordedStep[][] } | null {
+  const id = nonEmpty(edit['proposal_id']);
+  const asked = edit['steps'];
+  if (!id?.trim() || seen.has(id) || edit['kind'] !== 'edit' || edit['by'] !== 'human' ||
+      edit['base_rev'] !== objectField(gate['diff'])?.['from_rev'] || edit['ord'] != null || edit['attempt'] != null ||
+      receipt['proposal_id'] !== id || receipt['band'] !== gate['band'] || typeof receipt['high_risk'] !== 'boolean' ||
+      !Array.isArray(asked) || !asked.length ||
+      asked.some(t => typeof t?.id !== 'string' || !nonEmpty(t.catalog) || t.added_by != null || t.late != null)) return null;
+  seen.add(id);
+  const names = (s: RecordedStep, t: ProposedStep) => t.id === '' ? t.catalog === s.catalog : t.id === s.id;
+  const named = (s: RecordedStep) => asked.some(t => names(s, t));
+  const whole = running.every(named);
+  const held = groups.flat();
+  const kept = [...running, ...held.filter(s => !whole || named(s))];
+  // Declining the first creator can remove its checks. A retained creator
+  // keeps the obligation even if Core fills it again under a different id.
+  const creates = logical.some(creatorStep);
+  if (receipt['high_risk'] !== gate['high_risk'] && (creates === [...running, ...held].some(creatorStep) ||
+      receipt['high_risk'] !== creates)) return null;
+  if (creates && held.some(s => s.added_by === 'floor' && !logical.some(t => t.catalog === s.catalog))) return null;
+  const extra = logical.filter(s => !kept.some(t => t.id === s.id));
+  const requests = new Map<string, Record<string, unknown>>();
+  for (const t of asked) {
+    const step = kept.find(s => names(s, t)) ?? extra.find(s => s.added_by === 'plan' && s.id === (t.id || t.catalog));
+    if (!step || step.catalog !== t.catalog) return null;
+    if (!requests.has(step.id)) requests.set(step.id, t);
+  }
+  // Match only fields Core publishes on the wire. A restatement keeps
+  // omitted fields, the original provenance, and the completed prefix.
+  const fields = ['instructions', 'pool', 'owner', 'depends_on', 'gate', 'budget_secs', 'validator_pin',
+    'executes_code', 'writes_nothing', 'verified_evidence', 'requires_capture_report', 'answer_only',
+    'rework_on_review_fail', 'required_deliverables', 'floor_reason', 'floor_rule'];
+  const amended = new Map<string, RecordedStep>();
+  for (const s of logical) {
+    const old = kept.find(t => t.id === s.id);
+    const request = requests.get(s.id);
+    if (s.late !== undefined || (old ? old.catalog !== s.catalog || old.added_by !== s.added_by :
+        s.added_by === 'plan' && !request)) return null;
+    if (!old && s.added_by === 'floor') continue;
+    for (const k of fields) {
+      const was = objectField(old)?.[k];
+      const expected = request?.[k] ?? was;
+      if (JSON.stringify(objectField(s)?.[k]) !== JSON.stringify(expected) ||
+          (running.slice(0, ran).some(t => t.id === s.id) && JSON.stringify(expected) !== JSON.stringify(was))) return null;
+    }
+    amended.set(s.id, s);
+  }
+  if (kept.some(s => !amended.has(s.id))) return null;
+  const before = running.map(s => amended.get(s.id)!);
+  const changes = groups.map(g => g.filter(s => kept.includes(s)).map(s => ({ ...amended.get(s.id)!, late: s.late === true })));
+  return { before, groups: [...changes, extra] };
+}
+
+/** Core applies edits, then a possible floor raise, then PA changes. It
+ * publishes facts for each change, but only one plan.accepted for the last
+ * accepted revision. A later held change's facts can precede that receipt. */
+function revisionBatch(
+  facts: TeamRow[], previous: TeamRow['payload'], end: TeamRow['payload'], held: boolean,
+  running: RecordedStep[], logical: RecordedStep[] | null, proposals: Set<string>,
+): { groups: RecordedStep[][]; rest: TeamRow[] } | null {
+  const base = previous['plan_rev'];
+  const target = end['plan_rev'];
+  if (typeof base !== 'number' || typeof target !== 'number' || !Number.isSafeInteger(target) ||
+      target <= base || target - base > facts.length) return null;
+  const known = [...running];
+  const groups: RecordedStep[][] = [];
+  let band = previous['band'];
+  let risk = previous['high_risk'];
+  let revised = false;
+  let firstCreator = false;
+  let lastEdit: RecordedStep[] | undefined;
+  let id: string | null = null;
+  let i = 0;
+  // A repeated PLAN+ or an edit refused at dispatch consumes no revision.
+  // Check the accepted base at this point, including between two changes.
+  function skipRefusals(accepted: number): boolean {
+    while (facts[i]?.event_type === 'wicked.team.plan.proposed' && facts[i + 1]?.event_type === 'wicked.team.plan.refused') {
+      const q = facts[i]!.payload;
+      const r = facts[i + 1]!.payload;
+      const key = nonEmpty(q['proposal_id']);
+      if (!key?.trim() || proposals.has(key) || r['proposal_id'] !== key || r['by'] !== 'engine' ||
+          !nonEmpty(r['reason'])?.trim() || q['base_rev'] !== accepted || r['base_rev'] !== accepted ||
+          q['ord'] != null || q['attempt'] != null || r['ord'] != null || r['attempt'] != null ||
+          !Array.isArray(q['steps']) || !q['steps'].length || !nonEmpty(q['by']) ||
+          (q['kind'] === 'edit' ? q['by'] !== 'human' : q['kind'] !== 'change')) return false;
+      proposals.add(key);
+      i += 2;
+    }
+    return true;
+  }
+  for (let rev = base + 1; rev <= target; rev++) {
+    if (!skipRefusals(held ? base : rev - 1)) return null;
+    const request = facts[i]?.event_type === 'wicked.team.plan.proposed' ? facts[i++]!.payload : undefined;
+    id = nonEmpty(request?.['proposal_id']);
+    if (request && (!id?.trim() || proposals.has(id) || request['base_rev'] !== (held ? base : rev - 1))) return null;
+    if (id) proposals.add(id);
+    const asked = request?.['steps'];
+    let added: RecordedStep[];
+    if (request?.['kind'] === 'edit') {
+      // A mid-run request can only add steps. A gate amendment still
+      // requires its opening and the matching human_amended decision.
+      if (held || revised || !logical || request['by'] !== 'human' || request['ord'] != null ||
+          request['attempt'] != null || !Array.isArray(asked) || !asked.length) return null;
+      added = logical.filter(s => s.added_by === 'plan' && !known.some(t => s.id === t.id) &&
+        asked.some(t => requestedStep(s, t) && (t.id !== '' || !known.some(old => old.catalog === s.catalog))));
+      if (!added.length || added.some(s => s.late !== undefined)) return null;
+      if (!known.some(creatorStep) && added.some(creatorStep)) firstCreator = true;
+      lastEdit = added;
+    } else {
+      const event = facts[i++];
+      if (event?.event_type !== 'wicked.team.plan.revised') return null;
+      const change = event.payload;
+      const steps = recordedSteps(change['added']);
+      if (!steps || steps.some(s => typeof s.late !== 'boolean') || change['by'] !== 'engine' ||
+          change['plan_rev'] !== rev || change['proposal_id'] !== id || change['from_band'] !== band ||
+          !nonEmpty(change['to_band']) || typeof change['high_risk'] !== 'boolean' ||
+          (risk === true && !change['high_risk']) ||
+          (!held && change['high_risk'] && risk !== true && !(firstCreator && !revised && change['to_band'] === band))) return null;
+      if (change['reason'] === 'floor_raised') {
+        if (request || revised || steps.some(s => s.added_by !== 'floor')) return null;
+      } else if (!['pa_added', 'member_request'].includes(str(change['reason']) ?? '') ||
+          request?.['kind'] !== 'change' || !Array.isArray(asked) || !asked.length || !steps.some(s => s.added_by === 'plan') ||
+          steps.some(s => s.added_by === 'plan' && !asked.some(t => requestedStep(s, t)))) return null;
+      revised = true;
+      band = change['to_band'];
+      risk = change['high_risk'];
+      added = steps;
+    }
+    if (added.some(s => known.some(t => t.id === s.id))) return null;
+    known.push(...added);
+    if (Array.isArray(asked) && asked.some(t => !known.some(s => requestedStep(s, t)))) return null;
+    groups.push(added);
+  }
+  if (!skipRefusals(held ? base : target)) return null;
+  if (lastEdit && logical) {
+    // Human edits have no revised row. The receipt is authoritative for
+    // requirements filled while adding those steps. Keep every floor row
+    // unclaimed by a later revision, in the receipt's logical order.
+    const floors = logical.filter(s => s.added_by === 'floor' && !known.some(t => t.id === s.id));
+    lastEdit.push(...floors);
+    lastEdit.sort((a, b) => logical.indexOf(a) - logical.indexOf(b));
+    // An edit never scores a new band. Adding the first creator can
+    // activate the existing band's risk (Core plan.rs, floor_fill).
+    if (!revised && firstCreator && end['high_risk'] === true) risk = true;
+  }
+  if (band !== end['band'] || typeof risk !== 'boolean' || risk !== end['high_risk']) return null;
+  if (held) {
+    if (i !== facts.length || (logical && end['proposal_id'] !== id)) return null;
+  } else if (end['proposal_id'] !== id || end['ord'] != null || end['attempt'] != null ||
+      (revised ? end['by'] !== 'engine' || end['mode'] !== 'auto' :
+        end['by'] !== 'human' || !['auto', 'manual'].includes(str(end['mode']) ?? ''))) return null;
+  // A floor raise cannot follow an earlier revision at the same boundary.
+  if (revised && facts[i]?.event_type === 'wicked.team.plan.revised') return null;
+  return { groups, rest: facts.slice(i) };
+}
+
+/** Project the final order back onto each set of known ids. This proves
+ * retention, provenance and order without inventing intermediate receipts. */
+function replayOrder(
+  running: RecordedStep[], groups: RecordedStep[][], ordered: RecordedStep[],
+  logical: RecordedStep[] | null, ran: number, carried: Set<string>,
+): boolean {
+  let before = running;
+  const known = new Set(running.map(s => s.id));
+  const done = new Set(running.slice(0, ran).map(s => s.id));
+  for (const group of groups) {
+    for (const s of group) known.add(s.id);
+    const after = ordered.filter(s => known.has(s.id));
+    if (!preservesOrder(after, before, group, ran, carried)) return false;
+    for (const s of group) {
+      // Only engine-marked late rows or human additions proven to precede
+      // a completed step in logical order may share the cursor.
+      if (s.late || (s.late === undefined && logical &&
+          logical.slice(logical.indexOf(s) + 1).some(t => done.has(t.id)))) carried.add(s.id);
+    }
+    before = after;
+  }
+  return before.length === ordered.length;
+}
+
+function deltaMatches(raw: unknown, additions: RecordedStep[]): boolean {
+  const required = additions.filter(s => s.added_by === 'floor');
+  return Array.isArray(raw) && required.length === raw.length && required.every((s, i) => raw[i] === s.catalog);
+}
+
+function withoutRefusedEdits(
+  history: TeamRow[], team: RunTeamResponse, opening: (row: TeamRow, decided: boolean) => boolean,
+): TeamRow[] | null {
+  // A refused edit leaves the held revision unchanged. Core records this
+  // answer first, followed by the edit and its refusal, then opens a new gate.
+  // Remove the answered group only when the replacement proves continuity.
+  const events: TeamRow[] = [];
+  for (const [i, event] of history.entries()) {
+    if (event.event_type !== 'wicked.team.plan.refused') {
+      events.push(event);
+      continue;
+    }
+    const [old, answer, edit] = events.slice(-3);
+    // Leave ordinary refusals in place. Their base can only be verified
+    // as we replay the changes before and after them.
+    if (answer?.event_type !== 'wicked.team.gate.decided') {
+      events.push(event);
+      continue;
+    }
+    const next = history[i + 1];
+    if (old?.event_type !== 'wicked.team.gate.opened' || answer?.event_type !== 'wicked.team.gate.decided' ||
+        edit?.event_type !== 'wicked.team.plan.proposed' || next?.event_type !== 'wicked.team.gate.opened' ||
+        !opening(old, true)) return null;
+    const before = old.payload;
+    const after = next.payload;
+    const d = answer.payload;
+    const proposal = edit.payload;
+    const refused = event.payload;
+    const id = nonEmpty(proposal['proposal_id']);
+    const diff = objectField(before['diff']);
+    const fresh = objectField(after['diff']);
+    const added = diff?.['added'];
+    const kept = fresh?.['added'];
+    if (d['by'] !== 'human' || d['decision'] !== 'human_amended' || d['gate_id'] !== before['gate_id'] ||
+        d['re'] !== 'gate.opened#' + before['gate_id'] || d['attempt'] !== before['attempt'] ||
+        d['ord'] !== before['ord'] || !team.units.some(u => u.ord === d['ord'] && u.rows.includes(answer)) ||
+        proposal['kind'] !== 'edit' || proposal['by'] !== 'human' || !Array.isArray(proposal['steps']) ||
+        !id?.trim() || refused['proposal_id'] !== id || refused['by'] !== 'engine' || !nonEmpty(refused['reason'])?.trim() ||
+        history.filter(r => r.payload['proposal_id'] === id).length !== 2 ||
+        proposal['base_rev'] !== diff?.['from_rev'] || refused['base_rev'] !== proposal['base_rev'] ||
+        !nonEmpty(after['gate_id']) || before['gate_id'] === after['gate_id'] || before['by'] !== 'engine' ||
+        ['by', 'ord', 'attempt', 'reviewing_ord', 'plan_rev', 'mode', 'reason', 'band', 'high_risk'].some(k => before[k] !== after[k]) ||
+        diff?.['from_rev'] !== fresh?.['from_rev'] || !Array.isArray(added) || !Array.isArray(kept) ||
+        added.length !== kept.length || added.some((value, n) => value !== kept[n])) return null;
+    events.splice(-3);
+  }
+  return events;
+}
+
+/** Reconcile each accepted revision with its actual proposal and decision.
+ * A user edit answers the old opening, then records the amendment and the
+ * accepted revision. A PA or member request proposes only the additional steps. */
+function raisedPlanSteps(
+  team: RunTeamResponse, all: TeamRow[], open: TeamRow,
+  plan: ReturnType<typeof gatePlanOf>, prompt: string | undefined,
+): ProposedStep[] | null {
+  const p = open.payload;
+  const ord = p['ord'];
+  const rev = p['plan_rev'];
+  if (!plan || !team.runId || typeof ord !== 'number' || !Number.isSafeInteger(ord) || ord < 1 ||
+      typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 2 ||
+      !prompt?.startsWith(`Approve plan rev ${rev} before unit ${ord} runs (`) ||
+      !prompt.includes(`; band ${p['band']}${p['high_risk'] ? ', high risk' : ''}; `)) return null;
+
+  const history = all.filter(r => r.event_type.startsWith('wicked.team.plan.') ||
+    (r.payload['kind'] === 'plan_approval' && r.event_type.startsWith('wicked.team.gate.')));
+  if (history.at(-1) !== open || history.some((r, i) => r.payload['run_id'] !== team.runId ||
+      !Number.isSafeInteger(r.event_id) || r.event_id <= (history[i - 1]?.event_id ?? 0))) return null;
+  const opening = (r: TeamRow, decided: boolean): boolean => {
+    const g = r.payload;
+    const id = nonEmpty(g['gate_id']);
+    const pos = g['ord'];
+    return !!id && typeof pos === 'number' && Number.isSafeInteger(pos) && pos >= 1 &&
+      (pos === 1 || g['reviewing_ord'] === pos - 1) &&
+      team.units.some(u => u.ord === pos && u.rows.includes(r)) &&
+      all.filter(e => e.event_type.startsWith('wicked.team.gate.') && e.payload['gate_id'] === id).length === (decided ? 2 : 1);
+  };
+  if (!opening(open, false)) return null;
+  const events = withoutRefusedEdits(history, team, opening);
+  if (!events) return null;
+
+  let cursor = 0;
+  const carried = new Set<string>();
+  const seen = new Set<string>();
+  let deferred: TeamRow[] = [];
+  let previous: TeamRow['payload'] | undefined;
+  let running: RecordedStep[] = [];
+  let done = 0;
+  for (const end of events.filter(r => r.event_type === 'wicked.team.plan.accepted' || r === open)) {
+    const index = events.indexOf(end);
+    const span = deferred.concat(events.slice(cursor, index));
+    cursor = index + 1;
+    deferred = [];
+    const a = end.payload;
+    // Core can accept the bootstrap scope alone, before the first proposal.
+    if (!previous && !span.length && a['plan_rev'] === 1 && a['by'] === 'engine' && a['proposal_id'] === null) {
+      const seed = a['steps'];
+      if (!Array.isArray(seed) || seed.length !== 1 || seed[0]?.id !== PA_SCOPE_STEP || seed[0]?.catalog !== 'understand') return null;
+      previous = a;
+      continue;
+    }
+
+    const rows = (name: string) => span.filter(e => e.event_type === 'wicked.team.' + name);
+    const [prior] = rows('gate.opened');
+    const [decision] = rows('gate.decided');
+    const [revision] = rows('plan.revised');
+    const proposals = rows('plan.proposed');
+    const proposal = proposals[0]?.payload;
+    const edit = proposals[1];
+    const d = decision?.payload;
+    const first = prior?.payload;
+    const amended = d?.['decision'] === 'human_amended';
+    const gate = end === open ? p : first;
+    const base = previous?.['plan_rev'] ?? proposal?.['base_rev'];
+    let ran = gate ? Number(gate['ord']) - 1 : done;
+    const diff = objectField(gate?.['diff']);
+    if ((base !== null && (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 1)) ||
+        (!previous && Number(base) > 1) || ran < done || !nonEmpty(a['band']) ||
+        (!running.length && a['plan_rev'] !== Number(base) + (amended ? 2 : 1)) ||
+        (!running.length && proposal && (proposal['base_rev'] !== base || !nonEmpty(proposal['proposal_id']))) ||
+        (gate && (diff?.['from_rev'] !== base || gate['plan_rev'] !== (running.length ? Number(a['plan_rev']) - Number(amended) : Number(base) + 1)))) return null;
+
+    const ownEdit = running.length > 0 && !prior && !decision && end !== open &&
+      a['by'] === 'human' && proposals.some(r => r.payload['kind'] === 'edit' && r.payload['proposal_id'] === a['proposal_id']);
+    if (end !== open && a['by'] === 'human' && !ownEdit) {
+      if (!prior || !first || !decision || !d || !opening(prior, true) ||
+          !team.units.some(u => u.ord === d['ord'] && u.rows.includes(decision)) ||
+          d['ord'] !== first['ord'] || d['attempt'] !== first['attempt'] || d['by'] !== 'human' || d['gate_id'] !== first['gate_id'] ||
+          d['re'] !== 'gate.opened#' + first['gate_id'] || prior.event_id >= decision.event_id ||
+          (!amended && (d['decision'] !== 'human_approved' || a['band'] !== first['band'])) ||
+          (proposals[0] && (!amended || proposals.length > 1) && proposals[0].event_id >= prior.event_id) ||
+          (revision && revision.event_id >= prior.event_id)) return null;
+    } else if (prior || decision || (end !== open && !ownEdit && (a['by'] !== 'engine' || a['mode'] !== 'auto'))) return null;
+
+    if (previous && running.length) {
+      const tail = amended ? 3 : 2;
+      if (prior && (span.at(-tail) !== prior || span.at(1 - tail) !== decision ||
+          a['mode'] !== first?.['mode'] || ((amended || a['mode'] !== undefined) && !['auto', 'manual'].includes(str(a['mode']) ?? '')) ||
+          a['ord'] != null || a['attempt'] != null || ((amended || first?.['by'] !== undefined) && first?.['by'] !== 'engine') ||
+          (!amended && a['high_risk'] !== first?.['high_risk']))) return null;
+      const logical = end === open ? null : recordedSteps(a['steps']);
+      const batch = revisionBatch(prior ? span.slice(0, -tail) : span, previous, amended ? first! : a,
+        !!gate, running, amended ? null : logical, seen);
+      if (!batch) return null;
+      deferred = batch.rest;
+      const additions = batch.groups.flat();
+      if (gate && !deltaMatches(diff?.['added'], additions)) return null;
+      if (end === open) {
+        if (team.planRev !== base) return null;
+        const records = [...running, ...additions];
+        const cumulative = records.filter(s => s.added_by === 'floor').map(s => s.catalog);
+        const delta = additions.filter(s => s.added_by === 'floor').map(s => s.catalog);
+        const held = gateHeldSteps(records, cumulative, plan, prompt, rev, ord);
+        if (!held || held.length !== records.length || prompt.split('. Floor added: ').length !== (delta.length ? 2 : 1) ||
+            (delta.length && !prompt.includes(`. Floor added: ${delta.join(', ')}.`))) return null;
+        const ordered = recordedSteps(held);
+        if (!ordered || !replayOrder(running, batch.groups, ordered, null, ran, carried)) return null;
+        const chain = ordered.map(s => s.id + (s.added_by === 'floor' ? ' (floor)' : '')).join(' → ');
+        return prompt.includes('): ' + chain + '.') ? ordered : null;
+      }
+      const original = recordedSteps(previous['steps']);
+      if (!logical || !original) return null;
+      const retained = logical.filter(s => original.some(t => s.id === t.id));
+      if (retained.length !== original.length || retained.some((s, i) => s.id !== original[i]!.id)) return null;
+      // A gate supplies the exact dispatch cursor. For an earlier automatic
+      // boundary use only the common prefix of the old and current orders.
+      if (deferred.length) {
+        const next = events[cursor];
+        if (next?.event_type !== 'wicked.team.gate.opened') return null;
+        ran = Number(next.payload['ord']) - 1;
+      } else if (!gate) {
+        while (ran < ord - 1 && running[ran]?.id === plan.ids[ran]) ran++;
+      }
+      if (!Number.isSafeInteger(ran) || ran < done || ran >= ord || ran > running.length) return null;
+      const prefix = running.slice(0, ran);
+      if (prefix.some((s, i) => s.id !== plan.ids[i])) return null;
+      const priorIds = new Set(prefix.map(s => s.id));
+      const ordered = [...prefix.map(s => logical.find(t => t.id === s.id)), ...logical.filter(s => !priorIds.has(s.id))];
+      const next = recordedSteps(ordered);
+      let before = running;
+      let groups = batch.groups;
+      if (amended) {
+        const request = span.at(-1);
+        if (!first || request?.event_type !== 'wicked.team.plan.proposed' ||
+            !Number.isSafeInteger(a['plan_rev'])) return null;
+        const result = amendedBatch(first, request.payload, a, seen, running, groups, logical, ran);
+        if (!result) return null;
+        before = result.before;
+        groups = result.groups;
+      }
+      if (!next || !replayOrder(before, groups, next, logical, ran, carried)) return null;
+      running = next;
+    } else {
+      const source = amended ? edit?.payload : proposal;
+      if (revision || proposals.length !== 1 + Number(amended) || span.length !== proposals.length + (prior ? 2 : 0) ||
+          a['proposal_id'] !== source?.['proposal_id']) return null;
+      if (amended && (!edit || !prior || edit.event_id <= prior.event_id || source?.['by'] !== 'human' ||
+          source['kind'] !== 'edit' || source['base_rev'] !== base || !nonEmpty(source['proposal_id']))) return null;
+      for (const row of proposals) {
+        const id = nonEmpty(row.payload['proposal_id']);
+        if (!id || seen.has(id)) return null;
+        seen.add(id);
+      }
+      const accepted = recordedSteps(a['steps']);
+      const proposed = source?.['steps'];
+      if (end === open || running.length || !accepted || !accepted.length || ran > accepted.length ||
+          !Array.isArray(proposed) || !proposed.length || (gate && !deltaMatches(diff?.['added'], accepted))) return null;
+      const original = accepted.filter(s => s.added_by === 'plan');
+      if (amended) {
+        // An editor can omit the fixed scope/handover and use catalog-only ids.
+        const named = original.filter(s => (s.id !== PA_SCOPE_STEP && s.catalog !== DELIVER_STEP) ||
+          proposed.some(t => t?.id === s.id));
+        if (named.length !== proposed.length || named.some((s, i) => {
+          const t = proposed[i];
+          return t?.catalog !== s.catalog || (t.id && t.id !== s.id) || (t.pool != null && t.pool !== s.pool);
+        })) return null;
+      } else if (original.length !== proposed.length || original.some((s, i) => !matchesStep(s, proposed[i]))) return null;
+      running = accepted;
+    }
+    previous = a;
+    done = ran;
+  }
+  return null;
+}
+
+/** Join the gate's running order with the authored records. An unresolved
+ *  join is useful as a preview only, never as an approval or edit seed. */
 function gateHeldSteps(
-  proposed: Array<{ catalog?: unknown; id?: unknown; pool?: unknown }>,
-  floorAdded: readonly string[],
-  prompt: string | undefined,
-  rev: number | null,
-): Array<{ catalog?: unknown; id?: unknown; pool?: unknown }> {
-  const plan = gatePlanOf(prompt);
-  const promptRev = /^\s*Approve plan rev (\d+)\b/i.exec(prompt ?? '')?.[1];
-  if (plan === null || promptRev === undefined || (rev !== null && Number(promptRev) !== rev)) return proposed;
-  const byId = new Map<string, { catalog?: unknown; id?: unknown; pool?: unknown }>();
+  proposed: ProposedStep[], floorAdded: readonly string[], plan: ReturnType<typeof gatePlanOf>,
+  prompt: string | undefined, rev: unknown, ord: unknown,
+): ProposedStep[] | null {
+  const header = /^\s*Approve plan rev (\d+)\b(?: before unit (\d+)\b)?/i.exec(prompt ?? '');
+  if (header && (Number(header[1]) !== rev || (header[2] && Number(header[2]) !== ord))) return null;
+  const byId = new Map<string, ProposedStep>();
   for (const st of proposed) {
     const id = nonEmpty(st.id) ?? nonEmpty(st.catalog);
-    if (id !== null && !byId.has(id)) byId.set(id, st);
+    if (id === null || byId.has(id) || !nonEmpty(st.catalog)) return null;
+    byId.set(id, st);
   }
-  // Only a reconstruction that is certain replaces the proposal (pr-xreview #903): every id once, every
-  // proposed step present, and a step the proposal lacks only when it IS a catalog the floor added (the
-  // engine names a floor step `<catalog>-floor` when its natural id is taken — no catalog to read there).
-  if (new Set(plan.ids).size !== plan.ids.length) return proposed;
-  if ([...byId.keys()].some((id) => !plan.ids.includes(id))) return proposed;
-  const out: Array<{ catalog?: unknown; id?: unknown; pool?: unknown }> = [];
+  // Older gates sometimes name no steps. A missing floor cannot be positioned.
+  if (!plan) return floorAdded.length === 0 && !prompt?.includes('→') ? proposed : null;
+  const ids = new Set(plan.ids);
+  if (!header || ids.size !== plan.ids.length || [...byId.keys()].some((id) => !ids.has(id))) return null;
+  const out: ProposedStep[] = [];
+  const added = [...floorAdded];
   for (const id of plan.ids) {
-    const had = byId.get(id);
-    if (had !== undefined) out.push(had);
-    else if (floorAdded.includes(id)) out.push({ id, catalog: id });
-    else return proposed;
+    const step = byId.get(id);
+    if (!plan.floor.includes(id)) {
+      if (!step) return null;
+      out.push(step);
+      continue;
+    }
+    // Core reserves <name>-floor or <name>-floor-N when <name> is taken.
+    // Require both the explicit marker and a matching catalog in gate.opened.
+    const base = id.replace(/-floor(?:-\d+)?$/, '');
+    if (base !== id) {
+      let expected = base;
+      for (let n = 1; expected !== id; n++) {
+        if (!ids.has(expected)) return null;
+        expected = n === 1 ? `${base}-floor` : `${base}-floor-${n}`;
+      }
+    }
+    const catalog = base === 'parity' ? 'test' : base;
+    const index = added.indexOf(catalog);
+    if (index < 0 || (step && step.catalog !== catalog)) return null;
+    added.splice(index, 1);
+    out.push(step ?? { id, catalog });
   }
-  return out;
+  return added.length === 0 ? out : null;
 }
 
 /** Why the plan gate stopped the run, in words (the gate's `reason`, with its band). */
