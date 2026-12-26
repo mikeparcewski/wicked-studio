@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import { teamPlanApi } from '../api/teamPlan.js';
 import { api } from '../api/client.js';
-import { planGateOf, savedPlanGate, type PlanGateView } from '../board/planModel.js';
+import { heldPlanGate, openPlanRow, planGateOf, savedPlanGate, type PlanGateView } from '../board/planModel.js';
 import { useGateStore, type OpenGate } from './gates.js';
 
 /**
@@ -69,8 +69,11 @@ export async function loadPlanGate(runId: string): Promise<void> {
     if (permitsPlan(runId, open) && (team.runId === undefined || team.runId === runId) && team.ended !== true) {
       view = planGateOf(team, open);
     }
-    if (view === null && team.runId === runId && team.teamed && team.ended === false &&
-      team.transport === 'none' && team.rows.length === 0 && team.units.every(u => u.rows.length === 0) &&
+    // Two cases need the service's own copy of the plan: the run has no team bus, so this opening
+    // was never recorded, or the events do not prove the steps of the one that waits (studio#1653).
+    const unteamed = team.transport === 'none';
+    const unrecorded = unteamed && team.rows.length === 0 && team.units.every(u => u.rows.length === 0);
+    if (view === null && team.runId === runId && team.teamed && team.ended === false && (unteamed || openPlanRow(team) !== null) &&
       open?.runId === runId && open.gateKind === 'plan_approval' && open.lifecycle === 'open' &&
       open.gateSeq !== undefined && open.gateSeq > 0 && open.planRev !== undefined) {
       const { run } = await api.getRun(runId);
@@ -78,7 +81,7 @@ export async function loadPlanGate(runId: string): Promise<void> {
       const gate = await api.getGate(runId);
       if (gate.runId === runId && gate.gateSeq === open.gateSeq && gate.planRev === open.planRev &&
         gate.ord === open.ord && gate.prompt === open.prompt && gateInstance(useGateStore.getState().gates[runId]) === key) {
-        view = savedPlanGate(run, gate);
+        view = (unrecorded ? savedPlanGate(run, gate) : null) ?? heldPlanGate(team, run, gate);
       }
     }
   } catch {
