@@ -3,6 +3,7 @@ import { api } from '../api/client.js';
 import {
   ruleIdIssue,
   STEERING_TYPE_LABELS,
+  steeringTypeOf,
   type SteeringEffect,
   type SteeringRule,
   type SteeringType,
@@ -10,6 +11,8 @@ import {
 import { useModalEscape } from './Modal.js';
 import { isMcpRule, triggerIssue } from '../api/mcp.js';
 import { SteeringMcpBuilder } from './SteeringMcpBuilder.js';
+import { planCommit } from '../board/steeringCommit.js';
+import { RuleConflict, ruleConflictOf, type RuleConflictView } from './steer/RuleConflict.js';
 import { ENGINE_CHECKS, engineCheckConflict, engineChecksOf, otherObligations, withEngineChecks } from '../board/engineCheck.js';
 
 /**
@@ -105,11 +108,41 @@ function formFromRule(rule: SteeringRule): FormState {
   };
 }
 
+/** The rule a filled form stands for. */
+function ruleOfForm(form: FormState, type: SteeringType): SteeringRule {
+  // Everything the form does not manage (confidence, targets, provenance, compliance,
+  // criteria, and every obligation that is not an engine check) rides through from `base`
+  // untouched — an edit never rewrites where a rule came from.
+  const obligations = withEngineChecks(form.base, form.checks);
+  const rule: SteeringRule = {
+    ...form.base,
+    id: form.id.trim(),
+    rule_type: form.rule_type,
+    statement: form.statement.trim(),
+    severity: form.severity as SteeringRule['severity'],
+    steering_type: type,
+    applies_to: form.applies_to,
+    excludes: form.excludes,
+    weight: Number(form.weight),
+    obligations,
+    ...(form.effect !== '' ? { effect: form.effect } : {}),
+    ...(form.effect !== '' && form.triggerContains.trim() !== ''
+      ? { trigger: { contains: form.triggerContains.trim() } }
+      : {}),
+  };
+  if (form.effect === '') {
+    delete rule.effect;
+    delete rule.trigger;
+  }
+  if (obligations.length === 0) delete rule.obligations;
+  return rule;
+}
+
 /**
  * The modal wrapper + the form: EDIT of one existing rule (id fixed, provenance carried
  * through untouched).
  */
-export function SteeringRuleFormModal({ type, initial, onClose, onSaved, create = false, existingIds = [] }: {
+export function SteeringRuleFormModal({ type, initial, onClose, onSaved, create = false, existingIds = [], current }: {
   type: SteeringType;
   initial: SteeringRule;
   onClose: () => void;
@@ -117,6 +150,8 @@ export function SteeringRuleFormModal({ type, initial, onClose, onSaved, create 
   /** CREATE a new rule from `initial` (the Add ▾ menu's "Add MCP policy"): the id is editable and
    *  must not collide with an existing rule. Default = edit `initial` in place. */
   create?: boolean;
+  /** The rule as it is now (someone else may have saved it since this form opened). */
+  current?: ((id: string) => Promise<SteeringRule | undefined>) | undefined;
   /** The loaded rule ids, for the create-mode collision check. */
   existingIds?: readonly string[];
 }): React.ReactElement {
@@ -140,35 +175,36 @@ export function SteeringRuleFormModal({ type, initial, onClose, onSaved, create 
   const valid =
     idOk && scopeOk && triggerProblem === null && checkConflict === null && form.statement.trim() !== '' && Number.isFinite(weightNum) && weightNum >= 0;
 
-  const save = async (): Promise<void> => {
+  const [conflict, setConflict] = useState<RuleConflictView | null>(null);
+  /** `anyway`: the person saw both values and chose their own. */
+  const save = async (anyway = false): Promise<void> => {
     if (!valid || busy) return;
     setBusy(true);
     setError(null);
-    // Everything the form does not manage (confidence, targets, provenance, compliance,
-    // criteria, and every obligation that is not an engine check) rides through from `base`
-    // untouched — an edit never rewrites where a rule came from.
-    const obligations = withEngineChecks(form.base, form.checks);
-    const rule: SteeringRule = {
-      ...form.base,
-      id: form.id.trim(),
-      rule_type: form.rule_type,
-      statement: form.statement.trim(),
-      severity: form.severity as SteeringRule['severity'],
-      steering_type: type,
-      applies_to: form.applies_to,
-      excludes: form.excludes,
-      weight: weightNum,
-      obligations,
-      ...(form.effect !== '' ? { effect: form.effect } : {}),
-      ...(form.effect !== '' && form.triggerContains.trim() !== ''
-        ? { trigger: { contains: form.triggerContains.trim() } }
-        : {}),
-    };
-    if (form.effect === '') {
-      delete rule.effect;
-      delete rule.trigger;
+    let rule = ruleOfForm(form, type);
+    if (!create) {
+      // The rule may have changed since this form opened: only this person's own changes go on top of it as it is now,
+      // and a field someone else changed too is shown with both values instead of being written over.
+      const began = ruleOfForm(formFromRule(initial), type);
+      let now: SteeringRule | undefined;
+      try { now = await current?.(initial.id); } catch (e) {
+        setError(`Not saved: the rule could not be read again (${e instanceof Error ? e.message : String(e)}).`);
+        setBusy(false);
+        return;
+      }
+      const plan = planCommit(rule, began, now === undefined ? undefined : ruleOfForm(formFromRule(now), steeringTypeOf(now)));
+      if (plan.kind === 'nothing') { onClose(); return; }
+      if (plan.kind === 'stale' && anyway && !plan.fields.includes('retired')) {
+        const of = (r: SteeringRule, k: string): string => JSON.stringify((r as unknown as Record<string, unknown>)[k]) ?? '';
+        const mine = [...new Set([...Object.keys(began), ...Object.keys(rule)])].filter((k) => of(rule, k) !== of(began, k));
+        rule = { ...plan.current, ...Object.fromEntries(mine.map((k) => [k, (rule as unknown as Record<string, unknown>)[k]])) };
+      } else if (plan.kind === 'stale') {
+        setConflict(ruleConflictOf(rule, began, plan.current, plan.fields));
+        setBusy(false);
+        return;
+      }
+      else rule = plan.rule;
     }
-    if (obligations.length === 0) delete rule.obligations;
     try {
       await api.upsertConformanceRule(rule);
       onSaved(rule.id);
@@ -368,6 +404,7 @@ export function SteeringRuleFormModal({ type, initial, onClose, onSaved, create 
           )}
         </fieldset>
 
+        {conflict !== null && <RuleConflict conflict={conflict} onMine={() => { setConflict(null); void save(true); }} onTheirs={onClose} />}
         {error !== null && (
           <p data-testid="steering-form-error" className="rounded px-2 py-1 text-xs" style={{ background: 'var(--status-fail-dim)', color: 'var(--status-fail)' }}>
             {error}

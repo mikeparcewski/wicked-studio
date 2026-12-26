@@ -747,7 +747,15 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
   }, [byProject, q.open, q.project]);
   const reading = index === 'untried' || (index === 'present' && census === 'opened');
   // While the full list is being read, a single cached match can still have a namesake in another project.
-  const opened = (q.project !== null || !reading) && matches.length === 1 ? matches[0]! : null;
+  const found = (q.project !== null || !reading) && matches.length === 1 ? matches[0]! : null;
+  // The editor open here outlives its row: a document a teammate deleted leaves the list, and the work in the editor
+  // stays until this person closes it. (Deleting it here closes it.)
+  const openAt = q.open ? `${q.project ?? ''}/${q.open}` : null;
+  const kept = useRef<{ at: string; row: MadeRow } | null>(null);
+  if (openAt === null || kept.current?.at !== openAt) kept.current = null;
+  if (found !== null && openAt !== null) kept.current = { at: openAt, row: found };
+  const opened = found ?? (matches.length === 0 ? kept.current?.row ?? null : null);
+  const gone = found === null && opened !== null;
   // A link to an older version is read-only; the current version is the working document, so it opens editable.
   const linkedRead = useVersionRead(opened?.projectId ?? 'default', opened?.doc?.name ?? '', null, opened !== null && q.version != null);
   const linked = q.version != null && q.version !== linkedRead?.head ? q.version : null;
@@ -762,9 +770,8 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
   const openedKey = opened === null ? null : opened.key;
   const draftRun = opened !== null && opened.doc !== undefined && opened.doc.head === 0 ? draftRunOf(runs, opened.projectId ?? 'default', opened.doc.name) : null;
   const draft = opened === null || opened.doc === undefined || anyway === openedKey ? null : draftCard(opened.doc.head, draftRun, runsLoaded);
-  // A teammate's document, version or delete: the one index read again. The document open here stays in the list.
-  const update = useSharedRefresh(changesDocuments, () => useDocsCache.getState().refreshIndex(
-    opened?.doc === undefined ? null : { projectId: opened.projectId ?? 'default', name: opened.doc.name }));
+  // A teammate's document, version or delete: the one index read again. An open editor does not follow the list (`kept`).
+  const update = useSharedRefresh(changesDocuments, () => useDocsCache.getState().refreshIndex());
   const openAnyway = useCallback(() => setAnyway(openedKey), [openedKey]);
   const askable = projects.filter((p) => p.id !== 'default').map((p) => p.id);
   const loadAll = (): void => { void useDocsCache.getState().loadAll(askable); };
@@ -792,6 +799,7 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
           )}
         </div>
       )}
+      {gone && <p role="status" className="wk-everything-note" data-testid="made-open-deleted">This document is no longer in the list; someone may have deleted it. What is open here stays until you close it.</p>}
       {opened !== null && opened.doc !== undefined && linked !== null && (
         <section className="wk-made-open" aria-label={showText(opened.title)} data-testid="made-linked-version">
           <VersionLens verify projectId={opened.projectId ?? 'default'} docId={opened.doc.name} version={linked}
@@ -841,7 +849,7 @@ function MadeTab({ runs, runsLoaded = true, q, navigate, go }: { runs: SessionVi
         />
       )}
       {deleting !== null && (
-        <DocDeleteConfirm projectId={deleting.projectId} docId={deleting.name} subject="document" onClose={() => setDeleting(null)} onDeleted={() => setDeleting(null)} />
+        <DocDeleteConfirm projectId={deleting.projectId} docId={deleting.name} subject="document" onClose={() => setDeleting(null)} onDeleted={() => { if (opened?.doc?.name === deleting.name && (opened.projectId ?? 'default') === deleting.projectId) kept.current = null; setDeleting(null); }} />
       )}
       {reading && rows.length === 0 && <Skeleton data-testid="everything-made-reading" rows={3} />}
       {(censusLine !== null || offerLoad || progress !== null) && (

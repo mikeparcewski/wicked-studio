@@ -2214,3 +2214,7 @@ button.wk-who-name:hover { text-decoration: underline; }
 /* A teammate's change waiting for the pointer to leave the list: a button over the list that takes no room in it. */
 .wk-waiting-update { position: sticky; top: var(--space-2); z-index: 2; height: 0; display: flex; justify-content: center; }
 .wk-waiting-update > .wk-btn { flex: none; align-self: flex-start; }
+/* Two people edited one rule: both values, selectable, above the sheet. */
+.wk-rule-conflict { margin: 0 0 var(--space-3); padding: var(--space-3); border: 1px solid var(--status-warn); border-radius: var(--radius-md, 8px); font-size: var(--text-body); color: var(--ink-high); overflow-wrap: anywhere; }
+.wk-rule-conflict p, .wk-rule-conflict dl, .wk-rule-conflict dd { margin: 0 0 var(--space-2); }
+.wk-rule-conflict dt { color: var(--ink-muted); font-size: var(--text-caption); }

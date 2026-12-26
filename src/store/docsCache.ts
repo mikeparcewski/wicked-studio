@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { ApiError, apiWire } from '../api/errors.js';
-import { listAllDocs, listDocs, listDocsIndex, type DocSummary } from '../api/interactive.js';
+import { listDocs, listDocsIndex, type DocSummary } from '../api/interactive.js';
 import type { InteractiveDocsIndexRow } from '../api/wave6-wire.js';
 
 /**
@@ -53,14 +53,22 @@ interface DocsCacheStore {
   remove: (projectId: string, name: string) => void;
   /** The cheap daemon-wide census (no bridge spawn), once per session; a no-op after it was tried. */
   loadIndex: () => Promise<void>;
-  /** The same one read again, after a document changed or the connection came back (never a bridge spawn). What is held
-   *  stays when the read fails, for a project crew could not read, and for `keep` (the document open on screen). */
-  refreshIndex: (keep?: { projectId: string; name: string } | null) => Promise<void>;
+  /** The same one read again, after a document changed or the connection came back (never a bridge spawn): how to show the
+   *  answer, or `false` when it could not be read (what is held stays, as for a project crew could not read). Only the
+   *  newest answer is ever shown, whichever read it came from. */
+  refreshIndex: () => Promise<(() => void) | false>;
   /** The explicit fan-out gesture: one GET per given project id, SEQUENTIAL, cancellable. */
   loadAll: (projectIds: string[]) => Promise<void>;
   /** Stop a running fan-out after the project currently being asked answers. */
   cancelFanout: () => void;
 }
+
+/** Order of the index reads: when each was asked for, and the newest one shown. */
+let indexTurn = 0;
+let indexShown = 0;
+/** Documents deleted here, by the read turn they were deleted at: an answer asked for before that still lists them. */
+const removedAt = new Map<string, number>();
+const docKey = (projectId: string, name: string): string => `${projectId}/${name}`;
 
 /** Projects whose held list came from the index: one the index no longer names holds nothing any more. */
 const fromIndex = new Set<string>();
@@ -81,6 +89,16 @@ function groupIndex(rows: readonly InteractiveDocsIndexRow[]): Record<string, Do
   return grouped;
 }
 
+/** The held lists with one index answer over them: a project it lists nothing for holds nothing, unless crew could not
+ *  read it or its list never came from the index (a shared root is listed under its first project only). */
+function merged(held: Record<string, DocSummary[]>, read: { rows: readonly InteractiveDocsIndexRow[]; unreachable: readonly string[] }, turn: number): Record<string, DocSummary[]> {
+  const grouped = groupIndex(read.rows.filter((r) => (removedAt.get(docKey(r.project_id, r.name)) ?? 0) < turn));
+  const byProject = { ...held };
+  for (const pid of fromIndex) if (grouped[pid] === undefined && !read.unreachable.includes(pid)) byProject[pid] = [];
+  for (const pid of Object.keys(grouped)) fromIndex.add(pid);
+  return Object.assign(byProject, grouped);
+}
+
 /** Cancellation flag for the one running fan-out (module state — one fan-out at a time). */
 let cancelRequested = false;
 
@@ -99,53 +117,42 @@ export const useDocsCache = create<DocsCacheStore>((set, get) => ({
       return { byProject: { ...s.byProject, [projectId]: docs }, unavailable };
     }),
 
-  remove: (projectId, name) =>
+  remove: (projectId, name) => {
+    removedAt.set(docKey(projectId, name), (indexTurn += 1));
     set((s) => {
       const docs = s.byProject[projectId];
       if (docs === undefined) return s;
       return { byProject: { ...s.byProject, [projectId]: docs.filter((d) => d.name !== name) } };
-    }),
+    });
+  },
 
   loadIndex: async () => {
     if (get().index !== 'untried') return;
     set({ index: 'present' }); // optimistic guard: one attempt per session
+    const mine = (indexTurn += 1);
     try {
-      const rows = await listAllDocs();
-      if (rows === null) {
-        set({ index: 'absent' });
-        return;
-      }
-      const grouped = groupIndex(rows);
-      for (const pid of Object.keys(grouped)) fromIndex.add(pid);
-      set((s) => ({
-        // The index is the daemon's word for EVERY project: a project it lists nothing for holds nothing.
-        byProject: { ...s.byProject, ...grouped },
-        unavailable: {},
-        index: 'present',
-        census: 'daemon',
-      }));
+      const read = await listDocsIndex();
+      // A read asked for later already answered: this one is older.
+      if (mine < indexShown) return;
+      if (read === null) { set({ index: 'absent' }); return; }
+      indexShown = mine;
+      set((s) => ({ byProject: merged(s.byProject, read, mine), unavailable: {}, index: 'present', census: 'daemon' }));
     } catch {
-      set({ index: 'failed' });
+      if (mine > indexShown) set({ index: 'failed' });
     }
   },
 
-  refreshIndex: async (keep = null) => {
-    if (get().index === 'untried') return get().loadIndex();
-    const read = await listDocsIndex().catch(() => null);
-    if (read === null) return;
-    const grouped = groupIndex(read.rows);
-    set((s) => {
-      const byProject = { ...s.byProject };
-      for (const pid of fromIndex) if (grouped[pid] === undefined && !read.unreachable.includes(pid)) byProject[pid] = [];
-      Object.assign(byProject, grouped);
-      if (keep !== null) {
-        const open = s.byProject[keep.projectId]?.find((d) => d.name === keep.name);
-        const held = byProject[keep.projectId] ?? [];
-        if (open !== undefined && !held.some((d) => d.name === keep.name)) byProject[keep.projectId] = [...held, open];
-      }
-      return { byProject, unavailable: {}, index: 'present', census: 'daemon' };
-    });
-    for (const pid of Object.keys(grouped)) fromIndex.add(pid);
+  refreshIndex: async () => {
+    const mine = (indexTurn += 1);
+    let read: Awaited<ReturnType<typeof listDocsIndex>>;
+    try { read = await listDocsIndex(); } catch { return false; }
+    if (read === null) return () => { if (get().census === 'opened' && mine > indexShown) set({ index: 'absent' }); };
+    const got = read;
+    return () => {
+      if (mine < indexShown) return;
+      indexShown = mine;
+      set((s) => ({ byProject: merged(s.byProject, got, mine), unavailable: {}, index: 'present', census: 'daemon' }));
+    };
   },
 
   loadAll: async (projectIds) => {

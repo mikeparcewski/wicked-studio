@@ -187,7 +187,13 @@ export function WatchtowerPage({ runs, runsLoaded = true, runsError = null, onRe
       });
   }, []);
   useEffect(() => { void readLedger(); }, [readLedger]);
-  const ledgerUpdate = useSharedRefresh(changesDecisions, readLedger, { enabled: gateKind !== null });
+  const ledgerUpdate = useSharedRefresh(changesDecisions, async () => {
+    const at = ledgerSeq.current;
+    const r = await decisionsApi.list();
+    if (at !== ledgerSeq.current) return undefined;
+    const mine = ++ledgerSeq.current;
+    return () => { if (mounted.current && mine === ledgerSeq.current) setLedger({ decisions: r.decisions ?? [], error: null, loaded: true, unread: r.mode === 'off' ? 'off' : null }); };
+  }, { enabled: gateKind !== null });
   const gateRows = useMemo(() => (gateKind === null ? [] : gateDecisionRows(ledger.decisions, runs).filter((g) => g.answer === gateKind)), [gateKind, ledger.decisions, runs]);
   const [ledgerRetrying, setLedgerRetrying] = useState(false);
   const all = useWatchFeed({});

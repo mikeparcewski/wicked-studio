@@ -12,7 +12,9 @@ import type { SteeringRule } from '../api/steering.js';
 export type CommitPlan =
   | { kind: 'send'; rule: SteeringRule; revertTo: SteeringRule }
   | { kind: 'nothing' }
-  | { kind: 'stale'; fields: string[] };
+  /** `fields`: each field this person changed that someone else changed too, with both values. A rule retired meanwhile
+   *  is a conflict on `retired`. Nothing is sent. */
+  | { kind: 'stale'; fields: string[]; current: SteeringRule };
 
 /** Equality by value: an object's keys compared in sorted order (codex on #491); arrays keep their
  *  order (the order of `applies_to` / `excludes` is the operator's). */
@@ -31,7 +33,8 @@ export function planCommit(next: SteeringRule, prev: SteeringRule, current: Stee
   if (changed.length === 0) return { kind: 'nothing' };
   if (current === undefined) return { kind: 'send', rule: next, revertTo: prev };
   const moved = changed.filter((k) => !same(prev[k], current[k]));
-  if (moved.length > 0) return { kind: 'stale', fields: moved.map(String) };
+  if (current.retired === true && prev.retired !== true) return { kind: 'stale', fields: [...moved.map(String), 'retired'], current };
+  if (moved.length > 0) return { kind: 'stale', fields: moved.map(String), current };
   const rule = { ...current } as SteeringRule;
   for (const k of changed) (rule as unknown as Record<string, unknown>)[k] = next[k];
   return { kind: 'send', rule, revertTo: current };

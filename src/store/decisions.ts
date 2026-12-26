@@ -52,6 +52,8 @@ interface DecisionsStore {
 export const turnKey = (chatId: string, turnId: string): string => `${chatId}\u0000${turnId}`;
 
 let inflight: Promise<void> | null = null;
+/** A decision was heard while the first read was on its way: read once more when it is done. */
+let recentDue = false;
 let recentTimer: ReturnType<typeof setTimeout> | null = null;
 export const RECENT_READ_DELAY_MS = 400;
 /** Chats whose ledger views were read this session (`syncChat`). */
@@ -132,12 +134,14 @@ export const useDecisionsStore = create<DecisionsStore>((set, get) => {
           set((s) => ({ loaded: true, mode: r.mode, byId: { ...s.byId, ...freshOf(r.decisions, startedAt) } }));
         })
         .catch((e: unknown) => { set({ loaded: true, mode: isDecisionsUnsupported(e) ? 'off' : get().mode }); })
-        .finally(() => { inflight = null; });
+        .finally(() => { inflight = null; if (recentDue) { recentDue = false; void get().readRecent(); } });
       return inflight;
     },
 
     readRecent: async () => {
-      if (!get().loaded || get().mode === 'off') return;
+      // The first read is still on its way and is older than what was just heard: one more follows it.
+      if (!get().loaded) { recentDue = true; return; }
+      if (get().mode === 'off') return;
       const startedAt = tick();
       try {
         const r = await decisionsApi.list({ since: Date.now() - 24 * 3_600_000 });
@@ -228,6 +232,7 @@ export const useDecisionsStore = create<DecisionsStore>((set, get) => {
 /** Tests: start from nothing. */
 export function resetDecisionsStoreForTest(): void {
   inflight = null;
+  recentDue = false;
   if (recentTimer !== null) { clearTimeout(recentTimer); recentTimer = null; }
   synced.clear();
   chatReads.clear();

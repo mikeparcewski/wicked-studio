@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { readErrorKind } from '../../api/errors.js';
@@ -39,7 +39,12 @@ export function RulesTab({ navigate }: { navigate: Navigate }): React.ReactEleme
   };
   useEffect(() => { void load(); }, []);
   // A teammate's change: the rules stay as they are until the new list lands, and when the read fails.
-  const shared = useSharedRefresh(sharedKinds('rule'), () => (busy !== null ? undefined : api.listConformanceRules().then((r) => { setRules(r.rules); setError(null); }, () => undefined)));
+  const shared = useSharedRefresh(sharedKinds('rule'), async () => {
+    const next = (await api.listConformanceRules()).rules;
+    return () => { setRules(next); setError(null); };
+  }, { blocked: busy !== null });
+  const heldBox = shared.ref;
+  const pageBox = useCallback((el: HTMLDivElement | null) => { pageRef.current = el; heldBox(el); }, [heldBox]);
   // After an Update the offer (and the focused button) is gone: focus moves to the note that says what happened.
   useEffect(() => {
     if (focusNote && note !== null) {
@@ -98,6 +103,7 @@ export function RulesTab({ navigate }: { navigate: Navigate }): React.ReactEleme
         setNote({ tone: 'ok', text: `“${s.title}” now reads the new starter text.` });
       }
       setFocusNote(true);
+      shared.covered();
       await load();
     } catch (e) {
       setNote({ tone: 'fail', text: e instanceof Error ? e.message : String(e) });
@@ -116,10 +122,10 @@ export function RulesTab({ navigate }: { navigate: Navigate }): React.ReactEleme
   });
 
   return (
-    <div data-testid="learn-rules" ref={pageRef}>
+    <div data-testid="learn-rules" ref={pageBox}>
       <WaitingUpdate update={shared} />
       <p className="wk-learn-hero"><b>Pick the rules you care about.</b> Each starter is a real steering rule; picking it puts it in force for every helper. Then test them in Evaluate.</p>
-      <div ref={shared.ref} className="wk-learn-starters" role="group" aria-label="Starter rules">
+      <div className="wk-learn-starters" role="group" aria-label="Starter rules">
         {STARTER_RULES.map((s) => {
           const on = inForce(s);
           return (

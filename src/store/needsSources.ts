@@ -5,6 +5,7 @@ import type { RepoEntry } from '../api/types.js';
 import type { LiveChatSnapshot } from '../board/chatStats.js';
 import { useCampaignsStore } from './campaigns.js';
 import { ApiError } from '../api/errors.js';
+import { forgetSharedReads, sharedRead } from '../api/sharedRead.js';
 
 /**
  * THE app-level source of the needs-you queue's REST inputs — the wires the queue folds that no
@@ -55,9 +56,13 @@ export interface NeedsSourcesState {
   /** Read every wire not read within `maxAgeMs` (default: only never-read wires). */
   load: (maxAgeMs?: number) => Promise<void>;
   /** Read one wire again now (its record changed): never the answer of a read already on its way. */
-  refresh: (source: NeedsSource) => Promise<void>;
+  refresh: (source: NeedsSource) => Promise<void | false>;
   /** The repo register, read through the same freshness rule (the board model's join). */
   loadRepos: (maxAgeMs?: number) => Promise<RepoEntry[]>;
+  /** THE read of the pending proposals: the count beside "Proposed", the cards and Needs you all come from its newest
+   *  answer (`proposals`), never from reads of their own. An older answer that lands late is not applied; the caller
+   *  gets the newest one. `fresh`: after the caller's own write. */
+  readProposals: (opts?: { fresh?: boolean }) => Promise<Proposal[]>;
   /** Store writes of a wire another surface already read — zero requests. */
   depositChats: (chats: LiveChatSnapshot[]) => void;
   depositProposals: (pending: Proposal[]) => void;
@@ -80,6 +85,11 @@ const inflight: Partial<Record<NeedsSource, Promise<void>>> = {};
  *  surfaces deposit (a deposit renews `readAt` but never certifies a failed read; codex r9 on 9d). */
 const attemptAt: Partial<Record<NeedsSource, number>> = {};
 
+/** Order of the pending-proposal reads: when each was asked for, and the newest one shown. */
+let proposalTurn = 0;
+let proposalShown = 0;
+const pendingRead = sharedRead(() => listProposals({ state: 'pending' }));
+
 /** Deferred so a synchronous throw (a client without the route, a partial mock) is a miss. */
 const attempt = <T,>(fn: () => Promise<T>): Promise<T> => Promise.resolve().then(fn);
 
@@ -88,11 +98,7 @@ export const useNeedsSources = create<NeedsSourcesState>((set, get) => {
     chats: () => attempt(() => api.listChats()).then(({ chats }) => set({ chats })),
     // A malformed answer is a failed read: the last good value stands and the outcome says it failed, so no consumer
     // (the queue's rows, the Desk's memory reading) is handed a shape it cannot iterate (codex on 9d).
-    proposals: () =>
-      attempt(() => listProposals({ state: 'pending' })).then((proposals) => {
-        if (!Array.isArray(proposals)) throw new Error('GET /proposals answered without a list');
-        set({ proposals });
-      }),
+    proposals: () => attempt(() => get().readProposals({ fresh: true })).then(() => undefined),
     repos: () => attempt(() => api.listRepos()).then((r) => {
       const repos = (r as { repos?: unknown } | null | undefined)?.repos;
       if (!Array.isArray(repos)) throw new Error('GET /repos answered without a list');
@@ -137,17 +143,30 @@ export const useNeedsSources = create<NeedsSourcesState>((set, get) => {
     readAt: {},
     readOk: {},
     load: (maxAgeMs = Infinity) => Promise.all(SOURCES.map((s) => read(s, maxAgeMs))).then(() => undefined),
-    refresh: async (source) => { await inflight[source]; await read(source, 0); },
+    refresh: async (source) => { await inflight[source]; await read(source, 0); return get().readOk[source] === false ? false : undefined; },
     loadRepos: (maxAgeMs = Infinity) => read('repos', maxAgeMs).then(() => get().repos ?? []),
+    readProposals: async (opts) => {
+      const mine = (proposalTurn += 1);
+      const read = await pendingRead(opts);
+      if (!Array.isArray(read)) throw new Error('GET /proposals answered without a list');
+      // A newer read already answered: its list stands.
+      if (mine < proposalShown) return get().proposals ?? read;
+      proposalShown = mine;
+      set((s) => ({ proposals: read, readAt: { ...s.readAt, proposals: Date.now() }, readOk: { ...s.readOk, proposals: true } }));
+      return read;
+    },
     depositChats: (chats) => set((s) => ({ chats, readAt: { ...s.readAt, chats: Date.now() }, readOk: answeredBy(s.readOk, 'chats') })),
-    depositProposals: (pending) =>
-      set((s) => ({ proposals: pending, readAt: { ...s.readAt, proposals: Date.now() }, readOk: answeredBy(s.readOk, 'proposals') })),
+    depositProposals: (pending) => {
+      proposalShown = proposalTurn += 1;
+      set((s) => ({ proposals: pending, readAt: { ...s.readAt, proposals: Date.now() }, readOk: answeredBy(s.readOk, 'proposals') }));
+    },
     depositRepos: (repos) => set((s) => ({ repos, readAt: { ...s.readAt, repos: Date.now() }, readOk: answeredBy(s.readOk, 'repos') })),
   };
 });
 
 /** Test seam: back to never-read (the suite-wide setup calls it before every test). */
 export function resetNeedsSourcesForTest(): void {
+  forgetSharedReads();
   for (const s of SOURCES) { delete inflight[s]; delete attemptAt[s]; }
   useNeedsSources.setState({ chats: null, proposals: null, repos: null, readAt: {}, readOk: {} });
 }

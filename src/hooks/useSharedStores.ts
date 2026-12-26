@@ -19,9 +19,9 @@ export function changesRunList(event: CoreEvent): boolean {
  * with the team. Mounted once, by App. A page's own list reads itself (`useSharedRefresh` beside it).
  */
 export function useSharedStores(): void {
-  useSharedRefresh(sharedKinds('project'), () => useProjectsStore.getState().refresh());
-  useSharedRefresh((e) => sharedKinds('proposal')(e) || e.type === 'decisionChanged', () => useNeedsSources.getState().refresh('proposals'));
+  useSharedRefresh(sharedKinds('project'), () => useProjectsStore.getState().refresh(), { retry: true });
+  useSharedRefresh((e) => sharedKinds('proposal')(e) || e.type === 'decisionChanged', async () => { await useNeedsSources.getState().readProposals(); }, { retry: true });
   // Decisions fold their own frames (store/decisions.ts); the frames missed while disconnected are read here.
   useSharedRefresh(() => false, () => useDecisionsStore.getState().readRecent());
-  useSharedRefresh((e) => CAMPAIGN_LIST.has(e.type), () => useNeedsSources.getState().refresh('campaigns'));
+  useSharedRefresh((e) => CAMPAIGN_LIST.has(e.type), () => useNeedsSources.getState().refresh('campaigns'), { retry: true });
 }

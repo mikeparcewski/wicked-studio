@@ -5,7 +5,7 @@ import type { RepoEntry } from '../../api/types.js';
 import { relTime } from '../../board/relTime.js';
 import { sharedKinds } from '../../api/shared-wire.js';
 import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
-import { OverflowMenu, Segmented, Skeleton, StateBanner, Switch } from '../ui/index.js';
+import { OverflowMenu, Segmented, Skeleton, StateBanner, Switch, WaitingUpdate } from '../ui/index.js';
 import { openLaunchWizard } from '../../store/launchWizard.js';
 import {
   EVERY_HOURS,
@@ -71,12 +71,10 @@ export function LearnTopics({ navigate }: { navigate: (p: string) => void; embed
   useEffect(() => { void load(); }, [load]);
 
   // A topic's refresh schedule changed, or a refresh started: the schedules, never every repository's topics again.
-  useSharedRefresh((e) => sharedKinds('learn_schedule')(e) || (e.type as string) === 'learnRefreshLaunched', async () => {
+  const update = useSharedRefresh((e) => sharedKinds('learn_schedule')(e) || (e.type as string) === 'learnRefreshLaunched', async () => {
     const next = (await learnApi.schedules()).schedules;
-    if (!writing.current) setSchedules((cur) => (cur === null ? cur : next));
-  });
-  const writing = useRef(false);
-  writing.current = busy !== null;
+    return () => setSchedules((cur) => (cur === null ? cur : next));
+  }, { blocked: busy !== null });
 
   const retry = async (): Promise<void> => {
     setRetrying(true);
@@ -97,6 +95,7 @@ export function LearnTopics({ navigate }: { navigate: (p: string) => void; embed
     setWriteError(null);
     try {
       await fn();
+      update.covered();
       setSchedules((await learnApi.schedules()).schedules);
     } catch (e) {
       setWriteError(e instanceof Error ? e.message : String(e));
@@ -133,11 +132,11 @@ export function LearnTopics({ navigate }: { navigate: (p: string) => void; embed
         <p className="wk-learn-quiet" data-testid="learn-no-topics">No topics followed yet. Pick “Topic to follow” above: a helper researches it and refreshes it on a schedule.</p>
       )}
       {error === null && rows !== null && rows.length > 0 && (
-        <ul className="wk-learn-sources wk-learn-sources--topics" aria-label="Topics to follow" data-testid="learn-topics">
+        <><WaitingUpdate update={update} /><ul className="wk-learn-sources wk-learn-sources--topics" aria-label="Topics to follow" data-testid="learn-topics" ref={update.ref}>
           {rows.map(({ row, repoRef, repoName }) => (
             <TopicItem key={`${repoRef}:${row.topic.slug}`} row={row} repoRef={repoRef} repoName={repoName} busy={busy} write={write} />
           ))}
-        </ul>
+        </ul></>
       )}
     </div>
   );

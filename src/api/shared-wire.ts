@@ -11,7 +11,7 @@ export interface SharedChangedFrame {
   type: 'sharedChanged';
   kind: SharedKind;
   id?: string;
-  session?: string;
+  run_id?: string;
   member?: { kind: string; ref: string };
   project_id?: string;
 }

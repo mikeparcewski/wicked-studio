@@ -11853,6 +11853,12 @@
       ]
     },
     {
+      "testId": "made-open-deleted",
+      "files": [
+        "src/components/everything/EverythingPage.tsx"
+      ]
+    },
+    {
       "testId": "made-row-delete",
       "files": [
         "src/components/everything/EverythingPage.tsx"
@@ -17503,6 +17509,12 @@
       ]
     },
     {
+      "testId": "project-settings-changed",
+      "files": [
+        "src/components/desk/ProjectSettings.tsx"
+      ]
+    },
+    {
       "testId": "project-settings-description",
       "files": [
         "src/components/desk/ProjectSettings.tsx"
@@ -17748,6 +17760,12 @@
       ]
     },
     {
+      "testId": "projects-members-stale",
+      "files": [
+        "src/components/everything/ProjectsTab.tsx"
+      ]
+    },
+    {
       "testId": "projects-new",
       "files": [
         "src/components/everything/ProjectsPage.tsx",
@@ -17986,6 +18004,18 @@
       "testId": "proposal-card",
       "files": [
         "src/components/ProposalsList.tsx"
+      ]
+    },
+    {
+      "testId": "proposal-draft-dismiss",
+      "files": [
+        "src/components/ProposalsSection.tsx"
+      ]
+    },
+    {
+      "testId": "proposal-draft-kept",
+      "files": [
+        "src/components/ProposalsSection.tsx"
       ]
     },
     {
@@ -20435,6 +20465,36 @@
       "testId": "row-write-stale",
       "files": [
         "src/components/sources/RowWriteDialog.tsx"
+      ]
+    },
+    {
+      "testId": "rule-conflict",
+      "files": [
+        "src/components/steer/RuleConflict.tsx"
+      ]
+    },
+    {
+      "testId": "rule-conflict-keep",
+      "files": [
+        "src/components/steer/RuleConflict.tsx"
+      ]
+    },
+    {
+      "testId": "rule-conflict-mine",
+      "files": [
+        "src/components/steer/RuleConflict.tsx"
+      ]
+    },
+    {
+      "testId": "rule-conflict-theirs",
+      "files": [
+        "src/components/steer/RuleConflict.tsx"
+      ]
+    },
+    {
+      "testId": "rule-conflict-use-mine",
+      "files": [
+        "src/components/steer/RuleConflict.tsx"
       ]
     },
     {

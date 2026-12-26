@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import { listDocs, type DocSummary } from '../api/interactive.js';
-import type { Project, ProjectMember, RepoEntry, SessionView } from '../api/types.js';
+import type { Project, RepoEntry, SessionView } from '../api/types.js';
 import {
   bandFor,
   compareScored,
@@ -14,6 +14,8 @@ import { sessionProjectId } from './ambientProject.js';
 import { sharedChangeOf } from '../api/shared-wire.js';
 import { useConnectionStore } from '../store/connection.js';
 import { useDocsCache } from '../store/docsCache.js';
+import { inBatches } from '../api/sharedRead.js';
+import { readProjects } from '../store/projects.js';
 import { useSharedRefresh } from './useSharedRefresh.js';
 import { useActivityClocks } from '../store/activityClocks.js';
 import { useFailureClocks } from '../store/failureClocks.js';
@@ -234,33 +236,45 @@ function mirrorMembership(projects: Project[], bindings: Record<string, Bindings
   store.setAttachedAt(clocks);
 }
 
-/** `heldDocs`: the documents already read, kept as they are (a membership change never asks a bridge). */
-async function loadBindings(p: Project, repoNames: Map<string, string>, heldDocs?: DocSummary[]): Promise<Bindings> {
+/** `held`: what is known already. Its documents are kept as they are (a membership change never asks a bridge), and its
+ *  members stay when the read fails: a failed read is not an empty project. */
+type MembersRead = { bindings: Bindings; /** The members could not be read: these are the last ones known (none, the first time). */ failed: boolean };
+async function loadBindings(p: Project, repoNames: Map<string, string>, held?: Bindings): Promise<MembersRead> {
   const [members, docs] = await Promise.all([
-    api.listProjectMembers(p.id).then((r) => r.members).catch((): ProjectMember[] => []),
+    api.listProjectMembers(p.id).then((r) => r.members, (): null => null),
     // No interactive root ⇒ no bridge to ask. A project WITH one whose bridge cannot be
     // started (§7.12) simply shows no tiles rather than failing the whole board.
     // A landed doc list is DEPOSITED into the session cache (slice O §4.2.2):
     // the Make dashboard lists what the session has loaded, never refetching.
-    heldDocs !== undefined ? Promise.resolve(heldDocs) : interactiveRootOf(p)
+    held !== undefined ? Promise.resolve(held.docs) : interactiveRootOf(p)
       ? listDocs(p.id)
           .then((d) => { useDocsCache.getState().deposit(p.id, d); return d; })
           .catch((): DocSummary[] => [])
       : Promise.resolve([]),
   ]);
+  if (members === null) return { bindings: { ...(held ?? EMPTY), docs }, failed: true };
   const repoMembers = members.filter((m) => m.member_kind === 'crew.repo');
   const repoRef = repoMembers[0]?.member_ref ?? null;
   const runMembers = members.filter((m) => RUN_KINDS.has(m.member_kind));
   const attachedAt: Record<string, number> = {};
   for (const m of runMembers) attachedAt[m.member_ref] = m.attached_at;
-  return {
+  return { failed: false, bindings: {
     runIds: new Set(runMembers.map((m) => m.member_ref)),
     repo: repoRef === null ? null : repoNames.get(repoRef) ?? repoRef,
     repoCount: repoMembers.length,
     repoNames: repoMembers.map((m) => repoNames.get(m.member_ref) ?? m.member_ref),
     docs,
     attachedAt,
-  };
+  } };
+}
+
+/** At most this many projects' members are asked for at once. */
+export const MEMBER_READS = 4;
+
+/** The members of `projects`, a few at a time, and which of them could not be read. */
+async function readBindings(projects: readonly Project[], repoNames: Map<string, string>, held: Readonly<Record<string, Bindings>>): Promise<{ next: Record<string, Bindings>; failed: Set<string> }> {
+  const got = await inBatches(projects, MEMBER_READS, async (p) => [p.id, await loadBindings(p, repoNames, held[p.id])] as const);
+  return { next: Object.fromEntries(got.map(([id, r]) => [id, r.bindings])), failed: new Set(got.filter(([, r]) => r.failed).map(([id]) => id)) };
 }
 
 export interface BoardModel {
@@ -288,6 +302,8 @@ export interface BoardModel {
   repos: RepoEntry[];
   loading: boolean;
   error: string | null;
+  /** Projects whose members could not be read just now (what is shown of them is the last answer). */
+  stale: ReadonlySet<string>;
 }
 
 export function useBoardModel(runs: SessionView[]): BoardModel {
@@ -309,6 +325,10 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
   // is rare (one per doc edit, not one per streamed frame) and it must be able
   // to promote its project into NEEDS YOU without waiting for the next tick.
   const docActivity = useRuntimeStore((s) => s.docActivity);
+  /** Projects whose members could not be read: the last ones known are shown, and only these are asked for again. */
+  const [stale, setStale] = useState<ReadonlySet<string>>(new Set());
+  const reposDue = useRef(false);
+  const againRef = useRef<() => void>(() => undefined);
   const repoNames = useRef<Map<string, string>>(new Map());
   /** Run ids the board has already tried to place — one re-read per run, ever. */
   const placed = useRef<Set<string>>(new Set());
@@ -329,7 +349,7 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
         // The repo register rides the app-level needs source: the shell's board model and
         // Home's share ONE read (it is also the queue's repo-graph input).
         const [{ projects: all }, repos] = await Promise.all([
-          api.listProjects(),
+          readProjects(),
           useNeedsSources.getState().loadRepos(HOME_FRESH_MS).catch((): RepoEntry[] => []),
         ]);
         // The synthesized "Unfiled" bucket is NOT a project and never renders as a
@@ -355,13 +375,12 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
       // §1.4 — "already loaded by the board/shell") is true on the board too.
       useProjectsStore.setState({ projects: active });
       setLoading(false);
-      const entries = await Promise.all(
-        active.map(async (p) => [p.id, await loadBindings(p, repoNames.current)] as const),
-      );
+      const { next, failed } = await readBindings(active, repoNames.current, {});
       if (!cancelled) {
-        const next = Object.fromEntries(entries);
         setBindings(next);
         mirrorMembership(active, next);
+        setStale(failed);
+        if (failed.size > 0) againRef.current();
       }
     })();
     return () => { cancelled = true; };
@@ -375,40 +394,46 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const named = useRef<Set<string>>(new Set());
   const readEpoch = useRef(useConnectionStore.getState().epoch);
-  useSharedRefresh((e) => {
+  const staleRef = useRef(stale);
+  staleRef.current = stale;
+  const refreshing = useSharedRefresh((e) => {
     const f = sharedChangeOf(e);
     if (f === null || (f.kind !== 'project' && f.kind !== 'member')) return false;
     if (f.project_id !== undefined) named.current.add(f.project_id);
+    if (f.member?.kind === 'crew.repo') reposDue.current = true;
     return true;
   }, async () => {
     const { epoch } = useConnectionStore.getState();
     const all = epoch !== readEpoch.current;
     const ids = named.current;
     named.current = new Set();
-    try {
-      const { projects: read } = await api.listProjects();
-      await useNeedsSources.getState().refresh('repos');
-      const repos = useNeedsSources.getState().repos ?? [];
-      repoNames.current = new Map(repos.map((r) => [r.id, r.name]));
-      const active = read.filter((p) => p.status === 'active' && p.id !== 'default');
-      const entries = await Promise.all(active.map(async (p) => {
-        const cur = held.current.bindings[p.id];
-        return [p.id, cur !== undefined && !all && !ids.has(p.id) ? cur : await loadBindings(p, repoNames.current, cur?.docs)] as const;
-      }));
-      if (!mounted.current) return;
-      readEpoch.current = epoch;
-      const next = Object.fromEntries(entries);
-      setRepoList(repos);
-      setProjects(active);
-      useProjectsStore.setState({ projects: active });
-      setBindings(next);
-      mirrorMembership(active, next);
-      setError(null);
-    } catch {
-      // What is on screen stays; the projects named are asked for again with the next change.
+    let read: Project[];
+    try { ({ projects: read } = await readProjects()); } catch {
+      // What is on screen stays; the projects named are asked for again with the retry or the next change.
       for (const id of ids) named.current.add(id);
+      return false;
     }
-  });
+    if (all || reposDue.current) { reposDue.current = false; await useNeedsSources.getState().refresh('repos'); }
+    const repos = useNeedsSources.getState().repos ?? [];
+    repoNames.current = new Map(repos.map((r) => [r.id, r.name]));
+    const active = read.filter((p) => p.status === 'active' && p.id !== 'default');
+    const have = held.current.bindings;
+    const ask = active.filter((p) => all || ids.has(p.id) || have[p.id] === undefined || staleRef.current.has(p.id));
+    const { next: got, failed } = await readBindings(ask, repoNames.current, have);
+    if (!mounted.current) return undefined;
+    readEpoch.current = epoch;
+    const now = held.current.bindings;
+    const next = Object.fromEntries(active.map((p) => [p.id, got[p.id] ?? now[p.id] ?? EMPTY]));
+    setRepoList(repos);
+    setProjects(active);
+    useProjectsStore.setState({ projects: active });
+    setBindings(next);
+    mirrorMembership(active, next);
+    setStale(failed);
+    setError(null);
+    return failed.size > 0 ? false : undefined;
+  }, { retry: true });
+  againRef.current = refreshing.reread;
 
   // A run the board cannot place yet (launched from a quick action, or by another
   // client) means the membership snapshot is stale — re-read it. Guarded per run id,
@@ -428,13 +453,12 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
     for (const v of unplaced) placed.current.add(v.session.id);
     let cancelled = false;
     void (async () => {
-      const entries = await Promise.all(
-        projects.map(async (p) => [p.id, await loadBindings(p, repoNames.current)] as const),
-      );
+      const { next, failed } = await readBindings(projects, repoNames.current, held.current.bindings);
       if (!cancelled) {
-        const next = Object.fromEntries(entries);
         setBindings(next);
         mirrorMembership(projects, next);
+        setStale(failed);
+        if (failed.size > 0) againRef.current();
       }
     })();
     return () => { cancelled = true; };
@@ -549,5 +573,5 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
     });
   }, [runs, projects, bindings, loading]);
 
-  return { items, unfiled, failedAt, stalledAt, repos: repoList, loading, error };
+  return { items, unfiled, failedAt, stalledAt, repos: repoList, loading, error, stale };
 }

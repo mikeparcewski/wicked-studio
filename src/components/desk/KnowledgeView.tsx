@@ -97,9 +97,11 @@ export function KnowledgeView(): React.ReactElement {
 
   // Knowledge added or forgotten elsewhere: the map stays until the new one lands, and when the read fails.
   const update = useSharedRefresh(sharedKinds('knowledge'), async () => {
-    const mine = ++gen.current;
+    const at = gen.current;
     const map = await getKnowledgeMap();
-    if (mounted.current && gen.current === mine) setRead({ phase: 'ok', map });
+    if (at !== gen.current) return undefined;
+    const mine = ++gen.current;
+    return () => { if (mounted.current && gen.current === mine) setRead({ phase: 'ok', map }); };
   });
 
   // (DES-PM-001) Trackers, projects and the trail are drawn only on a crew with tracker links: without the capability

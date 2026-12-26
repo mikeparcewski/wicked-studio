@@ -138,8 +138,9 @@ export function AppsPage({ navigate, search = '' }: { navigate: (path: string) =
   const update = useSharedRefresh(sharedKinds('app'), async () => {
     const asked = listed.current;
     const next = await loadAppsDirectory(true, asked.filter, asked.scope);
-    if (next.source === 'crew' && listed.current.filter === asked.filter && listed.current.scope === asked.scope) setDir((cur) => (cur === null ? cur : next));
-  }, { enabled: dir !== null && dir.source === 'crew' });
+    if (next.source !== 'crew') return false;
+    return () => { if (listed.current.filter === asked.filter && listed.current.scope === asked.scope) setDir((cur) => (cur === null ? cur : next)); };
+  }, { enabled: dir !== null && dir.source === 'crew', blocked: acting !== null });
 
   /** (G16) Archive (`to` true) or restore an app; the list is read again after it, and the line says what happened. */
   const setTileArchived = async (t: AppTileData, to: boolean, undoable: boolean): Promise<void> => {

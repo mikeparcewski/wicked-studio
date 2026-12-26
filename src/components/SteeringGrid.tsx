@@ -117,8 +117,12 @@ function DisplayCell({ testid, label, onEdit, disabled, children, title }: {
   );
 }
 
-/** Inline text/number editor: Esc reverts, Enter/blur commits (only when changed). */
-function TextCell({ testid, label, value, display, mono, number, wrap, disabled, onCommit }: {
+/**
+ * Inline text/number editor: Esc reverts, Enter/blur commits (only when changed). The value AND the row it opened on are
+ * pinned: the sheet can take in someone else's save while the editor is open, and "changed" means changed by this
+ * person, never "differs from what the row says now". The commit carries the row the edit began from.
+ */
+function TextCell<R>({ testid, label, value, row, display, mono, number, wrap, disabled, onEditing, onCommit }: {
   testid: string;
   label: string;
   value: string;
@@ -129,10 +133,15 @@ function TextCell({ testid, label, value, display, mono, number, wrap, disabled,
   /** Show up to three lines instead of one truncated line (the statement column). */
   wrap?: boolean;
   disabled: boolean;
-  onCommit: (next: string) => void;
+  /** The row this cell shows now. */
+  row: R;
+  onEditing?: ((editing: boolean) => void) | undefined;
+  /** `from`: the row as it was when the edit began. */
+  onCommit: (next: string, from: R) => void;
 }): React.ReactElement {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
+  const opened = useRef({ value, row });
   const displayRef = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
 
@@ -145,11 +154,12 @@ function TextCell({ testid, label, value, display, mono, number, wrap, disabled,
 
   const close = (): void => {
     setEditing(false);
+    onEditing?.(false);
     refocus.current = true;
   };
   const commit = (): void => {
     close();
-    if (draft !== value) onCommit(draft);
+    if (draft !== opened.current.value) onCommit(draft, opened.current.row);
   };
 
   if (!editing) {
@@ -161,7 +171,7 @@ function TextCell({ testid, label, value, display, mono, number, wrap, disabled,
         aria-label={label}
         title={typeof display === 'string' ? display : value}
         disabled={disabled}
-        onClick={() => { setDraft(value); setEditing(true); }}
+        onClick={() => { opened.current = { value, row }; setDraft(value); setEditing(true); onEditing?.(true); }}
         className={`w-full ${wrap === true ? 'wk-steer-wrapcell' : 'block truncate'} rounded px-1.5 py-1 text-left focus:outline-none focus-visible:ring-1 ${mono === true ? 'font-mono' : ''}`}
         style={{ ...CELL_TEXT, background: 'transparent' }}
       >
@@ -229,24 +239,35 @@ function Chips({ values }: { values: string[] }): React.ReactElement {
   );
 }
 
-/** Chip cell editor: Enter/comma adds, × removes, Backspace on empty pops; Esc reverts the SET. */
-export function ChipsCell({ testid, label, values, disabled, onCommit }: {
+/** Chip cell editor: Enter/comma adds, × removes, Backspace on empty pops; Esc reverts the SET. The set and the row the
+ *  edit began from are pinned, as in {@link TextCell}. */
+export function ChipsCell<R>({ testid, label, values, row, disabled, onEditing, onCommit }: {
   testid: string;
   label: string;
   values: string[];
   disabled: boolean;
-  onCommit: (next: string[]) => void;
+  /** The row this cell shows now. */
+  row: R;
+  onEditing?: ((editing: boolean) => void) | undefined;
+  /** `from`: the row as it was when the edit began. */
+  onCommit: (next: string[], from: R) => void;
 }): React.ReactElement {
   const [editing, setEditing] = useState(false);
   const [draftValues, setDraftValues] = useState<string[]>(values);
   const [draft, setDraft] = useState('');
   const boxRef = useRef<HTMLSpanElement>(null);
-
-  const close = (commit: boolean): void => {
+  const opened = useRef({ values, row });
+  /** Enter, Escape and the blur they cause can each end one edit: it ends once. */
+  const ended = useRef(true);
+  const end = (final: string[] | null): void => {
+    if (ended.current) return;
+    ended.current = true;
     setEditing(false);
+    onEditing?.(false);
     setDraft('');
-    if (commit && draftValues.join('\u0000') !== values.join('\u0000')) onCommit(draftValues);
+    if (final !== null && final.join('\u0000') !== opened.current.values.join('\u0000')) onCommit(final, opened.current.row);
   };
+  const close = (commit: boolean): void => end(commit ? draftValues : null);
 
   const add = (): string[] => {
     const v = draft.trim().replace(/,+$/, '');
@@ -263,7 +284,7 @@ export function ChipsCell({ testid, label, values, disabled, onCommit }: {
         testid={testid}
         label={label}
         disabled={disabled}
-        onEdit={() => { setDraftValues(values); setEditing(true); }}
+        onEdit={() => { opened.current = { values, row }; ended.current = false; setDraftValues(values); setEditing(true); onEditing?.(true); }}
         title={values.join(', ')}
       >
         <Chips values={values} />
@@ -281,9 +302,7 @@ export function ChipsCell({ testid, label, values, disabled, onCommit }: {
         if (boxRef.current !== null && !boxRef.current.contains(e.relatedTarget as Node)) {
           // The half-typed token counts — an operator who types a value and clicks away meant it.
           const withDraft = draft.trim() !== '' ? [...draftValues, draft.trim()].filter((v, i, a) => a.indexOf(v) === i) : draftValues;
-          setEditing(false);
-          setDraft('');
-          if (withDraft.join('\u0000') !== values.join('\u0000')) onCommit(withDraft);
+          end(withDraft);
         }
       }}
     >
@@ -310,7 +329,7 @@ export function ChipsCell({ testid, label, values, disabled, onCommit }: {
         placeholder="add + Enter"
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') { e.stopPropagation(); setDraftValues(values); close(false); }
+          if (e.key === 'Escape') { e.stopPropagation(); close(false); }
           else if (e.key === 'Enter' || e.key === ',') {
             e.preventDefault();
             if (draft.trim() === '') close(true); // Enter on an empty input = done editing
@@ -417,6 +436,9 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
   const ownDraft = useState<DraftState | null>(null);
   const [draft, setDraft] = draftStore ?? ownDraft;
   const [retiring, setRetiring] = useState<SteeringRule | null>(null);
+  /** The row with an open editor: it stays in the sheet until the edit ends, even when a teammate's change (a retire, a
+   *  new type) would take it out of this view, so what was typed is never dropped with it. */
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const visible = useMemo(() => {
     const scoped = filterSteeringRules(rules, type, GRID_FACETS_DEFAULT);
@@ -425,6 +447,16 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
     const at = new Map(idFilter.map((id, i) => [id, i]));
     return scoped.filter((r) => at.has(r.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!);
   }, [rules, type, idFilter]);
+  const [shown, setShown] = useState<readonly string[]>([]);
+  const listed = useMemo(() => {
+    if (editingId === null || visible.some((r) => r.id === editingId)) return visible;
+    const row = rules.find((r) => r.id === editingId);
+    if (row === undefined) return visible;
+    // Where it was: moving the row would take the focus out of its editor.
+    const at = shown.indexOf(editingId);
+    return at < 0 ? [...visible, row] : [...visible.slice(0, at), row, ...visible.slice(at)];
+  }, [visible, editingId, rules, shown]);
+  useEffect(() => { if (editingId === null) setShown(visible.map((r) => r.id)); }, [visible, editingId]);
   const typeRules = useMemo(
     () => (type === 'all' ? rules : rules.filter((r) => steeringTypeOf(r) === type)),
     [rules, type],
@@ -471,7 +503,7 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
         </p>
       );
     }
-    if (visible.length === 0 && draft === null) {
+    if (listed.length === 0 && draft === null) {
       // When the store is empty and unseeded, the shell's `steering-unseeded` banner already
       // owns the "nothing here" visual — rendering a second sentence here would conflict.
       if (unseeded && rules.length === 0) return <></>;
@@ -518,7 +550,7 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
             </tr>
           </thead>
           <tbody>
-            {visible.map((r) => {
+            {listed.map((r) => {
               const retired = r.retired === true;
               return (
                 <tr
@@ -575,7 +607,9 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
                       value={r.statement}
                       wrap
                       disabled={retired}
-                      onCommit={(v) => { if (v.trim() !== '') commitField(r, { statement: v.trim() }); }}
+                      row={r}
+                      onEditing={(on) => setEditingId(on ? r.id : null)}
+                      onCommit={(v, from) => { if (v.trim() !== '') commitField(from, { statement: v.trim() }); }}
                     />
                   </td>
                   <td className="px-0.5 py-0.5">
@@ -587,9 +621,11 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
                       number
                       mono
                       disabled={retired}
-                      onCommit={(v) => {
+                      row={r}
+                      onEditing={(on) => setEditingId(on ? r.id : null)}
+                      onCommit={(v, from) => {
                         const n = Number(v);
-                        if (Number.isFinite(n) && n >= 0) commitField(r, { weight: n });
+                        if (Number.isFinite(n) && n >= 0) commitField(from, { weight: n });
                       }}
                     />
                   </td>
@@ -599,7 +635,9 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
                       label={`${r.id} applies to`}
                       values={r.applies_to ?? []}
                       disabled={retired}
-                      onCommit={(v) => commitField(r, { applies_to: v })}
+                      row={r}
+                      onEditing={(on) => setEditingId(on ? r.id : null)}
+                      onCommit={(v, from) => commitField(from, { applies_to: v })}
                     />
                   </td>
                   <td className="px-0.5 py-0.5">
@@ -608,7 +646,9 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
                       label={`${r.id} excludes`}
                       values={r.excludes ?? []}
                       disabled={retired}
-                      onCommit={(v) => commitField(r, { excludes: v })}
+                      row={r}
+                      onEditing={(on) => setEditingId(on ? r.id : null)}
+                      onCommit={(v, from) => commitField(from, { excludes: v })}
                     />
                   </td>
                   <td className="px-1.5 py-1.5">
@@ -713,6 +753,7 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
                 </td>
                 <td className="px-0.5 py-0.5">
                   <ChipsCell
+                    row={null}
                     testid="steering-draft-applies"
                     label="New rule applies to"
                     values={draft.applies_to}
@@ -722,6 +763,7 @@ export function SteeringGrid({ rules, type, loading, error, selectedId, onSelect
                 </td>
                 <td className="px-0.5 py-0.5">
                   <ChipsCell
+                    row={null}
                     testid="steering-draft-excludes"
                     label="New rule excludes"
                     values={draft.excludes}
