@@ -47,6 +47,7 @@ export function HotspotsView({ nodes, selectedId, onSelect }: Props): React.Reac
             <button
               key={n.id}
               type="button"
+              aria-pressed={isSelected}
               onClick={() => onSelect?.(n)}
               className="w-full text-left px-4 py-2.5 relative transition-colors border-b"
               style={{
@@ -88,7 +89,7 @@ export function HotspotsView({ nodes, selectedId, onSelect }: Props): React.Reac
                   className="shrink-0 text-xs font-semibold tabular-nums ml-2"
                   style={{ color: isSelected ? 'var(--status-run)' : 'var(--ink-muted)' }}
                 >
-                  {n.inDeg}
+                  {n.inDeg} <span className="font-normal">incoming</span>
                 </span>
               </div>
             </button>

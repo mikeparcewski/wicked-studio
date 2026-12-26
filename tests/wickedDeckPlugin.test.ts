@@ -165,6 +165,15 @@ describe('wicked-deck: each slide op is one write', () => {
     await vi.waitFor(() => expect(lastOf('ui.status')?.payload).toStrictEqual({ line: 'Not changed: that slide is not in this version.' }));
     expect(deck().dataset['head']).toBe('7');
   });
+  it('reports an unconfirmed deck edit verbatim and sends it only once', async () => {
+    const message = 'Studio could not confirm that your edit saved. Check the versions before trying again.';
+    nextWrite = { ok: false, code: 'unavailable', message };
+    const before = writes().length;
+    btn('deck-delete').click();
+    await vi.waitFor(() => expect(lastOf('ui.status')?.payload).toStrictEqual({ line: message }));
+    expect(writes()).toHaveLength(before + 1);
+    expect(deck().dataset['head']).toBe('7');
+  });
 });
 
 describe('wicked-deck: codex r1 — versions only move forward; notes are saved against the version they began on', () => {

@@ -1,0 +1,2 @@
+category: fixed
+When the document engine advertises feedback receipts, Studio uses them to match a page edit to its own saved version before offering Undo. If a receipt does not arrive, Studio looks for the edit in the version list, as it does with older engines. If two people save at the same moment and both receipts are lost, Studio can name the other person's version as yours. If Studio still cannot confirm the save, or the reply to a page or slide edit is lost, it asks you to check the versions.

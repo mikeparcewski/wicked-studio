@@ -2490,6 +2490,12 @@
       ]
     },
     {
+      "testId": "artifact-version-message",
+      "files": [
+        "src/components/session/ArtifactVersions.tsx"
+      ]
+    },
+    {
       "testId": "artifact-version-restore",
       "files": [
         "src/components/session/ArtifactVersions.tsx"
@@ -5614,24 +5620,6 @@
     },
     {
       "testId": "desk-card-context",
-      "files": [
-        "src/components/desk/DeskHome.tsx"
-      ]
-    },
-    {
-      "testId": "desk-card-failure",
-      "files": [
-        "src/components/desk/DeskHome.tsx"
-      ]
-    },
-    {
-      "testId": "desk-card-failure-detail",
-      "files": [
-        "src/components/desk/DeskHome.tsx"
-      ]
-    },
-    {
-      "testId": "desk-card-failure-qe",
       "files": [
         "src/components/desk/DeskHome.tsx"
       ]
@@ -11757,6 +11745,18 @@
       ]
     },
     {
+      "testId": "made-link-missing",
+      "files": [
+        "src/components/everything/EverythingPage.tsx"
+      ]
+    },
+    {
+      "testId": "made-linked-version",
+      "files": [
+        "src/components/everything/EverythingPage.tsx"
+      ]
+    },
+    {
       "testId": "made-new-demo",
       "files": [
         "src/components/everything/EverythingPage.tsx"
@@ -14215,6 +14215,12 @@
       "testId": "need-group-retry",
       "files": [
         "src/components/desk/BatchFailures.tsx"
+      ]
+    },
+    {
+      "testId": "need-group-review",
+      "files": [
+        "src/components/desk/ApprovalGroupActions.tsx"
       ]
     },
     {
@@ -25104,6 +25110,12 @@
     },
     {
       "testId": "sources-page",
+      "files": [
+        "src/components/sources/SourcesPage.tsx"
+      ]
+    },
+    {
+      "testId": "sources-tabs",
       "files": [
         "src/components/sources/SourcesPage.tsx"
       ]

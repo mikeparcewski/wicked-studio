@@ -6,7 +6,7 @@ import {
 import { AUDIENCES, audienceLabel, deckOf, type AudiencePreset, type DeckSlide, type Length } from '../../board/deck.js';
 import { diffSummary, slideDiff, type SlideDiffRow, type WordPart } from '../../board/deckDiff.js';
 import { adaptItems, proposalRun, proposalView, reviewRows, reviewSummary, type ProposalRunLike, type ReviewRow } from '../../board/deckReview.js';
-import { api } from '../../api/client.js';
+import { runsFromPage } from '../../board/hydrationScope.js';
 import { FEEDBACK_EVENT } from '../../interactive/feedbackBatch.js';
 
 /**
@@ -110,8 +110,8 @@ export function DeckReview({ projectId, docId, head, onForked }: {
   useEffect(() => {
     if (!waiting) return undefined;
     let cancelled = false;
-    api.listRuns()
-      .then((r) => { if (!cancelled) setRuns(r.runs.map((v) => v.session as unknown as ProposalRunLike)); })
+    runsFromPage()
+      .then((r) => { if (!cancelled) setRuns(r.map((v) => v.session as unknown as ProposalRunLike)); })
       .catch(() => { /* not read: the proposal keeps waiting, as before */ });
     return () => { cancelled = true; };
   }, [waiting, asks]);

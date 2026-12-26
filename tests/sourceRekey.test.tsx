@@ -643,6 +643,7 @@ describe('review r2 folds (codex + pi)', () => {
     fireEvent.click(screen.getByTestId('pm-rekey-save'));
     first.unmount();
     render(<SourcesPage navigate={vi.fn()} search="" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Project management' }));
     await screen.findByTestId('pm-source');
     const reads = calls.filter((c) => c.path === '/mcp/servers' && c.method === 'GET').length;
     servers = [pmServer('jira', { authState: 'set' })];

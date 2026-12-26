@@ -108,8 +108,8 @@ export function start(): void {
       if (gap) dash.appendChild(el('p', 'gap tile wide', 'The job’s earlier events could not be read; this shows what happened since.'));
       const now = tile('Now', true);
       now.append(el('p', 'value', d.now.value), el('p', 'sub', d.now.sub));
-      const checks = tile('Checks', true);
-      if (d.checks.length === 0) checks.appendChild(el('p', 'sub', 'No checks have run yet.'));
+      const checks = tile('Repository checks', true);
+      if (d.checks.length === 0) checks.appendChild(el('p', 'sub', 'No repository results reported yet.'));
       for (const c of d.checks) {
         const run = el('div', 'run');
         run.appendChild(el('p', 'run-title', c.title));

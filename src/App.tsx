@@ -636,7 +636,7 @@ export function App(): React.ReactElement {
       return <DeskV2 view={view} hosted={renderHosted} runs={shownRuns} runsLoaded={runsLoaded} runsError={runsError} onRetryRuns={refresh} needRows={needRows} now={needsNow} navigate={navigate} search={search} />;
     }
     // Build & settings: the list of Skills, MCP, Plugins, Workflows and Settings.
-    if (panel === 'build') return <BuildPage navigate={navigate} />;
+    if (panel === 'build') return <BuildPage navigate={navigate} project={ambientProject} />;
     if (panel === 'workflows') {
       return (
         <div className="flex-1 overflow-y-auto">

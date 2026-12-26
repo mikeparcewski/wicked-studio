@@ -31,6 +31,7 @@ import { runTitle, runWhenWord, WHEN_TITLE } from './runIdentity.js';
 import { Terminal } from './Terminal.js';
 import { everythingPath } from '../board/everythingModel.js';
 import { seedNewChat } from '../board/chatMoves.js';
+import { withProject } from '../hooks/ambientProject.js';
 import { DEMO_VIDEO_ID, openLaunchWizard } from '../store/launchWizard.js';
 import { pageComposerKey } from '../store/composerSeed.js';
 
@@ -54,6 +55,8 @@ import { pageComposerKey } from '../store/composerSeed.js';
  */
 
 const ACTIVE: ReadonlySet<string> = new Set(['planning', 'distributing', 'executing']);
+/** Destinations that start a job in the project in view, or lead to one that does: their rows carry it. */
+const KEEPS_PROJECT: ReadonlySet<string> = new Set(['build', 'mcp', 'mcp-inspect', 'plugins', 'editors-dev']);
 /** Keystrokes coalesce for this long before a search goes out. */
 const SEARCH_DEBOUNCE_MS = 150;
 /** A source still reading: ask again after this long, at most {@link INDEXING_RETRIES} times. */
@@ -556,7 +559,7 @@ export function CommandPalette({
       // Searching: an item's own pages (a project's documents, a run's events…) are the daemon's hits
       // now, one row per item; `go:` still lists every one.
       if ((needle === '' || daemonAnswers) && t.perItem) return;
-      entries.push({ id: `go-${t.href}`, group: 'go', label: t.label, context: t.href, href: t.href, rank: i });
+      entries.push({ id: `go-${t.href}`, group: 'go', label: t.label, context: t.href, href: KEEPS_PROJECT.has(t.shape) ? withProject(t.href, projectId) : t.href, rank: i });
     });
 
     const order: Group[] = ['actions', 'runs', 'projects', 'repos', 'verbs', 'go'];

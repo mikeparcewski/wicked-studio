@@ -5,6 +5,7 @@ import { calmCopy, type NeedRow } from '../board/needsYou.js';
 import { focusLockNote, memberPage, needCount, needSection, SECTIONS, visibleMembers, type NeedSection } from '../board/needsQueue.js';
 import { acceptMemoryPreview } from '../board/proposalTriage.js';
 import { useNeedsQueue, type NeedsQueue } from '../hooks/useNeedsQueue.js';
+import { useHydrateVisibleRows } from '../hooks/useHydrateRuns.js';
 import { useFocusLockStore } from '../store/focusLock.js';
 import { REVEAL_FRESH_MS, REVEAL_MS, useQueueReveal } from '../store/queueReveal.js';
 import type { Navigate } from '../hooks/useRoute.js';
@@ -118,6 +119,7 @@ export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = fal
   const toggleWhy = (key: string): void => setWhyOpen((cur) => { const next = new Set(cur); if (next.has(key)) next.delete(key); else next.add(key); return next; });
   const sectionCounts = SECTIONS.map((x) => ({ ...x, count: needCount(queue.rows.filter((r) => needSection(r) === x.id)) })).filter((x) => x.count > 0);
   const revealed = useRevealed(queue, sectionEl);
+  useHydrateVisibleRows(sectionEl, queue.entries);
   const link = (path: string): { href: string; onClick: (e: React.MouseEvent) => void } => ({
     href: path,
     onClick: (e) => { e.preventDefault(); navigate(path); },
@@ -304,7 +306,7 @@ export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = fal
               </button>
               {row.action.kind === 'batch-onboard' && batchAct(row.action, row.text)}
               {row.action.kind === 'accept-memory' && acceptAct(row.action)}
-              {row.action.kind === 'batch-approve' && <ApprovalGroupActions runIds={row.action.runIds} label={row.action.label} />}
+              {row.action.kind === 'batch-approve' && <ApprovalGroupActions runIds={row.action.runIds} label={row.action.label} navigate={navigate} />}
             </span>
           ) : row.kind === 'gate' && row.action.kind === 'open' ? (
             deskGate(row, row.action)
@@ -371,7 +373,7 @@ export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = fal
             </button>
             {row.action.kind === 'batch-onboard' && batchAct(row.action, row.text)}
             {row.action.kind === 'accept-memory' && acceptAct(row.action)}
-            {row.action.kind === 'batch-approve' && <ApprovalGroupActions runIds={row.action.runIds} label={row.action.label} />}
+            {row.action.kind === 'batch-approve' && <ApprovalGroupActions runIds={row.action.runIds} label={row.action.label} navigate={navigate} />}
           </span>
         ) : row.kind === 'gate' && row.action.kind === 'open' ? (
           // S5: a gate is answered in its row (deliver, retry and escalation gates open their card).

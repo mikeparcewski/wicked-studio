@@ -1,3 +1,4 @@
+import { ambientProjectId, withProject } from '../../hooks/ambientProject.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { removeEditor, setEditorEnabled, type EditorView } from '../../api/editors.js';
 import { PAGE_NAMES } from '../../board/pageNames.js';
@@ -227,8 +228,8 @@ export function removableCard(card: Pick<PluginCardModel, 'source' | 'editor'> |
   return card?.editor !== undefined && !card.editor.first_party && card.source === 'installed';
 }
 
-function PluginDetails({ card, onClose, onSwitch, switching, switchError, navigate, remove, onRemove, onRemoveAsk, focusGrant }: {
-  card: PluginCardModel; onClose: () => void; onSwitch: (on: boolean) => void; switching: boolean; switchError: string | null; navigate: (p: string) => void;
+function PluginDetails({ card, onClose, onSwitch, switching, switchError, navigate, project, remove, onRemove, onRemoveAsk, focusGrant }: {
+  card: PluginCardModel; onClose: () => void; onSwitch: (on: boolean) => void; switching: boolean; switchError: string | null; navigate: (p: string) => void; project: string | null;
   remove: RemoveState; onRemove: () => void; onRemoveAsk: (asking: boolean) => void;
   /** F37: the permission a host note's "Allow it in Plugins" pointed at (its switch takes the keyboard). */
   focusGrant: string | null;
@@ -247,7 +248,7 @@ function PluginDetails({ card, onClose, onSwitch, switching, switchError, naviga
   const opensDocuments = e !== undefined && e.enabled && e.first_party && e.kinds.some((k) => DOCUMENT_KINDS.includes(k));
   // The app runtime's door is the Apps page (DES-APPS-001: an app is made and opened there), in place of a sample.
   const appsDoor = e !== undefined && e.enabled && e.first_party && e.kinds.includes(APP_KIND);
-  const door = e !== undefined ? openHref(e) : null;
+  const door = e !== undefined ? openHref(e, project) : null;
   const removable = removableCard(card);
   return (
     <aside data-testid="plugin-details" data-plugin={card.id} aria-label={`${card.title}: details`} className="wk-plugdetail"
@@ -389,6 +390,10 @@ export function deepLinkOf(search: string | undefined): { editor: string; allow:
 export function PluginsPage({ navigate, search }: { navigate: (p: string) => void; search?: string }): React.ReactElement {
   const { load, retry, retrying } = useEditorList();
   const link = useMemo(() => deepLinkOf(search), [search]);
+  // The project in view goes with the job started here, and with the links to the pages that start one too.
+  const project = ambientProjectId('', search);
+  const inspector = withProject(mcpInspectPath(), project);
+  const testPage = withProject('/editors/dev', project);
   // The shared registry (CS7): a switch or a removal here publishes into it, so it also reaches open jobs' run
   // plugins without a reload (it replaces the page's own switched/removed overlays).
   const registryEditors = useEditors((s) => s.editors);
@@ -488,13 +493,13 @@ export function PluginsPage({ navigate, search }: { navigate: (p: string) => voi
       title={PAGE_NAMES.plugins}
       intro="What extends studio: sections in a job’s details, editors for what studio makes. Each does only what its card lists."
       actions={<>
-        <a href="/editors/dev" className="wk-btn wk-btn--secondary" data-testid="editor-plugins-devhost" onClick={(ev) => { ev.preventDefault(); navigate('/editors/dev'); }}>
+        <a href={testPage} className="wk-btn wk-btn--secondary" data-testid="editor-plugins-devhost" onClick={(ev) => { ev.preventDefault(); navigate(testPage); }}>
           Open the editor test page
         </a>
-        <a href={mcpInspectPath()} className="wk-btn wk-btn--secondary" data-testid="editor-plugins-mcp-inspect" onClick={(ev) => { ev.preventDefault(); navigate(mcpInspectPath()); }}>
+        <a href={inspector} className="wk-btn wk-btn--secondary" data-testid="editor-plugins-mcp-inspect" onClick={(ev) => { ev.preventDefault(); navigate(inspector); }}>
           Open the MCP inspector
         </a>
-        <button type="button" className="wk-btn wk-btn--primary" data-testid="editor-plugins-create" onClick={() => startCreateEditorPlugin()}>
+        <button type="button" className="wk-btn wk-btn--primary" data-testid="editor-plugins-create" onClick={() => startCreateEditorPlugin(project)}>
           Create a plugin
         </button>
       </>}
@@ -519,7 +524,7 @@ export function PluginsPage({ navigate, search }: { navigate: (p: string) => voi
           <EmptyState data-testid="editor-plugins-empty" title="Nothing installed by you yet." body="Create one, and it shows here once its job passes studio’s checks and you approve the install." />
         )}
         {card !== null && <PluginDetails card={card} onClose={closeDetails} onSwitch={onSwitch} switching={switching}
-          switchError={switchError !== null && switchError.id === card.editor?.id ? switchError.error : null} navigate={navigate}
+          switchError={switchError !== null && switchError.id === card.editor?.id ? switchError.error : null} navigate={navigate} project={project}
           remove={removeOf(card.editor?.id)} onRemove={onRemove} onRemoveAsk={onRemoveAsk}
           focusGrant={link !== null && card.editor?.id === link.editor ? link.allow : null} />}
       </div>

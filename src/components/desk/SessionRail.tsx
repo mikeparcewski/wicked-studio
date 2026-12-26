@@ -19,6 +19,7 @@ import type { NeedRow } from '../../board/needsYou.js';
 import { MoveToProject, MoveProjectStatus, useMovableBoardModel } from './MoveToProject.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { projectDetailPath, type Navigate } from '../../hooks/useRoute.js';
+import { withProject } from '../../hooks/ambientProject.js';
 import { openLaunchWizard } from '../../store/launchWizard.js';
 import { PAGE_NAMES } from '../../board/pageNames.js';
 import { NerveCenterTile } from './NerveCenterTile.js';
@@ -197,8 +198,10 @@ export function SessionRail({ runs, needRows, navigate, pathname, runsKnown = tr
   const navLink = (item: NavItem): React.ReactElement => {
     const Icon = ITEM_ICON[item.id];
     const primary = item.primary === true && primaryShown;
+    // Build & settings leads to Plugins and MCP, where a job can start: it keeps the project on screen.
+    const path = item.id === 'build' ? withProject(item.path, ambientProject) : item.path;
     return (
-      <a key={item.id} href={item.path} onClick={go(item.path)} data-testid={item.testId} data-nav-dest={`page:${item.id}`}
+      <a key={item.id} href={path} onClick={go(path)} data-testid={item.testId} data-nav-dest={`page:${item.id}`}
         data-primary={item.primary === true ? 'true' : undefined}
         aria-current={on === item.id ? 'page' : undefined}
         {...(icons ? { 'aria-label': item.label, title: item.label, 'data-rail-heading': item.id } : {})}

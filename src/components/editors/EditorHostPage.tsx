@@ -14,6 +14,7 @@ import { bundleUrl, fetchGrants, type Chip } from '../../editors/model.js';
 import { grantNote } from '../editorHost/GrantNote.js';
 import { PERMISSIONS, SIZES, type PermissionId, type Size } from '../../editors/protocol.js';
 import { readThemeTokens } from '../../editors/theme.js';
+import { ambientProjectId } from '../../hooks/ambientProject.js';
 import { EditorTestPagePicker } from './EditorPluginsSettings.js';
 import { EditorSurfacesView } from '../editorHost/EditorSurfacesView.js';
 import { FakeSurfaceAdapter } from '../../editors/adapters/fake.js';
@@ -265,7 +266,7 @@ function ArtifactHostPage({ mode, navigate }: { mode: 'dev' | 'conformance'; nav
     return (
       // A single scrolling column (codex): not the two-column host frame, which reserves the host's side panel.
       <div data-testid="editor-host-page" data-mode={mode} className="flex-1 min-w-0 overflow-y-auto">
-        <EditorTestPagePicker navigate={navigate ?? ((p) => { history.pushState(null, '', p); window.dispatchEvent(new PopStateEvent('popstate')); })} />
+        <EditorTestPagePicker project={ambientProjectId('', search)} navigate={navigate ?? ((p) => { history.pushState(null, '', p); window.dispatchEvent(new PopStateEvent('popstate')); })} />
       </div>
     );
   }

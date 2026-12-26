@@ -1,4 +1,4 @@
-import type { AgentSession, SessionView, WorkUnit } from './types.js';
+import type { AgentSession, CoreEvent, SessionView, WorkUnit } from './types.js';
 
 /**
  * Which unit of a run is actually executing (FINDING-052).
@@ -33,6 +33,33 @@ export function executingOrd(session: AgentSession, units: WorkUnit[]): number |
   // A cursor sitting on a finished unit means the run is between steps, not inside one.
   if (cursor.status === 'done' || cursor.status === 'rejected') return null;
   return cursor.ord;
+}
+
+/** A dispatched retry can be working while its prior rejection still occupies the unit record. */
+export function liveExecutingOrd(
+  session: AgentSession, units: WorkUnit[], events: readonly CoreEvent[],
+): number | null {
+  if (session.status !== 'executing') return null;
+  let seen = false;
+  let ord: number | null = null;
+  let attempt: number | null = null;
+  for (const event of events) {
+    if (typeof event.ord !== 'number') continue;
+    if (event.type === 'unitDispatched' || event.type === 'unitExecuting') {
+      seen = true;
+      if (ord !== event.ord) attempt = null;
+      ord = event.ord;
+      if (event.type === 'unitDispatched') attempt = event.attempt ?? null;
+      continue;
+    }
+    if (event.ord !== ord) continue;
+    if (event.type === 'unitDone' || event.type === 'unitDenied' || event.type === 'awaitingHuman'
+      || (event.type === 'stepFailed' && (attempt === null || event.attempt === undefined || event.attempt === attempt))) {
+      ord = null;
+      attempt = null;
+    }
+  }
+  return seen ? ord : executingOrd(session, units);
 }
 
 /**

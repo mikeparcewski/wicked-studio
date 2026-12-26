@@ -18,6 +18,8 @@ import type { RosterSeat } from '../../api/types.js';
  * Nothing else in the tab changes.
  */
 
+export const GOOGLE_AI_STUDIO_KEY_URL = 'https://aistudio.google.com/apikey';
+
 export interface AgentCheckResult {
   /** The roster as the daemon answered it (deposited in the shared roster cache by the modal). */
   roster: RosterSeat[];
@@ -43,8 +45,9 @@ export interface AgentLoginHooks {
    * failed: {@link SignInNotCompleted} when it ran and the daemon said why, anything else when it could not open.
    * `onChecking` is called once the sign-in window has closed and the daemon is checking what it left (the hook
    * then settles when that check answers), so the modal can say it is waiting rather than ask for more.
+   * The displayed seat keeps the modal and terminal on the same advertised sign-in method.
    */
-  signIn?: (key: string, onChecking?: () => void) => void | Promise<void>;
+  signIn?: (key: string, onChecking?: () => void, displayedSeat?: RosterSeat) => void | Promise<void>;
   /** Sign this agent out. Absent: the copy-the-sign-out-command step. A promise holds Check now until it settles. */
   signOut?: (key: string) => void | Promise<void>;
   /** Re-check this agent's sign-in now and answer with the fresh roster. */

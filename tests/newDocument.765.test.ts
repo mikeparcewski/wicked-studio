@@ -24,13 +24,24 @@ describe('studio#765 — a page with no version says what its draft is doing', (
     expect(draftRunOf(runs, 'notes', 'tip')).toBeNull();
   });
 
-  it('writing while live, stopped when failed or cancelled, landing when finished, none without a run', () => {
+  it('reports the draft status, including when its gate needs a decision', () => {
     expect(draftState(run('a', 'executing', []))).toBe('writing');
-    expect(draftState(run('a', 'awaiting_human', []))).toBe('writing');
+    expect(draftState(run('a', 'awaiting_human', []))).toBe('decision');
     expect(draftState(run('a', 'failed', []))).toBe('stopped');
     expect(draftState(run('a', 'cancelled', []))).toBe('stopped');
     expect(draftState(run('a', 'completed', []))).toBe('landing');
+    const unsaved = run('a', 'completed', []);
+    unsaved.session.landing_failed = { reason: 'The source packet changed.', at: 10 };
+    expect(draftState(unsaved)).toBe('stopped');
     expect(draftState(null)).toBe('none');
+  });
+
+  it('finds mount-prefixed draft roots for both unfiled and project documents', () => {
+    const unfiled = run('unfiled', 'executing', ['/s/interactive-drafts/_unfiled__tip-page'], 'default');
+    const project = run('project', 'executing', ['/s/interactive-drafts/notes__tip-page']);
+    const other = run('other', 'executing', ['/s/interactive-drafts/tip-page-v2'], 'default', 2);
+    expect(draftRunOf([project, other, unfiled], 'default', 'tip-page')?.session.id).toBe('unfiled');
+    expect(draftRunOf([unfiled, project], 'notes', 'tip-page')?.session.id).toBe('project');
   });
 
   it('codex r1: the card shows only for a CONFIRMED head 0 with a known draft run; otherwise the editor opens', () => {

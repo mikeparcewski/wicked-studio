@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
-import { sourcesPath } from '../../api/sources.js';
+import { SOURCES_TRACKERS_PATH } from '../../api/sources.js';
 import { sourceTrackersOf, systemName, trackerRefusal, trackersApi, type SourceTracker, type TrackerLinkTarget } from '../../api/trackers.js';
 import { useModalEscape } from '../Modal.js';
 import { TrackerBadge, usePmSources } from './TrackerParts.js';
@@ -188,7 +188,7 @@ export function LinkTrackerPicker({ target, targetName, own = null, onLinked, on
       {sources !== null && options.length === 0 && (
         <p className="wk-src-note" data-testid="tracker-picker-none">
           {sourcesError !== null ? 'crew’s sources could not be read just now.' : 'No project-management tool is registered yet.'}{' '}
-          <a className="wk-link" href={sourcesPath()} onClick={(e) => { e.preventDefault(); navigate(sourcesPath()); }}>Add Jira or GitHub Issues on Data sources</a>
+          <a className="wk-link" href={SOURCES_TRACKERS_PATH} onClick={(e) => { e.preventDefault(); navigate(SOURCES_TRACKERS_PATH); }}>Add Jira or GitHub Issues on Data sources</a>
         </p>
       )}
       {options.length > 0 && (

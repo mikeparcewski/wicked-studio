@@ -8,11 +8,9 @@ import { actionPath } from '../../board/rankedNeeds.js';
 import { toResolveWords } from '../../board/nerveCenter.js';
 import { HEALTH_RECHECKED } from '../../store/systemSnapshot.js';
 import { useRowSilence } from '../../hooks/useCrewSilence.js';
-import { BATCH_KEY, batchFailureWords, runBatchDecision, useBatchGateStore } from '../../board/batchGates.js';
+import { BATCH_KEY } from '../../board/batchGates.js';
 import { InlineUndo } from '../InlineUndo.js';
-import { TechDetails } from '../ui/TechDetails.js';
 import { keysOfKind, useUndoQueue } from '../../board/undoQueue.js';
-import { gateKeyOf, useGateActionStore } from '../../board/gateActions.js';
 import type { SetupChore } from '../../board/deskModel.js';
 import { deskGreeting, needRunId } from '../../board/deskModel.js';
 import {
@@ -28,7 +26,6 @@ import { useNotificationStore } from '../../store/notifications.js';
 import { openLaunchWizard } from '../../store/launchWizard.js';
 import { setRetryPrefill } from '../../store/retryPrefill.js';
 import { useHandoverProgress } from '../../store/visit.js';
-import { QeSettingOffer } from '../QeRefusalWarning.js';
 import { Skeleton, StateBanner } from '../ui/index.js';
 import { VoiceMicButton } from '../voice/VoiceMicButton.js';
 
@@ -295,28 +292,9 @@ function NeedCard({ row, view, navigate, now, agentName }: { row: NeedRow; view:
   const refused = useDeliverRefusals(useMemo(() => (refusedRun !== null ? [refusedRun] : []), [refusedRun]), useMemo(() => (view !== null ? [view] : []), [view]));
   const words = refusedRun !== null && refused.has(refusedRun) ? { ...base, title: QE_REFUSED_DELIVER } : base;
   const act = useAct(navigate);
-  const running = useBatchGateStore((s) => s.running);
-  const queued = useBatchGateStore((s) => s.queued);
-  const failures = useBatchGateStore((s) => s.failures);
-  const byGate = useGateActionStore((s) => s.byGate);
-  const runId = words.primary.kind === 'approve' ? words.primary.runId : null;
-  const failed = runId === null ? undefined : failures.find((f) => f.runId === runId);
-  const busy = running || queued;
   const move = (m: CardMove, primary: boolean): React.ReactElement => {
     const cls = `wk-home-btn ${primary ? 'wk-home-btn--primary' : 'wk-home-btn--secondary'}`;
     const testId = primary ? 'desk-card-primary' : 'desk-card-secondary';
-    if (m.kind === 'approve') {
-      return (
-        <button type="button" className={cls} data-testid={testId} data-move="approve" disabled={busy}
-          onClick={() => {
-            if (busy) return;
-            useHandoverProgress.getState().markActed(row.key);
-            // The Desk's one approve path (the approvals group row's): a 10 s undo window, then the POST.
-            useBatchGateStore.setState({ selected: [m.runId] });
-            void runBatchDecision({ approve: true });
-          }}>{busy ? 'Approving…' : m.label}</button>
-      );
-    }
     if (m.kind === 'link') return <a href={m.path} onClick={(e) => { e.preventDefault(); navigate(m.path); }} className={cls} data-testid={testId}>{m.label}</a>;
     const path = m.action.kind === 'open' ? m.action.path : row.subjectPath;
     return <a href={path} onClick={(e) => { e.preventDefault(); act(m.action, row.key); }} className={cls} data-testid={testId} data-move={m.action.kind}>{m.label}</a>;
@@ -330,19 +308,6 @@ function NeedCard({ row, view, navigate, now, agentName }: { row: NeedRow; view:
         {move(words.primary, true)}
         {words.secondary !== null && move(words.secondary, false)}
       </div>
-      {/* studio 0.16.4: the approve's countdown, Undo and result, on the card it was pressed on. */}
-      {/* The card's own run (an approve here goes through the batch path, which carries each member's gate). */}
-      {runId !== null && <InlineUndo host="desk-card" keys={[gateKeyOf(runId)]} ownFailure />}
-      {failed !== undefined && (
-        <p className="wk-home-card-fail" role="alert" data-testid="desk-card-failure">
-          {/* In studio's words (never the wire sentence); the daemon's own words under Technical details. */}
-          Couldn’t approve it: {batchFailureWords(failed.error).line}
-          {byGate[failed.runId]?.qeRefusal === true && <> <QeSettingOffer refusalKey={`batch:${failed.runId}`} testId="desk-card-failure-qe" /></>}
-        </p>
-      )}
-      {failed !== undefined && (
-        <TechDetails text={batchFailureWords(failed.error).detail} data-testid="desk-card-failure-detail" />
-      )}
     </article>
   );
 }

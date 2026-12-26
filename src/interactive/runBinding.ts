@@ -22,7 +22,7 @@
  * narrowed to the thread's project (the DTO's `project_id`, when the daemon joins it).
  */
 
-import { api } from '../api/client.js';
+import { runsFromPage } from '../board/hydrationScope.js';
 import type { SessionView } from '../api/types.js';
 import { LIVE_RUN, threadKey, useDocThreadStore } from '../store/docThread.js';
 
@@ -32,26 +32,26 @@ const SEAM_DIR = /^interactive-(drafts|chats|edits|demos)$/;
 const MOUNT_KEYED = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}__[a-z0-9][a-z0-9-]{0,63}$/;
 
 /** Is `base` (a write root's own name) the doc's, under the seams' key grammars? */
-function namesDoc(base: string, docId: string): boolean {
+function namesDoc(base: string, docId: string, draftOnly = false): boolean {
   if (base === docId) return true;
   // A draft's folder is keyed by its mount too (`_unfiled` or the project id; crew#1280). The doc grammar has no `_`, so
   // the `__` split is unambiguous; the project is narrowed by `inProject`.
   if (MOUNT_KEYED.test(base) && base.endsWith(`__${docId}`)) return true;
-  if (!base.startsWith(`${docId}-`)) return false;
+  if (draftOnly || !base.startsWith(`${docId}-`)) return false;
   const tail = base.slice(docId.length + 1);
   // `-m-<msg>` / `-e-<n>` (asks), `-v<n>` (edits), or a demo handoff's `-v<n>`-style tail.
   return /^(m-.+|e-.+|v\d+)$/.test(tail);
 }
 
 /** True when this run's declared write roots bind it to `docId`. */
-export function isDocRun(view: SessionView, docId: string): boolean {
+export function isDocRun(view: SessionView, docId: string, seam?: 'interactive-drafts'): boolean {
   if (docId === '') return false;
   for (const root of view.session.extra_write_roots ?? []) {
     const parts = root.split(/[\\/]+/).filter((p) => p !== '');
     if (parts.length < 2) continue;
     const base = parts[parts.length - 1] ?? '';
     const parent = parts[parts.length - 2] ?? '';
-    if (SEAM_DIR.test(parent) && namesDoc(base, docId)) return true;
+    if ((seam === undefined ? SEAM_DIR.test(parent) : parent === seam) && namesDoc(base, docId, seam === 'interactive-drafts')) return true;
   }
   return false;
 }
@@ -93,11 +93,14 @@ export async function restoreDocRun(projectId: string, docId: string): Promise<v
   restored.add(key);
   let runs: SessionView[];
   try {
-    ({ runs } = await api.listRuns());
+    runs = await runsFromPage();
   } catch {
     restored.delete(key); // nothing learned — the next open may try again
     return;
   }
   const run = docRunOf(runs, projectId, docId);
-  if (run !== null) useDocThreadStore.getState().adoptRun(key, run);
+  // A list with no run for this document may simply be older than the run (the page list is kept by lifecycle frames):
+  // not latched, so the next open looks again.
+  if (run === null) restored.delete(key);
+  else useDocThreadStore.getState().adoptRun(key, run);
 }

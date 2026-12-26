@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * never from an input. Another page's left-over group does not hold it (codex h4-fix r1 P2).
  */
 
-vi.mock('../src/components/session/ArtifactMorph.js', () => ({ ArtifactMorph: () => <div data-testid="morph-stub"><input data-testid="stub-input" /></div> }));
+vi.mock('../src/components/session/ArtifactMorph.js', () => ({ ArtifactMorph: (p: { kind?: string; styleKind?: string }) => <div data-testid="morph-stub" data-kind={p.kind} data-style-kind={p.styleKind}><input data-testid="stub-input" /></div> }));
 vi.mock('../src/components/editorHost/HostPanel.js', () => ({ HostPanel: () => <aside data-testid="host-panel" /> }));
 
 const { MadeOpen } = await import('../src/components/everything/MadeOpen.js');
@@ -31,6 +31,11 @@ function mount(): ReturnType<typeof vi.fn> {
   return onClose;
 }
 const esc = (target: Element | Document = document.body): void => { fireEvent.keyDown(target, { key: 'Escape' }); };
+
+it('hands over the recorded custom kind and the style’s kind to fall back to', () => {
+  render(<MadeOpen projectId="p1" docId="notes" title="Notes" style="doc" artifactKind="workshop-checklist" onClose={vi.fn()} />);
+  expect(screen.getByTestId('morph-stub').dataset).toMatchObject({ kind: 'workshop-checklist', styleKind: 'document' });
+});
 
 describe('MadeOpen: Esc goes back one step', () => {
   it('not while the deep link is about to open full screen, nor while it is full screen; on the card it closes', () => {

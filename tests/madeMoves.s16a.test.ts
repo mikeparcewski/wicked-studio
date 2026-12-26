@@ -21,6 +21,7 @@ describe('S16a-4c — where a made thing opens', () => {
   });
 
   it('no run bound: the Made list with the document open', () => {
+    expect(madeOpenAddress('document', 'notes', 'offsite-plan', [], false, 3)).toBe('/everything?tab=made&project=notes&open=offsite-plan&v=3');
     expect(madeOpenAddress('document', 'notes', 'offsite-plan', [], false)).toBe('/everything?tab=made&project=notes&open=offsite-plan');
   });
 

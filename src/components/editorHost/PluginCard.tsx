@@ -588,10 +588,11 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
     const head = adapter.artifact().head;
     if ('error' in r) setLine(r.error === 'head_moved' ? { kind: 'not-undone', head: r.head ?? head } : { kind: 'failed', text: `Could not undo: ${r.message}` });
     else {
-      setLine({ kind: 'undone', version: head });
+      const made = r.moved?.made ?? head;
+      setLine({ kind: 'undone', version: made });
       relay(group, 'card', { type: 'changed', head, kind: 'fork' });
       // The undo's own version is what the person now sees (a chat message names it, not the undone one).
-      if (inViewRef !== null) noteWritten(inViewRef, head);
+      if (inViewRef !== null) noteWritten(inViewRef, made);
     }
     setBusy(false);
   };
@@ -758,7 +759,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
           {/* A version lens from the address (`?v=N`): read-only, over the live frame, which stays mounted. */}
           {full && lensVersion !== null && binding.docId !== undefined && binding.docId !== '' && (
             <div className="wk-pcard-lens">
-              <VersionLens projectId={binding.projectId} docId={binding.docId} version={lensVersion} onBack={() => { leaveFull(); }} />
+              <VersionLens verify projectId={binding.projectId} docId={binding.docId} version={lensVersion} onBack={() => { leaveFull(); }} />
             </div>
           )}
           {!interactive && !full && torn === null && (

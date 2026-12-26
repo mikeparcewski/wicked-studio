@@ -64,8 +64,9 @@ export interface ArtifactRef {
  *  r2/r3): a write that landed while a helper's later version was already the head, a match that could
  *  not be told apart, a stale edit's new head, the fork an undo made. The host strips it from the reply
  *  and posts `artifact.changed` for it right after — or alone, when the reply already timed out — so the
- *  plugin shows the head and never stays on the version it wrote or was looking at. */
-export interface MovedOn { head: number; kind: VersionKind }
+ *  plugin shows the head and never stays on the version it wrote or was looking at. `made` is the version an undo
+ *  made, set when a later version is already the head: `made` is this editor's to undo, that head is not. */
+export interface MovedOn { head: number; kind: VersionKind; made?: number }
 
 /** The result of one `mcp.request` the host's page made for the plugin: the server's answer, or the
  *  protocol code the plugin is told with the host's own words. */
@@ -103,6 +104,8 @@ export interface NotApplied { items: { selector: string; reason: string }[]; wor
 
 /** What the host can do with the artifact. A method an artifact does not support answers `unsupported`. */
 export interface HostAdapter {
+  /** Only a host-side adapter may opt into waiting for a render before acknowledging an edit. */
+  readonly rendersOnWrite?: boolean;
   artifact(): ArtifactRef;
   media?(ref: MediaRef): Promise<AdapterResult<{ type: string; blob: Blob }>>;
   read(version?: number): Promise<AdapterResult<{ version: number; content: { type: 'html'; html: string } | Record<string, unknown> }>>;
@@ -638,7 +641,9 @@ export class EditorHost {
     }
     const id = msg.id;
     let settled = false;
-    const limitMs = msg.type === 'mcp.request' ? LIMITS.mcpReplyMs : msg.type === 'data.action' || msg.type === 'link.open' ? LIMITS.askReplyMs : LIMITS.replyMs;
+    const rendering = this.o.adapter.rendersOnWrite === true && (msg.type === 'theme.set' || msg.type === 'version.write');
+    const limitMs = rendering ? LIMITS.renderReplyMs
+      : msg.type === 'mcp.request' ? LIMITS.mcpReplyMs : msg.type === 'data.action' || msg.type === 'link.open' ? LIMITS.askReplyMs : LIMITS.replyMs;
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
@@ -646,8 +651,8 @@ export class EditorHost {
       // after the timer puts its written line (with Undo) after this one. Were the plugin to say it on
       // hearing the reply, its status could arrive after that written line and replace it.
       // A torn host says nothing: its replacement owns the line now (codex r5).
-      if (msg.type === 'version.write' && !this.torn) {
-        this.o.ui.status('Not changed yet: no answer in 10 s — it may still land');
+      if ((msg.type === 'version.write' || rendering) && !this.torn) {
+        this.o.ui.status(rendering ? 'The render has not finished. Check Versions before trying again.' : 'Not changed yet: no answer in 10 s — it may still land');
         this.timeoutLine = id;
       }
       this.post(refuse(id, 'timeout', `no answer in ${Math.round(limitMs / 1000)} s`));
@@ -770,7 +775,7 @@ export class EditorHost {
         const r = await a.undo(v);
         // The fork an undo makes is this editor's (as the host-side Undo counts it); it reaches the plugin
         // as `moved`, since the reply itself names no version.
-        if (!('error' in r) && r.moved !== undefined) this.ownVersions.add(r.moved.head);
+        if (!('error' in r) && r.moved !== undefined) this.ownVersions.add(r.moved.made ?? r.moved.head);
         return r;
       }
       case 'version.fork': {
@@ -1136,7 +1141,10 @@ export class EditorHost {
     this.hostSeq += 1;
     const id = `h-${this.hostSeq}`;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => { this.pending.delete(id); resolve(null); }, HOST_REPLY_MS);
+      // The options control stays pending through theme.set and the confirming artifact.read.
+      const rendering = type === 'options.changed' && this.o.adapter.rendersOnWrite === true && this.grants.has('artifact.theme');
+      const waitMs = rendering ? LIMITS.renderReplyMs + LIMITS.replyMs + HOST_REPLY_MS : HOST_REPLY_MS;
+      const timer = setTimeout(() => { this.pending.delete(id); resolve(null); }, waitMs);
       this.pending.set(id, { resolve, timer });
       this.post(request(type, id, payload));
     });
@@ -1297,7 +1305,7 @@ export class EditorHost {
     if (head === was) return r;
     this.inventory = null;
     if (!('error' in r)) {
-      this.ownVersions.add(head);
+      this.ownVersions.add(r.moved?.made ?? head);
       // `other`, not `this-editor` (F37; §5.5 mapping): the plugin never asked for this fork, so what it shows is the
       // edit that was just undone. A plugin that skips re-reading its own versions must still re-read this one.
       this.post(event('artifact.changed', { version: head, head, by: 'other', kind: 'fork' }));

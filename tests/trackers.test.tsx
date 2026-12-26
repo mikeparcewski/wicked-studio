@@ -7,6 +7,7 @@ vi.mock('../src/api/client.js', () => ({ apiFetch: (...a: unknown[]) => apiFetch
 import { ApiError } from '../src/api/errors.js';
 import { ProjectTrackers } from '../src/components/ProjectTrackers.js';
 import { RepoTrackers } from '../src/components/RepoTrackers.js';
+import { SourcesPage } from '../src/components/sources/SourcesPage.js';
 import { TrackerSet, trackerSetOf } from '../src/components/trackers/TrackerSet.js';
 import { IssuePicker, issueRef, qualifyRef, withIssue } from '../src/components/trackers/IssuePicker.js';
 import { trackerLinksOf, trackerRefusal } from '../src/api/trackers.js';
@@ -50,7 +51,7 @@ beforeEach(() => {
   });
   useCapabilities.setState({ loaded: true, trackerLinks: true });
 });
-afterEach(() => { cleanup(); useCapabilities.setState({ trackerLinks: false }); });
+afterEach(() => { cleanup(); useCapabilities.setState({ trackerLinks: false, dataSources: false }); });
 
 const projectAnswer = (links: Link[] = [link(), PAY, ADO], viaRepos: Link[] = [OPS]) => ({
   target: { project: 'proj_billing' }, links, viaRepos, projects: [],
@@ -152,6 +153,23 @@ describe('the project desk’s Linked trackers (mockup screen 2)', () => {
     expect(trackerRefusal(new ApiError(409, 'changed', { code: 'source_changed' }), 'link')).toBe('The tool’s registration changed while you were linking: open Link a tracker again. Nothing changed.');
     expect(trackerRefusal(new ApiError(409, 'full', { code: 'too_many_links' }), 'link')).toBe('This tracker already has as many links as crew keeps for one tracker: remove one first. Nothing changed.');
     expect(trackerRefusal(new ApiError(403, human.error, human), 'link')).toBe('Only a person signed in to studio can change which trackers are linked. A job’s or a plugin’s token can’t, so its request was refused. Nothing changed.');
+  });
+
+  it('with no tool registered, the picker’s link opens Data sources on the tab with Add Jira and Add GitHub Issues', async () => {
+    routes['GET /tracker-links?project=proj_billing'] = async () => projectAnswer([], []);
+    routes['GET /mcp/servers'] = async () => ({ servers: [], discovered: [] });
+    nav.mockClear();
+    const desk = render(<ProjectTrackers projectId="proj_billing" projectName="Billing" navigate={nav} />);
+    await screen.findByTestId('project-trackers-empty');
+    fireEvent.click(screen.getByTestId('project-trackers-add'));
+    fireEvent.click(await screen.findByRole('link', { name: 'Add Jira or GitHub Issues on Data sources' }));
+    const to = nav.mock.calls[0]![0] as string;
+    desk.unmount();
+    useCapabilities.setState({ dataSources: true });
+    render(<SourcesPage navigate={nav} search={new URL(to, 'http://studio.test').search} />);
+    expect(await screen.findByTestId('pm-add-jira')).toBeInTheDocument();
+    expect(screen.getByTestId('pm-add-github')).toBeInTheDocument();
+    expect(new URL(to, 'http://studio.test').pathname).toBe('/sources');
   });
 
   it('Link a tracker: pick the tool, search live, Link sends exactly the tracker and target, then the card re-reads', async () => {

@@ -2,14 +2,14 @@
 import type { Op } from './protocol.js';
 /** E1's default video colours (interactive's style defaults, E1-API.md): data, so it lives in JSON. */
 import VIDEO_COLOURS from './videoStyleDefaults.json';
-/** Interactive's built-in themes as video colours (src/themes/*.json): overrides of the studio skin. */
+/** Interactive's video colours. The Labs skin is explicit, the other presets are sets of custom colours. */
 import VIDEO_PALETTES from './videoPalettes.json';
 
 export interface VideoStyle {
   theme: {
     titleCard: { on: boolean; title: string; subtitle: string; seconds: number };
     endCard: { on: boolean; title: string; subtitle: string; seconds: number };
-    palette?: 'skin' | 'custom';
+    palette?: 'skin' | 'custom' | 'wicked-labs';
     background: string; foreground: string; accent: string;
     font: 'Inter' | 'Roboto' | 'Source Sans 3' | 'IBM Plex Sans' | 'system-ui' | 'Archivo';
   };
@@ -33,7 +33,7 @@ export interface RecordingReview {
   /** Sheet names the plugin may ask for (`artifact.media {sheet}`), with their words. */
   sheets: { name: string; label: string }[];
 }
-export interface DemoCut { type: 'demo-cut'; title: string; rev: number; version: number; chapters: DemoChapter[]; takes: Record<string, DemoTake[]>; style: VideoStyle; resolvedTheme?: VideoColours & { font?: VideoStyle['theme']['font'] }; ffmpeg?: { ok: boolean; burnIn: boolean }; proof?: RecordingProof; review?: RecordingReview }
+export interface DemoCut { type: 'demo-cut'; title: string; rev: number; version: number; chapters: DemoChapter[]; takes: Record<string, DemoTake[]>; style: VideoStyle; sourceStyle?: 'wicked-labs'; resolvedTheme?: VideoColours & { font?: VideoStyle['theme']['font'] | 'Wicked Sans' }; render?: { burnIn?: boolean | 'unavailable' } | null; ffmpeg?: { ok: boolean; burnIn: boolean }; proof?: RecordingProof; review?: RecordingReview }
 export type ChapterOp = Extract<Op, { chapter: string }>;
 
 export function defaultVideoStyle(title: string): VideoStyle {
@@ -78,25 +78,57 @@ export function applyChapterOp(cut: DemoCut, op: ChapterOp): DemoCut {
 }
 /** The video's colours. The default is the active studio skin (operator, 2026-10-14): presets and custom colours override it. */
 export interface VideoColours { background: string; foreground: string; accent: string }
-export type PaletteId = 'studio' | 'corporate' | 'midnight' | 'warm' | 'custom';
-const PALETTES = VIDEO_PALETTES as Readonly<Record<'corporate' | 'midnight' | 'warm', VideoColours>>;
+export type PaletteId = 'studio' | keyof typeof VIDEO_PALETTES | 'custom';
+type Paint = VideoColours & Pick<VideoStyle['theme'], 'palette'>;
+const PRESETS = ['corporate', 'midnight', 'warm'] as const;
 const same = (a: VideoColours, b: VideoColours): boolean => (['background', 'foreground', 'accent'] as const).every((k) => a[k].toLowerCase() === b[k].toLowerCase());
-/** E1 resolves the studio skin per render; stored colours only select a preset in custom mode. */
-export function paletteOf(t: VideoColours & { palette?: 'skin' | 'custom' }): PaletteId {
+/** A brand adds a mark and a layout. A matching trio of colours never opts a user into it. */
+export function paletteOf(t: Paint): PaletteId {
   if (t.palette === undefined || t.palette === 'skin') return 'studio';
-  for (const [id, p] of Object.entries(PALETTES)) if (same(t, p)) return id as PaletteId;
+  if (t.palette === 'wicked-labs') return 'wicked-labs';
+  for (const id of PRESETS) if (same(t, VIDEO_PALETTES[id])) return id;
   return 'custom';
 }
 /** The colours a style shows: the skin's while it wears the studio palette. */
-export function shownColours(t: VideoColours & { palette?: 'skin' | 'custom' }, skin: VideoColours | null, resolved?: VideoColours): VideoColours {
+export function shownColours(t: Paint, skin: VideoColours | null, resolved?: VideoColours): VideoColours {
+  if (t.palette === 'wicked-labs') return { ...VIDEO_PALETTES['wicked-labs'] };
   const shown = paletteOf(t) === 'studio' ? resolved ?? skin ?? t : t;
   return { background: shown.background, foreground: shown.foreground, accent: shown.accent };
+}
+export function shownVideoFont(t: VideoStyle['theme'], resolved?: DemoCut['resolvedTheme']): string {
+  if (t.palette === 'wicked-labs') return 'Wicked Sans';
+  return paletteOf(t) === 'studio' ? resolved?.font ?? t.font : t.font;
+}
+/** Interactive's WebVTT groups lines into evenly timed cues. A soft caption needs the same page. */
+export function captionAt(text: string, { wrapChars, maxLines }: VideoStyle['captions'], progress: number): string {
+  if (!Number.isInteger(wrapChars) || wrapChars < 1 || !Number.isInteger(maxLines) || maxLines < 1) return '';
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.trim().split(/\s+/u)) {
+    if (line && line.length + 1 + word.length > wrapChars) { lines.push(line); line = ''; }
+    let rest = word;
+    while (rest.length > wrapChars) { lines.push(rest.slice(0, wrapChars)); rest = rest.slice(wrapChars); }
+    line = line ? line + ' ' + rest : rest;
+  }
+  if (line) lines.push(line);
+  const pages = Math.ceil(lines.length / maxLines);
+  const offset = Math.max(0, Math.min(Math.floor(progress * pages), pages - 1)) * maxLines;
+  return lines.slice(offset, offset + maxLines).join('\n');
 }
 const fonts = { inter: 'Inter', roboto: 'Roboto', 'source-sans': 'Source Sans 3', plex: 'IBM Plex Sans', system: 'system-ui', archivo: 'Archivo' } as const;
 export function videoValues(style: VideoStyle, tab: string, skin: VideoColours | null = null, resolved?: DemoCut['resolvedTheme']): Record<string, unknown> {
   const c = style.captions, t = style.theme;
   if (tab === 'captions') return { on: c.on, burn: c.burnIn, position: c.position, size: c.size, lines: c.maxLines, wrap: c.wrapChars, look: c.style };
-  if (tab === 'theme') { const shown = shownColours(t, skin, resolved), font = paletteOf(t) === 'studio' ? resolved?.font ?? t.font : t.font; return { palette: paletteOf(t), title: t.titleCard.on, titletext: t.titleCard.title, end: t.endCard.on, endtext: t.endCard.title, background: shown.background, foreground: shown.foreground, accent: shown.accent, font: Object.keys(fonts).find(k => fonts[k as keyof typeof fonts] === font) ?? 'system' }; }
+  if (tab === 'theme') {
+    // The font selector changes the custom face. The Labs render always uses its bundled face.
+    const font = t.palette === 'wicked-labs' ? t.font : shownVideoFont(t, resolved);
+    return {
+      palette: paletteOf(t), ...shownColours(t, skin, resolved),
+      title: t.titleCard.on, titletext: t.titleCard.title, titlesubtitle: t.titleCard.subtitle,
+      end: t.endCard.on, endtext: t.endCard.title, endsubtitle: t.endCard.subtitle,
+      font: Object.keys(fonts).find(k => fonts[k as keyof typeof fonts] === font) ?? 'system',
+    };
+  }
   return {};
 }
 /** The caller checks the value against the declared control before applying it. */
@@ -106,15 +138,23 @@ export function changedVideoStyle(style: VideoStyle, tab: string, id: string, va
     const keys = { on: 'on', burn: 'burnIn', position: 'position', size: 'size', lines: 'maxLines', wrap: 'wrapChars', look: 'style' } as const;
     Object.assign(next.captions, { [keys[id as keyof typeof keys]]: value });
   } else if (tab === 'theme') {
+    // Interactive also accepts just {palette: "wicked-labs"}. Keep the other displayed colours
+    // when editing one field on a cut whose stored fallback happens to be neutral.
+    if (style.theme.palette === 'wicked-labs' &&
+      (['font', 'accent', 'foreground', 'background'].includes(id) || (id === 'palette' && value === 'custom'))) {
+      Object.assign(next.theme, VIDEO_PALETTES['wicked-labs']);
+    }
     switch (id) {
       case 'title': next.theme.titleCard.on = value as boolean; break;
       case 'titletext': next.theme.titleCard.title = value as string; break;
+      case 'titlesubtitle': next.theme.titleCard.subtitle = value as string; break;
       case 'end': next.theme.endCard.on = value as boolean; break;
       case 'endtext': next.theme.endCard.title = value as string; break;
+      case 'endsubtitle': next.theme.endCard.subtitle = value as string; break;
       case 'font': next.theme.font = fonts[value as keyof typeof fonts]; next.theme.palette = 'custom'; break;
       case 'palette':
-        next.theme.palette = value === 'studio' ? 'skin' : 'custom';
-        if (value === 'corporate' || value === 'midnight' || value === 'warm') Object.assign(next.theme, PALETTES[value]);
+        next.theme.palette = value === 'studio' ? 'skin' : value === 'wicked-labs' ? 'wicked-labs' : 'custom';
+        if (value === 'wicked-labs' || value === 'corporate' || value === 'midnight' || value === 'warm') Object.assign(next.theme, VIDEO_PALETTES[value]);
         break;
       default: Object.assign(next.theme, { [id]: value, palette: 'custom' });
     }

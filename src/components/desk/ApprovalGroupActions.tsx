@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { type OpenGate, useGateStore } from '../../store/gates.js';
+import { gateOpenPath, sameGateShown } from '../../board/gateActions.js';
 import {
-  BATCH_NOTE_KEY, runBatchDecision, useBatchGateStore,
+  BATCH_NOTE_KEY, groupAnswerable, runBatchDecision, useBatchGateStore,
 } from '../../board/batchGates.js';
 import { decisionPreview, takeRestoredNote } from '../../board/undoQueue.js';
+import type { Navigate } from '../../hooks/useRoute.js';
 
 /**
  * THE APPROVALS GROUP ROW'S OWN CONTROLS (DES-STUDIO-REBUILD-001 Amendment 5, slice S18a):
@@ -10,24 +13,37 @@ import { decisionPreview, takeRestoredNote } from '../../board/undoQueue.js';
  * reject-with-a-reason, right on the folded group row (the group still expands to open each
  * member with "Show each").
  *
- * The logic is the classic batch bar's, reused verbatim: seed `useBatchGateStore.selected` with
- * the group's member run ids, then `runBatchDecision` fans out one `POST /runs/:id/gate` each
- * through the ONE audited send path — the single 10 s undo window (its inline Undo under the group row), the
- * per-id failure rows with a retry-just-this-one, never an optimistic "approved all". No desk
- * surface mounts the classic `BatchSelectBox`/`BatchGateBar`, so seeding the shared selection
- * here is uncontended.
+ * Keep the first opening shown for each member. A replacement goes to its own review even
+ * when the same jobs and counts are on screen. The shared batch path owns undo and dispatch.
  *
  * The safety asymmetry (the classic bar's, §9.2): Approve all and bare Reject all fire directly;
  * Reject with a reason PAUSES on a one-line input whose text rides every reject as `amend`, and a
  * reason handed back by an Undo re-seeds the input (never lost — `BATCH_NOTE_KEY`).
  */
-export function ApprovalGroupActions({ runIds, label }: {
+export function ApprovalGroupActions({ runIds, label, navigate }: {
   runIds: readonly string[];
   label: string;
+  navigate: Navigate;
 }): React.ReactElement {
   const running = useBatchGateStore((s) => s.running);
   const queued = useBatchGateStore((s) => s.queued);
-  const [reasonOpen, setReasonOpen] = useState(false);
+  const gates = useGateStore((s) => s.gates);
+  const [shown, setShown] = useState<Record<string, OpenGate>>({});
+  useEffect(() => {
+    const arrivals = runIds.filter((id) => gates[id] && !shown[id]);
+    if (arrivals.length) setShown({ ...shown, ...Object.fromEntries(arrivals.map((id) => [id, gates[id]!])) });
+  }, [gates, runIds, shown]);
+  const eligible: OpenGate[] = [];
+  const review: string[] = [];
+  for (const id of runIds) {
+    const gate = gates[id];
+    if (groupAnswerable(gate) && gate.runId === id && sameGateShown(shown[id] ?? gate, gate)) eligible.push(gate);
+    else review.push(id);
+  }
+  const [reasonFor, setReasonFor] = useState<readonly OpenGate[] | null>(null);
+  const reasonOpen = reasonFor !== null;
+  const changed = reasonFor !== null && (reasonFor.length !== eligible.length ||
+    reasonFor.some((shown, i) => !sameGateShown(shown, eligible[i])));
   // A reject reason handed back by Undo re-seeds the input (never lost).
   const [note, setNote] = useState(() => takeRestoredNote(BATCH_NOTE_KEY));
   const noteRef = useRef<HTMLInputElement>(null);
@@ -37,29 +53,40 @@ export function ApprovalGroupActions({ runIds, label }: {
   }, [reasonOpen]);
 
   const busy = running || queued;
-  const seed = (): void => { useBatchGateStore.setState({ selected: [...runIds] }); };
-  const approveAll = (): void => { if (busy) return; seed(); void runBatchDecision({ approve: true }); };
-  const rejectAll = (): void => { if (busy) return; seed(); void runBatchDecision({ approve: false }); };
+  const approveAll = (): void => { if (!busy) void runBatchDecision({ approve: true }, eligible); };
+  const rejectAll = (): void => { if (!busy) void runBatchDecision({ approve: false }, eligible); };
   const submitReason = (): void => {
-    // Guard busy before clearing state: if another batch started between open and Enter, the
-    // note must not be silently discarded — the input stays open for the operator to retry.
-    if (busy) return;
+    if (busy || changed || !reasonFor) return;
     const amend = note.trim();
-    setReasonOpen(false);
+    setReasonFor(null);
     setNote('');
-    seed();
-    void runBatchDecision(amend === '' ? { approve: false } : { approve: false, amend });
+    void runBatchDecision(amend === '' ? { approve: false } : { approve: false, amend }, reasonFor);
   };
+  const first = review[0];
+  const reviewLink = first === undefined ? null : (
+    <a className="wk-need-act" href={gateOpenPath('', first)} data-testid="need-group-review"
+      onClick={(e) => {
+        // In-app: a page load would drop an answer still in its undo window (the queue lives in page memory).
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        navigate(gateOpenPath('', first));
+      }}>
+      {review.length > 1 ? 'Review first of ' + review.length : gates[first]?.gateKind === 'plan_approval' ? 'Review plan' : 'Review separately'}
+    </a>
+  );
+  if (eligible.length === 0 && !reasonOpen) return <>{reviewLink}</>;
 
   return (
     <span className="wk-need-group-acts" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+      {reviewLink}
       {reasonOpen ? (
         <>
+          {changed && <span role="status">The selection changed. Cancel and review the new requests.</span>}
           <input
             ref={noteRef}
             type="text"
             data-testid="need-group-reject-reason"
-            aria-label="Reason for rejecting all (optional)"
+            aria-label={review.length ? "Reason for rejecting eligible requests (optional)" : "Reason for rejecting all (optional)"}
             placeholder="reason (optional)"
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -71,7 +98,7 @@ export function ApprovalGroupActions({ runIds, label }: {
               } else if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
-                setReasonOpen(false);
+                setReasonFor(null);
                 setNote('');
               }
             }}
@@ -81,8 +108,9 @@ export function ApprovalGroupActions({ runIds, label }: {
               fontFamily: 'var(--font-sans)', color: 'var(--ink-high)', padding: '3px 8px',
             }}
           />
+          <button type="button" className="wk-need-act" onClick={() => setReasonFor(null)}>Cancel</button>
           <span aria-hidden style={{ fontSize: 'var(--text-2xs)', color: 'var(--ink-dim)', fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>
-            ↵ reject all · esc cancel
+            {changed ? 'Esc to cancel' : '↵ reject · esc cancel'}
           </span>
         </>
       ) : (
@@ -91,31 +119,31 @@ export function ApprovalGroupActions({ runIds, label }: {
             type="button"
             data-testid="need-group-approve-all"
             disabled={busy}
-            title={decisionPreview('approve', runIds.length)}
+            title={decisionPreview('approve', eligible.length)}
             onClick={approveAll}
             className="wk-need-act"
           >
-            {label}
+            {review.length ? 'Approve ' + eligible.length + ' eligible' : label}
           </button>
           <button
             type="button"
             data-testid="need-group-reject-all"
             disabled={busy}
-            title={decisionPreview('reject', runIds.length)}
+            title={decisionPreview('reject', eligible.length)}
             onClick={rejectAll}
             className="wk-need-act"
           >
-            {`Reject all ${runIds.length}`}
+            {review.length ? 'Reject ' + eligible.length + ' eligible' : 'Reject all ' + eligible.length}
           </button>
           <button
             type="button"
             data-testid="need-group-reject"
             disabled={busy}
-            title="Reject all, with a reason recorded on each gate"
+            title="Record a reason on each eligible request"
             onClick={() => {
               const restored = takeRestoredNote(BATCH_NOTE_KEY);
               if (restored !== '') setNote(restored);
-              setReasonOpen(true);
+              setReasonFor(eligible);
             }}
             className="wk-need-act"
           >

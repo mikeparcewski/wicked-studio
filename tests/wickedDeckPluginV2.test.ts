@@ -17,8 +17,10 @@ let refuseTheme = false;
 let holdReads = false;
 let reads: Message[] = [];
 let readHtml = SAMPLE_DECK;
+let notesSections = false;
+let refuseNotes = false;
 let fullscreenGranted = true;
-const replyRead = (d: Message): void => channel.port1.postMessage({ p: 'wicked.editor', v: 1, re: d.id, ok: true, payload: { version: head, content: { type: 'html', html: readHtml } } });
+const replyRead = (d: Message): void => channel.port1.postMessage({ p: 'wicked.editor', v: 1, re: d.id, ok: true, payload: { version: head, ...(notesSections ? { notesSections: true } : {}), content: { type: 'html', html: readHtml } } });
 let start: () => void;
 const ready = vi.spyOn(window.parent, 'postMessage');
 // The one window message, as it arrives (the spy above misses a post made while the module evaluates).
@@ -48,6 +50,8 @@ const hello = async (surface: 'card' | 'options', tab?: string): Promise<void> =
         head += 1;
         channel.port1.postMessage({ p: 'wicked.editor', v: 1, re: d.id, ok: true, payload: { version: head } });
       }
+    } else if (d.type === 'version.write' && refuseNotes) {
+      channel.port1.postMessage({ p: 'wicked.editor', v: 1, re: d.id, ok: false, error: { code: 'unsupported', message: 'Update Wicked Interactive.' } });
     } else if (d.type === 'version.write') {
       head += 1;
       channel.port1.postMessage({ p: 'wicked.editor', v: 1, re: d.id, ok: true, payload: { version: head } });
@@ -318,6 +322,57 @@ describe('wicked-deck protocol 2 options', () => {
     await vi.waitFor(() => expect(deck().dataset['head']).toBe(String(head)));
     send('host.tab', { tab: 'style' }); await vi.waitFor(() => expect(node('deck-style').hidden).toBe(false));
     expect(node('deck-notes-tab').hidden).toBe(true);
+  });
+  it('protects imported notes on older engines, then edits the complete field when supported', async () => {
+    send('host.tab', { tab: 'notes' });
+    const notes = node<HTMLTextAreaElement>('deck-notes');
+    const show = async (html: string, supported: boolean): Promise<void> => {
+      readHtml = '<section data-slide-id="a"><h1>Example</h1>' + html + '</section>';
+      notesSections = supported;
+      head++;
+      send('artifact.changed', { version: head, head, by: 'other', kind: 'deterministic' });
+      await vi.waitFor(() => expect(deck().dataset['head']).toBe(String(head)));
+    };
+    const one = '<aside class="notes" data-notes-for="a" hidden>First</aside>';
+    const other = '<aside data-notes-for="a" hidden>Last</aside>';
+    const before = messages('version.write').length;
+    for (const html of [other, one + one, one + other]) {
+      await show(html, false);
+      expect(notes.readOnly).toBe(true);
+      expect(node('deck-notes-label').textContent).toContain('Wicked Interactive');
+      notes.focus(); notes.blur();
+    }
+    await show(one, false);
+    expect(notes.readOnly).toBe(false);
+    expect(node('deck-notes-label').textContent).not.toContain('Read-only');
+    await show(one + other, true);
+    expect(notes.value).toBe('First\nLast');
+    expect(notes.readOnly).toBe(false);
+    notes.focus(); notes.blur();
+    expect(messages('version.write')).toHaveLength(before);
+    notes.focus(); notes.value = notes.value.replace('First', 'Edited'); notes.blur();
+    await vi.waitFor(() => expect(messages('version.write')).toHaveLength(before + 1));
+    expect(messages('version.write')[before]!.payload?.['ops']).toEqual([{ op: 'notes-set', slide: 'a', text: 'Edited\nLast', allSections: true }]);
+    await vi.waitFor(() => expect(deck().dataset['head']).toBe(String(head)));
+    // The writer is replaced after focus, before save.
+    const unchanged = head;
+    refuseNotes = true;
+    notes.focus(); notes.value = 'Keep this draft'; notes.blur();
+    const copy = document.querySelector<HTMLTextAreaElement>('#notes-copy-text')!;
+    await vi.waitFor(() => expect(copy.value).toBe('Keep this draft'));
+    expect(copy.readOnly).toBe(true);
+    expect(notes.readOnly).toBe(true);
+    expect(head).toBe(unchanged);
+    refuseNotes = false;
+    await show(one.replace('First', 'Helper update'), true);
+    const submitted = messages('version.write').length;
+    expect(notes.value).toBe('Helper update');
+    expect(copy.value).toBe('Keep this draft');
+    notes.focus(); notes.blur();
+    channel.port1.postMessage(env('host.ping', {}, 'draft-check'));
+    await vi.waitFor(() => expect(seen.some((m) => m.re === 'draft-check')).toBe(true));
+    expect(messages('version.write')).toHaveLength(submitted);
+    notesSections = false;
   });
 });
 

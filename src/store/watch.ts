@@ -204,7 +204,10 @@ export function foldWatchdog(start: WatchFold, event: Record<string, unknown>, a
       return close({ state: 'fixed', stateLine: cli !== null ? `Restarted on ${cli}` : 'Restarted' });
     }
     // Still quiet, and a human should look: the needs-you fold carries that; the row says it.
-    return { ...fold, rows: { ...fold.rows, [open]: { ...row, stateLine: 'Studio could not get it moving again' } } };
+    const stateLine = event['reason'] === 'selected_reviewer'
+      ? 'Waiting for the selected reviewer'
+      : 'Studio could not get it moving again';
+    return { ...fold, rows: { ...fold.rows, [open]: { ...row, stateLine } } };
   }
   // Any other word from the run re-arms the watchdog: the quiet period is over.
   return close({ state: 'fixed', stateLine: 'Moving again' });

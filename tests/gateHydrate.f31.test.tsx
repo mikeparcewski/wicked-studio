@@ -17,6 +17,7 @@ import type { CoreEvent, GateInfo, SessionView } from '../src/api/types.js';
 import { teamPlanApi } from '../src/api/teamPlan.js';
 import { GATE_READ_DEADLINE_MS, IDLE_GATE_ACTION, ensureGate, reconcileGateRetries, refreshGate, resetGateSlotsForTest, useGateActionStore, useGateReadStore } from '../src/board/gateActions.js';
 import { RunBlock } from '../src/components/session/RunConversation.js';
+import { EAGER_RUNS } from '../src/board/hydrationScope.js';
 import { GATE_READS_IN_FLIGHT, inGateSlot, useRuns } from '../src/hooks/useRuns.js';
 import { useConnectionStore } from '../src/store/connection.js';
 import { useRunEventStore } from '../src/store/events.js';
@@ -378,7 +379,7 @@ describe('the runs list’s late-join pass', () => {
     }
   });
 
-  it('reads parked runs in the list’s order, at most GATE_READS_IN_FLIGHT at once even when a refresh replaces the pass, and every gate lands', async () => {
+  it('reads the first parked runs in the list’s order, at most GATE_READS_IN_FLIGHT at once even when a refresh replaces the pass, and each of those gates lands', async () => {
     // The daemon lists the oldest first, as the rig did (98 parked; the run just launched was last). The run a person is
     // looking at reads its own gate (RunBlock); the pass keeps main's order, one at a time (crew#1775).
     let views: SessionView[] = Array.from({ length: 10 }, (_, i) =>
@@ -410,13 +411,13 @@ describe('the runs list’s late-join pass', () => {
     act(() => { result.current.refresh(); });
     await new Promise((r) => setTimeout(r, 600));
     expect(asked).toHaveLength(GATE_READS_IN_FLIGHT);
-    // Settle reads as they come until every run's gate is in.
+    // Settle reads as they come until the first EAGER_RUNS runs' gates are in (G19: the other six are read when shown).
     await waitFor(() => {
       for (const [id, settle] of [...pending]) { pending.delete(id); settle(); }
-      expect(Object.keys(useGateStore.getState().gates).length).toBe(14);
+      expect(Object.keys(useGateStore.getState().gates).length).toBe(EAGER_RUNS);
     }, { timeout: 4000 });
     expect(peak).toBe(GATE_READS_IN_FLIGHT);
-    expect(asked).toHaveLength(14); // no run read twice
+    expect(asked).toStrictEqual(Array.from({ length: EAGER_RUNS }, (_, i) => `p${i + 1}`)); // list order, no run read twice
   });
 });
 

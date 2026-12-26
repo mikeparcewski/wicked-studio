@@ -42,7 +42,7 @@ export interface Inventory {
   /** Every `data-wid` in the version, with its slide/section ancestry. */
   wids: ReadonlyMap<string, { slide: string | null; section: string | null; text: string; deckN?: number }>;
   /** A deck's slides by `data-slide-id` (P-D1): their place, their own anchor and their title. */
-  slides: ReadonlyMap<string, { n: number; wid: string | null; title: string }>;
+  slides: ReadonlyMap<string, { n: number; wid: string | null; title: string; needsNoteSections?: true }>;
 }
 
 /** An anchor id the wire selector `[data-wid="…"]` names exactly: the engine's ids are of this shape. */
@@ -82,11 +82,11 @@ export function inventoryOf(html: string): Inventory {
     wids.set(id, { slide, section, text: (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 200), ...(deckN === undefined ? {} : { deckN }) });
   }
   // A deck's slides, the engine's own (P-D1): only ids the wire can name exactly, each once.
-  const slides = new Map<string, { n: number; wid: string | null; title: string }>();
+  const slides = new Map<string, { n: number; wid: string | null; title: string; needsNoteSections?: true }>();
   const ids = deckOf(html).filter((d) => d.id !== null && SAFE_SLIDE.test(d.id));
   for (const d of ids) {
     if (ids.filter((x) => x.id === d.id).length > 1) continue;
-    slides.set(d.id!, { n: d.n, wid: d.wid, title: d.title });
+    slides.set(d.id!, { n: d.n, wid: d.wid, title: d.title, ...(d.needsNoteSections ? { needsNoteSections: true as const } : {}) });
   }
   return { wids, slides };
 }
@@ -106,7 +106,7 @@ export type WireItem =
   // A deck op (P-D1) is posted to the deck route on its own (`POST /d/:doc/api/deck {expect_head, op}`),
   // never in a feedback batch; `selector` is the slide's id, for the host's own words about it.
   | { selector: string; type: 'chapter'; op: ChapterOp }
-  | { selector: string; type: 'deck'; op: { type: DeckOpType; slide: string; after?: string | null; text?: string } };
+  | { selector: string; type: 'deck'; op: { type: DeckOpType; slide: string; after?: string | null; text?: string; allSections?: true } };
 
 export type OpsCheck = { ok: true; items: WireItem[] } | { ok: false; code: 'bad_request' | 'too_large'; message: string };
 
@@ -187,8 +187,11 @@ function checkDeckOp(o: Record<string, unknown>, inv: Inventory): OpsCheck {
   if (type === 'notes-set' && (typeof o['text'] !== 'string' || (o['text'] as string).length > LIMITS.notesChars)) {
     return { ok: false, code: 'bad_request', message: 'notes are text, at most 20000 characters' };
   }
+  const allSections = type === 'notes-set' && inv.slides.get(slide)?.needsNoteSections === true;
+  if (allSections && o['allSections'] !== true) return { ok: false, code: 'bad_request', message: 'Open all speaker notes in the latest slide editor before saving.' };
   const op = {
     type, slide,
+    ...(allSections ? { allSections: true as const } : {}),
     ...(needsAfter ? { after: after as string | null } : {}),
     ...(type === 'notes-set' ? { text: o['text'] as string } : {}),
   };

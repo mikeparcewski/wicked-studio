@@ -1,5 +1,6 @@
 import type { AboutChip } from './aboutChips.js';
 import { QUOTE_MAX } from './aboutChips.js';
+import { resolveKind } from '../editors/model.js';
 
 /**
  * S8 — the morphing artifact and the page element editor (DES-STUDIO-REBUILD-001 §11 S8;
@@ -68,13 +69,10 @@ export function notUndoneLine(head: number, subject: UndoSubject = 'page'): stri
  *  markup. */
 export type EditorKind = 'page' | 'document' | 'deck';
 
-/** The editor host's own rule (`editors/model.ts` `resolveKind`, DES-EDITOR-PLUGINS-001 §5.1), for
- *  the styles the bridge records: `ppt` is a deck, `doc` and `brochure` are documents, and anything
- *  else — `web`, no style, a style this build does not know — is a page. */
-export function editorKindOf(style: string | null | undefined): EditorKind {
-  if (style === 'ppt') return 'deck';
-  if (style === 'doc' || style === 'brochure') return 'document';
-  return 'page';
+/** Use the host's editor kind resolution, including a saved artifact's explicit custom kind.
+ *  Documents with no recognized kind or style retain the page fallback. */
+export function editorKindOf(style: string | null | undefined, artifactKind?: string | null): string {
+  return resolveKind({ createStyle: style ?? null, artifactKind: artifactKind ?? null }) ?? 'page';
 }
 
 /** The engine's anchor grammar (`slide-{slideIndex}-{role}-{ordinal}`, interactive instrument.js). */

@@ -8,10 +8,10 @@ export type RawEventsState =
   | { state: 'ok'; events: CoreEvent[] };
 
 /**
- * A run's durable event trail, verbatim (`GET /runs/:id/events`) — the raw view's one read.
+ * A run's durable event trail, verbatim (`GET /runs/:id/events`), reread when the caller's revision changes.
  * Not the event store: the store folds and dedupes; the raw view shows what the daemon holds.
  */
-export function useRunRawEvents(runId: string): RawEventsState {
+export function useRunRawEvents(runId: string, revision?: string): RawEventsState {
   const [st, setSt] = useState<RawEventsState>({ state: 'loading' });
   useEffect(() => {
     let cancelled = false;
@@ -23,6 +23,6 @@ export function useRunRawEvents(runId: string): RawEventsState {
         if (!cancelled) setSt({ state: 'error', message: err instanceof Error ? err.message : String(err) });
       });
     return () => { cancelled = true; };
-  }, [runId]);
+  }, [runId, revision]);
   return st;
 }

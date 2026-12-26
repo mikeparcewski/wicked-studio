@@ -1,9 +1,11 @@
 import { useEffect, useMemo } from 'react';
+import { editorsFor } from '../../api/editors.js';
 import { editorKindOf } from '../../board/artifactMorph.js';
 import { everythingPath, madeRows, type MadeKind, type MadeRow } from '../../board/everythingModel.js';
 import { relTime } from '../../board/relTime.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
 import { useDocsCache } from '../../store/docsCache.js';
+import { useEditors } from '../../store/editors.js';
 import { useProjectsStore } from '../../store/projects.js';
 import { Skeleton } from '../ui/index.js';
 
@@ -19,9 +21,14 @@ import { Skeleton } from '../ui/index.js';
 /** How many documents the door lists before "See all". */
 export const OPEN_DOCUMENT_ROWS = 5;
 
-/** The documents an editor that claims `kinds` opens: their style picks the editor (`editorKindOf`). */
-export function documentsFor(rows: readonly MadeRow[], kinds: readonly string[]): MadeRow[] {
-  return rows.filter((r) => r.doc !== undefined && r.doc.kind !== 'demo' && kinds.includes(editorKindOf(r.doc.style)));
+/** The documents an editor that claims `kinds` opens: their recorded kind picks the editor while one is
+ *  installed for it (`claimed`), else their style does (`editorKindOf`). */
+export function documentsFor(rows: readonly MadeRow[], kinds: readonly string[], claimed: (kind: string) => boolean = () => true): MadeRow[] {
+  return rows.filter((r) => {
+    if (r.doc === undefined || r.doc.kind === 'demo') return false;
+    const recorded = editorKindOf(r.doc.style, r.doc.artifact_kind);
+    return kinds.includes(claimed(recorded) ? recorded : editorKindOf(r.doc.style));
+  });
 }
 
 /** studio#768: the Made list an editor's new document is filed under (its first kind); All when unknown. */
@@ -40,9 +47,10 @@ export function OpenDocumentList({ kinds, navigate }: { kinds: readonly string[]
   const index = useDocsCache((s) => s.index);
   const census = useDocsCache((s) => s.census);
   const projects = useProjectsStore((s) => s.projects);
+  const editors = useEditors((s) => s.editors);
   const showText = useDisplayText();
   useEffect(() => { void useDocsCache.getState().loadIndex(); }, []);
-  const docs = useMemo(() => documentsFor(madeRows(byProject, [], {}, 'all'), kinds), [byProject, kinds]);
+  const docs = useMemo(() => documentsFor(madeRows(byProject, [], {}, 'all'), kinds, (k) => editorsFor(editors, k).length > 0), [byProject, kinds, editors]);
   const reading = index === 'untried' || (index === 'present' && census === 'opened');
   const go = (href: string) => (ev: React.MouseEvent) => { ev.preventDefault(); navigate(href); };
   const allHref = everythingPath({ tab: 'made', kind: 'all' });

@@ -158,3 +158,53 @@ it('D: a batch response reports sent while preserving a newer open gate', async 
   expect(useBatchGateStore.getState()).toMatchObject({ done: 1, failures: [], selected: [] });
   useGateStore.getState().clearGate(runId);
 });
+
+
+describe('batch target identity', () => {
+  const shown = { runId: 'private-review', ord: 2, gateSeq: 31, prompt: 'Continue?', lifecycle: 'open', receivedAt: 100 };
+
+  it('will not bind to the latest opening after selection', async () => {
+    const { useGateStore } = await import('../src/store/gates.js');
+    useGateStore.getState().setGate(shown);
+    toggleBatchSelect(shown.runId);
+    useGateStore.getState().setGate({ ...shown, gateSeq: 32 });
+    await runBatchDecision({ approve: true });
+    expect(confirmGate).not.toHaveBeenCalled();
+  });
+
+  it('rejects an old render even when the clock, step and sequence are unchanged', async () => {
+    const { useGateStore } = await import('../src/store/gates.js');
+    useGateStore.getState().setGate({ ...shown, prompt: 'Different request' });
+    await runBatchDecision({ approve: true }, [shown]);
+    expect(confirmGate).not.toHaveBeenCalled();
+  });
+
+  it('refuses blind plan approvals even if a group caller passed a revision', async () => {
+    const { useGateStore } = await import('../src/store/gates.js');
+    for (const change of [{ gateKind: 'plan_approval' }, { planRev: 4 }, { prompt: 'Approve plan rev 4?' }]) {
+      const plan = { ...shown, ...change };
+      useGateStore.getState().setGate(plan);
+      await runBatchDecision({ approve: true }, [plan]);
+      await runBatchDecision({ approve: false }, [plan]);
+    }
+    expect(confirmGate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the next opening safe during a sequential POST and failed-member retry', async () => {
+    const { useGateStore } = await import('../src/store/gates.js');
+    const other = { ...shown, runId: 'other-member' };
+    useGateStore.getState().setGate(shown);
+    useGateStore.getState().setGate(other);
+    let finish!: () => void;
+    confirmGate.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ status: 'resumed' }); }));
+    const pending = runBatchDecision({ approve: true }, [shown, other]);
+    await vi.waitFor(() => expect(confirmGate).toHaveBeenCalledTimes(1));
+    useGateStore.getState().setGate({ ...other, prompt: 'Replacement' });
+    finish();
+    await pending;
+    expect(useBatchGateStore.getState().failures.map((x) => x.runId)).toEqual([other.runId]);
+    await retryBatchOne(other.runId);
+    expect(confirmGate).toHaveBeenCalledTimes(1);
+    expect(useGateStore.getState().gates[other.runId]?.prompt).toBe('Replacement');
+  });
+});

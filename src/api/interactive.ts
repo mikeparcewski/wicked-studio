@@ -44,6 +44,7 @@ export interface DocSummary {
    *  recorded — the author's declaration of what it is (the bridge omits the field otherwise).
    *  Typed open: a newer bridge may name another. */
   style?: string;
+  artifact_kind?: string;
   head: number;
   versions: number;
   updated_at: string | null;
@@ -86,9 +87,13 @@ export interface VersionEntry {
   run_id?: string | null;
 }
 
-/** `GET /d/:docId/api/versions` — the raw `versions.json` manifest. */
+/** `GET /d/:docId/api/versions` — the version manifest and optional bridge capabilities. */
 export interface VersionManifest {
   head: number;
+  /** This bridge can report the outcome of each guarded feedback submission. */
+  feedback_receipt?: true;
+  /** Advertised by the current document engine for whole-field speaker notes edits. */
+  notes_sections?: true;
   kind?: DocKind;
   versions: VersionEntry[];
 }
@@ -190,6 +195,7 @@ export interface EventAck {
   ok: true;
   event_id: string;
   correlation_id: string;
+  feedback_receipt?: true;
 }
 
 // ── Errors ──────────────────────────────────────────────────────────────────
@@ -803,7 +809,7 @@ export function injectDocMessage(
 // ── A deck's own operations and review (DES-PRESENTATION-EDITOR-001 I-D1, I-D2; P-D1) ───────────
 
 /** One deck op as the engine takes it (`POST /d/:doc/api/deck {expect_head, op}`). */
-export interface DeckOpWire { type: 'slide-insert' | 'slide-duplicate' | 'slide-move' | 'notes-set'; slide: string; after?: string | null; text?: string }
+export interface DeckOpWire { type: 'slide-insert' | 'slide-duplicate' | 'slide-move' | 'notes-set'; slide: string; after?: string | null; text?: string; all_notes_text?: string }
 
 /** What the deck route answers: the version it made, or that nothing changed. */
 export type DeckOpResult = { version: number; parent: number } | { unchanged: true; head: number };
