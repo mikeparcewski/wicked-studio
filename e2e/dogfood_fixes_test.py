@@ -181,6 +181,11 @@ with sync_playwright() as p:
         page.locator('[data-testid="artifact"][data-kind="plan"][data-size="pane"]').wait_for(state="visible", timeout=8000)
         seeded = plan.get_by_test_id("plan-step").evaluate_all("els => els.filter(e => e.dataset.fixed === 'no').map(e => e.dataset.catalog)")
         check("d11-edit-seeded-from-the-held-plan", seeded == ["understand", "design", "build", "review"], seeded=seeded)
+        floor_rows = plan.locator('[data-testid="plan-step"][data-fixed="floor"]')
+        locked = floor_rows.evaluate_all("els => els.map(e => e.dataset.catalog)")
+        check("d11-floor-is-locked", locked == ["test_plan", "architecture", "security_review"]
+              and not floor_rows.get_by_test_id("plan-step-up").count()
+              and not floor_rows.get_by_test_id("plan-step-down").count(), floor=locked)
         # An item the editor refuses (aria-disabled, the reason as its title) is offered as a refusal, not authored.
         in_edit = plan.get_by_test_id("plan-add-item").evaluate_all("els => els.filter(e => e.dataset.refused !== 'true').map(e => e.dataset.catalog)")
         check("d11-edit-never-authors-deliver", "deliver" not in in_edit and len(in_edit) > 0, offered=in_edit)
@@ -197,7 +202,9 @@ with sync_playwright() as p:
         body = posts[0]["body"] if posts else {}
         steps = [st.get("catalog") for st in (body.get("plan") or {}).get("steps", [])]
         check("d11-edited-plan-posted", len(posts) == 1 and body.get("approve") is True and "amend" not in body
-              and steps == ["understand", "design", "build", "review", "test"], body=body)
+              and body.get("ord") == 2
+              and steps == ["understand", "test_plan", "design", "architecture", "build", "review", "security_review", "test"],
+              body=body)
 
     for section in (section_launch, section_gate):
         try:

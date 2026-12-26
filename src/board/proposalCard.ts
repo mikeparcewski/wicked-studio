@@ -1,3 +1,4 @@
+import { gateInstance } from './gateContract.js';
 import { executingOrd } from '../api/run-state.js';
 import { retryLine, type StepRetry } from './stepRetry.js';
 import type { CoreEvent, SessionView, WorkUnit } from '../api/types.js';
@@ -86,10 +87,7 @@ export function proposalKindOf(runId: string, gate: OpenGate | undefined, units:
   return null;
 }
 
-/** One gate instance: a run can reopen a gate at the same ord, which asks afresh (Copilot). */
-export function gateInstance(gate: OpenGate | undefined): string | null {
-  return gate === undefined ? null : `${gate.ord ?? '-'}:${gate.receivedAt}`;
-}
+export { gateInstance };
 
 /** A plan's steps in words, in the chain's own labels (studio#442: one name per step, from one
  *  source). WHICH steps: the plan gate's own plan when its prompt lists one — what Go approves,

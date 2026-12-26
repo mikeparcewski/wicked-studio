@@ -2,12 +2,13 @@
 // engine lists `edit_plan`, and it opens the plan editor, for a fixed-workflow run too (the engine lists it at any plan gate
 // whose unit has not run).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as client from '../src/api/client.js';
 import { teamPlanApi } from '../src/api/teamPlan.js';
 import { IDLE_GATE_ACTION, useGateActionStore } from '../src/board/gateActions.js';
 import type { GateAction } from '../src/board/gateContract.js';
 import { takesPlanEdit } from '../src/board/planOrder.js';
+import { usePlanGateStore } from '../src/store/planGates.js';
 import { useCapabilities } from '../src/store/capabilities.js';
 import { RunBlock } from '../src/components/session/RunConversation.js';
 import { useRunEventStore } from '../src/store/events.js';
@@ -32,6 +33,7 @@ const gateWith = (actions: GateAction[]): OpenGate =>
   ({ runId: RUN, ord: 1, prompt: 'Approve plan rev 1.', lifecycle: 'open', receivedAt: Date.now(), gateKind: 'plan_approval', actions, actionsRead: true } as OpenGate);
 
 beforeEach(() => {
+  usePlanGateStore.setState({ byRun: {}, readFor: {} });
   useRunEventStore.setState({ byRun: { [RUN]: [] } });
   useGateActionStore.setState({ byGate: { [RUN]: IDLE_GATE_ACTION } });
   vi.spyOn(teamPlanApi, 'team').mockResolvedValue({ units: [], rows: [
@@ -59,6 +61,33 @@ describe('studio#1175: the plan card offers the editor exactly when edit_plan is
     await waitFor(() => expect(screen.getByTestId('plan-order')).toBeTruthy());
     expect(screen.queryByTestId('plan-order-none')).toBeNull();
     expect(screen.getAllByTestId('plan-step')).toHaveLength(3);
+  });
+
+  it('keeps a required review when a custom step is also named review, including after editing', async () => {
+    const gate = { ...gateWith([APPROVE, EDIT, BACK, STOP]), planRev: 2,
+      prompt: 'Approve plan rev 2 before unit 1 runs (manual mode): review → build → review-floor (floor). Floor added: review.' };
+    vi.spyOn(teamPlanApi, 'team').mockResolvedValue({ units: [], rows: [
+      { event_id: 1, event_type: 'wicked.team.plan.proposed', payload: { steps: [
+        { id: 'review', catalog: 'understand' }, { id: 'build', catalog: 'build' },
+      ] } },
+      { event_id: 2, event_type: 'wicked.team.gate.opened', payload: {
+        kind: 'plan_approval', gate_id: 'g2', ord: 1, plan_rev: 2, diff: { added: ['review'] },
+      } },
+    ] } as never);
+    useGateStore.setState({ gates: { [RUN]: gate }, approaching: {} });
+    render(<RunBlock view={view()} badge={0} sessionId={`run:${RUN}`} />);
+    await screen.findByTestId('session-proposal-edit');
+    for (let i = 0; i < 2; i++) {
+      takeProposal('session-proposal-edit');
+      await screen.findByTestId('plan-order');
+      const rows = screen.getAllByTestId('plan-step');
+      expect(rows.map((r) => [r.dataset['catalog'], r.dataset['fixed']])).toEqual([
+        ['understand', 'no'], ['build', 'no'], ['review', 'floor'],
+      ]);
+      expect(rows[2]).toHaveTextContent(/Review.*required/);
+      takeProposal('session-proposal-edit');
+      await waitFor(() => expect(screen.queryByTestId('plan-order')).toBeNull());
+    }
   });
 
   it('edit_plan not listed: no Change something', async () => {
@@ -94,9 +123,43 @@ describe('studio#1175: the plan card offers the editor exactly when edit_plan is
     useGateStore.setState({ gates: { [RUN]: g }, approaching: {} });
     vi.spyOn(client.api, 'getGate').mockReturnValue(new Promise(() => {}) as never);
     render(<RunBlock view={view()} badge={0} sessionId={`run:${RUN}`} />);
-    await screen.findByTestId('session-proposal-option');
-    await new Promise((r) => setTimeout(r, 50));
+    const approve = await screen.findByTestId('session-proposal-option');
+    await waitFor(() => expect(usePlanGateStore.getState().byRun[RUN]).toBeTruthy());
     expect(screen.queryByTestId('session-proposal-edit')).toBeNull();
+    expect((approve as HTMLButtonElement).disabled).toBe(true);
     useCapabilities.setState({ gateActions: false } as never);
+  });
+});
+
+describe('approval stays bound to the complete plan', () => {
+  const held = (): OpenGate => ({ ...gateWith([APPROVE, EDIT, BACK, STOP]), gateSeq: 7, planRev: 1 });
+  function open(gate: OpenGate = held()) {
+    useGateStore.setState({ gates: { [RUN]: gate }, approaching: {} });
+    render(<RunBlock view={view()} badge={0} sessionId={`run:${RUN}`} />);
+  }
+  const go = () => screen.getByTestId('session-proposal-option') as HTMLButtonElement;
+
+  it('keeps approval unavailable during the plan read even after the actions arrive', () => {
+    vi.mocked(teamPlanApi.team).mockReturnValue(new Promise(() => {}));
+    open();
+    expect(go().disabled).toBe(true);
+    expect(screen.queryByTestId('session-proposal-edit')).toBeNull();
+  });
+
+  it('offers to reload a failed plan read and enables approval once its rows arrive', async () => {
+    vi.mocked(teamPlanApi.team).mockRejectedValueOnce(new Error('busy'));
+    open();
+    const retry = await screen.findByRole('button', { name: 'Reload plan' });
+    expect(go().disabled).toBe(true);
+    fireEvent.click(retry);
+    await waitFor(() => expect(go().disabled).toBe(false));
+    expect(screen.queryByRole('button', { name: 'Reload plan' })).toBeNull();
+    expect(screen.getByTestId('session-proposal-edit')).toBeTruthy();
+  });
+
+  it('cannot approve a newer revision while the original team record is still visible', async () => {
+    open({ ...held(), planRev: 2, prompt: 'Approve plan rev 2.' });
+    await screen.findByRole('button', { name: 'Reload plan' });
+    expect(go().disabled).toBe(true);
   });
 });

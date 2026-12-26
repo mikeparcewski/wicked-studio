@@ -87,7 +87,9 @@ export function poolRefusal(label: string, pool: number, ceiling: number): strin
 export interface OrderContext {
   /** The authored steps (no scope, no deliver) that have run already: the first `progressed`. */
   progressed: number;
-  /** Catalogs the floor added at this rev: fixed where the floor put them. */
+  /** Draft identities for steps the held plan marks as required. */
+  floorIds?: ReadonlySet<string>;
+  /** Older plans without a marker can only identify a required catalog. */
   floor: ReadonlySet<string>;
   /** The held plan opens with the lead helper's scope step / closes with hand-over. */
   scope: boolean;
@@ -138,7 +140,17 @@ export function orderContext(gate: Pick<PlanGateView, 'ord' | 'floorAdded' | 'pl
   const scope = gate.planSteps[0]?.id === PA_SCOPE_STEP;
   const deliver = gate.planSteps.some((s) => s.catalog === DELIVER_STEP);
   const ran = Math.max(0, gate.ord - 1);
-  return { progressed: Math.max(0, ran - (scope ? 1 : 0)), floor: new Set(gate.floorAdded), scope, deliver, words: planStepWords(gate.planSteps) };
+  const floor = new Set(gate.floorAdded);
+  const floorIds = new Set<string>();
+  const authored = gate.planSteps.filter((s): s is typeof s & { catalog: string } =>
+    s.catalog !== null && s.id !== PA_SCOPE_STEP && s.catalog !== DELIVER_STEP);
+  const keys = keyed(authored);
+  for (const [index, step] of authored.entries()) {
+    if (!step.floor) continue;
+    floor.delete(step.catalog);
+    floorIds.add(keys[index]!);
+  }
+  return { progressed: Math.max(0, ran - (scope ? 1 : 0)), floor, floorIds, scope, deliver, words: planStepWords(gate.planSteps) };
 }
 
 /** Why the i-th editable step cannot move (`null` = it can). An added step is never fixed. */
@@ -147,7 +159,7 @@ export function fixedAt(steps: readonly DraftStep[], i: number, ctx: OrderContex
   if (s === undefined) return null;
   if (s.added) return null;
   if (i < ctx.progressed) return 'done';
-  if (ctx.floor.has(s.catalog)) return 'floor';
+  if (ctx.floorIds?.has(s.id) || ctx.floor.has(s.catalog)) return 'floor';
   return null;
 }
 

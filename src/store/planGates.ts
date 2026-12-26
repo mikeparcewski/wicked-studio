@@ -1,8 +1,10 @@
+import { gateInstance, type GateOpening } from '../board/gateContract.js';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { teamPlanApi } from '../api/teamPlan.js';
-import { planGateOf, type PlanGateView } from '../board/planModel.js';
-import { useGateStore } from './gates.js';
+import { api } from '../api/client.js';
+import { planGateOf, savedPlanGate, type PlanGateView } from '../board/planModel.js';
+import { useGateStore, type OpenGate } from './gates.js';
 
 /**
  * The open plan gate of each run (D10 / D11), read off `GET /runs/:id/team`: whether the run
@@ -19,15 +21,10 @@ interface PlanGateStore {
 
 export const usePlanGateStore = create<PlanGateStore>(() => ({ byRun: {}, readFor: {} }));
 
-/** The gate instance key, as `gateInstance` spells it. */
-function instanceOf(g: { ord?: number | null; receivedAt: number } | undefined): string | null {
-  return g === undefined ? null : `${g.ord ?? '-'}:${g.receivedAt}`;
-}
-
 /** Whether a run's plan view was read for the gate instance open now (S10 codex r1/r2): only then may
  *  a draft be seeded from it — a successor gate never takes its predecessor's plan. */
-export function planGateFresh(readFor: string | null | undefined, gate: { ord?: number | null; receivedAt: number } | undefined): boolean {
-  const key = instanceOf(gate);
+export function planGateFresh(readFor: string | null | undefined, gate: GateOpening | undefined): boolean {
+  const key = gateInstance(gate);
   return key !== null && readFor === key;
 }
 
@@ -35,8 +32,8 @@ export function planGateFresh(readFor: string | null | undefined, gate: { ord?: 
  *  until a read made for that instance lands; with none known (a gate seen only by the team read),
  *  until any read lands — a landed read with no instance is not "still reading", it simply cannot key
  *  a draft. */
-export function planGateReading(readFor: string | null | undefined, gate: { ord?: number | null; receivedAt: number } | undefined): boolean {
-  const key = instanceOf(gate);
+export function planGateReading(readFor: string | null | undefined, gate: GateOpening | undefined): boolean {
+  const key = gateInstance(gate);
   return key === null ? readFor === undefined : readFor !== key;
 }
 
@@ -44,22 +41,56 @@ export function planGateReading(readFor: string | null | undefined, gate: { ord?
  *  changes nothing (its view and gate would be the predecessor's). */
 const asked: Record<string, number> = {};
 const landed: Record<string, number> = {};
+// A late gate read can refine the prompt at the very same ordinal, timestamp
+// and revision. Bind that text to the view without persisting it in store keys.
+const readPrompt = new WeakMap<PlanGateView, string>();
+
+export function planPromptChanged(cached: PlanGateView | null | undefined, gate: OpenGate | undefined): boolean {
+  return cached != null && gate !== undefined && readPrompt.has(cached) && readPrompt.get(cached) !== gate.prompt;
+}
+
+/** A stale plan in the team log cannot turn a live delivery or consent into a
+ *  plan decision. Older gate reads can omit the kind, but still name the run. */
+function permitsPlan(runId: string, gate: OpenGate | undefined): boolean {
+  return gate === undefined || (gate.runId === runId && gate.lifecycle === 'open'
+    && (gate.gateKind === undefined || gate.gateKind === 'plan_approval'));
+}
 
 /** Re-read a run's team state for its open plan gate. */
 export async function loadPlanGate(runId: string): Promise<void> {
   const open = useGateStore.getState().gates[runId];
-  const key = instanceOf(open);
+  const key = gateInstance(open);
   const n = (asked[runId] ?? 0) + 1;
   asked[runId] = n;
   let view: PlanGateView | null = null;
   try {
     // The open gate's prompt names the plan Approve releases, floor steps included (rig 0.15.8).
-    view = planGateOf(await teamPlanApi.team(runId), open?.prompt);
+    const team = await teamPlanApi.team(runId);
+    if (permitsPlan(runId, open) && (team.runId === undefined || team.runId === runId) && team.ended !== true) {
+      view = planGateOf(team, open);
+    }
+    if (view === null && team.runId === runId && team.teamed && team.ended === false &&
+      team.transport === 'none' && team.rows.length === 0 && team.units.every(u => u.rows.length === 0) &&
+      open?.runId === runId && open.gateKind === 'plan_approval' && open.lifecycle === 'open' &&
+      open.gateSeq !== undefined && open.gateSeq > 0 && open.planRev !== undefined) {
+      const { run } = await api.getRun(runId);
+      // Re-read the decision after the run so a reopened gate cannot inherit the old plan.
+      const gate = await api.getGate(runId);
+      if (gate.runId === runId && gate.gateSeq === open.gateSeq && gate.planRev === open.planRev &&
+        gate.ord === open.ord && gate.prompt === open.prompt && gateInstance(useGateStore.getState().gates[runId]) === key) {
+        view = savedPlanGate(run, gate);
+      }
+    }
   } catch {
     view = null;
   }
-  if (n < (landed[runId] ?? 0)) return;
+  // A response or an error for a displaced plan must not populate the new gate,
+  // even if its replacement has yet to finish its own read.
+  const current = useGateStore.getState().gates[runId];
+  if (n < (landed[runId] ?? 0) || gateInstance(current) !== key || current?.prompt !== open?.prompt ||
+      current?.runId !== open?.runId || current?.gateKind !== open?.gateKind || current?.lifecycle !== open?.lifecycle) return;
   landed[runId] = n;
+  if (view && open) readPrompt.set(view, open.prompt);
   usePlanGateStore.setState((s) => ({ byRun: { ...s.byRun, [runId]: view }, readFor: { ...s.readFor, [runId]: key } }));
 }
 
@@ -82,21 +113,26 @@ export function usePlanGate(runId: string | null | undefined, active: boolean): 
   reading: boolean;
 } {
   const gate = useGateStore((s) => (runId ? s.gates[runId] : undefined));
-  const view = usePlanGateStore((s) => (runId ? s.byRun[runId] : undefined));
+  const cached = usePlanGateStore((s) => (runId ? s.byRun[runId] : undefined));
+  // Block a cached plan immediately, even if a conflicting gate has the same
+  // timestamp and ordinal. The new read below may not have landed yet.
+  const promptChanged = planPromptChanged(cached, gate);
+  const view = runId && permitsPlan(runId, gate) && !promptChanged
+    && (gate?.planRev === undefined || cached == null || gate.planRev === cached.planRev) ? cached : null;
   const readFor = usePlanGateStore((s) => (runId ? s.readFor[runId] : undefined));
   const isPlanGate = gate?.gateKind === 'plan_approval' || (view !== undefined && view !== null);
-  const gateKey = gate === undefined ? '' : `${gate.ord}:${gate.receivedAt}`;
+  const gateKey = gateInstance(gate);
   useEffect(() => {
     if (!runId || !active) return;
     void loadPlanGate(runId);
-  }, [runId, active, gateKey]);
+  }, [runId, active, gateKey, gate?.runId, gate?.gateKind, gate?.lifecycle, gate?.prompt]);
   if (!runId || !active) return { isPlanGate: false, pending: false, view: null, fresh: false, reading: false };
   return {
     isPlanGate,
     pending: gate?.gateKind === undefined && view === undefined,
     view: view ?? null,
-    fresh: planGateFresh(readFor, gate),
-    reading: isPlanGate && planGateReading(readFor, gate),
+    fresh: !promptChanged && planGateFresh(readFor, gate),
+    reading: isPlanGate && (promptChanged || planGateReading(readFor, gate)),
   };
 }
 

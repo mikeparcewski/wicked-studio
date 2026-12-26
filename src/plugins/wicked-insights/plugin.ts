@@ -10,7 +10,7 @@
 import { announceReady, forwardFrameKey, helloOf, V2Port, PROTOCOL, ENVELOPE, type Envelope } from '../_shared/v2.js';
 import surfaces from './surfaces.json';
 import type { InsightsView, InsightsViewReview } from '../../editors/insightsAdapter.js';
-import { TREND_CAPTIONS } from '../../editors/insightsWords.js';
+import { formatMinutes, TREND_CAPTIONS } from '../../editors/insightsWords.js';
 
 interface Reply { ok: boolean; payload?: Record<string, unknown>; error?: { code: string; message: string } }
 
@@ -20,7 +20,7 @@ export const TREND_METRICS = ['spend', 'pass_rate', 'override_rate', 'wait_on_pe
 export function formatMetric(unit: string, v: number | null): string {
   if (v === null || !Number.isFinite(v)) return 'none';
   if (unit === 'ratio') return `${Math.round(v * 100)}%`;
-  if (unit === 'minutes') return v >= 120 ? `${(v / 60).toFixed(1)} h` : `${Math.round(v)} min`;
+  if (unit === 'minutes') return formatMinutes(v, 'h');
   if (unit === 'usd') return `$${v.toFixed(2)}`;
   return v.toFixed(v % 1 === 0 ? 0 : 1);
 }

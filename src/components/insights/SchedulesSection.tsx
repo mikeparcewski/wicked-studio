@@ -4,9 +4,11 @@ import { sessionPath } from '../../board/sessionModel.js';
 import { useProjectsStore } from '../../store/projects.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { CalmButton, CalmRow, CalmRows, CalmSection } from '../calm/Calm.js';
+import { Segmented } from '../ui/Segmented.js';
+import { Switch } from '../ui/Switch.js';
 import { INSIGHTS_PATH } from './InsightsLine.js';
 
-const WORKFLOW_NAMES: Record<string, string> = { [REVIEW_WORKFLOW]: 'Review recent work' };
+const WORKFLOW_NAMES: Record<string, string> = { [REVIEW_WORKFLOW]: 'Review recent work', 'run-evals': 'Run evaluations' };
 const day = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
 /** The row's one line: cadence, when it runs next, and (for the review) the last review's date and outcome. */
@@ -26,7 +28,7 @@ export function scheduleLine(s: WorkflowSchedule): string {
 }
 
 /**
- * SCHEDULES (Build & settings; crew DES-RUNS-REVIEW-001 §2): each scheduled workflow, with on/off, how often, which
+ * SCHEDULES (Settings; crew DES-RUNS-REVIEW-001 §2): each scheduled workflow, with on/off, how often, which
  * projects it covers and "Run it now". The default is "Review recent work" every 2 days.
  */
 export function SchedulesSection({ navigate }: { navigate: Navigate }): React.ReactElement | null {
@@ -41,6 +43,7 @@ export function SchedulesSection({ navigate }: { navigate: Navigate }): React.Re
   const read = useCallback(async () => {
     try {
       setRows(await insightsApi.schedules());
+      setSaid((prev) => ({ ...prev, _: '' }));
     } catch (e) {
       setRows([]);
       setSaid({ _: `Schedules could not be read: ${e instanceof Error ? e.message : String(e)}` });
@@ -91,7 +94,8 @@ export function SchedulesSection({ navigate }: { navigate: Navigate }): React.Re
     }
   };
 
-  if (rows === undefined) return null;
+  if (rows === undefined) return <p role="status" className="wk-calm-sentence">Loading schedules…</p>;
+  if (said._) return <div role="alert"><p>{said._}</p><CalmButton onClick={() => void read()}>Retry</CalmButton></div>;
   return (
     <CalmSection label="Schedules" data-testid="schedules-section">
       {rows === null ? (
@@ -103,6 +107,8 @@ export function SchedulesSection({ navigate }: { navigate: Navigate }): React.Re
           {rows.map((s) => {
             const days = s.everyHours / 24;
             const name = WORKFLOW_NAMES[s.workflow] ?? s.workflow;
+            const regular = CADENCE_DAYS.includes(days as 1 | 2 | 3);
+            const saving = busy === s.id;
             const covered = s.projectIds.length === 0 ? 'All projects' : projects.filter((p) => s.projectIds.includes(p.id)).map((p) => p.name).join(', ') || `${s.projectIds.length} projects`;
             const blockedPath = s.blocked ? sessionPath(`run:${s.blocked.target.runId}`) : '';
             const offer = s.reducedAssurance !== true && (offered[s.id] === true || s.retryWith?.reducedAssurance === true);
@@ -143,27 +149,28 @@ export function SchedulesSection({ navigate }: { navigate: Navigate }): React.Re
                 {offer && (
                   <>
                     <p className="wk-schedule-blocked" data-testid="schedule-reduced-offer">
-                      Every agent that could review this work did some of it, so none can review it independently. Sign in
-                      another agent (Agents), or let one that did the work review it from now on; each review says so.
+                      All available reviewers worked on this change. <a href="/agents" onClick={(e) => {
+                        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                        e.preventDefault();
+                        navigate('/agents');
+                      }}>Connect another seat</a> for an independent review. You can also allow a contributor to review this work and future runs of this schedule.
                     </p>
                     <div className="wk-schedule-controls" style={{ marginBottom: 10 }}>
                       <CalmButton testId="schedule-run-reduced" tone="primary" disabled={busy === s.id} onClick={() => void runNow(s, true)}>
-                        Allow it and run now
+                        Allow contributor reviews and run now
                       </CalmButton>
                     </div>
                   </>
                 )}
                 <div className="wk-schedule-controls">
-                  <label className="wk-schedule-toggle">
-                    <input type="checkbox" data-testid="schedule-enabled" checked={s.enabled} disabled={busy === s.id}
-                      onChange={(e) => void save(s, { enabled: e.target.checked })} />
-                    <span>On</span>
-                  </label>
-                  <select aria-label={`How often: ${name}`} data-testid="schedule-cadence" className="wk-field" value={CADENCE_DAYS.includes(days as 1 | 2 | 3) ? String(days) : 'custom'} disabled={busy === s.id}
-                    onChange={(e) => { const d = Number(e.target.value); if (Number.isInteger(d)) void save(s, { everyHours: d * 24 }); }}>
-                    {CADENCE_DAYS.map((d) => <option key={d} value={String(d)}>{cadenceWords(d * 24)}</option>)}
-                    {!CADENCE_DAYS.includes(days as 1 | 2 | 3) && <option value="custom" disabled>{cadenceWords(s.everyHours)}</option>}
-                  </select>
+                  <Switch label={s.enabled ? 'On' : 'Off'} data-testid="schedule-enabled" checked={s.enabled}
+                    disabled={saving ? 'Saving…' : null} onChange={(enabled) => void save(s, { enabled })} />
+                  <Segmented label={`How often: ${name}`} data-testid="schedule-cadence" value={regular ? String(days) : 'custom'}
+                    options={[
+                      ...(!regular ? [{ value: 'custom', label: cadenceWords(s.everyHours), disabled: true }] : []),
+                      ...CADENCE_DAYS.map((d) => ({ value: String(d), label: cadenceWords(d * 24), disabled: saving })),
+                    ]}
+                    onChange={(value) => { if (value !== String(days) && value !== 'custom') void save(s, { everyHours: Number(value) * 24 }); }} />
                   {s.reducedAssurance === true && (
                     <label className="wk-schedule-toggle">
                       <input type="checkbox" data-testid="schedule-reduced" checked disabled={busy === s.id}

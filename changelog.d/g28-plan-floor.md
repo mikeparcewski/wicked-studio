@@ -1,0 +1,2 @@
+category: fixed
+When you revise a plan on its plan card, Studio keeps required steps in more cases, such as after an earlier edited approval. Known limits: if a plan contains the same step twice, adding another step on the card can also add an extra copy, so check the steps before you approve. After some plan changes, the card offers neither editing nor approval; approve the plan from the Desk instead.

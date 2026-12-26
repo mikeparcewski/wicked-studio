@@ -86,7 +86,7 @@ function RunInsightsOf({ runId, runStatus, size, composerKey }: { runId: string;
         }
         if (review.status === 'running') again();
         const editor = editors === null ? null : editorFor(editors, INSIGHTS_KIND, 'full');
-        if (editor === null) { setPhase({ kind: 'said', text: 'The Run insights plugin is not installed or is turned off. Turn it on under Build & settings → Plugins.' }); return; }
+        if (editor === null) { setPhase({ kind: 'said', text: 'The Run insights plugin is not installed or is turned off. Turn it on in Plugins.' }); return; }
         setMetrics(data.metrics);
         // A picked recommendation shows its state as crew has it now.
         setSelected((cur) => (cur === null ? null : data.reviews.flatMap((r) => r.recommendations).find((r) => r.id === cur.id) ?? null));

@@ -53,10 +53,16 @@ export function withoutInterval(s: string): string {
   return s.replace(/ ?\((?:95% CI|likely between)[^)]*\)/gu, '');
 }
 
+/** Distinguish a brief wait from an observed absence of waiting. */
+export function formatMinutes(value: number, hoursLabel: 'h' | 'hours' = 'hours'): string {
+  if (value > 0 && value < 1) return '<1 min';
+  return value >= 120 ? `${(value / 60).toFixed(1)} ${hoursLabel}` : `${Math.round(value)} min`;
+}
+
 export function fmt(unit: InsightsMetricDef['unit'] | undefined, v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return 'none';
   if (unit === 'ratio') return `${Math.round(v * 100)}%`;
-  if (unit === 'minutes') return v >= 120 ? `${(v / 60).toFixed(1)} hours` : `${Math.round(v)} min`;
+  if (unit === 'minutes') return formatMinutes(v);
   if (unit === 'usd') return `$${v.toFixed(2)}`;
   return v.toFixed(v % 1 === 0 ? 0 : 1);
 }
@@ -227,9 +233,18 @@ export function reviewSentence(r: Pick<InsightsReview, 'status' | 'window' | 'to
   if (r.status !== 'completed') return `This review did not finish (${span}).`;
   const count = (k: number, one: string, many: string, none: string): string => (k === 0 ? none : k === 1 ? one : many.replace('#', NUMBER_WORDS[k] ?? String(k)));
   const total = r.totals?.['runs'] ?? 0;
+  const cancelled = r.totals?.['cancelled'] ?? 0;
+  const answered = r.totals?.['cancelledAfterAnswer'] ?? 0;
+  const hasAnswers = Number.isSafeInteger(total) && Number.isSafeInteger(answered) && Number.isSafeInteger(cancelled) &&
+    answered > 0 && answered <= cancelled && cancelled <= total;
+  const header = `${total} run${total === 1 ? '' : 's'} reviewed (${span}).`;
+  const answers = hasAnswers
+    ? cancelled === 1 ? ' A chat answer was recorded before the run was cancelled.' : ` ${answered} of ${cancelled} cancelled runs recorded a chat answer first.`
+    : '';
+  if (hasAnswers && r.improvements.length === 0 && r.recommendations.length === 0) return header + answers;
   const better = count(r.improvements.length, 'One thing got better', '# things got better', 'Nothing got better');
   const improve = count(r.recommendations.length, 'one could improve', '# could improve', 'nothing needs changing');
-  return `${total} run${total === 1 ? '' : 's'} reviewed (${span}). ${better}, ${improve}.`;
+  return `${header}${answers} ${better}, ${improve}.`;
 }
 const NUMBER_WORDS: Record<number, string> = { 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine' };
 
