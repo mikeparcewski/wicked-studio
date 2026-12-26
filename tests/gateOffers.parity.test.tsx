@@ -361,6 +361,39 @@ describe('GateRow submits, for each action it draws, the decision the gate lists
     expect(model.choices[1]?.decision).toMatchObject({ approve: false, action: 'request_changes' });
   });
 
+  it.each([['optional', 'approve'], ['required', 'steer']] as const)('a helper review approved with open findings (note %s) starts with an empty note; Keep going still carries the findings', async (note, key) => {
+    const actions: GateAction[] = [
+      { action: 'approve', intent: 'land_with_carried_items', note },
+      { action: 'request_changes', intent: 'send_back', note: 'optional' },
+      { action: 'reject', intent: 'stop', note: 'none' },
+    ];
+    const gate = gateOf({ ord: 2, gateKind: 'review_adjudication', fromRead: true, actions,
+      prompt: 'Unit 2 verdict is NOT PASS again (round 3) — Approve = LAND WITH CARRIED ITEMS.' });
+    const reason = "the evaluator's verdict is FAIL\nITEM 1: PASS — Titles show.\nITEM 2: FAIL — The total is wrong.";
+    const events = [{ type: 'gateEvaluated', session: RUN, ord: 2, ts: 1, seq: 1, combined: false, deterministicPass: true, evaluatorPass: true,
+      evaluatorVerdict: 'FAIL', hasDeterministicFloor: false, denialReason: reason,
+      denial: { claimId: null, deniedTool: null, phase: 'unit-2', reason, ruleIds: [], source: 'evaluator_verdict' } }] as unknown as CoreEvent[];
+    useGateStore.setState({ gates: { [RUN]: gate } });
+    useRunEventStore.setState({ byRun: { [RUN]: events } });
+    vi.spyOn(client.api, 'getGate').mockRejectedValue(new Error('no read'));
+    vi.spyOn(client.api, 'getRunEvents').mockResolvedValue({ events } as never);
+    const confirm = vi.spyOn(client.api, 'confirmGate').mockResolvedValue({ status: 'resumed' } as never);
+    const units = [UNITS[0]!, { ...UNITS[1]!, id: `${RUN}:helper-gate-1`, reviewer_seat: 'codex' }];
+    render(<GateRow view={makeView({ id: RUN, status: 'awaiting_human' } as never, units)} gate={gate} navigate={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Keep going' }));
+    expect((screen.getByTestId('session-gate-note') as HTMLTextAreaElement).value).toContain('The total is wrong.');
+    const approve = screen.getByRole('radio', { name: 'Approve with open findings' });
+    expect(approve).toHaveAttribute('data-choice-key', key);
+    fireEvent.click(approve);
+    expect(screen.getByTestId('session-gate-note')).toHaveValue('');
+    fireEvent.click(screen.getByTestId('session-gate-send'));
+    await act(async () => { await flushDecisionsForTest(); });
+    if (note === 'required') { expect(confirm).not.toHaveBeenCalled(); return; }
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0]![1]).toMatchObject({ approve: true, ord: 2 });
+    expect(confirm.mock.calls[0]![1]).not.toHaveProperty('amend');
+  });
+
   it('capped QE review with the engine\'s list: Land, Send back, Stop; no retry', async () => {
     const actions = [
       { action: 'approve', intent: 'land_with_carried_items', note: 'optional' as const },

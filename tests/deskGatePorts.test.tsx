@@ -43,7 +43,7 @@ const gateRow = (id: string): NeedRow => ({
 const bodies = (): unknown[] => confirmGate.mock.calls.map((c) => c[1]);
 const runIdsSent = (): string[] => confirmGate.mock.calls.map((c) => c[0]);
 
-function renderGroup(): void {
+function renderGroup(navigate: (path: string) => void = () => {}): void {
   for (const runId of ['g1', 'g2']) {
     useGateStore.getState().setGate({ runId, ord: 2, gateSeq: 7, prompt: 'Continue?', lifecycle: 'open', receivedAt: NOW });
   }
@@ -51,7 +51,7 @@ function renderGroup(): void {
     <NeedsQueueSurface
       rows={[gateRow('g1'), gateRow('g2')]}
       runs={[]}
-      navigate={() => {}}
+      navigate={navigate}
       now={NOW}
     />,
   );
@@ -252,6 +252,28 @@ describe('group actions require visible, unchanged requests', () => {
     await fireWindow();
     expect(runIdsSent()).toEqual(['g2']);
     expect(bodies()).toEqual([{ approve: true, ord: 2, gateSeq: 7 }]);
+  });
+
+  it('opens the plan review in the app, so an answer in its undo window is still sent', async () => {
+    const navigate = vi.fn();
+    renderGroup(navigate);
+    open('g1', 'plan_approval', 'Approve?');
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    const review = screen.getByTestId('need-group-review');
+    expect(fireEvent.click(review)).toBe(false); // the browser does not load the address
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(review.getAttribute('href'));
+    expect(useUndoQueue.getState().pending.map((p) => p.runIds)).toEqual([['g2']]);
+    cleanup(); // the route change unmounts the queue
+    await fireWindow();
+    expect(runIdsSent()).toEqual(['g2']);
+  });
+
+  it('leaves a modified click on the review link to the browser (a new tab)', () => {
+    const navigate = vi.fn();
+    renderGroup(navigate);
+    open('g1', 'plan_approval', 'Approve?');
+    expect(fireEvent.click(screen.getByTestId('need-group-review'), { metaKey: true })).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('does not offer a blind decision if the gates were never read', () => {

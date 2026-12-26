@@ -142,7 +142,7 @@ describe('the approval group bar shows the queue inline (studio 0.16.4: no toast
     useGateStore.getState().setGate({ runId: 'r1', ord: 3, gateSeq: 4, prompt: 'Continue?', lifecycle: 'open', receivedAt: Date.now() });
     render(
       <div data-undo-host="batch-bar">
-        <ApprovalGroupActions runIds={['r1']} label="Approve all 1" />
+        <ApprovalGroupActions runIds={['r1']} label="Approve all 1" navigate={() => {}} />
         <InlineUndo host="batch-bar" keys={[BATCH_KEY]} />
       </div>,
     );

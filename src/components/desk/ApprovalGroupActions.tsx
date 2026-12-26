@@ -5,6 +5,7 @@ import {
   BATCH_NOTE_KEY, groupAnswerable, runBatchDecision, useBatchGateStore,
 } from '../../board/batchGates.js';
 import { decisionPreview, takeRestoredNote } from '../../board/undoQueue.js';
+import type { Navigate } from '../../hooks/useRoute.js';
 
 /**
  * THE APPROVALS GROUP ROW'S OWN CONTROLS (DES-STUDIO-REBUILD-001 Amendment 5, slice S18a):
@@ -19,9 +20,10 @@ import { decisionPreview, takeRestoredNote } from '../../board/undoQueue.js';
  * Reject with a reason PAUSES on a one-line input whose text rides every reject as `amend`, and a
  * reason handed back by an Undo re-seeds the input (never lost — `BATCH_NOTE_KEY`).
  */
-export function ApprovalGroupActions({ runIds, label }: {
+export function ApprovalGroupActions({ runIds, label, navigate }: {
   runIds: readonly string[];
   label: string;
+  navigate: Navigate;
 }): React.ReactElement {
   const running = useBatchGateStore((s) => s.running);
   const queued = useBatchGateStore((s) => s.queued);
@@ -62,7 +64,13 @@ export function ApprovalGroupActions({ runIds, label }: {
   };
   const first = review[0];
   const reviewLink = first === undefined ? null : (
-    <a className="wk-need-act" href={gateOpenPath('', first)} data-testid="need-group-review">
+    <a className="wk-need-act" href={gateOpenPath('', first)} data-testid="need-group-review"
+      onClick={(e) => {
+        // In-app: a page load would drop an answer still in its undo window (the queue lives in page memory).
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        navigate(gateOpenPath('', first));
+      }}>
       {review.length > 1 ? 'Review first of ' + review.length : gates[first]?.gateKind === 'plan_approval' ? 'Review plan' : 'Review separately'}
     </a>
   );

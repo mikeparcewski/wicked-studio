@@ -423,7 +423,7 @@ function ReadingPane({ row, view, queueAct, navigate, now, agentName, canSnooze,
         )}
         {row.members !== undefined && a.kind === 'batch-approve' && (
           <div data-undo-host="batch-bar" className="wk-inbox-read-batch">
-            <div className="wk-inbox-read-acts"><ApprovalGroupActions runIds={a.runIds} label={a.label} /></div>
+            <div className="wk-inbox-read-acts"><ApprovalGroupActions runIds={a.runIds} label={a.label} navigate={navigate} /></div>
             {/* studio 0.16.4: the batch's countdown, Undo and result, under its buttons. */}
             <InlineUndo host="batch-bar" keys={a.runIds.map(gateKeyOf)} renderFailed={batchFailedResult(navigate)} />
           </div>

@@ -304,7 +304,7 @@ export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = fal
               </button>
               {row.action.kind === 'batch-onboard' && batchAct(row.action, row.text)}
               {row.action.kind === 'accept-memory' && acceptAct(row.action)}
-              {row.action.kind === 'batch-approve' && <ApprovalGroupActions runIds={row.action.runIds} label={row.action.label} />}
+              {row.action.kind === 'batch-approve' && <ApprovalGroupActions runIds={row.action.runIds} label={row.action.label} navigate={navigate} />}
             </span>
           ) : row.kind === 'gate' && row.action.kind === 'open' ? (
             deskGate(row, row.action)
@@ -371,7 +371,7 @@ export function NeedsYouQueue({ queue, runs, navigate, now, inbox, partial = fal
             </button>
             {row.action.kind === 'batch-onboard' && batchAct(row.action, row.text)}
             {row.action.kind === 'accept-memory' && acceptAct(row.action)}
-            {row.action.kind === 'batch-approve' && <ApprovalGroupActions runIds={row.action.runIds} label={row.action.label} />}
+            {row.action.kind === 'batch-approve' && <ApprovalGroupActions runIds={row.action.runIds} label={row.action.label} navigate={navigate} />}
           </span>
         ) : row.kind === 'gate' && row.action.kind === 'open' ? (
           // S5: a gate is answered in its row (deliver, retry and escalation gates open their card).

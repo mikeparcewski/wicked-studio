@@ -240,7 +240,7 @@ describe('a batch decision and an object action (Stop) show inline too', () => {
     }
     render(
       <div data-undo-host="batch-bar" data-testid="bar">
-        <ApprovalGroupActions runIds={['r1', 'r2']} label="Approve all 2" />
+        <ApprovalGroupActions runIds={['r1', 'r2']} label="Approve all 2" navigate={() => {}} />
         <InlineUndo host="batch-bar" keys={[BATCH_KEY]} />
       </div>,
     );
@@ -354,7 +354,7 @@ describe('results live until seen (codex r1)', () => {
     }
     const list = <div data-testid="list"><InlineUndo host="needs-queue" fallback keys={[BATCH_KEY, gateKeyOf('r1'), gateKeyOf('r2')]} /></div>;
     const { rerender } = render(
-      <>{list}<div data-undo-host="batch-bar" data-testid="bar"><ApprovalGroupActions runIds={['r1', 'r2']} label="Approve all 2" /><InlineUndo host="batch-bar" keys={[BATCH_KEY]} /></div></>,
+      <>{list}<div data-undo-host="batch-bar" data-testid="bar"><ApprovalGroupActions runIds={['r1', 'r2']} label="Approve all 2" navigate={() => {}} /><InlineUndo host="batch-bar" keys={[BATCH_KEY]} /></div></>,
     );
     act(() => { fireEvent.click(screen.getByTestId('need-group-approve-all')); });
     expect(useUndoQueue.getState().pending[0]!.keys).toEqual([BATCH_KEY, 'gate:r1', 'gate:r2']);
@@ -371,7 +371,7 @@ describe('a batch failure is said once per page, in studio’s words (coord, sho
       : Promise.resolve({ status: 'resumed' })) as never);
     const group = (id: string): React.ReactElement => (
       <div data-undo-host="batch-bar" data-testid={id}>
-        <ApprovalGroupActions runIds={['g1', 'g2']} label="Approve all 2" />
+        <ApprovalGroupActions runIds={['g1', 'g2']} label="Approve all 2" navigate={() => {}} />
         <InlineUndo host="batch-bar" keys={[gateKeyOf('g1'), gateKeyOf('g2')]} renderFailed={batchFailedResult()} />
       </div>
     );

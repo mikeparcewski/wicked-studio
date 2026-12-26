@@ -55,6 +55,9 @@ export function listedGateAnswer(token: string, words: string | undefined, ord: 
   return { approve: true, action: token, ...(note !== '' ? { amend: note } : {}), ord } as GateAnswer;
 }
 
+/** A named helper's review, approved with its findings still open (`namedHelperReview`). */
+export const OPEN_FINDINGS_LABEL = 'Approve with open findings';
+
 /** An approve's words by what it does at this gate: [the plain answer, the answer with a note]. */
 const APPROVE_WORDS: Readonly<Record<string, readonly [string, string, string]>> = {
   continue: ['Approve', 'Approve and steer', 'Continue the run (a note steers the next step).'],
@@ -150,7 +153,7 @@ export function choicesForAction(a: GateAction, seatLabel: (cli: string) => stri
     if (ctx.namedHelperReview === true && a.intent === 'land_with_carried_items' && a.noteIntent === undefined) {
       return [{
         key: a.note === 'required' ? 'steer' : 'approve',
-        label: 'Approve with open findings',
+        label: OPEN_FINDINGS_LABEL,
         decision: decisionFor(a),
         note: a.note,
         title: 'Continue with the helper’s open findings on the record and your decision attached.',

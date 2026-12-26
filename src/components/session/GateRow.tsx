@@ -1,6 +1,6 @@
 import { councilLine, disputeFindingsOf, positionLines } from '../../board/gateFindings.js';
 import { useTeamFold } from '../../hooks/useTeamFold.js';
-import { noteAsk } from '../../board/gateContract.js';
+import { noteAsk, OPEN_FINDINGS_LABEL } from '../../board/gateContract.js';
 import { useGateActions } from '../../hooks/useGateActions.js';
 import { SKIP_QE_KEY, SKIP_QE_PLACEHOLDER } from '../../board/qeSkip.js';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -986,6 +986,8 @@ function GateRowBody({ runId, gate, model, seat, rerunOffer, eventsReading = fal
     // studio#1118: the operator's own judgment is an approve: its box asks for the reason, empty — never the
     // reviewer's failing items, which are send-back words.
     if (o.id === 'steer' && c?.label === OPERATOR_JUDGMENT_LABEL) return { label: 'Your reason (required, recorded on the run and the delivery)', labelTestId: /* testid */ 'session-gate-judgment-label', placeholder: 'Why the work is good as it stands…', send: o.label };
+    // The same for a helper's review approved with its findings open: the note is the person's own, so it starts empty.
+    if (c?.label === OPEN_FINDINGS_LABEL) return { label: 'Your note', placeholder: 'Add a note…', send: o.label };
     if (o.id === 'steer') return { label: 'Your note', placeholder: 'Steer the next step…', prefill: model.noteDefault, send: o.label };
     // The derived move's note names what to fix (the new failure); still the person's to edit before it is sent.
     if (o.id === 'send-back') return { label: 'What to fix', placeholder: 'Explain what to fix…', prefill: leadChoice?.key === 'send-back' && lead?.prefill !== undefined ? lead.prefill : model.noteDefault, send: o.label };
