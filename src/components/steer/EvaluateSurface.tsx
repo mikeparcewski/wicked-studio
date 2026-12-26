@@ -16,6 +16,7 @@ import {
 } from '../../api/testing.js';
 import { draftRequest, evalCaveats, gapsByType, historyStores, storeMatch, typeRows, type EvalSource, type TypeRow } from '../../board/evalModel.js';
 import { absTime, relTime } from '../../board/relTime.js';
+import { effectCounts } from '../../board/calmSteer.js';
 import { steerTotals } from '../../board/steerModel.js';
 import { useDaemonRuleStore } from '../../hooks/useDaemonRuleStore.js';
 import { useLatestEval } from '../../hooks/useLatestEval.js';
@@ -157,16 +158,17 @@ function NearestRules({ result, navigate, foreign, rules }: {
 
 /** The last run in three numbers, at the top: bad behaviours blocked, good ones allowed, and how many active rules have
  *  an effect. A kind with no samples has no rate; the rule count is today's rules, not the run's. */
-function EvaluationOverview({ results, scope, totals, rulesFailed, onShow }: {
+function EvaluationOverview({ results, scope, rules, rulesFailed, onShow }: {
   results: readonly EvalResult[];
   /** What the run covered ("Last run 2h ago · 40 samples · All steering types"), or null when there is none. */
   scope: string | null;
-  totals: ReturnType<typeof steerTotals> | null;
+  rules: readonly SteeringRule[] | null;
   rulesFailed: boolean;
   onShow: () => void;
 }): React.ReactElement {
   const bad = results.filter((r) => r.sample.kind === 'bad');
   const good = results.filter((r) => r.sample.kind === 'good');
+  const totals = rules !== null ? steerTotals(rules) : null;
   const missed = results.filter((r) => r.verdict === 'gap').length;
   const falseAlarms = results.filter((r) => r.verdict === 'false_positive').length;
   const toReview = [
@@ -192,9 +194,9 @@ function EvaluationOverview({ results, scope, totals, rulesFailed, onShow }: {
       </div>
       <div className="wk-eval-rules" data-testid="evaluate-overview-rules">
         <h2>Active steering rules</h2>
-        {totals === null ? <p className="wk-ue-note">{rulesFailed ? 'Current rules couldn’t be read.' : 'Reading your rules…'}</p> : totals.live === 0 ? <p className="wk-ue-note">No active rules yet.</p> : <>
+        {rules === null || totals === null ? <p className="wk-ue-note">{rulesFailed ? 'Current rules couldn’t be read.' : 'Reading your rules…'}</p> : totals.live === 0 ? <p className="wk-ue-note">No active rules yet.</p> : <>
           <p><strong>{totals.gating} of {totals.live}</strong> {totals.gating === 1 ? 'has' : 'have'} an effect</p>
-          <p className="wk-ue-note">{totals.blocks} {totals.blocks === 1 ? 'blocks' : 'block'} · {totals.guidance} guidance only</p>
+          <p className="wk-ue-note">{effectCounts(rules)}</p>
         </>}
       </div>
     </section>
@@ -464,7 +466,7 @@ export function EvaluateSurface({ navigate, title = 'Evaluate', intro = SENTENCE
         {summaryLine}
 
         {reading ? <Skeleton rows={2} variant="row" /> : !unread && (
-          <EvaluationOverview results={results} totals={totals} rulesFailed={rulesFailed} onShow={showResults}
+          <EvaluationOverview results={results} rules={rules} rulesFailed={rulesFailed} onShow={showResults}
             scope={ev === null ? null : [`Last run ${relTime(ev.at)}`, `${ev.summary.total} ${ev.summary.total === 1 ? 'sample' : 'samples'}`,
               // A run made in this tab does not say its type until the history has it: say none rather than all.
               ...(ev.id === null ? [] : [ev.typeFilter === null ? 'All steering types' : STEERING_TYPE_LABELS[ev.typeFilter as SteeringType] ?? ev.typeFilter]), ev.corpus ?? 'Built-in behaviours'].join(' · ')} />

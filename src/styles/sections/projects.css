@@ -68,6 +68,8 @@ a.wk-pj-chip--link:focus-visible { outline: 2px solid transparent; box-shadow: v
   .wk-pj-card-top { flex-wrap: wrap; row-gap: 4px; padding-right: 48px; }
   .wk-pj-card-name { white-space: normal; }
   .wk-pj-home-col { gap: 32px; }
+  .wk-pj-views { align-items: center; }
+  .wk-pj-views .wk-link { display: inline-flex; align-items: center; min-height: var(--tap-min); }
 }
 
 /* "Not in a project": one line instead of the ask box, and the move list it opens. */

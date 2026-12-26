@@ -105,3 +105,16 @@ export function effectWord(rule: Pick<SteeringRule, 'effect'>): string | null {
     default: return null;
   }
 }
+
+/** The active rules by what they do, in the words above: "5 block · 2 add conditions · 4 guidance only". A kind with no
+ *  rule is left out, so the numbers add up to the active rules. */
+export function effectCounts(rules: readonly SteeringRule[]): string {
+  const live = rules.filter((r) => r.retired !== true);
+  const words = (['deny', 'warn', 'allow_with_conditions', 'allow'] as const).map((effect) => {
+    const n = live.filter((r) => r.effect === effect).length;
+    const word = effectWord({ effect })!;
+    return { n, word: n === 1 ? word : word.replace(/^(\w+)s\b/u, '$1') };
+  });
+  return [...words, { n: live.filter((r) => effectWord(r) === null).length, word: 'guidance only' }]
+    .filter((k) => k.n > 0).map((k) => `${k.n} ${k.word}`).join(' · ');
+}

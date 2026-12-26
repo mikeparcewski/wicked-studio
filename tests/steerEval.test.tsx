@@ -5,6 +5,7 @@ import { ApiError } from '../src/api/errors.js';
 import type { SteeringRule } from '../src/api/steering.js';
 import type { EvalResult } from '../src/api/testing.js';
 import { coverageByType, draftRequest, evalCaveats, gapsByType, historyStores, ruleEvalStatus, storeMatch } from '../src/board/evalModel.js';
+import { effectCounts } from '../src/board/calmSteer.js';
 import { steerTotals } from '../src/board/steerModel.js';
 import { EvaluateSurface } from '../src/components/steer/EvaluateSurface.js';
 import { ruleFacets, SteerSurface } from '../src/components/steer/SteerSurface.js';
@@ -111,6 +112,16 @@ describe('the folds', () => {
     expect(steerTotals([...RULES, rule('D-1', 'deny'), { ...rule('R-1', 'deny'), retired: true }])).toEqual({ live: 11, retired: 1, gating: 3, blocks: 1, guidance: 8 });
   });
 
+  it('effectCounts names every kind of rule once, in the Steering page’s words, and adds up to the active rules', () => {
+    const many = (n: number, effect?: SteeringRule['effect']) => Array.from({ length: n }, (_, i) => rule(`${effect ?? 'g'}-${i}`, effect));
+    const eleven = [...many(5, 'deny'), ...many(2, 'allow_with_conditions'), ...many(4)];
+    expect(effectCounts([...eleven, { ...rule('R-1', 'deny'), retired: true }])).toBe('5 block · 2 add conditions · 4 guidance only');
+    expect(effectCounts([...many(1, 'deny'), ...many(1, 'warn'), ...many(1, 'allow_with_conditions'), ...many(1, 'allow')])).toBe('1 blocks · 1 warns · 1 adds conditions · 1 allows');
+    expect(effectCounts([...many(2, 'warn'), ...many(3, 'allow')])).toBe('2 warn · 3 allow');
+    const sum = effectCounts(eleven).match(/\d+/gu)!.reduce((n, d) => n + Number(d), 0);
+    expect(sum).toBe(steerTotals(eleven).live);
+  });
+
   it('evalCaveats says the live findings in plain words, in reading order', () => {
     const c = evalCaveats({ summary: SUMMARY, results: RESULTS, totals: steerTotals(RULES), store: 'other', history: { daemon: 1, other: 2, unknown: 0 } });
     expect(c.map((x) => x.key)).toEqual(['no-bad-blocked', 'few-effects', 'other-store', 'history-stores']);
@@ -178,7 +189,7 @@ describe('the Evaluate surface on the live shape', () => {
     expect(within(overview).getAllByTestId('evaluate-rate').map((r) => r.textContent)).toEqual(['Bad behaviours blocked0 of 3', 'Good behaviours allowed2 of 2']);
     expect(overview).toHaveTextContent('5 samples · All steering types · Built-in behaviours');
     await waitFor(() => expect(screen.getByTestId('evaluate-overview-rules')).toHaveTextContent('2 of 10 have an effect'));
-    expect(screen.getByTestId('evaluate-overview-rules')).toHaveTextContent('0 block · 8 guidance only');
+    expect(screen.getByTestId('evaluate-overview-rules')).toHaveTextContent('1 adds conditions · 1 allows · 8 guidance only');
     expect(overview.compareDocumentPosition(screen.getByTestId('evaluate-recommended')) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(screen.getByTestId('evaluate-results-fold')).not.toHaveAttribute('open');
     await user.click(screen.getByTestId('evaluate-overview-results'));
