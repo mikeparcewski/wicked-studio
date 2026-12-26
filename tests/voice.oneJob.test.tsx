@@ -6,11 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceRoot } from '../src/components/voice/VoiceRoot.js';
 import { normalizeSnapshot } from '../src/api/system.js';
 import type { MicFrame, MicSource } from '../src/voice/io.js';
-import { closeVoice, hear, openVoice, pinJob, resetVoice, resetVoiceDeps, setReadAloud, setVoiceDeps, setVoicePageFocus, showJob } from '../src/voice/controller.js';
+import { api } from '../src/api/client.js';
+import { resetDecisionsForTest, setUndoWindowForTest, undoDecision, useUndoQueue } from '../src/board/undoQueue.js';
+import { closeVoice, hear, openVoice, pinJob, resetVoice, resetVoiceDeps, setReadAloud, setVoiceDeps, setVoicePageFocus, showJob, voiceDefaultsForTest } from '../src/voice/controller.js';
 import { resetDashStore, useDashStore } from '../src/voice/dashboardStore.js';
 import { useVoiceStore } from '../src/store/voice.js';
 import { useGateStore, type OpenGate } from '../src/store/gates.js';
 
+const cancelRun = vi.spyOn(api, 'cancelRun');
 let clock = 0;
 /** What is being said into the open turn, and the turns recorded so far. */
 let buffer: string[] = [];
@@ -39,6 +42,7 @@ const spoken: string[] = [];
 const asked: string[] = [];
 const sent: Array<[string, ...unknown[]]> = [];
 let decideWith: (runId: string) => Promise<string>;
+let stopWith: () => Promise<boolean>;
 
 const STATUS = { local: true, ready: true, engine: { name: 'whisper.cpp', found: true, path: '/x', install: null }, model: { name: 'base.en', present: true, bytes: 1, approxBytes: 1, source: 'x', download: null } };
 const run = (runId: string, title: string) => ({ runId, title, status: 'executing', liveness: 'working', reason: '', phase: 'build', unitOrd: 2, seat: 'claude', lastEventAt: null, evidence: null, quietForMs: null, quietAfterMs: 1, stallAfterMs: 1, createdAt: null });
@@ -67,6 +71,7 @@ async function enter(mode: 'space bar' | 'streaming' = 'space bar', focus: strin
 beforeEach(() => {
   clock = 0; buffer = []; turns = []; read = 0; spoken.length = 0; asked.length = 0; sent.length = 0;
   decideWith = async () => 'sent';
+  stopWith = async () => true;
   mic = new FakeMic();
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -82,7 +87,8 @@ beforeEach(() => {
     speaker: { available: true, say: async (t) => { spoken.push(t); }, cancel: () => undefined },
     ask: async (q) => { asked.push(q); return 'An answer.'; },
     steer: async (runId, text) => { sent.push(['steer', runId, text]); },
-    stop: (runId, _t, reason) => { sent.push(['stop', runId, reason]); },
+    stop: (runId, _t, reason) => { sent.push(['stop', runId, reason]); return stopWith(); },
+    inspect: async (runId) => { sent.push(['inspect', runId]); return { id: 'i1', runId, ord: 2, attempt: 0, state: 'done', verdict: 'progressing', doing: null, progress: null, evidence: [], action: 'none', note: null, why: null } as never; },
     classify: async () => 'question',
     recent: async () => [],
     decide: async (runId, d) => { sent.push(['gate', runId, d.approve]); return decideWith(runId); },
@@ -164,6 +170,12 @@ describe.each([['on', true], ['off', false]] as const)('one job at a time, read-
     expect(st()).toMatchObject({ awaitingGate: null, preview: { runId: A } });
     await type('approve it');
     expect(st().lines.at(-1)!.text).toMatch(/Dark mode for settings” has no decision waiting\. Nothing was sent/);
+    // A bare “confirm” is about what is on screen: it does not point to the hidden job either.
+    await type('confirm');
+    expect(st().lines.at(-1)!.text).toBe('There is nothing to confirm here, so nothing was sent.');
+    expect(aboutB()).toEqual([]);
+    expect(spoken.join(' ')).not.toContain(TITLE_B);
+    expect(sent).toEqual([]);
     act(() => pinJob(false)); await settle();
     expect(st()).toMatchObject({ awaitingGate: B, preview: { runId: B } });
   });
@@ -245,6 +257,62 @@ describe.each([['on', true], ['off', false]] as const)('one job at a time, read-
     expect(st()).toMatchObject({ awaitingGate: B, preview: { runId: B } });
   });
 
+  it.each(['sent', 'undone'])('B arrives while A’s approval can still be undone: not a word until A is %s, then once', async (outcome) => {
+    let finish: (o: string) => void = () => undefined;
+    decideWith = () => new Promise((r) => { finish = r; });
+    gates(gate(A)); await settle();
+    await type('approve it');
+    await type('confirm');
+    expect(sent).toEqual([['gate', A, true]]);
+    gates(gate(A), gate(B)); await settle();
+    expect(aboutB()).toEqual([]);
+    expect(spoken.join(' ')).not.toContain(TITLE_B);
+    expect(st()).toMatchObject({ awaitingGate: null, preview: { runId: A } });
+    if (outcome === 'sent') gates(gate(B));
+    await settle();
+    expect(aboutB()).toEqual([]);
+    finish(outcome); await settle();
+    expect(aboutB()).toHaveLength(1);
+    expect(spoken.filter((x) => x.startsWith(TITLE_B))).toHaveLength(readAloud ? 1 : 0);
+    expect(st()).toMatchObject({ awaitingGate: B, preview: { runId: B } });
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each(['approve', 'reject it', 'confirm'])('“%s” said while A can still be undone, with no job in view, does not reach B', async (words) => {
+    let finish: (o: string) => void = () => undefined;
+    decideWith = () => new Promise((r) => { finish = r; });
+    gates(gate(A)); await settle();
+    await type('approve it');
+    await type('confirm');
+    gates(gate(A), gate(B)); await settle();
+    gates(gate(B));
+    act(() => { useVoiceStore.setState({ preview: null }); });
+    await type(words);
+    expect(card()).toBeUndefined();
+    expect(aboutB()).toEqual([]);
+    expect(st().lines.at(-1)!.text).toMatch(/nothing was sent/i);
+    finish('sent'); await settle();
+    expect(aboutB()).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([['before', true], ['before', false], ['after', true], ['after', false]] as const)('B arrives %s the confirm of a stop of A (stopped: %s): not a word until the ten seconds are over, then once', async (when, stopped) => {
+    let finish: (o: boolean) => void = () => undefined;
+    stopWith = () => new Promise((r) => { finish = r; });
+    act(() => showJob(A, { quiet: true }));
+    await type('stop it');
+    await type('no reason');
+    if (when === 'before') { gates(gate(B)); await settle(); }
+    await type('confirm');
+    expect(sent).toEqual([['stop', A, null]]);
+    if (when === 'after') { gates(gate(B)); await settle(); }
+    expect(aboutB()).toEqual([]);
+    expect(st()).toMatchObject({ awaitingGate: null, preview: { runId: A } });
+    finish(stopped); await settle();
+    expect(aboutB()).toHaveLength(1);
+    expect(st()).toMatchObject({ awaitingGate: B, preview: { runId: B } });
+  });
+
   it('a bare “confirm” with several or no decisions sends nothing and asks which job', async () => {
     await type('confirm');
     expect(st().lines.at(-1)!.text).toMatch(/nothing was sent\. Which job do you mean\?/);
@@ -315,6 +383,48 @@ describe('what the page is on', () => {
     await act(async () => { fireEvent.keyUp(full, { key: ' ' }); }); await settle();
     expect(card()).toBeUndefined();
     expect(st().lines.at(-1)!.text).toMatch(/Another job came up while you were speaking.*Which job/);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('the ordinary Stop, with its own undo', () => {
+  beforeEach(() => { resetDecisionsForTest(); setUndoWindowForTest(150); cancelRun.mockReset().mockResolvedValue({} as never); });
+  afterEach(() => { resetDecisionsForTest(); setUndoWindowForTest(null); });
+  const later = async (ms: number): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await settle(); };
+
+  it.each(['runs out', 'is undone', 'is refused'])('B waits for it: the stop %s', async (how) => {
+    setVoiceDeps({ stop: voiceDefaultsForTest().stop });
+    if (how === 'is refused') cancelRun.mockRejectedValue(new Error('no'));
+    await enter();
+    act(() => showJob(A, { quiet: true }));
+    await type('stop it because the tests are wrong');
+    await type('confirm');
+    gates(gate(B)); await settle();
+    expect(useUndoQueue.getState().pending).toHaveLength(1);
+    expect(aboutB()).toEqual([]);
+    if (how === 'is undone') { act(() => undoDecision(useUndoQueue.getState().pending[0]!.id)); await settle(); } else await later(200);
+    expect(cancelRun).toHaveBeenCalledTimes(how === 'is undone' ? 0 : 1);
+    expect(aboutB()).toHaveLength(1);
+  });
+});
+
+describe('a check on the job is still a command', () => {
+  it.each(['how is it doing', 'How is it going?', "how's it going"])('“%s” checks on the job in view, after a confirm', async (words) => {
+    await enter();
+    act(() => showJob(A, { quiet: true }));
+    await type(words);
+    expect(card()).toMatchObject({ kind: 'job', runId: A });
+    await type('confirm');
+    expect(sent).toEqual([['inspect', A]]);
+    expect(asked).toEqual([]);
+  });
+
+  it('said while a card is open, it takes the card’s place as any other command does', async () => {
+    await enter();
+    gates(gate(A)); await settle();
+    await type('approve it');
+    await type('how is it going');
+    expect(card()).toMatchObject({ kind: 'job', runId: A, action: { kind: 'check' } });
     expect(sent).toEqual([]);
   });
 });

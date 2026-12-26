@@ -25,7 +25,8 @@ import { ensureWorkingDoc, getWorkingDoc, proposeWorkingDoc, type WorkingDocSect
 import { powerApi, powerOf } from '../api/power.js';
 import type { UnitInspection } from '../api/inspect.js';
 import { jobTitle } from '../board/deskWords.js';
-import { stopRun } from '../store/sheets.js';
+import { stopRun, useSheets } from '../store/sheets.js';
+import { useUndoQueue } from '../board/undoQueue.js';
 import { actionWords, CLASSIFY_PROMPT, nextRigor, otherJob, parseJobWords, readClass, resolveJob, type JobAction, type JobRef, type Rigor } from './jobs.js';
 import type { RosterSeat } from '../api/types.js';
 import { downloadVoiceModel, getVoiceStatus, isVoiceUnsupported, voiceErrorCode, type VoiceStatus } from '../api/voice.js';
@@ -68,7 +69,8 @@ export interface VoiceDeps {
   /** Add to a job's working document (Constraints or Next), as the person, said by voice. */
   editDoc: (runId: string, section: 'constraints' | 'next', text: string) => Promise<void>;
   /** Stop a job through the ordinary Stop (10 s undo), with the reason. */
-  stop: (runId: string, title: string, reason: string | null) => void;
+  /** Resolves when it can no longer be undone: true once it stopped, false when it was undone or refused. */
+  stop: (runId: string, title: string, reason: string | null) => Promise<boolean> | void;
   /** The job's rigor now, or `power: false` when it runs phased (no rigor to raise). */
   rigorOf: (runId: string) => Promise<{ power: boolean; rigor: Rigor | null; why: string | null }>;
   raiseRigor: (runId: string, to: Rigor, reason: string) => Promise<void>;
@@ -168,6 +170,27 @@ async function inspectNow(runId: string): Promise<UnitInspection> {
   return rec;
 }
 
+/** Queue a Stop, and wait until its undo is over: sent, refused or undone. One already queued for the job is waited for. */
+function stopSettled(runId: string, queue: () => number | null): Promise<boolean> {
+  const before = new Set(useUndoQueue.getState().results.map((r) => r.id));
+  const id = queue() ?? useSheets.getState().stopping[runId];
+  if (id === undefined) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const look = (): void => {
+      const { pending, results } = useUndoQueue.getState();
+      if (pending.some((p) => p.id === id)) return;
+      const undone = useSheets.getState().unsentStops[id] === true;
+      const result = results.find((r) => !before.has(r.id) && r.kind !== 'not-sent' && r.keys.includes(`stop:${runId}`));
+      if (!undone && result === undefined) return; // on its way
+      offQueue();
+      offSheets();
+      resolve(!undone && result?.kind === 'sent');
+    };
+    const offQueue = useUndoQueue.subscribe(look);
+    const offSheets = useSheets.subscribe(look);
+  });
+}
+
 const defaults = (): VoiceDeps => ({
   mic: () => new BrowserMic(),
   stt: crewStt,
@@ -198,7 +221,7 @@ const defaults = (): VoiceDeps => ({
       }
     }
   },
-  stop: (runId, title, reason) => { stopRun([runId], `“${title}”`, reason !== null ? { reason, input: 'voice' } : { input: 'voice' }); },
+  stop: (runId, title, reason) => stopSettled(runId, () => stopRun([runId], `“${title}”`, reason !== null ? { reason, input: 'voice' } : { input: 'voice' })),
   rigorOf: async (runId) => {
     const { run } = await api.getRun(runId);
     const p = powerOf(run.session);
@@ -329,8 +352,10 @@ async function itSays(text: string): Promise<void> {
 let waiting: string[] = [];
 /** The job whose matter was settled last: its pin no longer holds others back. */
 let settledRun: string | null = null;
-/** Answers on their way (a decision's undo window included) and words still being acted on. */
+/** Answers on their way and words still being acted on: nothing is offered in the middle of one. */
 let settling = 0;
+/** Of these, the answers that can still be undone: the Undo on screen is about their job, so no other one is named. */
+let undoable = 0;
 let offerSoon = false;
 
 /** The job a question is about, or null (the listening mode, which job). */
@@ -347,7 +372,7 @@ function openCard(): VoiceLine | null {
 
 /** Whether a decision on `runId` has to wait for the job the person is with. */
 function heldBack(runId: string): boolean {
-  if (openCard() !== null) return true;
+  if (openCard() !== null || undoable > 0) return true;
   const p = S.getState().preview;
   if (p === null || !p.pinned || p.runId === runId || p.runId === settledRun) return false;
   // A pinned job that ended holds nothing back.
@@ -408,23 +433,35 @@ function offerNext(): void {
   }, 0);
 }
 
-/** Hold offers back until `p` is done. `settles`: the job it settles. */
-function until(p: Promise<unknown>, settles?: () => string | null): void {
+/** Hold offers back until `p` is done. */
+function until(p: Promise<unknown>): void {
   const gen = generation;
   settling += 1;
   const done = (): void => {
     if (gen !== generation) return;
     settling -= 1;
-    settledRun = settles?.() ?? settledRun;
     offerNext();
   };
   p.then(done, done);
+}
+
+/** An answer about `runId` was confirmed and can be undone: every other job waits until it is sent (`p` is true), undone
+ *  or refused. */
+function untilUndoOver(runId: string, p: Promise<boolean>): void {
+  const gen = generation;
+  undoable += 1;
+  until(p.then((settled) => settled, () => false).then((settled) => {
+    if (gen !== generation) return;
+    undoable -= 1;
+    if (settled) settledRun = runId;
+  }));
 }
 
 function resetTurns(): void {
   waiting = [];
   settledRun = null;
   settling = 0;
+  undoable = 0;
 }
 
 // ── Listening ─────────────────────────────────────────────────────────────────────────────────
@@ -670,7 +707,7 @@ async function actOn(raw: string, how: 'spoken' | 'typed', start: GateTurn | und
       // A reply that opens like a confirmation and says more (“send it back …”, “okay, reject the other job”) neither
       // confirms nor starts something else: its job can no longer be told for certain, so the card stays. Any other
       // instruction replaces the card.
-      if (startsWithConfirmation(text) || ASKING.test(text.toLowerCase()) || parseJobWords(text) === null) {
+      if (startsWithConfirmation(text) || isQuestion(text) || parseJobWords(text) === null) {
         await itSays(`Say “confirm” or “not that”, or tap one. Nothing is sent until you confirm.${ctx.kind === 'gate' ? ' To send it back, say “not that” first.' : ''}`);
         return;
       }
@@ -693,7 +730,7 @@ async function actOn(raw: string, how: 'spoken' | 'typed', start: GateTurn | und
   }
 
   // “How do I approve a plan?” asks about deciding; it decides nothing.
-  const asks = ASKING.test(text.trim().toLowerCase());
+  const asks = isQuestion(text);
   if (!asks && await hearJobWords(text, start)) return;
 
   // A decision read out, or the only one waiting: a spoken answer proposes it, never sends it.
@@ -704,6 +741,9 @@ async function actOn(raw: string, how: 'spoken' | 'typed', start: GateTurn | und
   const unread = words === null ? 0 : unreadWaitingIds(held).length;
   const count = gates.length + unread;
   const target = s.awaitingGate !== null ? gates.find((g) => g.runId === s.awaitingGate) : count === 1 ? gates[0] : undefined;
+  // A decision held back was not said yet: no answer goes to it, and nothing points to it.
+  const heldOnly = target !== undefined && waiting.includes(target.runId);
+  if (words !== null && heldOnly) { await itSays('There is nothing to answer here, so nothing was sent.'); return; }
   if (words !== null && target !== undefined) { await proposeGate(target, text, words, start?.shown); return; }
   if (words !== null && count > 1) { await itSays(`${count} decisions are waiting. Open one and say your answer there, or tell me which job.`); return; }
   if (words !== null && unread === 1) { await itSays('One decision is waiting. Open it and say your answer there, or tell me which job.'); return; }
@@ -713,7 +753,9 @@ async function actOn(raw: string, how: 'spoken' | 'typed', start: GateTurn | und
   // "Confirm" with no question open answers nothing, whatever was read out last: it is never a guess.
   if (!replacesCard && parseConfirm(text) === 'confirm') {
     const only = target ?? (count === 1 ? gates[0] : undefined);
-    await itSays(only !== undefined
+    const inView = S.getState().preview?.runId;
+    const elsewhere = only !== undefined && (waiting.includes(only.runId) || (inView !== undefined && inView !== only.runId));
+    await itSays(elsewhere ? 'There is nothing to confirm here, so nothing was sent.' : only !== undefined
       ? `There is nothing to confirm yet, so nothing was sent. “${titleOf(only.runId)}” is waiting on you: say “approve”, or send it back with a note.`
       : 'There is nothing to confirm, so nothing was sent. Which job do you mean? Say its name and what to do.');
     return;
@@ -738,6 +780,12 @@ async function actOn(raw: string, how: 'spoken' | 'typed', start: GateTurn | und
 
 /** Words that open a question about how something works, never an instruction (“can you approve it” is one). */
 const ASKING = /^(?:(?:so|and|ok|okay|hey|please)[ ,]+)*(?:how|what|why|when|where|who|which|tell me (?:how|what|why|when|where|who|which|about)|explain)\b/;
+/** One of these that is no command: “how is it going” checks on the job, as it always did. */
+function isQuestion(text: string): boolean {
+  if (!ASKING.test(text.trim().toLowerCase())) return false;
+  const w = parseJobWords(text);
+  return !(w?.kind === 'act' && w.action.kind === 'check');
+}
 const QUESTION_WORDS = /\?$|^(what|how|is|are|does|do|can|could|will|why|where|who|when|which|tell me about)\b/;
 const capFirst = (t: string): string => { const x = t.trim().replace(/[.!]+$/, ''); return x.charAt(0).toUpperCase() + x.slice(1); };
 
@@ -979,8 +1027,7 @@ async function runJobAction(lineIdOf: number, ctx: Extract<VoiceAskContext, { ki
       try { await deps.editDoc(runId, action.section, action.text); done(actionWords(action, title).record); void say('Added.'); } catch (e) { fail(e); }
       return;
     case 'stop':
-      settledRun = runId;
-      deps.stop(runId, title, action.reason === null || action.reason.trim() === '' ? null : action.reason);
+      untilUndoOver(runId, Promise.resolve(deps.stop(runId, title, action.reason === null || action.reason.trim() === '' ? null : action.reason)).then((stopped) => stopped !== false));
       done(`Stopping ${title} in 10 s · by voice, confirmed (Undo below)`);
       void say('Confirmed. It stops in 10 seconds unless you undo it.');
       return;
@@ -1148,9 +1195,8 @@ export function answerAsk(lineIdOf: number, answer: AskAnswer): void {
     set({ awaitingGate: null });
     const decision = { ...context.decision, input: 'voice' } as GateAnswer;
     // The next decision is offered once this one is sent, undone or refused: until then Undo is about this job.
-    let settled = false;
     const deciding = deps.decide(context.runId, decision, context.record, { ord: context.ord, receivedAt: context.receivedAt });
-    until(deciding.then((outcome) => { settled = outcome === 'sent' || outcome === 'cancelled'; }), () => (settled ? context.runId : null));
+    untilUndoOver(context.runId, deciding.then((outcome) => outcome === 'sent' || outcome === 'cancelled'));
     void deciding.then(
       (outcome) => patchLine(lineIdOf, { record: outcome === 'sent' ? context.record : outcome === 'undone' ? 'Undone · nothing was sent' : outcome === 'cancelled' ? 'Not sent · that gate has moved on' : `Not sent (${outcome})` }),
       (e: unknown) => patchLine(lineIdOf, { record: `Not sent: ${e instanceof Error ? e.message : String(e)}` }),
