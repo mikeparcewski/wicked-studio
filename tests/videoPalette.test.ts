@@ -6,6 +6,42 @@ import palettes from '../src/editors/videoPalettes.json';
 const skin = { background: 'rgb(24, 27, 34)', foreground: 'rgb(240, 242, 245)', accent: 'rgb(79, 163, 199)' };
 
 describe('video palette', () => {
+  it('opts into Wicked Labs explicitly and keeps the custom face, cards and captions', () => {
+    const before = changedVideoStyle(defaultVideoStyle('Private workshop'), 'theme', 'font', 'archivo');
+    before.theme.titleCard.subtitle = 'Two ideas';
+    before.theme.endCard.title = 'Choose a time';
+    before.captions.position = 'top';
+    const labs = changedVideoStyle(before, 'theme', 'palette', 'wicked-labs');
+    const colours = { background: '#141414', foreground: '#ededea', accent: '#ffda19' };
+    expect(labs.theme).toEqual({ ...before.theme, ...colours, palette: 'wicked-labs' });
+    expect(before.theme.palette).toBe('custom');
+    expect(labs.captions).toEqual(before.captions);
+    expect(videoValues(labs, 'theme', skin)).toMatchObject({ palette: 'wicked-labs', ...colours, titlesubtitle: 'Two ideas', endtext: 'Choose a time' });
+    expect(shownColours({ ...labs.theme, ...skin }, skin, skin)).toEqual(colours);
+    expect(paletteOf({ ...colours, palette: 'custom' })).toBe('custom');
+    expect(paletteOf(colours)).toBe('studio');
+    expect(videoValues(changedVideoStyle(labs, 'theme', 'palette', 'studio'), 'theme', skin)).toMatchObject({ palette: 'studio', ...skin });
+    expect(videoValues(changedVideoStyle(labs, 'theme', 'palette', 'custom'), 'theme')).toMatchObject({ palette: 'custom', font: 'archivo', ...colours });
+    expect(changedVideoStyle(labs, 'theme', 'accent', '#007755').theme).toMatchObject({ palette: 'custom', accent: '#007755' });
+    expect(changedVideoStyle(labs, 'theme', 'font', 'inter').theme).toMatchObject({ palette: 'custom', font: 'Inter' });
+    expect(paletteOf(changedVideoStyle(labs, 'theme', 'palette', 'corporate').theme)).toBe('corporate');
+  });
+  it('keeps the other visible colours when changing a server-created branded cut stored with neutral fallbacks', () => {
+    const cut = defaultVideoStyle('Day one');
+    cut.theme.palette = 'wicked-labs';
+    const next = changedVideoStyle(cut, 'theme', 'foreground', '#eeeeee');
+    expect(next.theme).toMatchObject({ background: '#141414', foreground: '#eeeeee', accent: '#ffda19', palette: 'custom' });
+    expect(changedVideoStyle(cut, 'theme', 'palette', 'custom').theme).toMatchObject({ ...palettes['wicked-labs'], palette: 'custom' });
+  });
+  it('retains the Labs treatment while editing either card and the captions', () => {
+    const labs = changedVideoStyle(defaultVideoStyle('Day one'), 'theme', 'palette', 'wicked-labs');
+    const opening = changedVideoStyle(labs, 'theme', 'titlesubtitle', 'Walkthrough');
+    const closing = changedVideoStyle(opening, 'theme', 'endsubtitle', 'See you there');
+    const result = changedVideoStyle(closing, 'captions', 'burn', false);
+    expect(result.theme).toEqual({ ...labs.theme, titleCard: { ...labs.theme.titleCard, subtitle: 'Walkthrough' }, endCard: { ...labs.theme.endCard, subtitle: 'See you there' } });
+    expect(result.captions.burnIn).toBe(false);
+    expect(videoValues(result, 'theme')).toMatchObject({ titlesubtitle: 'Walkthrough', endsubtitle: 'See you there', palette: 'wicked-labs' });
+  });
   it('an untouched cut wears the studio skin, shown in the skin colours', () => {
     const style = defaultVideoStyle('Demo');
     expect(style.theme).toMatchObject({ palette: 'skin', background: '#16181d', foreground: '#f5f6f8', accent: '#b8bec9', font: 'system-ui' });

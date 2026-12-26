@@ -1,8 +1,10 @@
 /** First-party video editor: all data and media arrive through the granted port. */
 import { announceReady, forwardOptionsKey, helloOf, V2Port, PROTOCOL, ENVELOPE, surfaceOfSize, type Envelope, type Mode, type Surface } from '../_shared/v2.js';
 import surfaces from './surfaces.json';
-import { changedVideoStyle, defaultVideoStyle, paletteOf, shownColours, videoValues, type ChapterOp, type DemoChapter, type DemoCut, type VideoColours } from '../../editors/demoCutModel.js';
+import { captionAt, changedVideoStyle, defaultVideoStyle, paletteOf, shownColours, shownVideoFont, videoValues, type ChapterOp, type DemoChapter, type DemoCut, type VideoColours } from '../../editors/demoCutModel.js';
+import wickedSans from '../../vendor/wicked-design/fonts/wicked/WickedSansA-Regular.woff2?inline';
 import { controlValueOk, parseSurfaces } from '../../editors/surfaces.js';
+import { LIMITS } from '../../editors/protocol.js';
 
 interface Reply { ok: boolean; payload?: Record<string, unknown>; error?: { code: string; message: string } }
 const parsed = parseSurfaces(surfaces);
@@ -33,14 +35,18 @@ export function start(): void {
   const req = (type: string, payload: unknown): Promise<Reply> => new Promise(resolve => {
     if (port === null || disposed) { resolve({ ok: false, error: { code: 'unavailable', message: 'No host here.' } }); return; }
     const id = `wv-${++seq}`;
-    const timer = setTimeout(() => { pending.delete(id); resolve({ ok: false, error: { code: 'timeout', message: 'The host has not answered; check Versions.' } }); }, 10000);
+    const waitMs = type === 'theme.set' || type === 'version.write' ? LIMITS.renderReplyMs + 1000 : LIMITS.replyMs;
+    const timer = setTimeout(() => { pending.delete(id); resolve({ ok: false, error: { code: 'timeout', message: 'The host has not answered. Check Versions.' } }); }, waitMs);
     pending.set(id, { resolve, timer }); port.postMessage({ p: PROTOCOL, v: ENVELOPE, type, id, payload });
   });
   const current = (): DemoChapter | undefined => cut?.chapters.find(c => c.id === selected);
   const chapterAt = (sec: number): DemoChapter | undefined => cut?.chapters.find(c => c.startSec >= 0 && sec >= c.startSec && (c.durationSec < 0 || sec < c.startSec + c.durationSec));
-  const overlayOn = (c: DemoChapter | undefined): boolean => c !== undefined && c.startSec >= 0 && cut !== null && cut.style.captions.on && (takePreview || !(cut.style.captions.burnIn && cut.ffmpeg?.burnIn));
+  // A finished render can carry captions even if FFmpeg lacks libass. A raw take never carries them.
+  const overlayOn = (c: DemoChapter | undefined): boolean => c !== undefined && c.startSec >= 0 && cut !== null && cut.style.captions.on
+    && (takePreview || (cut.render?.burnIn ?? (cut.style.captions.burnIn && cut.ffmpeg?.burnIn)) !== true);
   const editable = (): boolean => grants.includes('artifact.write') && !busy && !disposed;
   const advanced = (): boolean => surface === 'options' || mode === 'advanced';
+  const footageNote = 'Wicked Labs artwork is in the recording. New cards and captions appear on top.';
   const status = (line: string): void => { el('status').textContent = line; send('ui.status', { line: line.replace(/[\r\n]/g, ' ').slice(0, 120) }); };
   const publish = (): void => { if (protocol === 2 && cut !== null) for (const tab of ['captions', 'theme']) v2?.values(tab, videoValues(cut.style, tab, skin, cut.resolvedTheme)); };
   /** No demo-cut to read (another artifact kind, or a failed read): the tabs still show the style a new cut starts from. */
@@ -102,13 +108,15 @@ export function start(): void {
         }
         draw();
       }
-      player.currentTime = pendingSeek ?? seekSec ?? (takePreview ? current()?.inSec ?? 0 : Math.max(0, current()?.startSec ?? 0));
+      const showOpening = cut?.style.theme.palette === 'wicked-labs' && cut.style.theme.titleCard.on && selected === cut.chapters[0]?.id;
+      player.currentTime = pendingSeek ?? seekSec ?? (takePreview ? current()?.inSec ?? 0 : showOpening ? 0 : Math.max(0, current()?.startSec ?? 0));
       if (pendingSeek !== null) {
         pendingSeek = null;
         const c = chapterAt(player.currentTime);
         if (c !== undefined) selected = c.id;
         draw();
       }
+      if (showOpening) drawCaption();
     };
   }
   const button = (text: string, fn: () => void, testid?: string): HTMLButtonElement => {
@@ -120,7 +128,7 @@ export function start(): void {
     if (!cut?.chapters.some(c => c.id === id && c.startSec >= 0)) return;
     pendingSeek = null;
     selected = id;
-    if (takePreview) { takePreview = false; void media(); }
+    if (takePreview) { takePreview = false; void media('video', current()?.startSec); }
     player.currentTime = current()?.startSec ?? 0;
     draw();
     if (point && grants.includes('selection.chip')) send('selection.set', { anchors: [{ kind: 'chapter', id }] });
@@ -191,22 +199,49 @@ export function start(): void {
     };
     return input;
   }
+  let labsFace: FontFace | undefined;
+  let metrics: CanvasRenderingContext2D | null = null;
+  // Interactive reserves 1250 × 92 pixels for the caption in the 1920 × 1080 render.
+  function fitLabsCaption(text: string, size: number): number {
+    const lines = text.split('\n');
+    const available = Math.floor(92 / lines.length);
+    let fit = Math.min(size, Math.floor(available / 1.15));
+    if (metrics !== null) {
+      for (const line of lines) {
+        const width = metrics.measureText(line).width;
+        if (width > 0) fit = Math.min(fit, Math.floor(1250 * 100 / width));
+      }
+    }
+    return fit;
+  }
   function drawCaption(): void {
     if (cut === null) return;
     const style = cut.style, c = current();
-    caption.hidden = !overlayOn(c);
+    const labs = style.theme.palette === 'wicked-labs';
+    const framed = labs && !takePreview;
+    caption.hidden = !overlayOn(c) || (framed && chapterAt(player.currentTime)?.id !== c?.id);
     caption.dataset['position'] = style.captions.position; caption.dataset['look'] = style.captions.style;
-    const lines: string[] = []; let line = '';
-    for (const word of (c?.say ?? '').split(/\s+/)) {
-      if (line && (line + ' ' + word).length > style.captions.wrapChars) { lines.push(line); line = word; } else line += (line ? ' ' : '') + word;
+    caption.toggleAttribute('data-labs', framed);
+    if (labs && !caption.hidden && labsFace === undefined && typeof FontFace !== 'undefined') {
+      labsFace = new FontFace('Wicked Sans', 'url(' + wickedSans + ')');
+      document.fonts.add(labsFace);
+      void labsFace.load().then(() => {
+        if (disposed) return;
+        metrics = document.createElement('canvas').getContext('2d');
+        if (metrics !== null) metrics.font = '100px "Wicked Sans"';
+        drawCaption();
+      }, () => { if (!disposed) status('The preview uses the system font because Wicked Sans could not load.'); });
     }
-    if (line) lines.push(line);
-    caption.textContent = lines.slice(0, style.captions.maxLines).join('\n');
+    const progress = c !== undefined && c.durationSec > 0 ? (player.currentTime - (takePreview ? c.inSec : c.startSec)) / c.durationSec : 0;
+    const text = captionAt(c?.say ?? '', style.captions, progress);
+    if (caption.textContent !== text) caption.textContent = text;
     // E1's size is px at 1080p: at the player's width W that is size × W / 1920, i.e. size / 19.2 cqw.
-    caption.style.fontSize = `max(9px, ${style.captions.size / 19.2}cqw)`;
+    caption.style.fontSize = framed
+      ? `calc(var(--video-unit) * ${fitLabsCaption(text, style.captions.size)})`
+      : `max(9px, ${style.captions.size / 19.2}cqw)`;
     caption.style.maxHeight = `${style.captions.maxLines * 1.3 + 0.8}em`;
     const colours = shownColours(style.theme, skin, cut.resolvedTheme);
-    const vars = { background: colours.background, foreground: colours.foreground, accent: colours.accent, font: paletteOf(style.theme) === 'studio' ? cut.resolvedTheme?.font ?? style.theme.font : style.theme.font };
+    const vars = { ...colours, font: shownVideoFont(style.theme, cut.resolvedTheme) };
     for (const [k, v] of Object.entries(vars)) root.style.setProperty(`--video-${k}`, v);
   }
   function trimHandle(c: DemoChapter, edge: 'in' | 'out'): HTMLButtonElement {
@@ -333,6 +368,10 @@ export function start(): void {
     timeline.hidden = surface !== 'full'; chips.hidden = surface !== 'card';
     list.replaceChildren(); chips.replaceChildren(); timeline.replaceChildren(); fields.replaceChildren(); timeline.dataset['proof'] = 'false';
     if (cut === null) return;
+    // Keep the player's existing status line available for errors and progress.
+    const note = el('status');
+    const sourceNote = cut.sourceStyle === 'wicked-labs' ? footageNote : '';
+    if ((note.textContent === '' || note.textContent === footageNote) && note.textContent !== sourceNote) note.textContent = sourceNote;
     if (renaming !== null) {
       const input = renameInput();
       if (input !== null) {
@@ -379,7 +418,8 @@ export function start(): void {
     el<HTMLTextAreaElement>('say').value = c?.say ?? '';
     const t = cut.style.theme;
     const shown = shownColours(t, skin, cut.resolvedTheme), pal = paletteOf(t);
-    el('theme-summary').textContent = `${pal === 'studio' ? 'Studio skin (default)' : pal === 'custom' ? 'Custom colours' : 'Preset: ' + pal}\n${pal === 'studio' ? cut.resolvedTheme?.font ?? t.font : t.font}\nBackground ${shown.background}\nText ${shown.foreground}\nAccent ${shown.accent}\nTitle card: ${t.titleCard.on ? t.titleCard.title : 'Off'}\nEnd card: ${t.endCard.on ? t.endCard.title : 'Off'}`;
+    const skinName = pal === 'studio' ? 'Studio skin (default)' : pal === 'wicked-labs' ? 'Wicked Labs' : pal === 'custom' ? 'Custom colours' : 'Preset: ' + pal;
+    el('theme-summary').textContent = `${skinName}\n${shownVideoFont(t, cut.resolvedTheme)}\nBackground ${shown.background}\nText ${shown.foreground}\nAccent ${shown.accent}\nTitle card: ${t.titleCard.on ? t.titleCard.title : 'Off'}\nEnd card: ${t.endCard.on ? t.endCard.title : 'Off'}`;
     drawCaption();
     if (focusedChapter !== undefined) Array.from(list.querySelectorAll<HTMLElement>('[data-chapter]')).find(n => n.dataset['chapter'] === focusedChapter)?.focus();
     if (!advanced() || surface === 'card' || c === undefined) return;
@@ -418,14 +458,21 @@ export function start(): void {
     const control = declaration.options?.tabs.find(t => t.id === tab)?.controls?.find(c => c.id === id);
     if (cut === null || control === undefined || !controlValueOk(control, value) || !grants.includes('artifact.theme') || (typeof value === 'string' && /[\r\n]/.test(value))) return { applied: false, values: cut === null ? noCutValues(tab) : videoValues(cut.style, tab, skin, cut.resolvedTheme), reason: 'That style change is not available.' };
     if (busy) return { applied: false, values: videoValues(cut.style, tab, skin, cut.resolvedTheme), reason: 'A cut is being saved.' };
-    busy = true; draw();
+    busy = true; draw(); status('Rendering video…');
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         const style = changedVideoStyle(cut.style, tab, id, value);
         const r = await req('theme.set', { base: cut.version, tokens: { kind: 'video-style', style } });
-        if (r.ok) { const confirmed = await read(); return { applied: confirmed, values: videoValues(cut.style, tab, skin, cut.resolvedTheme), ...(confirmed ? {} : { reason: 'The saved style could not be read.' }) }; }
+        if (r.ok) {
+          el('status').textContent = '';
+          const confirmed = await read();
+          return { applied: confirmed, values: videoValues(cut.style, tab, skin, cut.resolvedTheme), ...(confirmed ? {} : { reason: 'The saved style could not be read.' }) };
+        }
         if (r.error?.code === 'head_moved' && attempt === 0 && await read()) continue;
-        publish(); return { applied: false, values: videoValues(cut.style, tab, skin, cut.resolvedTheme), reason: r.error?.message ?? 'Style was not changed.' };
+        const reason = r.error?.message ?? 'Style was not changed.';
+        // The host also reports the refusal by the card, including when this is a hidden options frame.
+        el('status').textContent = reason;
+        publish(); return { applied: false, values: videoValues(cut.style, tab, skin, cut.resolvedTheme), reason };
       }
       return { applied: false, values: videoValues(cut.style, tab, skin, cut.resolvedTheme) };
     } finally { busy = false; draw(); }
@@ -435,10 +482,12 @@ export function start(): void {
   el('play').onclick = () => { if (mediaUrl === null) return; if (player.paused) void player.play().catch(() => status("The video isn't available here")); else player.pause(); };
   player.onerror = () => { el('unavailable').hidden = false; };
   player.ontimeupdate = () => {
-    if (cut === null || takePreview) return;
+    if (cut === null) return;
+    if (takePreview) { if (overlayOn(current())) drawCaption(); return; }
     const c = chapterAt(player.currentTime);
     if (c !== undefined && c.id !== selected) { selected = c.id; draw(); }
-    caption.hidden = !overlayOn(c);
+    if (overlayOn(c)) drawCaption();
+    else caption.hidden = true;
   };
   root.onkeydown = e => {
     const target = e.target as HTMLElement;
@@ -457,6 +506,7 @@ export function start(): void {
     if (e.key.length === 1) { e.preventDefault(); send('ui.typed', { grapheme: e.key }); }
   };
   function dispose(): void {
+    if (labsFace !== undefined) document.fonts.delete(labsFace);
     disposed = true; ++mediaGeneration; ++readingGeneration; ++sheetGeneration; revoke(); if (posterUrl !== null) { URL.revokeObjectURL(posterUrl); posterUrl = null; }
     for (const u of sheetUrls) URL.revokeObjectURL(u); sheetUrls = [];
     for (const { timer, resolve } of pending.values()) { clearTimeout(timer); resolve({ ok: false, error: { code: 'unavailable', message: 'Editor closed.' } }); }
