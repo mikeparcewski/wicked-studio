@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { EmptyState, OverflowMenu, Progress, Segmented, StatLine, StateBanner, Switch, Tabs, TechDetails } from '../src/components/ui/index.js';
 import { displaySeats, seatLabel, seatRoleWord, userSeats } from '../src/board/seatNames.js';
 import { chatStatusWord, statusWord } from '../src/board/statusWords.js';
@@ -121,6 +121,20 @@ describe('Switch, Segmented, OverflowMenu', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(btn);
+  });
+  it('OverflowMenu: a menu of actions opens on its first item and ignores typed letters', async () => {
+    const pick = vi.fn();
+    render(<OverflowMenu label="More actions for run" items={[{ id: 'o', label: 'Open', onSelect: pick }, { id: 'a', label: 'Archive', onSelect: pick }]} />);
+    const btn = screen.getByTestId('overflow-menu-button');
+    fireEvent.keyDown(btn, { key: 'a' });
+    fireEvent.keyDown(btn, { key: 'ArrowUp' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(btn);
+    const first = screen.getByRole('menuitem', { name: 'Open' });
+    await waitFor(() => expect(first).toHaveFocus());
+    fireEvent.keyDown(first, { key: 'a' });
+    expect(first).toHaveFocus();
+    expect(pick).not.toHaveBeenCalled();
   });
 });
 
