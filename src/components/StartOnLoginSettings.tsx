@@ -54,7 +54,7 @@ export function StartOnLoginSettings(): React.ReactElement {
   const state = unsupported ? 'unsupported' : status === null ? (readError !== null ? 'error' : 'reading') : stateOf(status);
   return (
     <section data-testid="start-on-login-settings" className="wk-card" data-state={state}>
-      <SectionTitle>Start at login</SectionTitle>
+      <SectionTitle id="set-login">Start at login</SectionTitle>
       {unsupported ? (
         <p className="wk-field-note" data-testid="start-on-login-unsupported">This version of Studio’s service can’t say whether it starts when you sign in. Update wicked to get it.</p>
       ) : status === null ? (

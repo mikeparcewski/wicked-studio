@@ -425,7 +425,7 @@ export function AdvancedSettings(): React.ReactElement {
       <fieldset className="wk-adv-form" disabled={saving || !supported}>
       {/* Helper isolation */}
       <section className="wk-card" data-testid="adv-isolation">
-        <SectionTitle>Helper isolation</SectionTitle>
+        <SectionTitle id="set-isolation">Helper isolation</SectionTitle>
         <div data-testid="adv-inheritOperatorCliConfig" data-pinned={inheritPin !== undefined ? 'true' : 'false'}>
           <Switch label="Use this computer's CLI settings in helpers" data-testid="adv-inheritOperatorCliConfig-toggle"
             checked={inheritOn}
@@ -440,7 +440,7 @@ export function AdvancedSettings(): React.ReactElement {
 
       {/* Stalled helpers (crew-side settings; their own clamps). The watchdog reads them on every sweep. */}
       <section className="wk-card" data-testid="adv-stall">
-        <SectionTitle>Stalled helpers</SectionTitle>
+        <SectionTitle id="set-stalled">Stalled helpers</SectionTitle>
         {numRow('workerStallMinutes', 'Quiet before a stall is reported', 'How long a running job can go without any word from its helper before Studio says it has stalled.', '15 minutes', { min: 1, max: 1440, unit: 'minutes' }, 15)}
         {numRow('workerStallEscalateMinutes', 'Quiet before Studio acts', 'How long a helper can go without any word, counted from its last word, before Studio acts on it. Never before the stall is reported. 0 turns this off.', '30 minutes', { min: 0, max: 1440, unit: 'minutes' }, 30)}
         <Row label="What Studio does" description="Hand the step to another helper, or only tell you." def="Reassign" testId="adv-workerStallEscalateAction"
@@ -455,7 +455,7 @@ export function AdvancedSettings(): React.ReactElement {
 
       {/* Time limits */}
       <section className="wk-card" data-testid="adv-time">
-        <SectionTitle>Time limits</SectionTitle>
+        <SectionTitle id="set-time">Time limits</SectionTitle>
         {numRow('unitTimeoutSecs', 'Longest helper turn', 'How long one helper turn may run before it is stopped. Applies from the next turn.', '2 hours', { min: 5, max: 1440, unit: 'minutes', scale: 60 })}
         {numRow('askTimeoutSecs', 'Wait for an answer to a question', 'How long a helper waits for you to answer a question it asked.', '600 seconds (10 minutes)', { min: 10, max: 3600, unit: 'seconds' })}
         {numRow('chatTurnSecs', 'Longest chat answer', 'How long a chat answer may run. Applies from the next message.', '600 seconds (10 minutes)', { min: 60, max: 3600, unit: 'seconds' })}
@@ -463,7 +463,7 @@ export function AdvancedSettings(): React.ReactElement {
 
       {/* Resources and cleanup */}
       <section className="wk-card" data-testid="adv-resources">
-        <SectionTitle>Resources and cleanup</SectionTitle>
+        <SectionTitle id="set-resources">Resources and cleanup</SectionTitle>
         {sizeRow('seatMemory', 'Memory per helper', "The most memory one helper's container may use. A repository's own limit wins.", '3g', 1024)}
         {sizeRow('floorMemory', 'Memory for checks', 'The most memory a repository check run may use.', '6g', 2048)}
         {numRow('checkCacheRepoCapGb', 'Check cache per repository', 'Disk kept for one repository’s check caches.', '20 GB', { min: 1, max: 1000, unit: 'GB' })}
@@ -474,7 +474,7 @@ export function AdvancedSettings(): React.ReactElement {
 
       {/* Network. "None" is the daemon's empty allowlist (gateway only); WICKED_SEAT_NETWORK stays env-only. */}
       <section className="wk-card" data-testid="adv-network">
-        <SectionTitle>Network</SectionTitle>
+        <SectionTitle id="set-network">Network</SectionTitle>
         <Row label="Helper internet access" description="What helpers can reach besides the model service. Every choice only narrows the default."
           def="Open" pin={networkPin} testId="adv-seatNetwork" onDefault={networkPin !== undefined || network === 'open' ? undefined : () => setNetwork('open')}>
           {networkPin === undefined ? (
@@ -503,7 +503,7 @@ export function AdvancedSettings(): React.ReactElement {
 
       {/* Delivery */}
       <section className="wk-card" data-testid="adv-delivery">
-        <SectionTitle>Delivery</SectionTitle>
+        <SectionTitle id="set-delivery">Delivery</SectionTitle>
         <Row label="Commit trailers" description="Lines added to the end of the commit message Studio writes when it delivers staged changes, one per line, like Co-Authored-By: Name <address>. Commits a helper made itself keep their own messages." def="None"
           pin={trailersPin} testId="adv-deliverTrailers" onDefault={trailersPin !== undefined ? undefined : clear('deliverTrailers')}>
           <textarea className="wk-field" aria-label="Commit trailers" data-testid="adv-deliverTrailers-input" rows={3} value={trailersText} disabled={trailersPin !== undefined}
@@ -567,7 +567,7 @@ export function AdvancedSettings(): React.ReactElement {
 
       {/* Learning */}
       <section className="wk-card" data-testid="adv-learning">
-        <SectionTitle>Learning</SectionTitle>
+        <SectionTitle id="set-learning">Learning</SectionTitle>
         <Row label="After-job learnings" description="What Studio keeps from a finished job for later work. Summarizing uses one helper per job." def="Collect and summarize"
           pin={pin('runLearnings')} testId="adv-runLearnings" onDefault={pin('runLearnings') !== undefined ? undefined : clear('runLearnings')}>
           {pin('runLearnings') === undefined && (
@@ -585,7 +585,7 @@ export function AdvancedSettings(): React.ReactElement {
 
       {/* Councils */}
       <section className="wk-card" data-testid="adv-council">
-        <SectionTitle>Councils</SectionTitle>
+        <SectionTitle id="set-councils">Councils</SectionTitle>
         {numRow('councilSpawnStaggerMs', 'Gap between council helpers starting', 'Spaces out the helpers of one council so they do not all start at once.', '3000 ms', { min: 0, max: 30_000, unit: 'ms' }, 3000)}
       </section>
       </fieldset>

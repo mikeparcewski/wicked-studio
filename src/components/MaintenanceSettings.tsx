@@ -91,7 +91,7 @@ export function MaintenanceSettings({ navigate }: { navigate: Navigate }): React
 
   return (
     <section data-testid="maintenance-settings" className="wk-card" data-state={unsupported ? 'unsupported' : state === null ? 'reading' : draining ? 'draining' : 'admitting'}>
-      <SectionTitle>Maintenance</SectionTitle>
+      <SectionTitle id="set-maintenance">Maintenance</SectionTitle>
       {unsupported ? (
         <p className="wk-field-note" data-testid="maintenance-unsupported">This version of Studio’s service can’t drain for maintenance. Update wicked to get it.</p>
       ) : state === null ? (

@@ -26,6 +26,6 @@ export function PageFrame({ title, intro, actions, children, width = 'wide', 'da
 }
 
 /** A section heading inside a page (sentence case; never an  micro-label). */
-export function SectionTitle({ children }: { children: React.ReactNode }): React.ReactElement {
-  return <h2 className="wk-section-title">{children}</h2>;
+export function SectionTitle({ children, id }: { children: React.ReactNode; /** What a jump link on the page points at. */ id?: string }): React.ReactElement {
+  return <h2 className="wk-section-title" id={id}>{children}</h2>;
 }

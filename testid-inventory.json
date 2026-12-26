@@ -24068,6 +24068,18 @@
       ]
     },
     {
+      "testId": "settings-jump",
+      "files": [
+        "src/components/SettingsJump.tsx"
+      ]
+    },
+    {
+      "testId": "settings-jump-link",
+      "files": [
+        "src/components/SettingsJump.tsx"
+      ]
+    },
+    {
       "testId": "settings-page",
       "files": [
         "src/components/SettingsPage.tsx"

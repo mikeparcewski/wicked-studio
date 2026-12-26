@@ -7,6 +7,7 @@ import { BUILD_LINKS } from '../src/board/navModel.js';
 import { parseRoute } from '../src/hooks/useRoute.js';
 import { NOT_IN_PALETTE, routeTargets } from '../src/palette/routeTargets.js';
 import { DEFAULT_APPEARANCE, useAppearanceStore } from '../src/theming/appearance.js';
+import { SETTINGS_SECTIONS } from '../src/components/SettingsJump.js';
 import { SettingsPage } from '../src/components/SettingsPage.js';
 
 /**
@@ -38,6 +39,37 @@ describe('the tab in the address', () => {
     expect(settingsPath('general')).toBe('/system');
     expect(settingsPath('theme')).toBe(SETTINGS_THEME_PATH);
     expect(parseRoute(SETTINGS_THEME_PATH).panel).toBe('system');
+  });
+});
+
+describe('the jump links at the top of the long tabs', () => {
+  it.each(['general', 'advanced'] as const)('%s: one link per section, in page order, each to the section it names', async (tab) => {
+    const scrolled: string[] = [];
+    const before = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.id); };
+    try {
+      const navigate = vi.fn();
+      render(<SettingsPage navigate={navigate} search={tab === 'general' ? '' : '?tab=advanced'} />);
+      const panel = screen.getByRole('tabpanel');
+      await waitFor(() => expect(document.getElementById(SETTINGS_SECTIONS[tab][0][0])).not.toBeNull());
+      const jump = within(panel).getByRole('navigation', { name: 'On this page' });
+      expect(panel.querySelector('nav, section')).toBe(jump);
+      const links = within(jump).getAllByRole('button');
+      // Every section of the page has its link, so a section added later without one fails here.
+      const titles = [...panel.querySelectorAll('.wk-section-title')];
+      expect(links.map((l) => l.textContent)).toEqual(titles.map((t) => t.textContent));
+      for (const [i, link] of links.entries()) {
+        fireEvent.click(link);
+        expect(document.activeElement).toBe(titles[i]);
+        expect(scrolled.at(-1)).toBe(titles[i]!.id);
+      }
+      expect(navigate).not.toHaveBeenCalled();
+    } finally { HTMLElement.prototype.scrollIntoView = before; }
+  });
+
+  it('the short tabs have none', () => {
+    render(<SettingsPage navigate={vi.fn()} search="?tab=theme" />);
+    expect(screen.queryByTestId('settings-jump')).toBeNull();
   });
 });
 

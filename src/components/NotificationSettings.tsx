@@ -93,7 +93,7 @@ export function NotificationSettings(): React.ReactElement {
 
   return (
     <section data-testid="notif-settings" className="wk-card wk-pg-set-stack">
-      <SectionTitle>Notifications</SectionTitle>
+      <SectionTitle id="set-notifications">Notifications</SectionTitle>
       <p className="wk-field-note">Desktop notifications let you know when your work needs attention while this tab is hidden; in-app notices are always available.</p>
       {/* studio#725: two choices shown at once = the Segmented primitive (UI contract §4.2), never bare
           browser radios. Choosing Off again still clears a dismissed line (Segmented calls onChange). */}
