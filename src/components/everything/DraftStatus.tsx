@@ -4,7 +4,7 @@ import { listDocs } from '../../api/interactive.js';
 import type { SessionView } from '../../api/types.js';
 import { DRAFT_WORDS, type DraftState } from '../../board/draftStatus.js';
 import { failureWhy } from '../../board/failureWhy.js';
-import { sessionIdOf, sessionPath } from '../../board/sessionModel.js';
+import { readingPath, sessionIdOf, sessionPath } from '../../board/sessionModel.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
 import { useDocsCache } from '../../store/docsCache.js';
 import { TechDetails } from '../ui/TechDetails.js';
@@ -58,7 +58,10 @@ export function DraftStatus({ projectId, docId, title, state, run, runChatId, na
     }, LANDING_RETRY_MS);
     return () => { live = false; clearInterval(t); };
   }, [state, projectId, onOpenAnyway]);
-  const href = run === null ? null : sessionPath(sessionIdOf(run, runChatId)) + (state === 'decision' ? '#gate' : '');
+  // A decision keeps its exact target; anything else opens the run's chat with the job in view.
+  const href = run === null ? null
+    : state === 'decision' ? sessionPath(sessionIdOf(run, runChatId)) + '#gate'
+      : readingPath(sessionIdOf(run, runChatId), run.session.id);
   const why = state === 'stopped' && run !== null && frames !== null && frames.id === runId ? failureWhy(run, frames.list) : null;
   return (
     <div data-testid="made-draft-status" data-state={state} data-doc={docId} role={state === 'stopped' ? 'alert' : 'status'} className={`wk-made-draft${state === 'stopped' ? ' wk-made-draft--bad' : ''}`}>

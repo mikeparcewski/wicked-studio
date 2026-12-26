@@ -5,6 +5,8 @@ vi.mock('recharts', () => Object.fromEntries(['Area', 'AreaChart', 'Bar', 'BarCh
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Project, ProjectMember } from '../src/api/types.js';
 import { makeView } from './factories.js';
+import { freshChat, takePendingSend, useChatFlow } from '../src/store/chatFlow.js';
+import { useSessionDrafts } from '../src/store/sessionDrafts.js';
 
 const { getProject, getRun, apiFetch, detach, listProjects, listMembers, updateProject } = vi.hoisted(() => ({ getProject: vi.fn(), getRun: vi.fn(), apiFetch: vi.fn(), detach: vi.fn(), updateProject: vi.fn(),
   listProjects: vi.fn(() => Promise.resolve({ projects: [] as unknown[] })), listMembers: vi.fn(() => Promise.resolve({ members: [] as unknown[] })) }));
@@ -93,10 +95,14 @@ describe("a project's home (no ?tab=, the approved ui-v2-projects mockup)", () =
     expect(screen.getByTestId('project-back')).toHaveAttribute('href', '/projects');
     expect(screen.getByTestId('project-sentence')).toHaveTextContent('Nothing needs you. One job is running across one repository.');
     expect(screen.getByTestId('project-desc')).toHaveTextContent('Checkout work');
-    // The ask box starts a job here through the one New job flow, the words carried in.
+    // The ask box continues in the chat, in this project, the words carried in and nothing sent.
     fireEvent.change(screen.getByTestId('project-ask-input'), { target: { value: 'Add a coupon field' } });
     fireEvent.click(screen.getByTestId('project-ask-start'));
-    expect(openWizard).toHaveBeenCalledWith({ intent: 'Add a coupon field', projectId: 'p1', composerKey: 'desk' });
+    expect(openWizard).not.toHaveBeenCalled();
+    const chat = useChatFlow.getState().request!.chatId;
+    expect(freshChat(chat)).toEqual({ projectId: 'p1' });
+    expect(useSessionDrafts.getState().drafts[chat]).toBe('Add a coupon field');
+    expect(takePendingSend(chat)).toBe(false);
     // In progress: the working job, its repository and step x of y; never another project's job.
     const rows = screen.getAllByTestId('project-progress-row');
     expect(rows.map((r) => r.getAttribute('data-run-id'))).toEqual(['member']);

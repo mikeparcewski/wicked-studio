@@ -34,7 +34,7 @@ vi.mock('../src/components/RepoGraphModal.js', () => ({ RepoGraphModal: ({ repo,
 const chat = vi.hoisted(() => ({ props: null as null | { chips?: Array<{ key: string; on: boolean }>; provider?: { knows: string; onSent?: (t: string, id: string) => void } } }));
 vi.mock('../src/components/chat/PageChat.js', async (orig) => ({
   ...(await orig<object>()),
-  PageChat: (p: typeof chat.props) => { chat.props = p; return <div data-testid="page-chat-stub">{p?.provider?.knows}<input data-testid="page-chat-draft" defaultValue="" /><textarea data-testid="assist-input" /></div>; },
+  PageChat: (p: typeof chat.props) => { chat.props = p; return <div data-testid="page-chat-stub">{p?.provider?.knows}<input data-testid="page-chat-draft" defaultValue="" /><textarea data-testid="session-composer-input" /></div>; },
 }));
 
 const { UnderstandPage } = await import('../src/components/desk/UnderstandPage.js');
@@ -214,7 +214,7 @@ describe('the Understand page', () => {
     expect(readAsked()[0]!.chatId).toBe('c-new');
     // Just asked: it reads as being answered.
     expect(within(row).getByTestId('understand-answer-sub')).toHaveTextContent('Answering now…');
-    expect(row).toHaveAttribute('href', '/s/c-new');
+    expect(row).toHaveAttribute('href', '/?workspace=chat&conversation=c-new');
     // It is the conversation on screen: marked in the sidebar.
     expect(row).toHaveAttribute('aria-current', 'true');
     // New question: the box again, and the next question starts a new chat.
@@ -426,7 +426,7 @@ describe('the Understand page', () => {
     expect(screen.getAllByTestId('understand-graph-repo').map((r) => r.getAttribute('data-repo-id'))).toEqual(['r2']);
     // On a wide screen the reopened conversation's box has the focus.
     await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
-    expect(document.activeElement).toBe(screen.getByTestId('assist-input'));
+    expect(document.activeElement).toBe(screen.getByTestId('session-composer-input'));
     // A follow-up in that conversation keeps its scope (the resumed chat recorded no chips of its own).
     await act(async () => { chat.props!.provider!.onSent!('And the callers?', 'c-9'); });
     expect(screen.getAllByTestId('understand-graph-repo').map((r) => r.getAttribute('data-repo-id'))).toEqual(['r2']);

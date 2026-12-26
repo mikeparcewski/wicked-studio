@@ -79,11 +79,21 @@ beforeEach(() => {
   listRepos.mockResolvedValue({ repos: [] });
   window.localStorage.clear();
   useProjectsStore.setState({ projects: [{ id: 'p-up', name: 'upload-endpoint', description: null, status: 'active', scope: 'project:p-up', created_at: 1, updated_at: 2 }] });
-  useCapabilities.setState({ runChatId: false });
+  useCapabilities.setState({ runChatId: false, chatList: false });
 });
 afterEach(cleanup);
 
 describe('asking the daemon', () => {
+  it('opens the specific job from Runs even when several results share a conversation', async () => {
+    useCapabilities.setState({ runChatId: true, chatList: true, chatJobProposals: true, workflowCatalogV2: true });
+    search.mockResolvedValue(answer([{ type: 'run', hits: [hit('run', 'job1', 'Willow', { target: { kind: 'run', run_id: 'job1', chat_id: 'c1' } })] }]));
+    const { navigate } = renderModal();
+    type('Willow');
+    await waitFor(() => expect(rows().some(row => row.dataset.group === 'hit-run')).toBe(true));
+    fireEvent.click(rows().find(row => row.dataset.group === 'hit-run')!);
+    expect(navigate).toHaveBeenCalledWith('/?workspace=chat&conversation=c1&job=job1');
+  });
+
   it('waits for typing to settle, sends one request, and aborts the one it superseded', async () => {
     let first: AbortSignal | undefined;
     search.mockImplementation((_q: string, o: { signal?: AbortSignal }) => {
@@ -325,7 +335,7 @@ describe('where a hit opens (searchHitHref)', () => {
   it.each([
     [hit('run', 'r1', 't'), '/s/run%3Ar1'],
     [hit('transcript', 'unit:r-up:0', 't'), '/s/run%3Ar-up'],
-    [{ ...hit('transcript', 'chat:c1', 't'), target: { kind: 'chat' as const, chat_id: 'c1' } }, '/s/c1'],
+    [{ ...hit('transcript', 'chat:c1', 't'), target: { kind: 'chat' as const, chat_id: 'c1' } }, '/?workspace=chat&conversation=c1'],
     [hit('project', 'p-up', 't'), '/projects/p-up'],
     [hit('repo', 'repo 1', 't'), '/repo-detail/repo%201'],
     [hit('rule', 'POL-1', 't'), '/rules/POL-1'],
@@ -337,7 +347,7 @@ describe('where a hit opens (searchHitHref)', () => {
 
   it('a run launched from a chat opens that chat when the daemon stamps chat ids', () => {
     const h = { ...hit('run', 'r1', 't'), target: { kind: 'run' as const, run_id: 'r1', chat_id: 'c9' } };
-    expect(searchHitHref(h, { runChatId: true, runs: [] })).toBe('/s/c9');
+    expect(searchHitHref(h, { runChatId: true, runs: [] })).toBe('/?workspace=chat&conversation=c9&job=r1');
     expect(searchHitHref(h, { runChatId: false, runs: [] })).toBe('/s/run%3Ar1');
   });
 });

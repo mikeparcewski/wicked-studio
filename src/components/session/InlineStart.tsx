@@ -3,7 +3,7 @@ import { api } from '../../api/client.js';
 import type { RepoEntry, RosterSeat } from '../../api/types.js';
 import { qeAcceptanceSetting, workflowRequiresQe } from '../../board/assuranceModel.js';
 import { assuranceNoticeOf, workflowLaunchBody } from '../../board/launchModel.js';
-import { sessionPath } from '../../board/sessionModel.js';
+import { readingPath, sessionPath } from '../../board/sessionModel.js';
 import { entryOffered, entryWords, jobCatalogView, needsProject, needsRepo, type CatalogEntry } from '../../board/workflowCatalog.js';
 import { notOfferedLine } from '../../board/slashCatalog.js';
 import { WORKFLOWS_FAILED_LINE, WORKFLOWS_LOADING_LINE } from '../../board/workflowCommand.js';
@@ -139,7 +139,7 @@ export function InlineStart({
         if (notice !== null) useLaunchNotices.getState().put({ runId, notice, body }, meta.chatId);
         meta.spend();
         onStartedLater?.(meta.typed);
-        navigate(meta.chatId !== null ? sessionPath(meta.chatId) : sessionPath(`run:${runId}`));
+        navigate(meta.chatId !== null ? readingPath(meta.chatId, runId) : sessionPath(`run:${runId}`));
       }
     },
     navigate,
@@ -360,7 +360,7 @@ export function InlineStart({
         const notice = assuranceNoticeOf(launched);
         if (notice !== null) useLaunchNotices.getState().put({ runId, notice, body }, chatId);
         spend();
-        navigate(chatId !== null ? sessionPath(chatId) : sessionPath(`run:${runId}`));
+        navigate(chatId !== null ? readingPath(chatId, runId) : sessionPath(`run:${runId}`));
         return true;
       } catch (e) {
         const refusal = standInChoiceOf(e);

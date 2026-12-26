@@ -1,3 +1,6 @@
+import { conversationTopic } from '../board/workflowDraft.js';
+import { containsFigure } from '../board/answerContext.js';
+import { missingEvidence } from '../board/runConversation.js';
 import { OperatorMessage } from './OperatorMessage.js';
 import { useState } from 'react';
 import type { ChatTranscriptRecord, ChatUsage } from '../api/types.js';
@@ -5,6 +8,10 @@ import type { ChatCitations, ChatCitationsRecord } from '../api/chat-wire.js';
 import { CitationStrip, citationMarks } from './citations.js';
 import { Markdown } from './Markdown.js';
 import { ArtifactCard } from './ArtifactCard.js';
+import { Paperclip } from 'lucide-react';
+import { CopyButton } from './CopyButton.js';
+import { replyPreview } from '../board/runConversation.js';
+import { splitAskContext } from '../board/askPack.js';
 import {
   cleanChatReply,
   TONE_COLOR,
@@ -297,21 +304,73 @@ export function writeStoredView(view: ChatView): void {
 
 /** §5.3 token usage: user messages are transparent — the hairline keeps the
  *  bubble shape without claiming a surface of its own. */
-function userBubble(m: UserMsg, key: React.Key): React.ReactElement {
+const messageClock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
+interface UserMessageDetails {
+  /** Recorded by the host when a thread can also contain other contributors. */
+  author?: string;
+  guide?: NonNullable<Extract<ChatTranscriptRecord, { kind: 'user' }>['answer']>['guide'];
+  at?: number | undefined;
+  attachments?: readonly { id: string; name: string }[] | undefined;
+}
+
+function userBubble(m: UserMsg, key: React.Key, details?: UserMessageDetails): React.ReactElement {
   return (
     <div
       key={key}
       data-testid="user-bubble"
       data-turn={m.turn}
-      className="self-end max-w-[70%] rounded-xl px-4 py-2 text-sm"
-      style={{ background: 'transparent', border: '1px solid var(--surface-raised)', color: 'var(--ink-high)' }}
+      className={details === undefined ? 'self-end max-w-[70%] rounded-xl px-4 py-2 text-sm' : 'wk-chatws-you'}
+      style={details === undefined ? { background: 'transparent', border: '1px solid var(--surface-raised)', color: 'var(--ink-high)' } : undefined}
     >
-      <OperatorMessage text={m.text} />
+      {details === undefined ? <OperatorMessage text={m.text} /> : <>
+        <div className="wk-chatws-you-head">
+          <span>{details.author ?? 'You'}</span>
+          {details.guide && <span className="wk-guide-version" data-testid="chat-guide-used"
+            title={details.guide.name + ' · SHA-256 ' + details.guide.sha256}>
+            {details.guide.label} · Guide {details.guide.generation}
+          </span>}
+          {details.at !== undefined && <time dateTime={new Date(details.at).toISOString()}>{messageClock.format(details.at)}</time>}
+          <CopyButton command={splitAskContext(m.text).typed} label={details.author && details.author !== 'You' ? 'Copy message' : 'Copy your message'} />
+        </div>
+        <div className="wk-chatws-you-text"><OperatorMessage text={details.guide ? conversationTopic(m.text) : m.text} compact /></div>
+        {details.attachments !== undefined && details.attachments.length > 0 && (
+          <ul className="wk-chatws-files" aria-label="Files sent with this message">
+            {details.attachments.map((file) => <li key={file.id}><Paperclip size={12} aria-hidden /> <span>{file.name}</span></li>)}
+          </ul>
+        )}
+      </>}
     </div>
   );
 }
 
-function bubbleBody(m: SeatMsg): React.ReactElement {
+// Keep a bounded list or comparison visible when the introduction alone would hide the decision.
+export function replyForBrief(message: SeatMsg): string | null {
+  if (!message.ok || message.pending) return null;
+  const text = cleanChatReply(message.text).trim();
+  if (!text || text.length > 3200 || text.includes('```') || /[\u202a-\u202e\u2066-\u2069]/u.test(text)) return null;
+  const lines = text.split('\n');
+  return lines.length <= 40 && lines.filter(line => /^\s*(?:\d+[.)]\s|[-*•]\s|\|.+\|)/u.test(line)).length >= 2
+    ? text : null;
+}
+
+function CompactReply({ message }: { message: SeatMsg }): React.ReactElement {
+  const [expanded, setExpanded] = useState(false);
+  const text = cleanChatReply(message.text);
+  const long = text.length > 800 || text.split('\n').filter((line) => line.trim() !== '').length > 10;
+  if (message.pending || !long || replyForBrief(message) !== null) return <Markdown marks={citationMarks(message.citations)}>{text}</Markdown>;
+  const preview = replyPreview(text);
+  if (preview === text.trim()) return <Markdown marks={citationMarks(message.citations)}>{text}</Markdown>;
+  return <>
+    {expanded ? <Markdown marks={citationMarks(message.citations)}>{text}</Markdown> : <Markdown>{preview}</Markdown>}
+    <button type="button" className="wk-btn wk-btn--quiet wk-btn--sm wk-chat-reply-more" aria-expanded={expanded}
+      onClick={() => setExpanded((value) => !value)}>{expanded ? 'Show less' : 'Show full reply'}</button>
+  </>;
+}
+
+function bubbleBody(m: SeatMsg, compactReplies = false): React.ReactElement {
+  const figures = compactReplies && !m.pending && m.ok && containsFigure(m.text);
+  const qualified = figures && missingEvidence(m.text);
   return (
     <div
       // §5.3 token usage: agent bubbles sit on --surface-card; the
@@ -328,12 +387,19 @@ function bubbleBody(m: SeatMsg): React.ReactElement {
         border: `1px solid ${m.pending ? 'var(--status-run-dim)' : m.ok ? 'var(--surface-raised)' : 'var(--status-fail-dim)'}`,
       }}
     >
+      {figures &&
+        <details className="wk-answer-evidence" data-studio-part="AnswerConfidence" data-confidence={qualified ? 'limited' : 'one'}>
+          <summary>Confidence · {qualified ? 'Limited evidence' : 'Single answer'}</summary>
+          <div>{qualified
+            ? 'This reply identifies a gap in its supporting information. Check that input before relying on these figures.'
+            : 'These figures come from this helper’s reply. No separate review of this reply is recorded.'}</div>
+        </details>}
       {m.pending && m.text === '' ? (
         <span className="opacity-50 font-mono text-xs animate-pulse">thinking…</span>
       ) : (
         // crew#561: the seat's text, unedited — with the daemon's verdicts marked ON the citations
         // it backticked (`marks`), so a fabricated SHA cannot be read as a confirmed one.
-        <Markdown marks={citationMarks(m.citations)}>{cleanChatReply(m.text)}</Markdown>
+        compactReplies ? <CompactReply message={m} /> : <Markdown marks={citationMarks(m.citations)}>{cleanChatReply(m.text)}</Markdown>
       )}
       {!m.pending && m.citations !== undefined && <CitationStrip citations={m.citations} />}
       {!m.pending && m.ok && m.usage === null && (
@@ -369,7 +435,7 @@ function bubbleBody(m: SeatMsg): React.ReactElement {
 }
 
 /** The seat avatar + bubble row — a seat turn in list/narrated dress. */
-function seatRow(m: SeatMsg, key: React.Key): React.ReactElement {
+function seatRow(m: SeatMsg, key: React.Key, compactReplies = false): React.ReactElement {
   return (
     <div key={key} className="self-start max-w-[80%] flex gap-2">
       <span
@@ -378,7 +444,7 @@ function seatRow(m: SeatMsg, key: React.Key): React.ReactElement {
       >
         {m.cliKey.slice(0, 2).toUpperCase()}
       </span>
-      {bubbleBody(m)}
+      {bubbleBody(m, compactReplies)}
     </div>
   );
 }
@@ -410,6 +476,8 @@ interface Props {
   /** The §11 narrated feed over `messages` (the caller's `buildChatFeed` memo —
    *  shared with its now-bar derivations, computed once). */
   items: ChatFeedItem[];
+  compactReplies?: boolean;
+  userDetails?: UserMessageDetails;
 }
 
 /**
@@ -417,7 +485,7 @@ interface Props {
  * keeps the container (and its boundary notes) so the dock stays a structural
  * sibling of the scroll region.
  */
-export function ChatThread({ messages, view, layout, seatOrder, items }: Props): React.ReactElement {
+export function ChatThread({ messages, view, layout, seatOrder, items, compactReplies = false, userDetails }: Props): React.ReactElement {
   // §11.1 expanders: which narration lines have their raw output open. Keyed by
   // message index — stable, because the log is append-only. Collapsed default:
   // the narration is the headline; the bytes are one click below it. The raw
@@ -562,7 +630,7 @@ export function ChatThread({ messages, view, layout, seatOrder, items }: Props):
   }
   return (
     <>
-      {transcript.map((m, i) => (m.kind === 'user' ? userBubble(m, i) : seatRow(m, i)))}
+      {transcript.map((m, i) => (m.kind === 'user' ? userBubble(m, i, userDetails) : seatRow(m, i, compactReplies)))}
     </>
   );
 }

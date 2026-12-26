@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { RunHostProvider, useRunHost } from '../editorHost/RunHostContext.js';
 import { useRecording } from '../editorPorts/useRecording.js';
 import { REVIEW_WORKFLOW } from '../../api/insights.js';
 import { recordingVerbs } from './RunHost.js';
@@ -231,7 +232,8 @@ export function RunArtifacts({ view, composerKey, chain, only, frame }: {
           slot={{ kind: 'walkthrough', body: (size, morph) => <RecordingSlot view={view} source="walkthrough" size={size} morph={morph}><WalkthroughEditor runId={runId} kind="walkthrough" step={walkStep} size={size} morph={morph} units={view.units} runStatus={view.session.status} composerKey={composerKey} /></RecordingSlot> }}
         />
       )}
-      {demo && <DemoArtifact view={view} projectId={projectId} composerKey={composerKey} />}
+      {demo && <DemoArtifact view={view} projectId={projectId} composerKey={composerKey}
+        planHeld={openGate?.runId === runId && openGate.lifecycle === 'open' && openGate.gateKind === 'def'} />}
       {insights && (
         <ArtifactMorph
           artifactKey={artifactKey('run', 'run-insights', runId)} title="Run insights" projectId={projectId ?? ''} docId="" composerKey={composerKey}
@@ -264,26 +266,50 @@ export function RunArtifacts({ view, composerKey, chain, only, frame }: {
  * each a version) instead of the recording as it was taken. The binding is read through the run's shared recording
  * reader, so S4's "Edit the cut" (which re-reads it) moves the card onto the cut at once.
  */
-function DemoArtifact({ view, projectId, composerKey }: { view: SessionView; projectId: string | null; composerKey: string }): React.ReactElement {
+function DemoArtifact({ view, projectId, composerKey, planHeld }: { view: SessionView; projectId: string | null; composerKey: string; planHeld: boolean }): React.ReactElement | null {
   const runId = view.session.id;
   // Every re-read of the run's recording (its poll, "Edit the cut" bumping the shared re-read) re-reads the binding.
   const { load } = useRecording(runId, 'demo-video', null, view.session.status);
+  const host = useRunHost();
+  const inChat = host?.chatPanel === true;
+  // The chat already shows the plan (including its Retry) or progress before the first take.
+  const waitingForTake = inChat && (load.kind === 'ready'
+    ? !load.rec.video && !load.rec.document && (load.rec.state === 'authoring' || load.rec.state === 'recording')
+    : planHeld);
+  const unbound = load.kind === 'loading' || waitingForTake || (load.kind === 'ready' && load.rec.runId !== runId);
   const [cut, setCut] = useState<{ runId: string; doc: { projectId: string; docId: string } } | null>(null);
   useEffect(() => {
-    if (load.kind === 'loading') return undefined;
+    if (inChat || unbound) return undefined;
     let cancelled = false;
     void getDemo(runId).then((d) => {
       const doc = d.document ?? null;
-      if (!cancelled && doc !== null && typeof doc.projectId === 'string' && doc.projectId !== '' && typeof doc.docId === 'string' && doc.docId !== '') setCut({ runId, doc });
+      if (!cancelled && d.runId === runId && doc !== null && typeof doc.projectId === 'string' && doc.projectId !== '' && typeof doc.docId === 'string' && doc.docId !== '') setCut({ runId, doc });
     }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [runId, load]);
-  const bound = cut !== null && cut.runId === runId ? cut.doc : null;
-  return (
+  }, [runId, load, unbound, inChat]);
+  if (inChat && unbound) return null;
+  // The recording in the chat already includes its cut. Do not mount a read-only frame
+  // on reopen and then replace it after a second request races the first handshake.
+  const doc = inChat ? (load.kind === 'ready' ? load.rec.document : null)
+    : cut?.runId === runId ? cut.doc : null;
+  const bound = doc && typeof doc.projectId === 'string' && doc.projectId && typeof doc.docId === 'string' && doc.docId ? doc : null;
+  const key = artifactKey('run', 'demo-video', runId);
+  const card = (
     <ArtifactMorph
-      artifactKey={artifactKey('run', 'demo-video', runId)} title="Demo video" projectId={bound?.projectId ?? projectId ?? ''} docId={bound?.docId ?? ''} composerKey={composerKey}
+      artifactKey={key} title="Demo video" projectId={bound?.projectId ?? projectId ?? ''} docId={bound?.docId ?? ''} composerKey={composerKey}
       slot={{ kind: 'demo-video', body: (size, morph) => <RecordingSlot view={view} source="demo" size={size} morph={morph}><WalkthroughEditor runId={runId} kind="demo-video" step={null} size={size} morph={morph} units={view.units} runStatus={view.session.status} composerKey={composerKey} /></RecordingSlot> }}
     />
+  );
+  // A protocol-2 card replaces RecordingSlot. Give it this recording's review and cut
+  // actions only. JobPassage already owns the script and the decision in the chat.
+  if (!inChat || host.gateActions || host.runId !== runId) return card;
+  return (
+    <RunHostProvider value={{ ...host, gateActions: (binding) =>
+      binding.source === 'demo' && binding.runId === runId && binding.artifactKey === key
+        ? recordingVerbs(binding, view.units, undefined, false, view.session.status === 'completed')
+        : null }}>
+      {card}
+    </RunHostProvider>
   );
 }
 /**

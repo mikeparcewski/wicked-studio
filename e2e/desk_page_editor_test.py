@@ -247,10 +247,20 @@ with sync_playwright() as p:
     page.wait_for_timeout(400)
     a1 = page.evaluate(ARTIFACT)
     page.screenshot(path=str(SHOTS / "desk-page-editor-full.png"))
+    # Full screen docks the card's Options at the right edge (opened once per expanded placement,
+    # the keyboard moved into them, the card keeps the width left of the dock), so the FIRST Esc is the Options': it
+    # closes them, the card takes the whole width and the full screen stays. The SECOND Esc leaves full screen
+    # (tests/editorHostFull.g24.test.tsx pins both).
+    docked = page.get_by_test_id("host-panel-close").is_visible()
+    page.keyboard.press("Escape")
+    page.get_by_test_id("host-panel-close").wait_for(state="hidden", timeout=5000)
+    page.wait_for_function("""() => { const a = document.querySelector('[data-testid="plugin-card"][data-editor="wicked-page"]');
+      return a && a.dataset.surface === 'full' && Math.round(a.getBoundingClientRect().width) === window.innerWidth; }""", timeout=5000)
+    a1b = page.evaluate(ARTIFACT)
     page.keyboard.press("Escape")
     page.get_by_test_id("full-shell").wait_for(state="detached", timeout=5000)
     a2 = page.evaluate(ARTIFACT)
-    check("morph", a1["surface"] == "full" and a1["w"] == W and a1["h"] == H
+    check("morph", docked and a1["surface"] == "full" and a1["w"] < W and a1b["w"] == W and a1["h"] == H
           and a2["surface"] == "card"
           and a0["object"] == a1["object"] == a2["object"]
           and a0["frame"] is not None and a0["frame"] == a1["frame"] == a2["frame"]

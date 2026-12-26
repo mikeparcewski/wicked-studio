@@ -36,7 +36,7 @@ export function useGateCleared(id: string | null, onCleared: () => void): boolea
 
 /** The app's in-place navigation without a router in scope: push, then let every useRoute's
  *  popstate listener read the new address. */
-function goTo(path: string): void {
+export function goTo(path: string): void {
   announceNavigateAway();
   history.pushState(inAppEntryState(), '', path);
   window.dispatchEvent(new PopStateEvent('popstate'));

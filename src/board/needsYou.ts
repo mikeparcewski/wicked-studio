@@ -15,7 +15,7 @@ import type { RetryPrefill } from '../store/retryPrefill.js';
 import { campaignCounts, campaignMemberRunIds } from './campaignStats.js';
 import { STALLED_IDLE_SECS, stalledLiveChats, type LiveChatSnapshot } from './chatStats.js';
 import { gateOpenPath } from './gateActions.js';
-import { ORPHANED_LINE, sessionPath } from './sessionModel.js';
+import { ORPHANED_LINE, readingPath, sessionPath } from './sessionModel.js';
 import { gateRowVerb } from '../components/gateMoveModel.js';
 import { outcomeOf } from './metrics.js';
 import { deskLiveCounts } from './statusWords.js';
@@ -629,6 +629,7 @@ export function needsYouRows(inputs: NeedsYouInputs): NeedRow[] {
   // ── Stalled live chats — the shared threshold, reused verbatim ──────────────
   for (const chat of stalledLiveChats(chats)) {
     const idle = chat.idleSecs ?? STALLED_IDLE_SECS;
+    const path = readingPath(chat.chatId);
     rows.push({
       key: `chat:${chat.chatId}`,
       kind: 'stalled-chat',
@@ -638,9 +639,8 @@ export function needsYouRows(inputs: NeedsYouInputs): NeedRow[] {
       text: `Idle ${Math.round(idle / 60)}m — ${plural(chat.seats.length, 'warm seat')} waiting on a message`,
       tone: 'gate',
       at: now - idle * 1000,
-      // S16a-4e: a chat is its session.
-      subjectPath: sessionPath(chat.chatId),
-      action: { kind: 'open', path: sessionPath(chat.chatId), label: 'Open chat ›' },
+      subjectPath: path,
+      action: { kind: 'open', path, label: 'Open chat ›' },
     });
   }
 

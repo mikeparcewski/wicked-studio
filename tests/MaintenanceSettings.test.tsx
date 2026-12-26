@@ -32,7 +32,7 @@ describe('the drain toggle', () => {
     expect(sw).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByTestId('maintenance-busy').textContent).toBe('1 job is working.');
     fireEvent.click(screen.getByTestId('maintenance-active-run'));
-    expect(navigate).toHaveBeenCalledWith('/s/run-1');
+    expect(navigate).toHaveBeenCalledWith('/s/run%3Arun-1');
   });
 
   it('turning it on POSTs {drain: true}; it then says draining, and to wait for the job', async () => {

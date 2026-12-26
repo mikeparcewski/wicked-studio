@@ -149,7 +149,7 @@ export interface HostUi {
    *  the plugin's `summary` (codex r1). */
   written?(w: { version: number; base: number; summary: string; anchors: string[]; verb: WriteVerb; words?: string }): void;
   /** A write refused or failed, for the host's failed line (including writes from Options). */
-  writeFailed?(message: string): void;
+  writeFailed?(message: string, code?: ErrorCode): void;
   /** EP-P3 (codex r1): the version the plugin read — the one it shows, which the checks panel describes. */
   shown?(version: number): void;
   fullscreen(): Promise<boolean>;
@@ -166,6 +166,8 @@ export interface HostUi {
   cardHeight?(px: number): void;
   /** Another instance of this artifact's group pointed at these anchors: relay them (`host.selection`). */
   selected?(anchors: AnchorRef[]): void;
+  /** The plugin began (`true`) or ended (`false`) showing its content to an audience (`ui.present`). */
+  present?(on: boolean): void;
   /** Protocol 3: the plugin asked to fold (true) or unfold its own block. The host decides, then says `host.fold`. */
   fold?(folded: boolean): void;
   /** Protocol 3 `steer.propose`: the plugin suggests a steering note. The host draws it with its OWN Send; nothing is
@@ -686,7 +688,7 @@ export class EditorHost {
           const e = r as { error: ErrorCode; message: string; head?: number };
           this.log({ kind: 'refused', type: msg.type, code: e.error, why: e.message });
           this.post({ ...refuse(id, e.error, e.message), ...(e.head !== undefined ? { payload: { head: e.head } } : {}) });
-          if (isWrite && !this.torn) this.o.ui.writeFailed?.(UNSENT.has(e.error) ? `Not changed: ${e.message}` : e.message);
+          if (isWrite && !this.torn) this.o.ui.writeFailed?.(UNSENT.has(e.error) ? `Not changed: ${e.message}` : e.message, e.error);
         } else {
           this.post(reply(id, r));
           // EP-P3 (codex r1/r2): the version the plugin now shows is the one a read answered IN TIME —
@@ -877,6 +879,8 @@ export class EditorHost {
     const framed = app.framed();
     const mode = app.mode();
     const inEdit = app.editing?.() ?? mode === 'edit';
+    const draft = app.draft?.() ?? null;
+    if (draft !== null && type !== 'data.query') return { error: 'refused', message: 'The checked draft preview is read-only.' };
     // Every change the runtime asks for — a spec op, an undo or a redo, an action — is the person's: it needs their
     // click or key in THIS frame right now, and a framed host changes nothing at all (§7.1, S8).
     if (framed && type !== 'data.query' && type !== 'link.open') {
@@ -900,13 +904,13 @@ export class EditorHost {
       }
       case 'data.query': {
         // §7.2 steps 1-2, the host's half: only a query of THIS app's landed version, with its declared parameters.
-        const spec = app.session.landedSpec;
+        const spec = draft?.spec ?? app.session.landedSpec;
         const q = spec?.queries.find((x) => x.id === p['query']);
         if (spec === null || q === undefined) return { error: 'refused', message: `this app has no query ${String(p['query'])}` };
         const params = (p['params'] ?? {}) as Record<string, unknown>;
         const bad = paramsRefusal(q.params, params);
         if (bad !== null) return { error: 'bad_request', message: bad };
-        const r = await app.data.query(app.session.head, q.id, params);
+        const r = draft !== null ? await draft.query(q.id, params) : await app.data.query(app.session.head, q.id, params);
         return 'error' in r ? { error: r.error, message: r.message } : r;
       }
       case 'data.action': {
@@ -922,6 +926,14 @@ export class EditorHost {
         if (bad !== null) return { error: 'bad_request', message: bad };
         this.asking = true;
         try {
+          if (app.stage !== undefined) {
+            try {
+              await app.stage(app.session.head, a.id, params);
+              return { state: 'staged' };
+            } catch (err) {
+              return { error: 'refused', message: err instanceof Error ? err.message : String(err) };
+            }
+          }
           const prepared = await app.data.prepare(app.session.head, a.id, params);
           if ('error' in prepared) return { error: prepared.error, message: prepared.message };
           if (this.torn) return { state: 'cancelled' };
@@ -952,6 +964,10 @@ export class EditorHost {
 
   /** DES-APPS-001: Edit or Preview changed in the host's chrome. */
   setAppMode(mode: AppMode): void { if (this.o.app !== undefined) this.post(event('app.mode', { mode })); }
+
+  appActionApplied(action: string): void {
+    if (this.o.app !== undefined) this.post(event('data.invalidate', { action, state: 'succeeded' }));
+  }
 
   private reportMcpCall(call: McpCall): void {
     this.o.ui.mcpCall?.(call);
@@ -1061,6 +1077,9 @@ export class EditorHost {
         return;
       case 'ui.fold':
         this.o.ui.fold?.(p['folded'] === true);
+        return;
+      case 'ui.present':
+        this.o.ui.present?.(p['on'] === true);
         return;
       case 'panel.summary':
         // Only a section's body has a heading to put it in: a block drawing its own line has nothing to say it with.

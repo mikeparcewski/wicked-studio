@@ -55,7 +55,7 @@ describe('the rail, top to bottom', () => {
     for (const word of ['Everything else', 'General settings', 'Workspace', 'More']) expect(nav.textContent).not.toContain(word);
     // The wordmark is the link Home (no Home item under WORK), and Nerve Center sits last.
     expect(screen.getByTestId('desk-rail-wordmark').tagName).toBe('A');
-    expect(screen.getByTestId('desk-rail-wordmark')).toHaveAttribute('href', '/');
+    expect(screen.getByTestId('desk-rail-wordmark')).toHaveAttribute('href', '/?workspace=desk');
     expect(screen.getByTestId('desk-rail-wordmark')).toHaveAccessibleName('Home');
     expect(screen.getByTestId('desk-rail-wordmark')).toContainElement(screen.getByTestId('desk-rail-brand'));
     expect(screen.queryByTestId('desk-rail-home')).toBeNull();

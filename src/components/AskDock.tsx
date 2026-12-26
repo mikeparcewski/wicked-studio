@@ -3,7 +3,7 @@ import { useNewWorkSeats, useNewWorkSeatsStore } from '../store/newWorkSeats.js'
 import { chatOpened, chatOpenFailed } from '../store/chatFlow.js';
 import { api } from '../api/client.js';
 import { getDiagnostics, isDiagnosticsUnsupported } from '../api/diagnostics.js';
-import type { ChatOpenBody, ChatScope, ChatSeatOutcome, ChatSeatRefusal, RepoEntry, RosterSeat, SessionView } from '../api/types.js';
+import type { ChatOpenBody, ChatScope, ChatSeatOutcome, ChatSeatRefusal, RepoEntry, SessionView } from '../api/types.js';
 import { healthText } from '../board/rowHeadline.js';
 import { needsYouRows } from '../board/needsYou.js';
 import { useFailureClocks } from '../store/failureClocks.js';
@@ -25,13 +25,12 @@ import { AssistDock, type AssistVerbs } from './AssistDock.js';
 import { TurnInFlightError } from '../board/turnInFlight.js';
 import { CaptureDrop } from './CaptureDrop.js';
 import { describeResolvedScope } from './ChatScopeSelect.js';
-import { defaultSelection, describeChatOpenRefusal } from '../board/chatOpen.js';
+import { askEligible, describeChatOpenRefusal } from '../board/chatOpen.js';
 import { ApiError, apiStatus, apiWire } from '../api/errors.js';
 import { ambientProjectId } from '../hooks/ambientProject.js';
 import { peekTypedSeed, takeTypedSeed } from '../hooks/useTypeToComposer.js';
 import { useAskThreadStore } from '../store/askThread.js';
 import { useCapabilities } from '../store/capabilities.js';
-import { isReviewerOnly } from '../board/seatNames.js';
 import { analysisScopeChips, chatWorkflowFor, indexOfferFor } from '../board/analyzeChat.js';
 import { addChip, chipsOpenFields, chipsScoped, chipsSignature, chosenChips, clickChip, defaultScopeChips, type ScopeChip } from '../board/chatScopes.js';
 import { cliOptions, defaultChatCli, saveChatCli, type CliOption } from '../board/chatCli.js';
@@ -187,12 +186,6 @@ function plainSendRefusal(chatId: string): (e: unknown) => never {
     }
     throw e;
   };
-}
-
-/** The seats an Ask's first send may open its chat with in this scope mode: the daemon's admitted
- *  seats (studio#713: never a reviewer-only one). The drawer's helpers row lists exactly these. */
-function askEligible(roster: readonly RosterSeat[], scoped: boolean): string[] {
-  return defaultSelection(roster.filter((s) => !isReviewerOnly(s)), scoped);
 }
 
 /** A run's state in + Add's list, in plain words. */

@@ -102,7 +102,7 @@ with sync_playwright() as p:
           and "Demos for the panel should feel calmer" in row_text, text=row_text)
 
     # ── 2. B1: rule-auto ────────────────────────────────────────────────────────────────
-    page.goto(f"{origin}/s/chat-pay", wait_until="networkidle")
+    page.goto(f"{origin}/s/chat-pay?size=pane", wait_until="networkidle")
     auto = page.locator(LINE.format("dec-auto"))
     try:
         auto.wait_for(state="visible", timeout=15000)
@@ -223,7 +223,7 @@ with sync_playwright() as p:
 
     # ── 13. LEDGER: nothing drawn ───────────────────────────────────────────────────────
     set_fixture(origin, decisions_mode="ledger")
-    page.goto(f"{origin}/s/chat-pay", wait_until="networkidle")
+    page.goto(f"{origin}/s/chat-pay?size=pane", wait_until="networkidle")
     page.locator('[data-testid="session-turn"][data-who="you"]').first.wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(800)
     check("ledger-draws-nothing", page.locator('[data-testid="decision-line"]').count() == 0)

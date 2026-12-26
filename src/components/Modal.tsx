@@ -1,11 +1,13 @@
 import { useId, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { menuOwnsEscape } from '../hooks/useDismissable.js';
 import { isShortcutsPaletteOpen } from '../hooks/useGlobalShortcuts.js';
 import { isTopModal, useLayerStore } from '../store/layers.js';
 
 interface Props {
   title: string;
+  className?: string;
   onClose: () => void;
   children: ReactNode;
 }
@@ -58,16 +60,17 @@ export function useModalEscape(onClose: () => void): void {
   }, [onClose]);
 }
 
-export function Modal({ title, onClose, children }: Props): React.ReactElement {
+export function Modal({ title, onClose, children, className = '' }: Props): React.ReactElement {
   const titleId = useId();
   useModalEscape(onClose);
-  return (
+  // The chat's frame is a size container, which can hold a fixed child inside it: mount above the page instead.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'var(--scrim)' }}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative w-[90vw] h-[80vh] rounded-xl flex flex-col shadow-2xl"
+        className={`relative w-[90vw] h-[80vh] rounded-xl flex flex-col shadow-2xl ${className}`}
         style={{ background: 'var(--surface-card)', border: '1px solid var(--surface-raised)' }}
       >
         <div
@@ -89,6 +92,7 @@ export function Modal({ title, onClose, children }: Props): React.ReactElement {
         </div>
         <div className="flex-1 overflow-auto p-4">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

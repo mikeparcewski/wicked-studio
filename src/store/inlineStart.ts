@@ -10,6 +10,7 @@ import { projectsForRepo, repoNamedInWords } from './repoProjects.js';
 import type { CatalogEntry } from '../board/workflowCatalog.js';
 import { createByChat } from '../editors/apps/appTurns.js';
 import { stashDraft } from '../components/apps/AppChat.js';
+import { chatComposerKey } from '../board/sessionModel.js';
 import { openChat, openChatFlow, useChatFlow } from './chatFlow.js';
 import { addAboutChip } from './composerChips.js';
 import { defaultSelection } from '../board/chatOpen.js';
@@ -73,6 +74,7 @@ export function jobChipFor(pick: { card: string; wireCard?: string; option: stri
 
 /** What Enter posts for a job: the card (or alias), its option and depth, and the person's words. */
 export interface JobPost {
+  priorAnswer?: import('../board/answerContext.js').SavedAnswer;
   card: string;
   option: string | null;
   depth: 'quick' | 'standard' | 'deep' | null;
@@ -131,6 +133,10 @@ interface Envelope {
   requirements: { inputId: string; refs: Array<{ repoId: string; key: string }> } | null;
 }
 const envelopes = new Map<string, Envelope>();
+/** Whether a waiting job brought its own project and repository: the composer it waits on cannot change them. */
+export function jobHasOwnScope(pickKey: string): boolean {
+  return envelopes.has(pickKey);
+}
 /** The repository a request's words named, as first read, kept until the request is answered (F41). */
 const prepicked = new Map<string, { words: string; named: Awaited<ReturnType<typeof repoNamedInWords>> }>();
 
@@ -153,8 +159,10 @@ export async function postJob(p: JobPost): Promise<{ chatId: string; proposal: C
   const wanted = (): boolean => (p.stillWanted?.() ?? true) && placeToken() === here;
   if (!wanted()) return null;
   const env = envelopes.get(p.pickKey);
+  if (p.priorAnswer && p.chatId === null) throw new Error('Choose the earlier answer in its own conversation.');
   const fields = {
     card: p.card,
+    ...(p.priorAnswer ? { priorAnswer: p.priorAnswer } : {}),
     ...(p.option !== null ? { option: p.option } : {}),
     ...(p.depth !== null ? { depth: p.depth } : {}),
     ...(p.words.trim() !== '' ? { words: p.words.trim() } : {}),
@@ -228,7 +236,7 @@ export async function postJob(p: JobPost): Promise<{ chatId: string; proposal: C
     out = { chatId: res.chatId, proposal: res.proposal ?? null };
     // The chat and its job stand; only its filing in the project failed: said on that chat (codex r2).
     if (typeof res.projectAttachError === 'string' && res.projectAttachError !== '') {
-      addStartNote(res.chatId, `This chat was not filed in the project (${res.projectAttachError}). Its job is here; file the chat from its menu.`);
+      addStartNote(chatComposerKey(res.chatId), `This chat was not filed in the project (${res.projectAttachError}). Its job is here; file the chat from its menu.`);
     }
   }
   if (sent.get(p.pickKey) === mine) {
@@ -254,7 +262,7 @@ export async function postJob(p: JobPost): Promise<{ chatId: string; proposal: C
         : removeSeats.length > 0
           ? `The helpers you turned off were not taken off this job (${error}): change them in the job.`
           : `The requirements you chose were not added (${error}): pick them in the job.`;
-      addStartNote(out.chatId, note);
+      addStartNote(chatComposerKey(out.chatId), note);
     });
   }
   envelopes.delete(p.pickKey);

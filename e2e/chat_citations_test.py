@@ -8,7 +8,7 @@ real SHA from an invented one, and a SHA is exactly what a reader copies into `g
 now verifies every citation against the repositories the chat can read and broadcasts one
 `chatCitations` frame per reply; this rig proves what a reader SEES.
 
-  S16a-4e: a new chat starts in the Desk composer; a chat IS its session, whose thread wears the marks.
+  The chat's thread wears the marks, live and at its saved address (/s/<chat> leads there).
   1. a chat, one reply citing a real SHA, a fabricated SHA and an off-by line ref:
      before the verdicts arrive, nothing is marked (the RC1 state);
   2. the `chatCitations` frame lands (pushed verbatim over POST /__fixture `chat_frames`, the way
@@ -89,25 +89,24 @@ with sync_playwright() as p:
         "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); "
         f"s.textContent = {json.dumps(HIDE_GATE_TOASTS)}; document.head.appendChild(s); }});")
 
-    # S16a-4e + concept A: a new chat starts from the Desk's Chat (the Ask dock); the send opens the
-    # chat, and the chat IS its session (/s/<chat>), whose thread wears the daemon's verdicts. The
-    # fixture keeps the daemon's stored transcript (`chat_transcripts`), as GET /chats/:id answers.
-    set_fixture(origin, repo=True, chat_scope=True, chat_transcripts=True)
-    page.goto(f"{origin}/", wait_until="networkidle")
-    # Concept A: the Desk's Chat opens the Ask dock, and its Send opens the chat.
+    # A new chat starts from the rail's New chat; its thread wears the daemon's verdicts. The fixture keeps the
+    # chat's record, as crew does, and answers with the RC1 citation mix.
+    set_fixture(origin, repo=True, chat_workspace=True, reset_chat_posts=True, chat_workspace_answers=[REPLY])
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     page.get_by_test_id("desk-rail-chat").click()
-    composer = page.get_by_test_id("assist-input")
+    composer = page.get_by_test_id("session-composer-input")
     composer.wait_for(timeout=15000)
     composer.fill("summarize the last 10 commits as release notes")
-    page.get_by_test_id("assist-send").click()
-    page.wait_for_function("() => !!JSON.parse(sessionStorage.getItem('wicked.ask.session') || '{}').chatId", timeout=15000)
-    chat_id = page.evaluate("() => JSON.parse(sessionStorage.getItem('wicked.ask.session') || '{}').chatId || ''")
+    page.wait_for_function("() => !document.querySelector('[data-testid=\"session-composer-send\"]').disabled")
+    page.get_by_test_id("session-composer-send").click()
+    page.wait_for_function("() => new URLSearchParams(location.search).has('conversation')", timeout=15000)
+    chat_id = page.evaluate("() => new URLSearchParams(location.search).get('conversation')")
     seat = "claude"
     check("a-chat-is-live", chat_id not in ("", "new"), chat=chat_id)
 
-    # The seat's answer, with the RC1 citation mix — read on the chat's own session.
-    set_fixture(origin, chat_frames=[{"type": "chatReply", "chat": chat_id, "cliKey": seat, "ok": True, "text": REPLY}])
-    HELPER = '[data-testid="session-turn"][data-who="helper"]'
+    # The seat's answer, read again at the chat's saved address.
+    HELPER = '[data-testid="seat-bubble"]'
+    page.locator(HELPER).first.wait_for(timeout=15000)
     page.goto(f"{origin}/s/{chat_id}", wait_until="networkidle")
     page.locator(HELPER).first.wait_for(timeout=15000)
     page.wait_for_timeout(300)
@@ -118,12 +117,9 @@ with sync_playwright() as p:
           and FAKE_SHA in page.locator(HELPER).first.inner_text(),
           marks=page.locator(TID("citation-mark")).count())
 
-    # The daemon's verdicts, stamped with the turn the send opened (`t-1`).
-    set_fixture(origin, chat_frames=[{**CITATIONS, "chat": chat_id, "cliKey": seat, "turn_id": "t-1"}])
+    # The daemon's verdicts, stamped with the turn the send opened (`turn-1`).
+    set_fixture(origin, chat_frames=[{**CITATIONS, "chat": chat_id, "cliKey": seat, "turn_id": "turn-1"}])
     page.goto(f"{origin}/s/{chat_id}", wait_until="networkidle")
-    # S2 (studio#683): the verdict list folds under its one-line count; open it to read the strip.
-    page.locator(TID("seat-citations-toggle")).first.wait_for(timeout=15000)
-    page.locator(TID("seat-citations-toggle")).first.click()
     page.locator(TID("seat-citations")).wait_for(timeout=15000)
     page.wait_for_timeout(300)
     page.screenshot(path=str(SHOTS / "chat-citations-marked.png"))

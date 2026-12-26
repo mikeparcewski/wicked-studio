@@ -19,7 +19,7 @@ export type StoreRefusal = { ok: false; code: AppErrorBody['code'] | 'app_archiv
 export type StoreResult = { ok: true; app: AppDetail; landed: AppVersion } | StoreRefusal;
 
 /** (G16) An earlier accepted version as it was: its record, its spec and the receipt it holds. */
-export interface AppVersionView { version: number; spec: AppSpec; record: AppVersion | null; receipt: AppReceipt['kind'] }
+export interface AppVersionView { version: number; spec: AppSpec; record: AppVersion | null; receipt: AppReceipt['kind'] | 'accepted' }
 export type VersionReadResult = { ok: true; read: AppVersionView } | StoreRefusal;
 
 export interface AppStorePort {
@@ -59,7 +59,7 @@ export function versionViewOf(body: unknown, asked: number): AppVersionView | nu
   const record = typeof r.version === 'object' && r.version !== null ? r.version as AppVersion : null;
   if (record !== null && record.version !== asked) return null;
   const kind = typeof r.receipt === 'object' && r.receipt !== null ? (r.receipt as { kind?: unknown }).kind : undefined;
-  if (kind !== 'you' && kind !== 'reviewed' && kind !== 'restored') return null;
+  if (kind !== 'you' && kind !== 'reviewed' && kind !== 'restored' && kind !== 'accepted') return null;
   return { version: asked, spec, record, receipt: kind };
 }
 

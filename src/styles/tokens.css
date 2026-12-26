@@ -297,3 +297,23 @@
   --dur-slow:    300ms;   /* card band change */
   --dur-slower:  380ms;   /* board reorder */
 }
+
+/* Editor chrome, canvas, tool backgrounds and separators. */
+[data-theme="wicked-dark"] {
+  --editor-band: #363b44;
+  --editor-button: #414852;
+  --editor-worktop: #272d35;
+  --editor-panel: #20242b;
+  --editor-inset: #2c313a;
+  --editor-edge: #4b525e;
+  --editor-active: color-mix(in srgb, var(--accent) 74%, #72b6d2);
+}
+[data-theme="wicked-light"] {
+  --editor-band: #fff;
+  --editor-button: #fff;
+  --editor-worktop: #dbe0e7;
+  --editor-panel: #eff2f6;
+  --editor-inset: #fff;
+  --editor-edge: #c1cad6;
+  --editor-active: color-mix(in srgb, var(--accent) 65%, #1e6186);
+}

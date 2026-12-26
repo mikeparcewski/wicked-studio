@@ -92,6 +92,7 @@ with sync_playwright() as p:
     page.locator(f'{CARD}[data-protocol="2"]').wait_for(state="visible", timeout=15000)
     page.locator(CARD).get_by_test_id("plugin-card-options").click()
     page.get_by_test_id("host-panel").wait_for(state="visible", timeout=5000)
+    page.locator('[data-testid="host-panel-tab"][data-group="section"][data-tab="properties"]').click()
     page.locator('[data-testid="host-panel-tab"][data-group="host"][data-tab="versions"]').click()
 
     # ── 1. the list ────────────────────────────────────────────────────────────────────────────

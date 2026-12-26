@@ -796,7 +796,7 @@ describe('studio#1239: New job shows crew’s assurance notice', () => {
     expect(nav).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('launch-wizard-assurance-open'));
     await waitFor(() => expect(useLaunchWizard.getState().open).toBe(false));
-    expect(nav).toHaveBeenCalledWith(sessionPath('chat-abc'));
+    expect(nav).toHaveBeenCalledWith('/?workspace=chat&conversation=chat-abc&job=r-new');
     expect(posts.filter((p) => p.path === '/runs')).toHaveLength(1);
   });
 

@@ -8,11 +8,11 @@ import { isShortcutsPaletteOpen, isTypingContext } from './useGlobalShortcuts.js
  * A printable key with no modifier, pressed while focus is NOT in an editable and NOT inside
  * a composite control that claims keys (§5.6 rule 2), goes to a composer:
  *
- *   1. the Ask dock's input, when the dock is open;
- *   2. else the page's composer, when one is mounted (chat, launch);
- *   3. else the Ask dock, opened with the text (opening it only reads, AskDock.tsx).
+ *   1. the page's composer, when one is on screen (the chat's box, a job's, the launch form's; in
+ *      full screen the editor's own, since the page behind it is `inert`);
+ *   2. else a new chat, opened with the text (opening it only reads).
  *
- * A composer opts in with `data-type-target="page"` (or `"ask"` for the dock). A composer
+ * A composer opts in with `data-type-target="page"`; a box marked `"ask"` outranks it. A composer
  * whose send answers a gate (the gate card's steer box) never opts in: typing never answers
  * a question (§10). Nothing here sends anything — the text lands in a box, and only the
  * operator's own Enter / Send in that box sends it.
@@ -69,9 +69,8 @@ function firstShown(doc: Document, kind: 'ask' | 'page'): Field | null {
 }
 
 /**
- * Where a typed letter goes right now. The open Ask dock outranks the page's composer. While
- * that box is busy (a send in flight disables it) the letter goes NOWHERE — not to another
- * box, and not into a seed for a dock that is already open (nothing would ever take it).
+ * Where a typed letter goes right now. While that box is busy (a send in flight disables it) or
+ * read-only the letter goes NOWHERE — not to another box, and not into a new chat.
  */
 export function typeTarget(doc: Document = document): { into: Field } | 'busy' | null {
   const box = firstShown(doc, 'ask') ?? firstShown(doc, 'page');
@@ -96,8 +95,8 @@ export function typeInto(el: HTMLTextAreaElement | HTMLInputElement, text: strin
   }
 }
 
-/** Letters typed while the Ask dock is still mounting: the dock takes them as its first text.
- *  A seed the dock never took (it failed to mount) expires, so it never surfaces later. */
+/** Letters typed with no box on screen: the new chat takes them as its first text.
+ *  A seed nothing took expires, so it never surfaces later. */
 let seed = '';
 let seedTimer: ReturnType<typeof setTimeout> | null = null;
 const SEED_TTL_MS = 1500;
@@ -108,7 +107,7 @@ function addToSeed(ch: string): void {
   seedTimer = setTimeout(() => { seed = ''; seedTimer = null; }, SEED_TTL_MS);
 }
 
-/** The dock calls this once on mount: the letters that opened it (and any typed since). */
+/** The opener calls this once: the letters that opened the chat (and any typed since). */
 export function takeTypedSeed(): string {
   const s = seed;
   seed = '';
@@ -138,8 +137,8 @@ export function decideTyped(e: KeyboardEvent, doc: Document = document): TypeAct
 }
 
 /**
- * Mount once (App). `openAsk` opens the Ask dock; the letters wait in the seed until the
- * dock mounts and takes them (`takeTypedSeed`), so a fast typist loses nothing.
+ * Mount once (App). `openAsk` opens a new chat; the letters wait in the seed until it
+ * takes them (`takeTypedSeed`), so a fast typist loses nothing.
  */
 export function useTypeToComposer(openAsk: () => void): void {
   const openRef = useRef(openAsk);

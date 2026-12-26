@@ -87,6 +87,17 @@
 
 .wk-pass-aside { margin: 0; font-size: var(--text-body); color: var(--ink-high); font-style: italic; padding-left: 10px; border-left: 2px solid var(--wk-pass-rule); }
 .wk-pass-sub { margin: 0; font-size: var(--text-body); line-height: 1.6; color: var(--ink-body); }
+.wk-pass-gate-mode {
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+.wk-pass-gate-label { margin-bottom: 4px; color: var(--ink-high); font-weight: var(--weight-strong); }
+.wk-pass-gate-mode .wk-segmented-option { font-size: var(--text-body); }
+.wk-pass-gate-mode fieldset { border: 0; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.wk-pass-gate-mode legend { padding: 0; }
+.wk-pass-gate-mode label { display: inline-flex; align-items: center; gap: 4px; }
+.wk-pass-gate-mode .wk-field-note { flex: 0 0 100%; }
 .wk-pass-grey { color: var(--ink-muted); }
 .wk-pass-error { color: var(--status-fail); }
 .wk-pass-then { margin: 0; font-size: var(--text-code); color: var(--ink-muted); line-height: 1.7; }
@@ -105,6 +116,11 @@
 .wk-pass-ol--ghost li, .wk-pass-ol--dim li { opacity: 0.45; }
 .wk-pass-ol li { position: relative; }
 .wk-pass-ol .d { color: var(--ink-muted); }
+.wk-pass-ol .l { min-width: 0; overflow-wrap: anywhere; }
+.wk-pass-instructions > summary { cursor: pointer; }
+.wk-pass-instructions > summary:hover b { text-decoration: underline; }
+.wk-pass-instructions[open] > summary .d { display: none; }
+.wk-pass-instructions > p { margin: 4px 0 9px; line-height: 1.55; white-space: pre-wrap; color: var(--ink-body); }
 .wk-pass-floor { font-style: normal; font-size: var(--text-caption); color: var(--ink-muted); }
 /* (wicked-core#1259) The controls the plan set on a step: what raises or lowers its checks. */
 .wk-pass-ctl { font-size: var(--text-caption); color: var(--ink-muted); }
@@ -156,6 +172,11 @@
   .wk-pass-mg { position: static; width: auto; text-align: left; flex-direction: row; gap: 6px; align-items: baseline; }
   .wk-pass-mg-v { margin-top: 0; }
 }
+/* On phones a separator can wrap away from its action. Keep the button spacing. */
+@media (max-width: 767px) {
+  .wk-pass-acts > .wk-pass-dot { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wk-pass::before, .wk-pass-lede, .wk-pass--busy::before { animation: none; transition: none; }
   /* The wash is static and clears when the person next interacts with the passage. */

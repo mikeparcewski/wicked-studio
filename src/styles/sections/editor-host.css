@@ -51,6 +51,7 @@
 .wk-pcard--full .wk-full-body { display: flex; flex: 1 1 auto; min-width: 0; padding: var(--space-4); }
 .wk-pcard--full .wk-pcard-frame { flex: 1 1 auto; margin: 0; aspect-ratio: auto !important; height: auto !important; }
 .wk-full-drawer { flex: 0 0 360px; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border); background: var(--surface-card); }
+.wk-full-drawer[hidden] { display: none; }
 .wk-full-drawer-head { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); color: var(--ink-muted); }
 .wk-full-drawer-head b { color: var(--ink-high); margin-right: 6px; }
 .wk-full-drawer-note { flex: none; }
@@ -89,8 +90,14 @@
 .wk-hpanel.wk-hpanel--overfull { position: fixed; top: 0; right: 0; bottom: 0; z-index: 46; width: min(400px, 100vw); max-width: 100vw; box-shadow: var(--shadow-overlay); }
 .wk-hpanel-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-5) var(--space-2); }
 .wk-hpanel-heading { color: var(--ink-high); font-weight: var(--weight-semi); font-size: var(--text-md); }
-.wk-hpanel-tabs { display: flex; gap: var(--space-3); padding: 0 var(--space-4); border-bottom: 1px solid var(--border); overflow-x: auto; }
-.wk-hpanel-tab { display: inline-flex; align-items: center; gap: 6px; padding: var(--space-2) 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; white-space: nowrap; }
+.wk-hpanel-tabs { display: flex; flex: none; flex-wrap: wrap; column-gap: var(--space-3); padding: 0 var(--space-4); border-bottom: 1px solid var(--border); }
+.wk-hpanel-tab { display: inline-flex; align-items: center; gap: 6px; padding: var(--space-2) 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; max-width: 100%; min-height: 36px; overflow-wrap: anywhere; white-space: normal; }
+.wk-hpanel-tabs + .wk-hpanel-tabs { background: var(--surface-base); }
+.wk-hpanel-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 380px) {
+  .wk-hpanel-tabs { column-gap: var(--space-2); padding-inline: var(--space-2); }
+  .wk-hpanel-tab { gap: 4px; }
+}
 .wk-hpanel-tab--on { color: var(--ink-high); border-bottom-color: var(--ink-high); font-weight: var(--weight-semi); }
 .wk-hpanel-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--accent); }
 .wk-hpanel-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--space-4) var(--space-5); display: flex; flex-direction: column; gap: var(--space-3);
@@ -147,9 +154,11 @@
 .wk-pcard-lens > .wk-artifact-body { flex: 1 1 auto; display: flex; }
 .wk-pcard-lens .wk-artifact-frame { flex: 1 1 auto; width: 100%; border: 0; }
 
-/* "Open with" (artifact-runs-fix): one line above the card that wraps on a phone; the select never overflows. */
-.wk-pcard-openwith { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; margin: 0 0 6px; }
-.wk-pcard-openwith select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+/* Anchor the editor menu to the card width, keeping long permission labels readable on phones. */
+.wk-pcard-openwith { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; margin: 0 0 6px; }
+.wk-pcard-openwith .wk-menu-wrap { position: static; min-width: 0; max-width: 100%; }
+.wk-pcard-openwith .wk-btn { min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.wk-pcard-openwith .wk-menu { left: 0; right: auto; min-width: 0; width: min(320px, 100%); }
 
 /* A plugin's own notes (checks.contribute, plugins-complete G25): folded under the card, labelled advisory. */
 .wk-pcard-advisory summary { cursor: pointer; }
@@ -183,3 +192,479 @@
   .wk-editor-page .wk-host-btn, .wk-editor-page .wk-since-toggle { max-width: 100%; white-space: normal; }
   .wk-editor-page a { overflow-wrap: break-word; }
 }
+
+/* Use the run panel's disclosure pattern. Leave the full width available to controls in a narrow editor. */
+.wk-hpanel-properties { min-width: 0; }
+.wk-hpanel-properties .wk-rp-toggle { overflow-wrap: anywhere; }
+.wk-hpanel-properties .wk-rp-toggle:hover { color: var(--accent); }
+.wk-hpanel-properties .wk-rp-body { padding-inline: 0; }
+
+/* A dock lives next to the expanded editor. Giving the frame its actual bounds
+   lets each plugin use its own responsive controls and fit its own canvas. */
+:root {
+  --wk-editor-dock: clamp(352px, 29vw, 408px);
+  --wk-editor-sheet: clamp(184px, 42dvh, 440px);
+}
+.wk-pcard--full[data-docked="true"]:not(:fullscreen) { inset-inline-end: var(--wk-editor-dock); }
+.wk-pcard--full:fullscreen { inset: 0; }
+.wk-hpanel.wk-hpanel--overfull {
+  width: var(--wk-editor-dock); box-sizing: border-box;
+  box-shadow: none; background: var(--surface-card);
+}
+.wk-hpanel.wk-hpanel--overfull .wk-hpanel-head { padding: 10px 14px 4px 16px; min-height: 36px; }
+.wk-hpanel.wk-hpanel--overfull .wk-hpanel-frame { min-height: 148px; }
+.wk-pcard--full .wk-full { container: expanded-editor / inline-size; }
+.wk-pcard--full .wk-full-head {
+  display: flex; gap: 6px; padding: 8px 14px; flex-wrap: wrap;
+  min-height: 40px; box-sizing: border-box;
+}
+.wk-pcard--full .wk-full-head > * { order: 0; }
+.wk-pcard--full .wk-full-head > .wk-full-gap { display: none; }
+.wk-pcard--full .wk-full-head > .wk-full-title { flex: 1 1 108px; min-width: 0; font-size: var(--text-md); }
+.wk-pcard--full .wk-full-exit { order: -1; }
+.wk-pcard--full .wk-full-actions { gap: 6px; flex: 0 1 auto; flex-wrap: wrap; }
+.wk-pcard--full .wk-full-head .wk-host-btn { min-height: 34px; padding: 5px 9px; }
+.wk-pcard--full .wk-full-head .wk-full-exit,
+.wk-pcard--full .wk-full-head .wk-full-icon { background: transparent; border-color: transparent; gap: 6px; }
+.wk-pcard--full .wk-full-head .wk-full-exit:hover,
+.wk-pcard--full .wk-full-head .wk-full-icon:hover { background: var(--surface-base); border-color: var(--border); }
+.wk-pcard--full .wk-full-body { padding: 10px; }
+.wk-pcard--full .wk-pcard-frame { min-width: 0; }
+.wk-hpanel .wk-hpanel-tabs {
+  justify-content: space-between; gap: 3px 9px; padding: 0 14px;
+  font-size: var(--text-sm); line-height: 1.4;
+}
+.wk-hpanel .wk-hpanel-tab { min-height: 38px; min-width: 0; }
+.wk-hpanel .wk-hpanel-tab:first-child:nth-last-child(-n+3) ~ .wk-hpanel-tab:last-child { margin-inline-end: auto; }
+.wk-hpanel .wk-hpanel-tab:first-child:nth-last-child(-n+3) ~ .wk-hpanel-tab { margin-inline-start: 10px; }
+.wk-hpanel .wk-hpanel-head .wk-host-btn { border-color: transparent; background: transparent; min-width: 32px; padding: 4px 8px; }
+.wk-hpanel .wk-hpanel-head .wk-host-btn:hover { border-color: var(--border); background: var(--surface-base); }
+.wk-hpanel .wk-hpanel-body { padding: 14px; }
+.wk-hpanel .wk-hpanel-body:has(> .wk-hpanel-properties:not([hidden])) { gap: 0; }
+@container expanded-editor (max-width: 720px) {
+  .wk-pcard--full .wk-full-head { padding-inline: 8px; gap: 4px; }
+  .wk-pcard--full .wk-full-exit > span, .wk-pcard--full .wk-full-head > .wk-card-tag { display: none; }
+  .wk-pcard--full .wk-full-head .wk-host-btn { padding-inline: 7px; }
+}
+@container expanded-editor (max-width: 460px) {
+  .wk-pcard--full .wk-full-head > .wk-full-title { flex: 1 1 52px; }
+  .wk-pcard--full .wk-full-head { gap: 2px; padding: 5px 6px; }
+  .wk-pcard--full .wk-full-actions { gap: 4px; }
+  .wk-pcard--full .wk-full-body { padding: 4px; }
+}
+@media (max-width: 859px) and (orientation: portrait), (max-width: 680px) {
+  .wk-pcard--full[data-docked="true"]:not(:fullscreen) { inset-inline-end: 0; bottom: var(--wk-editor-sheet); }
+  .wk-hpanel.wk-hpanel--overfull {
+    width: 100vw; top: auto; bottom: 0; height: var(--wk-editor-sheet);
+    border-inline-start: 0; border-top: 1px solid var(--border);
+  }
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-head {
+    min-height: 0; position: absolute; right: 4px; top: 4px; padding: 0;
+  }
+  .wk-hpanel--overfull .wk-hpanel-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-tabs { padding-inline: 10px 44px; font-size: var(--text-caption); gap: 2px 5px; }
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-tab { min-height: 42px; }
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-body { padding: 10px 12px max(env(safe-area-inset-bottom), 10px); }
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-frame { min-height: 105px; }
+}
+@media (min-width: 681px) and (max-width: 859px) and (orientation: landscape) {
+  :root { --wk-editor-dock: 318px; }
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-tabs { padding-inline: 8px; font-size: var(--text-caption); gap: 2px 5px; }
+}
+/* One navigation line at full width. The panel switch in the editor header
+   and the close action remain reachable at every breakpoint. */
+@media (min-width: 860px), (min-width: 681px) and (orientation: landscape) {
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-head:has(+ .wk-hpanel-tabs) {
+    min-height: 0; position: absolute; right: 6px; top: 10px; padding: 0;
+  }
+  .wk-hpanel--overfull .wk-hpanel-head:has(+ .wk-hpanel-tabs) .wk-hpanel-heading {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-tabs { padding-inline: 12px 44px; font-size: var(--text-body); gap: 2px 6px; }
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-tab { min-height: 50px; }
+}
+@media (min-width: 681px) and (max-width: 870px) and (orientation: landscape) {
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-tabs { padding-inline: 8px 38px; font-size: var(--text-caption); gap: 2px 4px; }
+}
+@media (max-width: 355px) {
+  .wk-hpanel.wk-hpanel--overfull .wk-hpanel-tabs { padding-inline: 6px 38px; font-size: var(--text-caption); gap: 2px 4px; }
+}
+
+/* The panel holds the same chat thread and composer, including its narrow layout. */
+.wk-chatws-footer:empty { min-height: 0; }
+.wk-chatws .wk-hpanel[data-current="chat"] .wk-hpanel-body { padding: 0; gap: 0; }
+.wk-editor-conversation {
+  container: chatws-thread / inline-size; flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-rows: auto minmax(84px, 1fr) auto; min-width: 0;
+}
+.wk-editor-conversation > header { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.wk-editor-conversation > header strong { display: block; font-weight: var(--weight-semi); color: var(--ink-high); overflow-wrap: anywhere; }
+.wk-editor-conversation > header p, .wk-editor-conversation details {
+  margin: 5px 0 0; color: var(--ink-muted); line-height: 1.45; font-size: var(--text-sm); overflow-wrap: anywhere;
+}
+.wk-editor-conversation summary { cursor: pointer; }
+.wk-editor-conversation .wk-editor-history { display: block; padding: 8px 14px 12px; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.wk-editor-conversation .wk-chatws-compose { padding: 8px 12px 12px; }
+.wk-editor-compose-slot { min-width: 0; }
+@media (max-width: 859px) and (orientation: portrait), (max-width: 680px) {
+  body:has(.wk-hpanel--overfull[data-current="chat"]) { --wk-editor-sheet: min(59dvh, 520px); }
+  .wk-editor-conversation > header { padding: 6px 12px; }
+  .wk-editor-conversation > header p, .wk-editor-conversation details { margin-top: 2px; font-size: var(--text-caption); }
+}
+
+/* Surfaces are local to the editor. A plugin can use the same colour roles
+   on a card and on a canvas, including decks saved before docked panels. */
+.wk-pcard, .wk-hpanel {
+  --wk-editor-band: var(--editor-band, color-mix(in srgb, var(--surface-raised) 87%, var(--ink-high)));
+  --wk-editor-button: var(--editor-button, color-mix(in srgb, var(--surface-card) 89%, var(--ink-high)));
+  --wk-editor-worktop: var(--editor-worktop, color-mix(in srgb, var(--surface-rail) 87%, var(--ink-body)));
+  --wk-editor-panel: var(--editor-panel, color-mix(in srgb, var(--surface-base) 96%, var(--ink-body)));
+  --wk-editor-inset: var(--editor-inset, color-mix(in srgb, var(--surface-card) 94%, var(--ink-high)));
+  --wk-editor-edge: var(--editor-edge, color-mix(in srgb, var(--border-strong) 82%, var(--ink-muted)));
+  --wk-editor-active: var(--editor-active, var(--accent));
+}
+.wk-pcard--full { background: var(--surface-base); }
+.wk-pcard--full .wk-full-head {
+  background: var(--wk-editor-band);
+  border-bottom-color: var(--wk-editor-edge);
+  box-shadow: var(--shadow-raised);
+}
+.wk-pcard--full .wk-full-title { font-size: var(--text-lead); }
+.wk-pcard--full .wk-card-tag {
+  border: 1px solid var(--wk-editor-edge); color: var(--ink-high);
+  background: var(--wk-editor-inset); padding: 3px 7px; border-radius: 5px;
+}
+.wk-pcard--full .wk-full-head .wk-full-exit { margin-right: 5px; padding-inline-start: 4px; }
+.wk-pcard--full .wk-full-head .wk-host-btn:not(.wk-host-btn--primary) { color: var(--ink-high); }
+.wk-pcard--full .wk-full-actions .wk-host-btn:not(.wk-host-btn--primary) {
+  border-color: var(--wk-editor-edge); background: var(--wk-editor-inset);
+}
+.wk-pcard--full .wk-full-actions .wk-host-btn[aria-pressed="true"] {
+  color: var(--wk-editor-active); border-color: color-mix(in srgb, var(--wk-editor-active) 52%, transparent);
+}
+.wk-pcard--full .wk-full-head .wk-host-btn:hover:not(:disabled) { background: var(--wk-editor-button); }
+.wk-pcard--full .wk-full-body { background: var(--surface-base); }
+.wk-pcard--full .wk-pcard-frame { border: 1px solid var(--wk-editor-edge); box-shadow: var(--shadow-card); }
+.wk-pcard--full[data-editor="wicked-deck"] .wk-plugin-frame-box {
+  --surface-card: var(--wk-editor-worktop);
+  --surface-base: var(--wk-editor-button);
+  --surface-raised: var(--wk-editor-band);
+  --border: var(--wk-editor-edge);
+  --accent: var(--wk-editor-active);
+}
+.wk-hpanel.wk-hpanel--overfull, .wk-chatws > .wk-hpanel:has(.wk-panel-rail) {
+  border-inline-start: 1px solid var(--wk-editor-edge); background: var(--wk-editor-panel);
+  box-shadow: var(--shadow-raised);
+}
+.wk-hpanel--overfull .wk-hpanel-tabs, .wk-chatws > .wk-hpanel .wk-hpanel-tabs {
+  background: var(--wk-editor-inset); border-color: var(--wk-editor-edge);
+  box-shadow: var(--shadow-card);
+}
+.wk-hpanel .wk-hpanel-tab { color: var(--ink-body); }
+.wk-hpanel .wk-hpanel-tab:hover { color: var(--ink-high); }
+.wk-hpanel .wk-hpanel-tab[aria-selected="true"] { color: var(--wk-editor-active); border-color: var(--wk-editor-active); }
+.wk-hpanel .wk-hpanel-properties {
+  display: flex; flex-direction: column; gap: 8px;
+}
+.wk-hpanel-properties .wk-rp-section {
+  background: var(--wk-editor-inset); border: 1px solid var(--wk-editor-edge);
+  border-radius: 8px; margin: 0; box-shadow: var(--shadow-card);
+}
+.wk-hpanel-properties .wk-rp-section .wk-rp-toggle { min-height: 44px; padding: 10px 12px; }
+.wk-hpanel-properties .wk-rp-section .wk-rp-body:not([hidden]) {
+  padding: 10px 12px 14px; border-top: 1px solid var(--wk-editor-edge);
+  background: var(--wk-editor-panel); border-radius: 0 0 8px 8px;
+}
+.wk-hpanel:has(.wk-panel-rail) .wk-chatws-chat-details dl:first-child {
+  margin-top: 0; padding: 14px; gap: 9px;
+  background: var(--wk-editor-inset); border: 1px solid var(--wk-editor-edge);
+  border-radius: 8px; box-shadow: var(--shadow-card);
+}
+.wk-hpanel:has(.wk-panel-rail) .wk-chatws-chat-details dt { color: var(--ink-muted); }
+.wk-hpanel:has(.wk-panel-rail) .wk-chatws-chat-details dd { color: var(--ink-high); }
+.wk-hpanel .wk-hpanel-frame { border-color: var(--wk-editor-edge); background: var(--surface-card); box-shadow: var(--shadow-card); }
+.wk-editor-conversation > header { background: var(--wk-editor-inset); }
+.wk-editor-conversation .wk-editor-history { background: var(--wk-editor-panel); }
+.wk-editor-conversation .wk-editor-compose-slot { border-top: 1px solid var(--wk-editor-edge); background: var(--wk-editor-inset); }
+.wk-chatws .wk-pcard:not(.wk-pcard--full) {
+  background: var(--wk-editor-inset); border-color: var(--wk-editor-edge);
+  box-shadow: var(--shadow-card); container: inline-editor / inline-size;
+}
+.wk-chatws .wk-pcard:not(.wk-pcard--full) .wk-pcard-head { padding: 10px 12px; }
+.wk-chatws .wk-pcard:not(.wk-pcard--full) .wk-pcard-frame { margin-inline: 10px; }
+.wk-pcard .wk-pcard-foot {
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0;
+  padding: 10px 12px; border-top: 1px solid var(--wk-editor-edge);
+}
+.wk-pcard .wk-pcard-foot .wk-host-btn {
+  gap: 6px; min-height: 34px; padding: 5px 9px; border-radius: 7px;
+  font-size: var(--text-body); white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.wk-pcard-foot .wk-pcard-action-wrap { min-width: 0; }
+.wk-pcard-foot .wk-pcard-action-wrap > .wk-host-btn { display: block; max-width: 100%; }
+.wk-pcard-foot .wk-host-btn[data-card-nav] {
+  color: var(--ink-high); padding-inline: 6px; background: var(--wk-editor-button);
+  border-color: var(--wk-editor-edge); min-width: 34px;
+}
+.wk-pcard-foot .wk-host-btn[data-card-nav] svg { display: block; margin-inline: auto; }
+.wk-pcard-foot .wk-host-btn[data-card-nav]:hover { border-color: var(--wk-editor-active); }
+.wk-pcard-foot .wk-card-expand { color: var(--accent-fg); background: var(--accent); font-weight: var(--weight-semi); border-color: transparent; }
+.wk-pcard-foot .wk-card-expand:hover:not(:disabled) { color: var(--accent-fg); background: color-mix(in srgb, var(--accent) 90%, var(--accent-fg)); }
+.wk-pcard-foot .wk-menu-wrap .wk-menu { right: 0; left: auto; min-width: min(192px, 76vw); }
+@container inline-editor (max-width: 320px) {
+  .wk-pcard .wk-pcard-foot { gap: 3px; padding-inline: 5px; }
+  .wk-pcard .wk-pcard-foot .wk-host-btn { min-height: 34px; min-width: 32px; padding-inline: 6px; }
+  .wk-pcard-foot .wk-menu-wrap .wk-menu { left: -72px; right: auto; }
+}
+/* The whole collapsed Intelligence edge is a single native button. */
+.wk-chatws > .wk-hpanel-handle:not(.wk-hpanel-handle--overlay) {
+  align-self: stretch; width: 44px; min-height: 100%; background: var(--editor-panel, var(--surface-card));
+}
+.wk-chatws > .wk-hpanel-handle:hover { background: var(--editor-inset, var(--surface-raised)); }
+.wk-host-btn .wk-card-export-icon { display: none; }
+@media (max-width: 550px), (max-width: 840px) and (orientation: landscape) {
+  .wk-pcard--full .wk-full-head > .wk-full-title { flex: 1 1 0; }
+  .wk-pcard--full .wk-full-head .wk-card-export-label { display: none; }
+  .wk-pcard--full .wk-full-head .wk-card-export-icon { display: block; }
+  .wk-pcard--full .wk-full-head .wk-host-btn { padding-inline: 6px; min-width: 32px; justify-content: center; }
+  .wk-pcard--full .wk-full-head .wk-full-exit { margin: 0; }
+  .wk-pcard--full .wk-full-head .wk-seg-btn { font-size: var(--text-caption); padding-inline: 6px; }
+  .wk-pcard--full .wk-full-head > .wk-seg { flex: none; }
+}
+
+/* An editor and an app reserve the same strip for navigation. The editor
+   shrinks with its dock, including when only the icons remain. */
+:root {
+  --wk-rail-width: 48px;
+  --wk-rail-height: calc(48px + env(safe-area-inset-bottom, 0px));
+}
+.wk-hpanel.wk-hpanel--rail:not([hidden]),
+.wk-apppanel.wk-apppanel--rail {
+  display: flex; flex-direction: row-reverse; align-items: stretch;
+  min-width: 0; min-height: 0; padding: 0; gap: 0;
+}
+.wk-hpanel--rail > .wk-hpanel-body,
+.wk-apppanel-content {
+  min-width: 0; min-height: 0; flex: 1 1 0;
+}
+.wk-apppanel-content { display: flex; flex-direction: column; }
+.wk-apppanel-content[hidden], .wk-hpanel .wk-hpanel-body[hidden] { display: none; }
+.wk-hpanel.wk-hpanel--rail[data-collapsed="true"] {
+  width: var(--wk-rail-width); flex-basis: var(--wk-rail-width); box-sizing: border-box;
+}
+.wk-pcard--full[data-docked="true"][data-rail-collapsed="true"]:not(:fullscreen) {
+  inset-inline-end: var(--wk-rail-width);
+}
+.wk-panel-rail {
+  box-sizing: border-box; display: flex; flex-direction: column; align-items: center;
+  flex: 0 1 var(--wk-rail-width); min-height: 0; min-width: 0; padding: 6px 0; gap: 4px;
+  background: var(--wk-editor-inset, var(--surface-card)); border-inline-start: 1px solid var(--wk-editor-edge, var(--border));
+}
+.wk-panel-rail[data-collapsed="true"] {
+  flex: 1 1 auto; border-inline-start: none; cursor: pointer;
+}
+.wk-panel-rail[data-collapsed="true"]:hover {
+  background: var(--wk-editor-button, var(--surface-raised));
+}
+.wk-panel-rail-items {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  flex: 1 1 0; width: 100%; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain; scrollbar-width: thin;
+}
+.wk-panel-rail-button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; min-width: 0; width: min(40px, 100%); flex: 0 0 40px;
+  background: transparent; border: 1px solid transparent; border-radius: var(--radius-md);
+  cursor: pointer; font: inherit; color: var(--ink-body); padding: 0;
+}
+.wk-panel-rail-button:hover {
+  background: var(--wk-editor-button, var(--surface-base)); color: var(--ink-high);
+}
+.wk-panel-rail-button[aria-selected="true"] {
+  color: var(--wk-editor-active, var(--accent)); background: color-mix(in srgb, currentColor 10%, transparent);
+  border-color: color-mix(in srgb, currentColor 23%, transparent);
+}
+.wk-panel-rail-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wk-panel-rail-toggle { margin-block-start: auto; }
+.wk-panel-rail-label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  white-space: nowrap; clip-path: inset(50%);
+}
+.wk-panel-rail-tip {
+  position: fixed; z-index: 54; pointer-events: none; transform: translate(-100%, -50%);
+  max-width: min(200px, calc(100vw - 20px)); padding: 6px 9px; border-radius: var(--radius-sm);
+  font-size: var(--text-sm); color: var(--ink-high); line-height: 1.3; overflow-wrap: anywhere;
+  background: var(--surface-raised); box-shadow: var(--shadow-overlay); border: 1px solid var(--border);
+}
+/* The bottom strip has one row even at 320px with five custom options. */
+.wk-panel-rail[data-sheet="true"] {
+  flex: 0 0 var(--wk-rail-height); width: 100%; flex-direction: row;
+  gap: 0; border-inline-start: 0; border-top: 1px solid var(--border);
+  padding: 3px 3px calc(3px + env(safe-area-inset-bottom, 0px));
+}
+.wk-panel-rail[data-sheet="true"] .wk-panel-rail-items {
+  flex-direction: row; overflow: hidden; height: 100%; gap: 0; justify-content: space-evenly;
+}
+.wk-panel-rail[data-sheet="true"] .wk-panel-rail-button {
+  height: 100%; width: auto; flex: 1 1 0; max-width: 60px;
+}
+.wk-panel-rail[data-sheet="true"] > .wk-panel-rail-button { flex: 0 0 clamp(32px, 10vw, 44px); margin: 0; }
+.wk-panel-rail[data-sheet="true"] .wk-panel-rail-tip { transform: translate(-50%, -100%); }
+/* The legacy app sheet is loaded later and otherwise constrains the strip to one button. */
+.wk-apppanel.wk-apppanel--rail.wk-apppanel--sheet {
+  flex-direction: column-reverse; align-items: stretch; width: 100%; padding: 0; box-sizing: border-box;
+}
+.wk-apppanel.wk-apppanel--rail.wk-apppanel--sheet[data-collapsed="true"] {
+  height: var(--wk-rail-height); flex: none;
+}
+.wk-apppanel--rail.wk-apppanel--sheet .wk-panel-rail-label {
+  position: static; clip-path: none; width: auto; height: auto; margin-inline-start: 6px; font-size: var(--text-sm);
+}
+.wk-apppanel--rail.wk-apppanel--sheet .wk-panel-rail-items .wk-panel-rail-button { max-width: none; }
+@media (max-width: 859px) and (orientation: portrait), (max-width: 680px) {
+  .wk-hpanel.wk-hpanel--rail.wk-hpanel--overfull:not([hidden]) { flex-direction: column-reverse; }
+  .wk-hpanel.wk-hpanel--rail.wk-hpanel--overfull[data-collapsed="true"] {
+    width: 100%; height: var(--wk-rail-height); border: 0;
+  }
+  .wk-pcard--full[data-docked="true"][data-rail-collapsed="true"]:not(:fullscreen) {
+    inset-inline-end: 0; bottom: var(--wk-rail-height);
+  }
+  .wk-hpanel.wk-hpanel--overfull.wk-hpanel--rail .wk-hpanel-body { padding-block-end: 10px; }
+  .wk-hpanel.wk-hpanel--overfull.wk-hpanel--rail[data-current="chat"] .wk-hpanel-body { padding: 0; }
+}
+/* The shared body stays in the DOM while the active disclosure changes. */
+.wk-hpanel-flat, .wk-hpanel-control-slot:not([hidden]) { display: contents; }
+.wk-hpanel-properties .wk-rp-section[data-open="true"] {
+  border-end-start-radius: 0; border-end-end-radius: 0; margin-block-end: -8px;
+}
+.wk-hpanel-properties .wk-hpanel-section-body:not([hidden]) {
+  display: flex; flex-direction: column; min-width: 0; gap: var(--space-3);
+  padding: 10px 12px 14px; border: 1px solid var(--wk-editor-edge, var(--border)); border-top: 0;
+  background: var(--wk-editor-panel, var(--surface-card)); border-radius: 0 0 8px 8px;
+}
+.wk-hpanel-properties .wk-hpanel-section-body .wk-hpanel-frame:not([hidden]) {
+  flex: 0 0 clamp(220px, 48dvh, 560px);
+}
+.wk-hpanel.wk-hpanel--rail > .wk-hpanel-body:has(> .wk-panel-current) {
+  padding-block-start: 8px; gap: 0;
+}
+.wk-panel-current {
+  flex: none; padding: 0 0 8px; margin: 0; font-size: var(--text-body); font-weight: var(--weight-medium);
+  line-height: 1.35; color: var(--ink-high); overflow-wrap: anywhere;
+}
+@media (max-width: 859px) and (orientation: portrait), (max-width: 680px) {
+  .wk-hpanel.wk-hpanel--overfull.wk-hpanel--rail > .wk-hpanel-body:has(> .wk-panel-current) { padding-block-start: 6px; }
+  .wk-panel-current { padding-bottom: 6px; font-size: var(--text-body); }
+}
+
+/* Keep the drawer title and the other headings in reach while a long set
+   of caption controls or review results scrolls within its own section. */
+@media (max-width: 859px) and (orientation: portrait), (max-width: 680px) {
+  body:has(.wk-hpanel--overfull[data-collapsed="false"] .wk-hpanel-properties) {
+    --wk-editor-sheet: min(53dvh, 500px);
+  }
+  .wk-hpanel--overfull .wk-hpanel-properties {
+    min-height: 0; gap: 4px; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .wk-hpanel--overfull .wk-hpanel-properties .wk-rp-section { flex: none; }
+  .wk-hpanel--overfull .wk-hpanel-properties .wk-rp-section[data-open="true"] { margin-block-end: -4px; }
+  .wk-hpanel--overfull .wk-hpanel-properties .wk-rp-section .wk-rp-toggle {
+    padding: 5px 10px; min-height: 34px;
+  }
+  .wk-hpanel--overfull .wk-hpanel-properties .wk-hpanel-section-body:not([hidden]) {
+    min-height: 96px; flex: 1 1 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px;
+  }
+  .wk-hpanel--overfull .wk-hpanel-properties .wk-hpanel-section-body .wk-hpanel-frame:not([hidden]) {
+    min-height: 96px; flex: 1 1 auto;
+  }
+}
+
+/* App turns share the chat thread and composer. The app owns only the
+   component selection, review policy, and the job's recorded decisions. */
+.wk-app-conversation { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
+.wk-app-conversation .wk-chatws-round + .wk-chatws-round { margin-block-start: 18px; }
+.wk-app-conversation .wk-appchat-about { justify-content: flex-end; }
+.wk-app-conversation .wk-appchat-reply {
+  min-width: 0; padding: 6px 0; background: transparent; border: 0; border-radius: 0; overflow-wrap: anywhere;
+}
+.wk-app-conversation .wk-appchat-reply--ended { padding-inline-start: 10px; border-inline-start: 2px solid var(--status-fail); }
+.wk-app-conversation .wk-appchat-reply [data-testid="seat-bubble"] { max-width: 100%; }
+.wk-app-conversation .wk-appchat-change { font-size: var(--text-sm); font-weight: var(--weight-semi); }
+.wk-app-conversation .wk-rigor-run { margin-block: 8px; }
+.wk-app-conversation .wk-editor-compose-slot { border-top: 1px solid var(--border); }
+.wk-app-conversation .wk-appchat-note { padding: 4px 0; overflow-wrap: anywhere; }
+.wk-app-conversation .wk-composer-chips { max-height: min(144px, 18dvh); overflow-y: auto; overscroll-behavior: contain; }
+.wk-app-conversation .wk-composer-chip, .wk-chatws .wk-composer-chip { min-width: 0; max-width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.wk-newapp .wk-chatws-compose { padding: 0; }
+.wk-newapp .wk-newapp-foot:empty { display: none; }
+.wk-newapp .wk-newapp-project { font-size: var(--text-sm); color: var(--ink-muted); max-width: 100%; overflow-wrap: anywhere; }
+:is(.wk-newapp, .wk-app-conversation) .wk-desk-composer--controls { flex-wrap: wrap; align-items: center; gap: 6px; }
+:is(.wk-newapp, .wk-app-conversation) .wk-desk-composer--controls .wk-desk-input { flex: 1 0 100%; min-width: 0; }
+:is(.wk-newapp, .wk-app-conversation) .wk-chatws-tools .wk-menu {
+  max-height: min(280px, 32dvh); overflow-y: auto; overscroll-behavior: contain; white-space: normal;
+}
+.wk-newapp .wk-chatws-tools .wk-menu { inset: calc(100% + 6px) auto auto 0; }
+.wk-newapp .wk-chatws-tools .wk-menu-wrap + .wk-menu-wrap .wk-menu { inset-inline: auto 0; }
+/* There are at most two choices here. The workspace's icon-only threshold
+   is for its longer tool strip, so keep the review and project readable. */
+:is(.wk-newapp, .wk-app-conversation) .wk-chatws-tools .wk-menu-trigger-text { display: inline-block; max-width: 132px; }
+.wk-newapp .wk-chatws-tools [data-testid="apps-new-project"] .wk-menu-trigger-text { max-width: min(145px, 36cqi); }
+.wk-newapp .wk-chatws-tools .wk-menu-wrap { max-width: 100%; }
+
+/* Keep the same route back to the source when the app uses the phone sheet. */
+@media (max-width: 639px) {
+  .wk-apps-head a.wk-apps-crumb {
+    display: inline-flex; align-items: center; gap: 4px; min-height: 40px; max-width: 48%; overflow-wrap: anywhere;
+  }
+  .wk-apps-head:has(a.wk-apps-crumb) .wk-apps-title { flex: 1 1 45%; }
+  .wk-apps-head .wk-apps-spacer { display: none; }
+  .wk-apps-head > button { margin-inline-start: auto; }
+}
+.wk-appprops-preview h3, .wk-appprops-preview p, .wk-appprops-preview dl, .wk-appprops-preview dd { margin: 0; }
+.wk-appprops-preview h3 { color: var(--ink-high); font-size: var(--text-lead); }
+.wk-appprops-preview p { color: var(--ink-muted); font-size: var(--text-body); }
+.wk-appprops-preview details { border-bottom: 1px solid var(--border); padding-bottom: var(--space-2); }
+.wk-appprops-preview summary { cursor: pointer; padding-block: 12px; overflow-wrap: anywhere; color: var(--ink-high); }
+.wk-appprops-preview dl > div { display: flex; justify-content: space-between; padding-block: 4px; }
+.wk-appprops-preview dt { text-transform: capitalize; }
+
+.wk-pass-words { margin: .65rem 0; min-width: 0; padding: .6rem .8rem; border: 1px solid var(--border); border-radius: .6rem; }
+.wk-pass-words legend { font-weight: var(--weight-strong); }
+.wk-pass-words textarea { display: block; width: 100%; margin: .4rem 0; padding: .5rem; box-sizing: border-box; background: var(--surface-base); color: inherit; border: 1px solid var(--border); border-radius: .4rem; font: inherit; }
+.wk-pass-words > div { display: flex; gap: .55rem; flex-wrap: wrap; }
+
+/* Rule authoring shares the chat composer. Keep Enter scoped to this request. */
+.wk-se-dock:has(> .wk-rule-author) { padding-bottom: env(safe-area-inset-bottom, 0px); }
+@media (min-width: 1160px) {
+  .wk-se-dock:has(> .wk-rule-author) { position: relative; flex: 0 0 min(420px, 40%); box-shadow: none; }
+}
+.wk-rule-author {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; color: var(--ink-high);
+  background: var(--surface-card); overflow-wrap: anywhere;
+}
+.wk-rule-author[data-drag] { box-shadow: inset var(--focus-ring); }
+.wk-rule-author[data-surface="embedded"] { border: 1px solid var(--border); border-radius: var(--radius-md); }
+.wk-rule-author .wk-editor-conversation { min-height: 0; overflow: auto; }
+.wk-rule-author[data-surface="embedded"] .wk-editor-conversation { grid-template-rows: auto auto auto; }
+.wk-rule-author .wk-editor-compose-slot { border-top: 1px solid var(--border); }
+.wk-rule-author .wk-editor-compose-slot:empty { border: none; }
+.wk-rule-author .wk-desk-composer--controls { flex-wrap: wrap; align-items: center; gap: 6px; }
+.wk-rule-author .wk-desk-input { flex: 1 0 100%; min-width: 0; }
+.wk-rule-author .wk-rule-controls { display: flex; align-items: center; margin-inline-end: auto; gap: 4px; }
+.wk-rule-title, .wk-rule-status, .wk-rule-file { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wk-rule-title button { flex: none; }
+.wk-rule-status, .wk-rule-files-sent { color: var(--ink-muted); font-size: var(--text-sm); margin-block: 6px; }
+.wk-rule-files-sent { text-align: end; }
+.wk-rule-turn + *, .wk-rule-import + * { margin-top: 16px; }
+.wk-rule-import { font-size: var(--text-sm); }
+.wk-rule-import [data-tone="fail"] { color: var(--status-fail); }
+.wk-rule-files { flex: 1 0 100%; min-width: 0; max-height: min(26dvh, 200px); overflow-y: auto; overscroll-behavior: contain; }
+.wk-rule-file { padding: 4px 8px; border-radius: var(--radius-sm); background: var(--surface-raised); font-size: var(--text-sm); flex-wrap: wrap; }
+.wk-rule-file + .wk-rule-file { margin-top: 4px; }
+.wk-rule-file > span { flex: 1 1 0; min-width: 0; }
+.wk-rule-file-choices { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.wk-rule-author :is(.wk-field-note, .wk-composer-note) { overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .wk-rule-author :is(button, .wk-link) { min-height: var(--tap-min, 44px); }
+}
+

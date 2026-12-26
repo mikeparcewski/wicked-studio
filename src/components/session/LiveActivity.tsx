@@ -6,6 +6,7 @@ import { seatKeyName, seatLabel, standInBase } from '../../board/seatNames.js';
 import { useRoster } from '../../hooks/useRoster.js';
 import { api } from '../../api/client.js';
 import { useRunEventStore } from '../../store/events.js';
+import { useConnectionStore } from '../../store/connection.js';
 import { outputKey, useRuntimeStore } from '../../store/runtime.js';
 import { meterWords, rollingSummary, turnMeter, turnStart, type TurnKind } from '../../board/liveTurn.js';
 import { InflightCheck } from './InflightCheck.js';
@@ -24,6 +25,17 @@ const ICON: Record<ActivityKind, typeof Pencil> = {
   read: BookOpen, search: Search, run: Terminal, test: CircleCheck, edit: Pencil, write: Pencil, commit: GitCommitHorizontal,
   skill: Sparkles, task: Users, other: Terminal, working: Loader,
 };
+
+function ActivityRow({ row, text, age }: { row: LiveRow; text: string; age?: string | null }): React.ReactElement {
+  const Icon = row.running ? Loader : row.ok === false ? CircleX : ICON[row.kind];
+  return (
+    <li data-testid="live-activity-row" data-kind={row.kind} data-running={row.running ? 'true' : 'false'} className={`wk-live-row${row.running ? ' wk-live-row--running' : ''}${row.ok === false ? ' wk-live-row--fail' : ''}`}>
+      <Icon size={13} aria-hidden className="wk-live-icon" />
+      <span className="wk-live-text">{displayText(text)}</span>
+      {age != null && <span className="wk-live-ago">{age}</span>}
+    </li>
+  );
+}
 
 function ago(at: number | null, now: number): string | null {
   if (at === null) return null;
@@ -82,16 +94,8 @@ export function LiveActivity({ runId, ord, kind = 'step', seat = null, label }: 
     const seat = r.find((s) => s.key === cli) ?? r.find((s) => s.key === cli.split('#')[0]);
     return seatLabel(seat ?? { key: cli.split('#')[0] ?? cli });
   };
-  const rowItem = (r: LiveRow): React.ReactElement => {
-    const Icon = r.running ? Loader : r.ok === false ? CircleX : ICON[r.kind];
-    return (
-      <li key={r.key} data-testid="live-activity-row" data-kind={r.kind} data-running={r.running ? 'true' : 'false'} className={`wk-live-row${r.running ? ' wk-live-row--running' : ''}${r.ok === false ? ' wk-live-row--fail' : ''}`}>
-        <Icon size={13} aria-hidden className="wk-live-icon" />
-        <span className="wk-live-text">{displayText(textOf(r))}</span>
-        {r.kind !== 'working' && ago(r.at, now) !== null && <span className="wk-live-ago">{ago(r.at, now)}</span>}
-      </li>
-    );
-  };
+  const rowItem = (r: LiveRow): React.ReactElement =>
+    <ActivityRow key={r.key} row={r} text={textOf(r)} age={r.kind === 'working' ? null : ago(r.at, now)} />;
   return (
     <div data-testid="live-activity" data-ord={ord} data-count={rows.length} data-kind={kind} className="wk-live" aria-live="polite" aria-label="What it is doing now">
       {meterLine !== '' && (
@@ -123,4 +127,27 @@ export function ActivitySummaryLine({ runId, ord, turn = null }: { runId: string
   const events = useRunEventStore((s) => s.byRun[runId]);
   const line = useMemo(() => activitySummary(events, ord, turn), [events, ord, turn]);
   return line === null ? null : <p data-testid="activity-summary" className="wk-live-summary">{line}</p>;
+}
+
+const activityReads = new Map<string, Promise<void>>();
+
+/** The same activity stays with the answer after the live rows fold away. */
+export function ChatActivityHistory({ runId, ord }: { runId: string; ord: number }): React.ReactElement | null {
+  const events = useRunEventStore((s) => s.byRun[runId]);
+  const connected = useConnectionStore((s) => s.status === 'connected');
+  useEffect(() => {
+    if (activityReads.has(runId)) return;
+    const read = api.getRunEvents(runId).then(({ events: ev }) => useRunEventStore.getState().hydrate(runId, ev), () => undefined);
+    activityReads.set(runId, read);
+    void read.finally(() => activityReads.delete(runId));
+  }, [runId, connected]);
+  const rows = useMemo(() => activityRows(events, ord).filter((row) => row.kind !== 'working'), [events, ord]);
+  const summary = useMemo(() => activitySummary(events, ord), [events, ord]);
+  if (rows.length === 0) return summary === null ? null : <p className="wk-live-summary">{summary}</p>;
+  return <details className="wk-chat-activity-history" data-testid="chat-activity-history">
+    <summary>{summary ?? 'Tool activity'}</summary>
+    <ul className="wk-live-list" aria-label="Tool activity">
+      {rows.map((row) => <ActivityRow key={row.key} row={row} text={row.text} />)}
+    </ul>
+  </details>;
 }

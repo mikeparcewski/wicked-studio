@@ -1,8 +1,10 @@
 import { apiFetch } from '../../api/client.js';
-import { ApiError } from '../../api/errors.js';
-import type { AppDetail, AppDetailResponse, AppSpec, AppTurnRecord as WireTurnRecord, SessionView } from '../../api/types.js';
+import { ApiError, isRouteAbsent } from '../../api/errors.js';
+import { readIndependentReviewStop } from '../../api/rigorPreview.js';
+import type { AppDetail, AppDetailResponse, AppQueryResponse, AppSpec, AppTurnRecord as WireTurnRecord, SessionView } from '../../api/types.js';
 import { seatLabel } from '../../board/seatNames.js';
 import { KNOWLEDGE_SOURCE } from './knowledgeSeeds.js';
+import type { ReadonlyAppDraft } from './appAdapter.js';
 
 /**
  * THE APP'S CHAT (DES-APPS-001 §6.1, §6.2, §9.2; slice K5): every message to an app is ONE `apps-turn` run on crew
@@ -24,7 +26,10 @@ export interface AppTurnRule { id: string; reason: string }
 
 /** One turn as crew records it: crew api-types 0.185.0 `AppTurnRecord`, from the package (pin 0.216.0), with crew#1755's
  *  `rules` (absent when no broken rule refused the turn, and on a crew before it). */
-export type AppTurnRecord = WireTurnRecord & { rules?: AppTurnRule[] };
+export type AppTurnRecord = Omit<WireTurnRecord, 'state'> & {
+  state: WireTurnRecord['state'] | 'awaiting_acceptance';
+  rules?: AppTurnRule[];
+};
 
 /** At most this many rules are shown on a turn (crew names every one in the reason). */
 const RULES_MAX = 20;
@@ -48,7 +53,7 @@ function rulesOf(v: unknown): AppTurnRule[] {
   return out;
 }
 
-const STATES = new Set(['running', 'landed', 'refused', 'failed', 'cancelled']);
+const STATES = new Set(['running', 'awaiting_acceptance', 'landed', 'refused', 'failed', 'cancelled']);
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' ? v.slice(0, max) : null);
 const int = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) ? v : null);
 
@@ -148,8 +153,8 @@ export function busyText(view: SessionView | null, rulesHeld = false): { line: s
 }
 
 /** The line a landed turn shows: "v4 · Added 1 chart and 1 query · reviewed by Codex". */
-export function changeLine(t: AppTurnRecord): string {
-  const who = t.reviewer !== null ? ` · reviewed by ${seatWord(t.reviewer)}` : '';
+export function changeLine(t: AppTurnRecord, accepted = false): string {
+  const who = accepted ? ' · accepted by a person' : t.reviewer !== null ? ` · reviewed by ${seatWord(t.reviewer)}` : '';
   return `v${t.version ?? '?'} · ${t.change ?? 'Changed the app'}${who}`;
 }
 
@@ -198,24 +203,78 @@ export function suggestionsFor(spec: AppSpec | null, sources: readonly string[],
   return [...new Set(out)].slice(0, 3);
 }
 
-export type SendResult = { ok: true; runId: string } | { ok: false; code: string; message: string };
+export type SendResult = { ok: true; runId: string } | { ok: false; code: string; message: string; signInSeat?: string };
 
-function refusal(e: unknown): { ok: false; code: string; message: string } {
+function refusal(e: unknown): Extract<SendResult, { ok: false }> {
   if (e instanceof ApiError) {
     const b = (typeof e.body === 'object' && e.body !== null ? e.body : {}) as { code?: unknown; error?: unknown };
+    const stop = readIndependentReviewStop(e.body);
+    if (stop !== undefined) {
+      return { ok: false, code: 'independent_review_missing', message: stop.reason, ...(stop.seat ? { signInSeat: stop.seat } : {}) };
+    }
     return { ok: false, code: typeof b.code === 'string' ? b.code : String(e.status), message: typeof b.error === 'string' && b.error !== '' ? b.error : e.message };
   }
   return { ok: false, code: 'unavailable', message: e instanceof Error ? e.message : String(e) };
 }
 
 /** `POST /apps/:app/turns`: one message becomes one turn on `base` (crew refuses a stale base, or a turn in flight). */
-export async function sendTurn(slug: string, base: number, message: string, about: readonly string[]): Promise<SendResult> {
+export async function sendTurn(slug: string, base: number, message: string, about: readonly string[], oneSeat = false, conversation?: string): Promise<SendResult> {
   try {
-    const r = await apiFetch<{ runId: string }>(`/apps/${encodeURIComponent(slug)}/turns`, { method: 'POST', body: JSON.stringify({ base, message, about: about.slice(0, 20) }) });
+    const r = await apiFetch<{ runId: string }>(`/apps/${encodeURIComponent(slug)}/turns`, {
+      method: 'POST', body: JSON.stringify({ base, message, about: about.slice(0, 20), ...(oneSeat ? { oneSeat: true } : {}), ...(conversation !== undefined ? { conversation } : {}) }),
+    });
     return { ok: true, runId: r.runId };
   } catch (e) {
     return refusal(e);
   }
+}
+
+export async function decideAppTurn(slug: string, runId: string, decision: { kind: 'accept'; expectedDigest: string } | { kind: 'discard' }): Promise<SendResult> {
+  try {
+    await apiFetch(`/apps/${encodeURIComponent(slug)}/turns/${encodeURIComponent(runId)}/${decision.kind}`, {
+      method: 'POST', ...(decision.kind === 'accept' ? { body: JSON.stringify({ expectedDigest: decision.expectedDigest }) } : {}),
+    });
+    return { ok: true, runId };
+  } catch (e) {
+    return refusal(e);
+  }
+}
+
+export interface CheckedAppDraft extends ReadonlyAppDraft {
+  runId: string;
+  acceptable: boolean;
+  label: string;
+  acceptanceBlock: string | null;
+}
+
+export async function readCheckedAppDraft(slug: string, runId: string): Promise<CheckedAppDraft> {
+  const base = `/apps/${encodeURIComponent(slug)}/turns/${encodeURIComponent(runId)}/preview`;
+  const preview = await apiFetch<{
+    runId?: unknown; app?: unknown; state?: unknown; acceptable?: unknown;
+    candidate?: { digest?: unknown; spec?: AppSpec; truncated?: unknown }; lands?: { receipt?: unknown; reviewer?: unknown; label?: unknown };
+  }>(base);
+  const spec = preview.candidate?.spec;
+  const digest = preview.candidate?.digest;
+  const label = preview.lands?.label;
+  if (preview.runId !== runId || preview.app !== slug || preview.state !== 'awaiting_acceptance'
+    || typeof preview.acceptable !== 'boolean' || typeof digest !== 'string' || !/^[a-f0-9]{64}$/u.test(digest)
+    || preview.lands?.receipt !== 'accepted' || preview.lands.reviewer !== null || typeof label !== 'string'
+    || spec?.schema !== 'wicked.apps/v1' || typeof spec.name !== 'string' || !Array.isArray(spec.pages) || !Array.isArray(spec.queries) || !Array.isArray(spec.actions)) {
+    throw new Error('Studio could not read the checked App draft.');
+  }
+  const acceptanceBlock = preview.candidate?.truncated === true ? 'The checked preview is incomplete. This draft cannot be accepted here.'
+    : !preview.acceptable ? 'The saved App changed while this draft was open.' : null;
+  return {
+    runId, digest, acceptable: acceptanceBlock === null, label, spec, acceptanceBlock,
+    async query(query, params) {
+      try {
+        const rows = await apiFetch<AppQueryResponse>(`${base}/query`, { method: 'POST', body: JSON.stringify({ query, params }) });
+        return { ...rows, sample: false };
+      } catch (error) {
+        return { error: 'unavailable', message: refusal(error).message };
+      }
+    },
+  };
 }
 
 const FILLER = new Set(['a', 'an', 'the', 'of', 'for', 'from', 'with', 'by', 'and', 'to', 'in', 'on', 'my', 'me', 'our', 'show', 'make', 'build', 'create', 'give', 'i', 'want', 'need', 'please', 'that', 'this', 'app', 'dashboard', 'page', 'view', 'new', 'some', 'all', 'is', 'are', 'it']);
@@ -242,7 +301,7 @@ export function nameFrom(slug: string): string {
  * "Make a new app" by chat: crew adds the app (an empty first version, `you`), then the message is its first turn. A
  * taken slug takes crew's suggestion once.
  */
-export async function createByChat(message: string, projectId: string): Promise<{ ok: true; slug: string; runId: string } | { ok: false; code: string; message: string; slug?: string }> {
+export async function createByChat(message: string, projectId: string, oneSeat = false, conversation?: string): Promise<{ ok: true; slug: string; runId: string } | { ok: false; code: string; message: string; slug?: string }> {
   let slug = slugFrom(message);
   let created: AppDetail | null = null;
   for (let attempt = 0; attempt < 2 && created === null; attempt += 1) {
@@ -255,6 +314,17 @@ export async function createByChat(message: string, projectId: string): Promise<
     }
   }
   if (created === null) return { ok: false, code: 'slug_taken', message: 'no free address was found for the new app' };
-  const sent = await sendTurn(created.slug, created.head.version, message, []);
+  const sent = await sendTurn(created.slug, created.head.version, message, [], oneSeat, conversation);
   return sent.ok ? { ok: true, slug: created.slug, runId: sent.runId } : { ...sent, slug: created.slug };
+}
+
+export async function readConversationApps(conversation: string, signal?: AbortSignal): Promise<string[] | null> {
+  try {
+    const rows = await apiFetch<{ apps?: Array<{ app?: unknown }> }>(`/conversations/${encodeURIComponent(conversation)}/apps`, signal === undefined ? undefined : { signal });
+    if (!Array.isArray(rows.apps)) throw new Error('Studio could not read this conversation’s Apps.');
+    return rows.apps.flatMap((row) => typeof row?.app === 'string' ? [row.app] : []);
+  } catch (error) {
+    if (isRouteAbsent(error)) return null;
+    throw error;
+  }
 }

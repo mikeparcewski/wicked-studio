@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, Expand, PanelRight } from 'lucide-react';
+import { OverflowMenu, type MenuItem } from '../ui/OverflowMenu.js';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { apiBase } from '../../api/client.js';
 import { editorSaves, type EditorView } from '../../api/editors.js';
 import { editedLine, notUndoneLine, undoneLine, writtenWords, type EditorKind, type UndoSubject, type WriteVerb } from '../../board/artifactMorph.js';
 import { adapterWritesSettled, EditorHost, type HostLogEntry, type HostUi } from '../../editors/host.js';
 import {
-  LIVE_FRAME_CAP, PANEL_RIBBON_BELOW_PX, adapterFor, dropLive, firstTabOf, setGroupShown, groupKey, hostTabsFor, isLive, joinGroup, relay, replayGroupSelection, touchLive, useGroupShown, useHostChrome, useHostPanel, useLiveCards,
+  LIVE_FRAME_CAP, CHAT_TAB, PANEL_RIBBON_BELOW_PX, adapterFor, dropLive, firstTabOf, setGroupShown, groupKey, hostTabsFor, isLive, joinGroup, relay, replayGroupSelection, touchLive, useGroupShown, useHostChrome, useHostPanel, useLiveCards,
   type ArtifactBinding, type ExportOutcome, type ExportedFile, type PluginCardProps, type SurfaceAdapter,
 } from '../../editors/hostApi.js';
 import { bundleUrl, fetchGrants } from '../../editors/model.js';
@@ -15,7 +17,7 @@ import { readThemeTokens } from '../../editors/theme.js';
 import { artifactSizeOf, registerArtifact, setArtifactSize, useArtifactSizes } from '../../store/artifactSizes.js';
 import { useArtifactAddress } from '../session/ArtifactAddress.js';
 import { VersionLens } from '../session/ArtifactVersions.js';
-import { clearAdvisoryNotes, setAdvisoryNotes, setOptionsOverFull, useAdvisoryNotes, useEditorChoices, useEditorFor, useEditorPicks, useOptionsOverFull } from '../../store/editors.js';
+import { clearAdvisoryNotes, setAdvisoryNotes, setOptionsOverFull, setPresenting, useAdvisoryNotes, useEditorChoices, useEditorFor, useEditorPicks, useOptionsOverFull, usePresenting, isPresenting } from '../../store/editors.js';
 import { consumeWalkthroughSeek, useWalkthroughSeek } from '../../store/walkthroughSeek.js';
 import '../../editors/adapters/index.js';
 import './hostTabs.js';
@@ -43,12 +45,15 @@ type Line =
   | { kind: 'edited'; version: number; base: number; what: string; verb: WriteVerb; status?: string }
   | { kind: 'undone'; version: number }
   | { kind: 'not-undone'; head: number }
-  | { kind: 'working' | 'failed' | 'status'; text: string }
+  | { kind: 'working' | 'status'; text: string }
+  | { kind: 'failed'; text: string; headMoved?: boolean }
   | { kind: 'drafted'; editor: string; text: string }
   | { kind: 'export'; out: ExportOutcome };
 
 /** F37: a status line over the current one. Over "edited · Undo" it rides beside it, so Undo is never taken away. */
 function statusOver(cur: Line | null, text: string): Line {
+  // The plugin reads the newer document after a conflict. Its read status must not hide the failed save.
+  if (cur?.kind === 'failed' && cur.headMoved) return cur;
   return cur?.kind === 'edited' ? { ...cur, status: text } : { kind: 'status', text };
 }
 
@@ -99,17 +104,22 @@ export function OpenWith({ kind, current }: { kind: string; current: EditorView 
   const choices = useEditorChoices(kind);
   const pick = useEditorPicks((s) => s.pick);
   if (choices.length < 2) return null;
+  const selected = openWithLabel(current);
   return (
-    <label data-testid="plugin-card-open-with" className="wk-host-note wk-pcard-openwith">
-      Open with{' '}
-      <select
+    <div data-testid="plugin-card-open-with" className="wk-host-note wk-pcard-openwith">
+      Open with
+      <OverflowMenu
         data-testid="plugin-card-open-with-select"
-        value={current.id}
-        onChange={(e) => pick(kind, e.target.value === choices[0]?.id ? null : e.target.value)}
-      >
-        {choices.map((e) => <option key={e.id} value={e.id}>{openWithLabel(e)}</option>)}
-      </select>
-    </label>
+        label={`Open with ${selected}`}
+        text={selected}
+        items={choices.map((editor, index) => ({
+          id: editor.id,
+          label: openWithLabel(editor),
+          checked: editor.id === current.id,
+          onSelect: () => pick(kind, index === 0 ? null : editor.id),
+        }))}
+      />
+    </div>
   );
 }
 
@@ -211,6 +221,10 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
   const title = adapter?.docTitle?.() ?? binding.title;
   const group = groupKey(editor.id, binding.artifactKey);
   const full = useHostChrome((s) => s.full === binding.artifactKey);
+  // This card instance owns its own presenting flag (`owner`): a twin card of the same artifact unmounting or tearing
+  // clears only its own. The artifact is "presenting" while any of its cards holds one, and only this artifact's.
+  const owner = useId();
+  const presenting = usePresenting((s) => isPresenting(s, group));
   const advisory = useAdvisoryNotes((s) => s.byGroup[group]);
   // The notes belong to this card's session with the plugin: gone with the card, never shown stale on a later one.
   useEffect(() => () => clearAdvisoryNotes(group), [group]);
@@ -254,10 +268,12 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
   const optionsOpen = useHostPanel((s) => s.group?.key === group);
   // Options drawn over this card's full screen end with that full screen or with the options.
   useEffect(() => {
-    if ((!full || !optionsOpen) && useOptionsOverFull.getState().group === group) setOptionsOverFull(null);
+    if ((!full || useHostPanel.getState().group?.key !== group) && useOptionsOverFull.getState().group === group) setOptionsOverFull(null);
   }, [full, optionsOpen, group]);
   const fullRef = useRef(full);
   fullRef.current = full;
+  // Every way out of full screen ends a presentation of this card, whatever the plugin said last.
+  useEffect(() => { if (!full) setPresenting(group, false, owner); }, [full, group, owner]);
   /** Leave full screen — only this card's own. */
   const leaveFull = useCallback((): void => { if (useHostChrome.getState().full === binding.artifactKey) exitFull(); }, [binding.artifactKey, exitFull]);
 
@@ -269,7 +285,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
     // Already open: reveal it (unfold, back to its tabs) without remounting its options instance (codex h2-r11 P3).
     if (panel.group?.key === group) {
       panel.reveal();
-      if (panel.tab.owner === 'run') panel.setTab(firstTabOf(panel.group));
+      if (panel.tab.owner === 'run' || panel.tab.owner === 'chat') panel.setTab(firstTabOf(panel.group));
       return;
     }
     openGroup({ key: group, binding, editor, surfaces: decl, protocol, ...loaded.current, adapter });
@@ -345,7 +361,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
         surface: startedFull ? 'full' : 'card',
         grants: decided.grants,
         ...(regrant === undefined ? {} : { regrant }),
-        theme: readThemeTokens(),
+        theme: readThemeTokens(frameBox.current),
         prefs: { reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, techDetails: false, locale: navigator.language },
         firstParty: editor.first_party,
         adapter,
@@ -369,12 +385,14 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
           // for this card's own full screen.
           morph: (to) => {
             if (to === 'inline') { if (clickedIn(hostRef.current?.frame)) leaveFull(); return; }
-            if (live.current) setOffer(to === 'full' ? 'full' : 'options');
+            if (live.current && (to !== 'full' || !fullRef.current)) setOffer(to === 'full' ? 'full' : 'options');
           },
           // F37: a status line ("Saved as version 2", or the host's own "not changed yet") is shown beside the host's
           // "edited · Undo" line, never instead of it: the person's Undo stays until the next write or undo.
           status: (l) => { if (live.current) setLine((cur) => statusOver(cur, l)); },
           notes: () => undefined,
+          // Present (full screen only): the host's private panels stay out of the audience's view meanwhile.
+          present: (on) => { if (live.current && (!on || fullRef.current)) setPresenting(group, on, owner); },
           advisory: (notes) => setAdvisoryNotes(group, notes),
           // A plugin's export.request becomes a host offer; the operator's press makes the file (G25).
           // One offer at a time, unchanged until the operator answers it: a later ask cannot swap what they are pressing.
@@ -382,10 +400,14 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
           // `written` owns the structured line and the group announcement.
           thread: () => undefined,
           written,
-          writeFailed: (text) => { if (live.current) setLine({ kind: 'failed', text }); },
+          writeFailed: (text, code) => { if (live.current) setLine({ kind: 'failed', text, headMoved: code === 'head_moved' }); },
           shown: (v) => { if (inViewRefNow.current !== null) noteShown(inViewRefNow.current); setGroupShown(group, v); },
-          fullscreen: async () => { if (live.current) setOffer('full'); return false; },
-          torn: (reason) => { if (live.current) setTorn(reason); },
+          fullscreen: async () => {
+            if (fullRef.current) return true;
+            if (live.current) setOffer('full');
+            return false;
+          },
+          torn: (reason) => { if (live.current) { setTorn(reason); setPresenting(group, false, owner); } },
           log: (e) => { logRef.current.push(e); if (logRef.current.length > 200) logRef.current.shift(); },
           surfaces: (s, p, n) => {
             replayGroupSelection(group, 'card');
@@ -394,6 +416,14 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
             if (now !== (startedFull ? 'full' : 'card')) queueMicrotask(() => hostRef.current?.setSurface(fullRef.current ? 'full' : 'card'));
             if (!live.current) return;
             setDecl(s); setProtocol(p); if (n !== null) setNote(n);
+            // Edit the cut keeps the same card open. Rebind its panel only after the new
+            // host has read the cut and its own grants. Keep the selected tab and fold.
+            const open = useHostPanel.getState().group;
+            if (!cancelled && binding.source === 'demo' && binding.docId && binding.runId &&
+              open?.key === group && open.binding.source === 'demo' && !open.binding.docId &&
+              open.binding.runId === binding.runId && loaded.current !== null) {
+              useHostPanel.setState({ group: { key: group, binding, editor, adapter, surfaces: s, protocol: p, ...loaded.current } });
+            }
             if (s.full?.modes != null) setMode((m) => m ?? s.full?.default);
           },
           cardHeight: (px) => { if (live.current) setHeight(px); },
@@ -429,7 +459,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
           else pendingAdopt.current.push({ group, version: e.write.version });
           hostRef.current?.artifactChanged(e.write.version, e.write.verb === 'restyled' ? 'theme' : 'deterministic');
           written(e.write);
-        } else if (live.current) setLine({ kind: 'failed', text: e.message });
+        } else if (live.current) setLine({ kind: 'failed', text: e.message, headMoved: e.code === 'head_moved' });
       } else if (e.type === 'status') { if (live.current) setLine((cur) => statusOver(cur, e.text)); }
       else {
         // A version the host's own chrome wrote for this artifact (Match a website): this card owns its Undo — offered
@@ -451,13 +481,14 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
     }, () => hostRef.current?.connected === true);
     return () => {
       cancelled = true;
+      setPresenting(group, false, owner);
       leave();
       hostRef.current?.teardown('The card was closed');
       hostRef.current = null;
     };
     // The frame is made once per editor and artifact; size/mode changes are posted, never remounted.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adapter, editor.id, editor.version, editor.sha256, mountKey, group]);
+  }, [adapter, editor.id, editor.version, editor.sha256, mountKey, group, owner]);
 
   // Card ↔ full: the same instance hears `host.surface` (v1: `host.size`).
   useEffect(() => { hostRef.current?.setSurface(full ? 'full' : 'card', mode); }, [full]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -522,7 +553,9 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
   useEffect(() => {
     const closed = wasOpen.current && !optionsOpen;
     wasOpen.current = optionsOpen;
-    if (closed && address !== null && address.routeKey === key && !fullRef.current) address.write(key, 'pane', 'inline');
+    // Only a pane address is closed here. Leaving full screen closes the group too, and the full-screen effect below
+    // owns that step: a second Back from the same entry would leave the app (desk_doc_editors_test, paragraph-edit).
+    if (closed && address !== null && address.routeKey === key && address.routeSize === 'pane' && !fullRef.current) address.write(key, 'pane', 'inline');
   }, [optionsOpen, address, key]);
   const wasFull = useRef(full);
   useEffect(() => {
@@ -542,10 +575,14 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
 
   useEffect(() => {
     if (typeof MutationObserver !== 'function') return undefined;
-    const seen = new MutationObserver(() => hostRef.current?.setTheme(readThemeTokens()));
+    const apply = (): void => {
+      if (frameBox.current) hostRef.current?.setTheme(readThemeTokens(frameBox.current));
+    };
+    apply();
+    const seen = new MutationObserver(apply);
     seen.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] });
     return () => seen.disconnect();
-  }, []);
+  }, [full]);
 
   // A version a helper lands: this instance hears it, and so does the group's options instance.
   /** The head every instance was last told about (the card's own writes and host-chrome writes included). */
@@ -645,16 +682,31 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
    *  it. Either way the ask runs in an effect once that render has committed, for the binding pressed; a card that
    *  goes away first asks nothing. */
   const askFrom = (inFull: boolean): void => {
-    if (!inFull) { void askAbout(binding); return; }
+    if (!inFull && run?.chatPanel && (binding.source === 'demo' || binding.source === 'walkthrough')) {
+      openOptionsRef.current();
+      const panel = useHostPanel.getState();
+      if (panel.group?.key === group) {
+        panel.reveal();
+        panel.setTab(CHAT_TAB);
+        return;
+      }
+    }
+    if (!inFull) {
+      if (run?.askArtifact !== undefined) run.askArtifact(binding);
+      else void askAbout(binding);
+      return;
+    }
     if (run?.renderChat !== undefined) useHostChrome.getState().setChatOpen(true);
     else leaveFull();
     setPendingAsk(binding);
   };
+  const askArtifact = run?.askArtifact;
   useEffect(() => {
     if (pendingAsk === null) return;
     setPendingAsk(null);
-    void askAbout(pendingAsk);
-  }, [pendingAsk]);
+    if (askArtifact !== undefined) askArtifact(pendingAsk);
+    else void askAbout(pendingAsk);
+  }, [pendingAsk, askArtifact]);
 
   const hostTabs = adapter === null ? [] : hostTabsFor(adapter);
   const hasOptions = (decl?.options?.tabs.length ?? 0) > 0 || hostTabs.length > 0;
@@ -665,6 +717,46 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
   const pillWhy = pills.find((p) => p.why !== undefined)?.why;
   const actions = decl?.card.actions ?? [];
   const gate = run?.gateActions?.(binding) ?? null;
+  const docked = useOptionsOverFull((s) => full && optionsOpen && s.group === group);
+  const folded = useHostPanel(state => state.folded);
+  const dockReady = hasOptions && ready && lensVersion === null;
+  const inChat = run?.chatPanel === true;
+  // Open once per expanded placement. Closing a pane must stick through adapter
+  // refresh, header changes and subsequent renders. The frame is never reparented.
+  useLayoutEffect(() => {
+    if (!full || !dockReady) return;
+    const before = useHostPanel.getState();
+    if (before.group?.key !== group) {
+      openOptionsRef.current();
+      if (useHostPanel.getState().group?.key !== group) return;
+    }
+    before.setFolded(false);
+    if (inChat) before.setTab(CHAT_TAB);
+    setOptionsOverFull(group);
+    setOffer(null);
+    return () => {
+      const now = useHostPanel.getState();
+      if (useOptionsOverFull.getState().group === group) setOptionsOverFull(null);
+      if (now.group !== null && now.group.key !== group) return;
+      // An ordinary entry should not leave options or a mobile sheet over the chat.
+      if (now.group?.key === group && before.group?.key !== group) now.closeGroup();
+      if (before.group?.key === group && now.group?.key === group) now.setTab(before.tab);
+      now.setOverlay(before.overlay);
+      now.setFolded(before.folded);
+    };
+  }, [full, dockReady, group, inChat]);
+  const returning = useRef(false);
+  useLayoutEffect(() => {
+    if (!full && returning.current) {
+      const card = sectionRef.current;
+      queueMicrotask(() => {
+        if (card?.isConnected && useHostChrome.getState().full === null) {
+          card.querySelector<HTMLButtonElement>('[data-testid="plugin-card-full"], [data-testid="plugin-card-catch"]')?.focus({ preventScroll: true });
+        }
+      });
+    }
+    returning.current = full;
+  }, [full]);
   const onExit = leaveFull;
   /** Esc in full screen with this card's options open over it closes those options first, and the focus goes back to
    *  the full screen's Options (G24). */
@@ -676,10 +768,48 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
   const onEscapeRef = useRef(onEscape);
   onEscapeRef.current = onEscape;
 
-  /** The card's declared actions, drawn the same way in its footer and in the full-screen header (G24). */
+  // A paired set of manifest actions is also usable on very narrow cards.
+  // Keep third-party actions reachable even if they share these identifiers.
+  const paired = ['prev', 'next'].every(id => actions.some(a => a.id === id && a.verb === 'plugin'));
+  const stepAction = (a: CardAction): boolean => paired && a.verb === 'plugin' && (a.id === 'prev' || a.id === 'next');
+  const ownTimeline = editor.first_party && (editor.id === 'wicked-deck' || editor.id === 'wicked-video');
+  const visibleActions = actions.filter(a => {
+    if (!full) return true;
+    if (inChat && dockReady && a.verb === 'host:ask') return false;
+    return !(ownTimeline && stepAction(a));
+  });
+  const actionRow = useRef<HTMLElement>(null);
+  const [rowWidth, setRowWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = actionRow.current;
+    if (!el || typeof ResizeObserver !== 'function') return;
+    const measure = (): void => { if (el.clientWidth > 0) setRowWidth(el.clientWidth); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [full]);
+  const cardNav = (a: CardAction): boolean => !full && stepAction(a);
+  // The inline card is often nested several levels inside a conversation. Size to
+  // its own row, with one compact menu for the actions that cannot fit.
+  const widthNeeded = visibleActions.reduce((width, a) => width + (cardNav(a) ? 38 : 42 + a.label.length * 9), 220);
+  const compact = !full && rowWidth !== null && rowWidth < widthNeeded;
+  const keep = (a: CardAction): boolean => !compact || cardNav(a)
+    || (visibleActions.find(v => v.primary) === a && (rowWidth ?? 0) > 320 && a.label.length <= 18);
+  const more: MenuItem[] = [];
+  for (const action of visibleActions.filter(a => !keep(a))) {
+    if (action.verb === 'host:export' && exports.length > 0 && head > 0 && !lensShown) {
+      for (const format of exports) more.push({
+        id: action.id + '-' + format.format, label: 'Export ' + format.label, onSelect: () => { void exportAs(format.format); },
+      });
+    } else more.push({
+      id: action.id, label: action.label, onSelect: () => { void runAction(action); },
+      ...(action.verb === 'host:export' ? { disabled: 'Export is unavailable for this version.' } : {}),
+    });
+  }
   const actionButtons = (
     <>
-      {actions.map((a) => (
+      {visibleActions.filter(keep).map((a) => (
         <span key={a.id} className="wk-pcard-action-wrap"
           // Esc with the Export menu open closes the menu, not what the card sits in (the Made list's close), and
           // gives Export its focus back (codex h4-fix r1 P2).
@@ -689,12 +819,18 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
             setExportOpen(false);
             (e.currentTarget.querySelector('[data-verb="host:export"]') as HTMLButtonElement | null)?.focus();
           }}>
-          <button type="button" data-testid="plugin-card-action" data-action={a.id} data-verb={a.verb}
+          <button type="button" data-testid="plugin-card-action" data-action={a.id} data-verb={a.verb} aria-label={cardNav(a) || a.verb === 'host:export' ? a.label : undefined}
+            aria-haspopup={a.verb === 'host:export' ? 'menu' : undefined}
+            aria-expanded={a.verb === 'host:export' ? exportOpen : undefined}
+            data-card-nav={cardNav(a) ? a.id : undefined}
             // Under the full screen's version lens an older version is on screen: Export makes the head, so it waits.
             disabled={a.verb === 'host:export' && (exports.length === 0 || head < 1 || lensShown)}
-            title={a.verb === 'host:export' && lensShown ? `Export makes version ${head}; go back to it to export` : undefined}
+            title={cardNav(a) ? a.label : a.verb === 'host:export' && lensShown ? `Export makes version ${head}; go back to it to export` : undefined}
             className={a.primary ? 'wk-host-btn wk-host-btn--primary' : 'wk-host-btn'} onClick={() => void runAction(a)}>
-            {a.label}{a.verb === 'host:export' ? ' ▾' : ''}
+            {cardNav(a) ? (a.id === 'prev' ? <ChevronLeft size={18} aria-hidden /> : <ChevronRight size={18} aria-hidden />)
+              : a.verb === 'host:export'
+                ? <><Download aria-hidden size={16} className="wk-card-export-icon" /><span className="wk-card-export-label">{a.label} ▾</span></>
+                : a.label}
           </button>
           {a.verb === 'host:export' && exportOpen && !lensShown && (
             <span role="menu" aria-label="Export as" data-testid="artifact-export-menu" className="wk-artifact-menu">
@@ -708,7 +844,12 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
     </>
   );
   const optionsButton = hasOptions && (
-    <button type="button" data-testid="plugin-card-options" aria-pressed={optionsOpen} className="wk-host-btn" onClick={pressOptions} disabled={decl === null}>Options</button>
+    <button type="button" data-testid="plugin-card-options" aria-pressed={full ? docked && !folded : optionsOpen && !folded} className="wk-host-btn"
+      aria-label={full ? (docked && !folded ? 'Collapse editor panel' : 'Show editor panel') : 'Options'}
+      title={full ? (docked && !folded ? 'Collapse editor panel' : 'Show editor panel') : 'Options'}
+      onClick={full && docked && !folded ? () => useHostPanel.getState().setFolded(true) : pressOptions} disabled={decl === null}>
+      <PanelRight size={17} aria-hidden />{!full && !compact && <span>Options</span>}
+    </button>
   );
 
   const frameStyle: React.CSSProperties = full ? {} : aspect === 'auto' ? { height: `${height ?? 240}px` } : { aspectRatio: aspect === '4:3' ? '4 / 3' : '16 / 9' };
@@ -718,6 +859,8 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
       ref={sectionRef}
       data-testid="plugin-card"
       data-editor={editor.id}
+      data-docked={docked ? 'true' : undefined}
+      data-rail-collapsed={docked && folded ? 'true' : undefined}
       data-protocol={protocol}
       data-surface={full ? 'full' : 'card'}
       data-artifact={binding.artifactKey}
@@ -740,6 +883,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
         tag={editor.title}
         title={title}
         phase={run?.phase ?? null}
+        presenting={presenting}
         modes={decl?.full?.modes ?? null}
         mode={mode}
         onMode={(m) => void chooseMode(m)}
@@ -774,7 +918,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
           )}
         </div>
       </FullShell>
-      {line !== null && (
+      {line !== null && !presenting && (
         <p data-testid="page-line" data-kind={line.kind} className={`wk-artifact-line${line.kind === 'not-undone' || line.kind === 'failed' || (line.kind === 'export' && !line.out.ok) ? ' wk-artifact-line--bad' : ''}`}>
           {line.kind === 'edited' && (
             <>
@@ -825,14 +969,17 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
           <ul>{advisory.map((n, i) => <li key={`${n.id}:${i}`} data-testid="plugin-card-advisory-note">{n.text}</li>)}</ul>
         </details>
       )}
+      {!full && gate}
       {!full && (
-        <footer className="wk-pcard-foot">
+        <footer className="wk-pcard-foot" ref={actionRow} data-compact={compact ? 'true' : undefined}>
           {actionButtons}
-          {gate}
           <span className="wk-pcard-gap" />
+          {more.length > 0 && <OverflowMenu label={editor.title + ' actions'} items={more} />}
           {optionsButton}
           {hasFull && (
-            <button type="button" data-testid="plugin-card-full" className="wk-host-btn" onClick={() => enterFull(binding.artifactKey)}>⤢ Full screen</button>
+            <button type="button" data-testid="plugin-card-full" className="wk-host-btn wk-card-expand" aria-label="Open editor" title="Open editor" onClick={() => enterFull(binding.artifactKey)}>
+              <Expand size={16} aria-hidden />{(rowWidth === null || rowWidth >= 310) && <span>Open editor</span>}
+            </button>
           )}
         </footer>
       )}

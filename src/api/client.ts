@@ -494,7 +494,7 @@ export const api = {
    *  Since crew#502 (api-types 0.32.0) the body also SCOPES the chat: `repoRefs`
    *  (ids or names) or the project's `crew.repo` members become the seats' read
    *  roots, and the 201 states the resolved `scope` (studio#248). */
-  openChat: (body: ChatOpenBody) =>
+  openChat: (body: ChatOpenBody & { model?: string }) =>
     apiFetch<ChatOpenResponse>(`/chats`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -532,8 +532,11 @@ export const api = {
     apiFetch<{ ok: boolean }>(`/chats/${encodeURIComponent(chatId)}`, { method: 'DELETE' }),
   /** A chat's warm seats (+ the scope recorded at open, `null` for a chat this daemon did not
    *  open — crew#502). Empty seats mean the chat is gone — the daemon does not 404 an unknown id. */
+  getChatFollowUps: (chatId: string, runId: string, signal: AbortSignal) =>
+    apiFetch<{ runId: string; shown: number; count: number; text: string }>(
+      `/chats/${encodeURIComponent(chatId)}/followups/${encodeURIComponent(runId)}`, { signal }),
   getChat: (chatId: string) =>
-    apiFetch<ChatDetailResponse>(`/chats/${encodeURIComponent(chatId)}`),
+    apiFetch<ChatDetailResponse & { model?: string | null; offeredActions?: unknown[] }>(`/chats/${encodeURIComponent(chatId)}`),
   /** Every live chat (FINDING-027). `idleSecs` is `number | null` — see the route's adapter. */
   listChats: () => apiFetch<ChatListResponse>(`/chats`),
   // ── The system chat's history, Close and attachments (DES-SYSTEM-CHAT; api-types 0.137.0) ──────

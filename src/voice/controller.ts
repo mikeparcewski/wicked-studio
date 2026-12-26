@@ -1055,9 +1055,14 @@ function watchGates(): void {
 let pageRun: string | null = null;
 export function setVoicePageFocus(runId: string | null): void { pageRun = runId; }
 
+/** Set while the page cannot say which job "this job" is. Voice does not open then; the page is told of the press. */
+let pageHold: (() => void) | null = null;
+export function setVoicePageHold(pressed: (() => void) | null): void { pageHold = pressed; }
+
 /** Open the modal (the composer's mic, or ⌥V). `focus`: the job the mic was pressed on. */
 export async function openVoice(opts: { focus?: string | null } = {}): Promise<void> {
   if (S.getState().phase !== 'off') return;
+  if (pageHold !== null) { pageHold(); return; }
   generation += 1;
   finals.length = 0;
   recentCache = null;

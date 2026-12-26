@@ -172,7 +172,7 @@ with sync_playwright() as p:
 
     # ── 4. studio#816: a closed ask keeps its answer ────────────────────────────────
     page = new_page(browser)
-    page.goto(f"{origin}/s/chat-7721", wait_until="networkidle")
+    page.goto(f"{origin}/s/chat-7721?size=pane", wait_until="networkidle")
     answer = page.locator('[data-testid="session-turn"][data-who="helper"]').filter(has_text="off-by-one")
     try:
         answer.first.wait_for(state="visible", timeout=15000)

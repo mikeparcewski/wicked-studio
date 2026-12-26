@@ -1,20 +1,34 @@
-import { useRef } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ListChecks } from 'lucide-react';
+import { JobVisibilityNotice } from '../JobVisibilityNotice.js';
 import { chipsOf, removeAboutChip, useComposerChips } from '../../store/composerChips.js';
-import type { ComposerSuggestion } from '../session/Composer.js';
+import { OverflowMenu } from '../ui/OverflowMenu.js';
+import { Composer, type ComposerSuggestion } from '../session/Composer.js';
 
-/**
- * THE APP'S COMPOSER (K5): the session composer's box, chips and suggestions (same classes, same look), for one job
- * only — a message that becomes an app turn. It offers no `@project`, no helpers and no `/` commands (an app turn is
- * the app's project and crew's roster; xreview r1 on K5: those controls did nothing here), and judges no chat
- * admission of its own: crew judges the turn. The PARENT decides: `onSubmit` answers whether the message was taken,
- * and only a taken message clears the box and its chips (a blocked or refused one keeps both).
- */
+/** Both app creation and subsequent turns choose between the two real review policies. */
+export function AppReviewChoice({ oneSeat, onChange, busy }: {
+  oneSeat: boolean;
+  onChange: (value: boolean) => void;
+  busy: boolean;
+}): React.ReactElement {
+  const disabled = busy ? 'Wait for this change to finish.' : null;
+  return (
+    <OverflowMenu label="App review" text={oneSeat ? 'I review' : 'Peer review'} icon={<ListChecks size={15} aria-hidden />}
+      data-testid="app-review" items={[
+        { id: 'peer', label: 'A second seat reviews', checked: !oneSeat, onSelect: () => onChange(false), disabled },
+        { id: 'self', label: 'Build with one seat and accept the draft myself', checked: oneSeat, onSelect: () => onChange(true), disabled },
+      ]} />
+  );
+}
 
 const EMPTY: readonly never[] = [];
 
-export function AppComposer({ composerKey, text, setText, onSubmit, placeholder, ariaLabel, suggestions = EMPTY, readOnly = null, busy = false, testId = 'app-composer' }: {
+/** The composer collects the words. Crew admits the app turn and only a taken message clears the draft. */
+export function AppComposer({ controls, voiceFocusRun = null, focusOnOpen = false, composerKey, text, setText, onSubmit, placeholder, ariaLabel, suggestions = EMPTY, readOnly = null, busy = false, testId = 'app-composer' }: {
+  controls?: React.ReactNode;
+  voiceFocusRun?: string | null;
   composerKey: string;
+  focusOnOpen?: boolean;
   text: string;
   setText: (t: string) => void;
   /** The words and the component ids on the chips; true when the message was taken (then the box and chips clear). */
@@ -30,64 +44,43 @@ export function AppComposer({ composerKey, text, setText, onSubmit, placeholder,
 }): React.ReactElement {
   const chips = useComposerChips((s) => chipsOf(s, composerKey));
   const box = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    if (!focusOnOpen) return;
+    box.current?.focus();
+    box.current?.scrollIntoView?.({ block: 'center' });
+  }, [focusOnOpen]);
   const latest = useRef(text);
   latest.current = text;
   const about = chips.filter((c) => c.kind === 'about' && c.key.startsWith('cmp:'));
-  const canSend = readOnly === null && !busy && text.trim() !== '';
+  const [failure, setFailure] = useState<string | null>(null);
+  const submitting = useRef(false);
+  const limit = text.trim().length > 8000 ? 'Shorten your message to 8,000 characters.'
+    : about.length > 20 ? 'Choose up to 20 components per change.' : null;
   const submit = async (): Promise<void> => {
-    if (!canSend) return;
-    const ids = about.map((c) => c.key.slice(4));
-    const keys = about.map((c) => c.key);
+    if (submitting.current || readOnly !== null || limit !== null || busy || text.trim() === '') return;
+    submitting.current = true;
+    setFailure(null);
     const sent = text;
-    const taken = await onSubmit(text.trim(), ids);
-    if (!taken) return;
-    for (const k of keys) removeAboutChip(composerKey, k);
-    // The box empties for the message that was taken, unless the person has typed the next one meanwhile.
-    if (latest.current === sent) setText('');
+    try {
+      if (!await onSubmit(sent.trim(), about.map((c) => c.key.slice(4)))) return;
+      for (const c of about) removeAboutChip(composerKey, c.key);
+      // A new draft can arrive while the first one is in flight.
+      if (latest.current === sent) setText('');
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : 'Could not send. Your draft is still here.');
+    } finally {
+      submitting.current = false;
+    }
   };
   return (
-    <div className="wk-composer" data-testid={testId} data-composer={composerKey}>
-      {about.length > 0 && (
-        <div className="wk-composer-chips" data-testid={`${testId}-chips`}>
-          {about.map((c) => (
-            <span key={c.key} className="wk-composer-chip" data-testid={`${testId}-chip`}>
-              about: {c.label}
-              {readOnly === null && (
-                <button type="button" className="wk-composer-chip-x" aria-label={`Not about ${c.label}`} onClick={() => removeAboutChip(composerKey, c.key)}>
-                  <X size={11} aria-hidden />
-                </button>
-              )}
-            </span>
-          ))}
-        </div>
-      )}
-      {readOnly === null && suggestions.length > 0 && text === '' && (
-        <div className="wk-composer-chips" role="group" aria-label="Suggestions" data-testid={`${testId}-suggestions`}>
-          {suggestions.map((sg) => (
-            <button key={sg.id} type="button" data-testid={`${testId}-suggestion`} title={sg.title} onClick={() => { sg.onPick(); box.current?.focus(); }} className="wk-composer-chip wk-composer-suggestion">{sg.label}</button>
-          ))}
-        </div>
-      )}
+    <>
       {readOnly !== null && <p className="wk-composer-note" data-testid={`${testId}-readonly`}>{readOnly}</p>}
-      <form className="wk-desk-composer" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <textarea
-          ref={box}
-          data-testid={`${testId}-input`}
-          aria-label={ariaLabel}
-          rows={1}
-          value={text}
-          readOnly={readOnly !== null}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            // An IME confirming its composition with Enter sends nothing (as the session composer).
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void submit(); }
-          }}
-          placeholder={placeholder}
-          className="wk-desk-input"
-        />
-        <button type="submit" data-testid={`${testId}-send`} aria-label="Send" disabled={!canSend} className="wk-desk-send">↑</button>
-      </form>
-    </div>
+      {(limit ?? failure) !== null && <p className="wk-composer-note wk-composer-note--bad" role="alert">{limit ?? failure}</p>}
+      {readOnly === null && <JobVisibilityNotice />}
+      <Composer composerKey={composerKey} variant="session" inputRef={box} text={text} setText={setText}
+        ariaLabel={ariaLabel} placeholder={placeholder} answerOnly scopedInput={{ testId, readOnly: readOnly !== null }}
+        voiceFocusRun={voiceFocusRun} controls={controls} sendBlocked={busy || limit !== null} onSend={() => { void submit(); }}
+        suggestions={readOnly === null ? suggestions.map((sg) => ({ ...sg, onPick: () => { sg.onPick(); box.current?.focus(); } })) : EMPTY} />
+    </>
   );
 }

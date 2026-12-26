@@ -1,7 +1,7 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App.js';
-import { useChatWindow } from '../src/store/chatWindow.js';
+import { resetChatFlow } from '../src/store/chatFlow.js';
 
 vi.mock('../src/hooks/useEventStream.js', () => ({ useEventStream: () => undefined }));
 vi.mock('../src/hooks/useRuns.js', () => {
@@ -10,7 +10,7 @@ vi.mock('../src/hooks/useRuns.js', () => {
 });
 
 beforeEach(() => {
-  useChatWindow.setState({ mode: 'closed' });
+  resetChatFlow();
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('No daemon in shell test')));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -41,10 +41,11 @@ describe('the shell reserves the phone Ask bubble band', () => {
     expect(main).not.toHaveAttribute('data-ask-bubble');
   });
 
-  it('removes the reserved band when chat is minimized', async () => {
+  it('removes the reserved band once the chat it opens has a message box of its own', async () => {
     const main = await shell(true, '/repos');
     expect(main).toHaveAttribute('data-ask-bubble', 'true');
-    await act(async () => { useChatWindow.setState({ mode: 'minimized' }); });
+    await act(async () => { fireEvent.click(screen.getByTestId('ask-launcher')); });
+    expect(window.location.search).toMatch(/^\?workspace=chat&draft=/);
     expect(screen.queryByTestId('ask-launcher')).toBeNull();
     expect(main).not.toHaveAttribute('data-ask-bubble');
   });

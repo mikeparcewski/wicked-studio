@@ -1,6 +1,7 @@
 import type { AdapterResult, ArtifactRef, HostAdapter } from '../host.js';
-import type { ActionCard, ActionOutcome, AppDataPort, PreparedAction } from './appData.js';
+import type { ActionCard, ActionOutcome, AppDataPort, AppRows, DataError, PreparedAction } from './appData.js';
 import type { AppSession } from './appSession.js';
+import type { AppSpec } from '../../api/types.js';
 
 /**
  * The app adapter (DES-APPS-001 §7.1; slice K4): the editor host's view of one app, over its {@link AppSession}.
@@ -11,6 +12,12 @@ import type { AppSession } from './appSession.js';
  */
 
 export type AppMode = 'edit' | 'preview';
+
+export interface ReadonlyAppDraft {
+  digest: string;
+  spec: AppSpec;
+  query(id: string, params: Record<string, unknown>): Promise<AppRows | DataError>;
+}
 
 /** What an app host gives the editor host beside the adapter. Absent on every other artifact. */
 export interface AppHostPort {
@@ -33,6 +40,9 @@ export interface AppHostPort {
   propsHost?: boolean;
   /** The host draws the card OUTSIDE the frame; resolves true only on the person's own Run there. */
   confirm(prepared: PreparedAction): Promise<boolean>;
+  /** A linked conversation stages its actions under that conversation before approval. */
+  stage?(version: number, action: string, params: Record<string, unknown>): Promise<void>;
+  draft?(): ReadonlyAppDraft | null;
   /** The host shows the full URL and opens it only on the person's own click. */
   openLink(url: string): Promise<boolean>;
   /** An action ended (succeeded, failed or not known): the host says so in its own chrome. */
@@ -42,19 +52,24 @@ export interface AppHostPort {
 const unsupported = <T,>(what: string): AdapterResult<T> => ({ error: 'unsupported', message: `${what}: an app changes through its own edits and history` });
 
 export class AppAdapter implements HostAdapter {
-  constructor(private readonly session: AppSession, private readonly title: string) {}
+  constructor(private readonly session: AppSession, private readonly title: string, private readonly draft?: () => ReadonlyAppDraft | null) {}
 
   artifact(): ArtifactRef {
     const head = this.session.head;
-    return { kind: 'app', title: this.session.detail?.name ?? this.title, version: head, head, readonly: this.session.readonly, lockedParts: [] };
+    const draft = this.draft?.();
+    return { kind: 'app', title: draft?.spec.name ?? this.session.detail?.name ?? this.title, version: head, head, readonly: draft != null || this.session.readonly, lockedParts: [] };
   }
 
   async read(version?: number): Promise<AdapterResult<{ version: number; content: Record<string, unknown> }>> {
     const d = this.session.detail;
-    const spec = this.session.spec;
+    const draft = this.draft?.();
+    const spec = draft?.spec ?? this.session.spec;
     if (d === null || spec === null) return { error: 'unavailable', message: 'the app is not loaded yet' };
     if (version !== undefined && version !== d.head.version) return { error: 'stale', message: `only the head (v${d.head.version}) is shown`, head: d.head.version };
-    return { version: d.head.version, content: { type: 'app', spec, pending: this.session.pending, readonly: this.session.readonly, receipt: d.head.receipt } };
+    return { version: d.head.version, content: {
+      type: 'app', spec, pending: this.session.pending, readonly: draft != null || this.session.readonly,
+      receipt: draft != null ? null : d.head.receipt, ...(draft != null ? { draftDigest: draft.digest } : {}),
+    } };
   }
 
   async versions(): Promise<AdapterResult<{ versions: { version: number; parent: number | null; createdAt: string }[]; head: number }>> {

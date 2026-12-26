@@ -12,7 +12,7 @@ import { usePosturePreview } from '../../hooks/usePosturePreview.js';
 import { qeAcceptanceSetting, workflowRequiresQe } from '../../board/assuranceModel.js';
 import { QeOffNote } from '../QeOffNote.js';
 import { workflowItems } from '../../board/workflowCommand.js';
-import { sessionPath } from '../../board/sessionModel.js';
+import { readingPath, sessionPath } from '../../board/sessionModel.js';
 import { seatLabel, userSeats } from '../../board/seatNames.js';
 import { NO_WORKER_PICKED, onlyReviewersChosen, REVIEWS_ONLY_WORDS, reviewsOnly, seatCanCarry, seatJoinStanding, WORKS_ONLY_NOTE, WORKS_ONLY_WORDS, worksOnly } from '../gateVerdictModel.js';
 import { COMPOSER_DEFAULT_GATE_POSTURE } from '../composerDefaults.js';
@@ -632,7 +632,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
       setStandIn(null);
       setStandInError(null);
       if (key !== null) clearAboutChips(key);
-      const dest = chatId !== null ? sessionPath(chatId) : sessionPath(`run:${runId}`);
+      const dest = chatId !== null ? readingPath(chatId, runId) : sessionPath(`run:${runId}`);
       const notice = assuranceNoticeOf(out);
       if (notice !== null) {
         if (draftSigNow.current === sigAtLaunch) { setConfirmReduced(false); setLaunched({ notice, body, dest }); }

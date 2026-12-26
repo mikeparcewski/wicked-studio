@@ -49,6 +49,16 @@
 .wk-appchat-steps li[data-state='failed'] { color: var(--status-fail); border-color: color-mix(in srgb, var(--status-fail) 50%, var(--border)); }
 /* (F22) A run gate answered in the chat's narrow column: one option per row and the question at body size, as on a phone. */
 .wk-appchat-gate .wk-ask-opts { grid-template-columns: minmax(0, 1fr); }
+.wk-appchat .wk-rigor-run {
+  margin-block: 8px;
+  font-size: var(--text-sm);
+  color: var(--ink-dim);
+}
+.wk-rigor-run summary { cursor: pointer; }
+.wk-rigor-run > :not(summary) { margin-block-start: 8px; }
+.wk-rigor-handoff, .wk-rigor-advisory[open] { line-height: 1.5; }
+.wk-rigor-handoff, .wk-rigor-advisory > label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wk-rigor-advisory > label { margin-block: 6px; }
 .wk-appchat-gate .wk-gate2-q { font-size: var(--text-md); }
 .wk-appchat-lines { margin: 0; padding-left: 1.1em; color: var(--ink-body); font-size: var(--text-caption); overflow-wrap: anywhere; }
 .wk-appchat-meta { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); overflow-wrap: anywhere; }
@@ -211,7 +221,7 @@
 .wk-apppanel--collapsed .wk-apppanel-head[hidden], .wk-apppanel--collapsed .wk-apppanel-body[hidden] { display: none; }
 
 /* plugins G16 (operator ruling D5): Versions with Restore, Archive with Restore. Host chrome, tokens only. */
-.wk-apps-versions { border-bottom: 1px solid var(--border); background: var(--surface-card); max-height: 42vh; overflow-y: auto; outline: none; scroll-padding-top: 56px; }
+.wk-apps-versions { flex: 0 0 auto; border-bottom: 1px solid var(--border); background: var(--surface-card); max-height: 42vh; overflow-y: auto; outline: none; scroll-padding-top: 56px; }
 .wk-apps-versions-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-5) var(--space-2); background: var(--surface-card); }
 .wk-apps-versions-title { margin: 0; color: var(--ink-high); font-size: var(--text-body); font-weight: var(--weight-strong); }
 .wk-apps-versions-sub { flex: 1 1 280px; min-width: 0; color: var(--ink-muted); font-size: var(--text-caption); }

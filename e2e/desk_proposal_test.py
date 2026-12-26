@@ -81,7 +81,7 @@ with sync_playwright() as p:
 
     set_fixture(origin, sessions=True, run_chat_id=True, ship_proposals=True, proposal_refuse=False,
                 extra_frames=[], reset_gate_posts=True)
-    page.goto(f"{origin}/s/chat-ship", wait_until="networkidle")
+    page.goto(f"{origin}/s/chat-ship?size=pane", wait_until="networkidle")
     plan = page.locator(CARD.format("r-ship-plan"))
     try:
         plan.wait_for(state="visible", timeout=15000)

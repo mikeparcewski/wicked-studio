@@ -8,6 +8,7 @@ import * as chainLine from '../src/components/session/ChainLine.js';
 import { chainFromUnits } from '../src/board/chainModel.js';
 import { ORPHANED_LINE } from '../src/board/sessionModel.js';
 import { useGateStore } from '../src/store/gates.js';
+import { useUndoQueue } from '../src/board/undoQueue.js';
 import { usePlanCatalog } from '../src/store/planCatalog.js';
 import { useTeamPlanStore } from '../src/store/teamPlan.js';
 import { useRunEventStore } from '../src/store/events.js';
@@ -16,8 +17,10 @@ import { setCachedRoster } from '../src/store/rosterCache.js';
 import * as sheets from '../src/store/sheets.js';
 import { makeUnit, makeView } from './factories.js';
 import { resetRunPanel } from '../src/store/runPanel.js';
+import { useProvenanceStore } from '../src/store/provenance.js';
 import { useHeldRuns } from '../src/store/heldRuns.js';
 import { RUN_PANEL_KEY } from '../src/board/runPanelModel.js';
+import ledgerFixture from './fixtures/suite-ledger-acceptance.json';
 
 /** Open one of the panel's folding sections (only Now and the state's own section start open). */
 function openSection(id: string): void {
@@ -38,6 +41,7 @@ beforeEach(() => {
   resetRunPanel();
   sheets.useSheets.setState({ open: null, pointed: null, stopping: {} });
   useGateStore.setState({ gates: {}, approaching: {} });
+  useUndoQueue.setState({ pending: [], results: [] });
   useTeamPlanStore.setState({ byRun: {}, refs: {} });
   usePlanCatalog.setState({ catalog: 'ready', entries: [] });
   useRunEventStore.setState({ byRun: {} });
@@ -65,6 +69,37 @@ function phases(status: SessionView['session']['status'] = 'executing'): Session
 }
 
 describe('RunTab', () => {
+  it.each([
+    { ask: true, done: true, byPerson: false, reason: 'ask_turn_orphaned', saved: true },
+    { ask: false, done: true, byPerson: false, reason: 'ask_turn_orphaned', saved: false },
+    { ask: true, done: false, byPerson: false, reason: 'ask_turn_orphaned', saved: false, restart: true },
+    { ask: true, done: true, byPerson: true, reason: 'ask_turn_orphaned', saved: false },
+    { ask: true, done: true, byPerson: false, reason: 'cancelled_by_operator', saved: false },
+  ])('restart at a completed chat turn only, $ask $done $byPerson $reason', async ({ ask, done, byPerson, reason, saved, restart = false }) => {
+    const id = 'restored-answer';
+    const view = makeView({ id, status: 'cancelled', ...(ask ? { ask_path: true } : {}) }, [
+      makeUnit({ status: done ? 'done' : 'distributed', role: 'neutral', catalog: 'understand' }),
+    ]);
+    vi.spyOn(useProvenanceStore.getState(), 'load').mockImplementation(() => {});
+    useProvenanceStore.setState({
+      endedDone: { [id]: true },
+      cancelStories: { [id]: { stop: { reason, byPerson }, rejected: null, rejectNote: null, sendBackNote: null, engineTimedOut: false } },
+    });
+    await tab([view]);
+    openSection('now');
+    expect(screen.getByTestId('run-tab-pill')).toHaveTextContent(saved ? 'Answered' : restart ? 'Ended' : 'Cancelled');
+    if (saved) {
+      expect(screen.getByTestId('run-tab-status')).toHaveTextContent('reply was saved');
+      expect(screen.queryByTestId('run-tab-story')).toBeNull();
+    } else if (restart) {
+      // The audited restart cleanup of a turn that had not answered is not a Stop: the panel says what it was.
+      expect(screen.getByTestId('run-tab-status')).toHaveTextContent('Ended by the restart before it answered');
+      expect(screen.getByTestId('run-tab-status')).not.toHaveTextContent('Cancelled');
+    } else expect(screen.getByTestId('run-tab-status')).toHaveTextContent('Cancelled');
+    expect(screen.queryByTestId('run-tab-stop')).toBeNull();
+    useProvenanceStore.setState({ endedDone: {}, cancelStories: {} });
+  });
+
   function bugPlan(fixDone = false, plan = true): SessionView {
     const view = makeView({ status: 'awaiting_human', unit_ix: 0 }, [
       makeUnit({ ord: 2, phase_ref: 'fix', role: 'creator', assigned_cli: 'claude', status: fixDone ? 'done' : 'pending' }),
@@ -81,6 +116,17 @@ describe('RunTab', () => {
     return view;
   }
 
+  it('describes an answer and its reviewer without claiming a build or a push', async () => {
+    const view = bugPlan();
+    view.units = [
+      makeUnit({ ord: 1, phase_ref: 'notes', catalog: 'understand', role: 'neutral', assigned_cli: 'claude', status: 'done' }),
+      makeUnit({ ord: 2, phase_ref: 'check', catalog: 'critique', role: 'evaluator', assigned_cli: 'codex', status: 'done' }),
+    ];
+    await tab([view]);
+    expect(screen.getByTestId('run-tab-glance-helpers')).toHaveTextContent('Claude Code answered · Codex reviewed');
+    expect(screen.getByTestId('run-tab-glance-changes')).toHaveTextContent('Read-only');
+  });
+
   it('a plan gate names pending creators as builds and neutral/checking seats as reviews', async () => {
     await tab([bugPlan()]);
     expect(screen.getByTestId('run-tab-glance-helpers').textContent).toBe('Claude Code builds · Codex reviews');
@@ -96,6 +142,19 @@ describe('RunTab', () => {
     await tab([bugPlan()]);
     expect(screen.getByTestId('run-tab-glance-progress').textContent).toBe('Waiting for your plan approval');
     expect(screen.getByTestId('run-tab-glance-progress')).not.toHaveTextContent(/Step \d+ of/);
+  });
+
+  it('Progress says the answer is queued or being sent, not that the plan still waits', async () => {
+    const view = bugPlan();
+    const id = view.session.id;
+    useUndoQueue.setState({ pending: [{ id: 1, verb: 'approve', keys: [`gate:${id}`], origin: null, runIds: [id], label: null, amend: null, preview: '', queuedAt: Date.now(), dueAt: Date.now() + 10_000 }], results: [] });
+    await tab([view]);
+    expect(screen.getByTestId('run-tab-glance-progress').textContent).toBe('Your answer is queued');
+    expect(screen.getByTestId('run-tab-glance-progress')).not.toHaveTextContent(/Waiting for your plan approval/);
+    cleanup();
+    useUndoQueue.setState({ pending: [], results: [] });
+    await tab([view]);
+    expect(screen.getByTestId('run-tab-glance-progress').textContent).toBe('Waiting for your plan approval');
   });
 
   it('a non-plan gate keeps step progress', async () => {
@@ -229,6 +288,128 @@ describe('RunTab', () => {
     expect(screen.getByTestId('run-tab-spend')).toHaveTextContent(words as string);
   });
 
+  // W19 v2: a finished suite-health job whose separate QE ledger is empty. The bodies come from crew's real route
+  // (tests/fixtures/suite-ledger-acceptance.json, made by crew's tests/suite-checks-acceptance-route.test.ts); only
+  // the one field a case is about is changed here, on a copy.
+  describe('a finished job with an empty separate QE ledger', () => {
+    const NOTICE = 'The job completed.';
+    type Body = { runId: string; gate: Record<string, unknown>; summary: Record<string, unknown> };
+    const body = (name: 'flagged' | 'requiresQe' | 'negativeVerdict', change?: (b: Body) => void): RunAcceptanceView => {
+      const b = structuredClone(ledgerFixture[name]) as unknown as Body;
+      change?.(b);
+      return b as unknown as RunAcceptanceView;
+    };
+    const finished = (): SessionView => makeView({ id: 'run-suite-1', status: 'completed', unit_ix: 1 }, [
+      makeUnit({ id: 'run-suite-1:verify', ord: 1, stage: 'test', status: 'done', assigned_cli: 'codex' }),
+    ]);
+    const REASON = 'QE ledger at /work/evidence/.wicked-qe records no verdict (missing ⇒ deny)';
+    async function checks(read: RunAcceptanceView, runs: SessionView[] = [finished()]): Promise<HTMLElement> {
+      vi.spyOn(client.api, 'getRunAcceptance').mockResolvedValue(read);
+      await tab(runs);
+      openSection('checks');
+      return screen.getAllByTestId('run-panel-section').find((x) => x.dataset['section'] === 'checks')!;
+    }
+    const label = (c: HTMLElement): string => within(c).getByTestId('run-panel-summary').textContent ?? '';
+    const overrideFloor = (view: SessionView): void => {
+      Object.assign(view.session, { assurance: { mode: 'full', required: ['distinct_evaluator', 'judge'], floorOverrides: [{ at: 1, by: 'local (human)', note: 'base red',
+        floorOverride: { layer: 'repo_checks', resultId: 'run-suite-1:unit-1:attempt-0:repo_checks', ord: 1, attempt: 0, label: 'floor overridden by operator' } }] } });
+      useRunEventStore.setState({ byRun: { 'run-suite-1': [{ type: 'repoChecksEvaluated', session: 'run-suite-1', ord: 1, attempt: 0, passed: false, criterion: '', skipped: [],
+        checks: [{ name: 'test', argv: [], source: '', exitCode: 1, timedOut: false, spawnError: null, durationMs: 1, stdoutTail: '', stderrTail: '', classification: 'base_red_unseparated', preExisting: [], regressions: [], failureIds: [] }] }] } });
+    };
+
+    it('says "No QE verdict", keeps crew’s own reason under details, and never says Passed', async () => {
+      const c = await checks(body('flagged'));
+      expect(label(c)).toBe('No QE verdict');
+      expect(within(c).getByTestId('run-tab-acceptance')).toHaveTextContent(NOTICE);
+      expect(within(c).getByText('QE ledger details')).toBeInTheDocument();
+      expect(within(c).getByText(REASON)).toBeInTheDocument();
+      expect(c.textContent).not.toMatch(/passed/i);
+    });
+
+    it.each([
+      ['a QE verdict is required (the same job, original body)', 'requiresQe'],
+      ['a negative verdict is recorded', 'negativeVerdict'],
+    ] as const)('keeps "Not passed" when %s', async (_name, which) => {
+      const c = await checks(body(which));
+      expect(label(c)).toBe('Not passed');
+      expect(within(c).queryByText('QE ledger details')).toBeNull();
+      expect(c.textContent).not.toContain(NOTICE);
+    });
+
+    it('keeps "Not passed" and shows nothing of the notice when the read is for another job', async () => {
+      const c = await checks(body('flagged', (b) => { b.runId = 'run-elsewhere'; }));
+      expect(label(c)).toBe('Not passed');
+      expect(within(c).queryByText('QE ledger details')).toBeNull();
+      expect(c.textContent).not.toContain(NOTICE);
+    });
+
+    it('does not use an older completed read once the job is running or waiting again', async () => {
+      const waiting = makeView({ id: 'run-suite-1', status: 'awaiting_human', unit_ix: 1 }, [makeUnit({ id: 'run-suite-1:verify', ord: 1, stage: 'test', status: 'done', assigned_cli: 'codex' })]);
+      useGateStore.setState({ gates: { 'run-suite-1': { runId: 'run-suite-1', ord: 2, gateKind: 'deliver', prompt: 'Deliver?', lifecycle: 'open', receivedAt: 1 } } });
+      const c = await checks(body('flagged'), [waiting]);
+      expect(label(c)).not.toBe('No QE verdict');
+      expect(within(c).queryByText('QE ledger details')).toBeNull();
+      expect(c.textContent).not.toContain(NOTICE);
+    });
+
+    it('does not use the notice on a step that did not pass', async () => {
+      const view = makeView({ id: 'run-suite-1', status: 'awaiting_human', unit_ix: 1 }, [
+        makeUnit({ id: 'run-suite-1:verify', ord: 1, stage: 'test', status: 'rejected', role: 'evaluator', assigned_cli: 'codex' }),
+      ]);
+      useGateStore.setState({ gates: { 'run-suite-1': { runId: 'run-suite-1', ord: 1, gateKind: 'escalation', prompt: 'Unit 1 verdict is NOT PASS', lifecycle: 'open', receivedAt: 1 } } });
+      const c = await checks(body('flagged'), [view]);
+      expect(label(c)).toBe('Not passed');
+      expect(within(c).getByTestId('run-tab-acceptance')).toHaveTextContent('Step 1 did not pass.');
+      expect(c.textContent).not.toContain(NOTICE);
+      expect(within(c).queryByText('QE ledger details')).toBeNull();
+    });
+
+    it('does not use the notice when the gate says satisfied', async () => {
+      const c = await checks(body('flagged', (b) => { b.gate['satisfied'] = true; b.summary['satisfied'] = true; }));
+      expect(label(c)).not.toBe('No QE verdict');
+      expect(within(c).queryByText('QE ledger details')).toBeNull();
+      expect(c.textContent).not.toContain(NOTICE);
+    });
+
+    it('does not use the notice when the read names a verdict', async () => {
+      const c = await checks(body('flagged', (b) => { b.gate['verdict'] = 'FAIL'; }));
+      expect(label(c)).toBe('Not passed');
+      expect(c.textContent).not.toContain(NOTICE);
+    });
+
+    it.each([
+      ['no reason', (b: Body) => { delete b.gate['reason']; }],
+      ['a reason that is not text', (b: Body) => { b.gate['reason'] = 42; }],
+      ['an empty reason', (b: Body) => { b.gate['reason'] = ''; }],
+    ])('does not break the pane with %s', async (_name, change) => {
+      const c = await checks(body('flagged', change));
+      expect(label(c)).toBe('No QE verdict');
+      expect(within(c).getByTestId('run-tab-acceptance')).toHaveTextContent(NOTICE);
+      expect(within(c).queryByText('QE ledger details')).toBeNull();
+    });
+
+    it('a check the person overrode keeps its label, its override line, and crew’s reason', async () => {
+      const view = finished();
+      overrideFloor(view);
+      const c = await checks(body('flagged'), [view]);
+      // The label the pane had before this change; the quiet label is for a job nobody overrode.
+      expect(label(c)).toBe('Not passed');
+      expect(within(c).getByTestId('run-tab-overridden')).toHaveTextContent('Overridden by you: test failed on this change and its base.');
+      expect(within(c).getByTestId('run-tab-acceptance')).toHaveTextContent(NOTICE);
+      expect(within(c).getByText(REASON)).toBeInTheDocument();
+    });
+
+    it('a tool check the person overrode keeps its label and its line', async () => {
+      const view = finished();
+      Object.assign(view.session, { assurance: { mode: 'full', required: ['distinct_evaluator', 'judge'], floorOverrides: [{ by: 'local (human)', at: 1, note: 'known flaky check',
+        floorOverride: { layer: 'tool_check', resultId: 'run-suite-1:unit-1:attempt-0:tool_check', ord: 1, attempt: 0, tree: null, label: 'tool check overridden by operator' } }] } });
+      const c = await checks(body('flagged'), [view]);
+      expect(label(c)).toBe('Not passed');
+      expect(within(c).getByTestId('run-tab-tool-check-overridden')).toHaveTextContent('Tool check overridden by operator');
+      expect(within(c).getByTestId('run-tab-acceptance')).toHaveTextContent(NOTICE);
+    });
+  });
+
   it('renders a string acceptance summary, and a structured summary’s line (DES-CHAT-NATIVE-RUN: nothing the thread used to say is lost)', async () => {
     const acceptance = { runId: 'run-1', summary: 'All checks passed.' } as unknown as RunAcceptanceView;
     useRunAcceptanceStore.setState({ byRun: { 'run-1': acceptance } });
@@ -236,6 +417,76 @@ describe('RunTab', () => {
     expect(screen.getByTestId('run-tab-acceptance')).toHaveTextContent('All checks passed.');
     act(() => useRunAcceptanceStore.setState({ byRun: { 'run-1': { ...acceptance, summary: { required: true, satisfied: true, line: 'Checked', walkthrough: null } } } }));
     expect(screen.getByTestId('run-tab-acceptance')).toHaveTextContent('Checked');
+  });
+
+  it.each([false, true])('shows the rejected step even with a satisfied acceptance summary (QE required %s)', async (required) => {
+    const view = makeView({ status: 'awaiting_human', unit_ix: 1 }, [
+      makeUnit({ id: 'run-1:map', ord: 1, status: 'done' }),
+      makeUnit({ id: 'run-1:check', ord: 2, stage: 'review', status: 'rejected', role: 'evaluator', assigned_cli: 'claude~1' }),
+    ]);
+    useGateStore.setState({ gates: { 'run-1': { runId: 'run-1', ord: 2, gateKind: 'escalation', prompt: 'Unit 2 verdict is NOT PASS', lifecycle: 'open', receivedAt: 1 } } });
+    const line = required ? 'All acceptance checks passed.' : 'No acceptance evidence was required.';
+    vi.spyOn(client.api, 'getRunAcceptance').mockResolvedValue({
+      runId: 'run-1', summary: { required, satisfied: true, line, walkthrough: null },
+    } as unknown as RunAcceptanceView);
+    await tab([view]);
+    openSection('checks');
+    const checks = screen.getAllByTestId('run-panel-section').find((s) => s.dataset['section'] === 'checks')!;
+    expect(within(checks).getByTestId('run-panel-summary')).toHaveTextContent('Not passed');
+    expect(within(checks).getByTestId('run-tab-acceptance')).toHaveTextContent('Step 2 did not pass.');
+    expect(within(checks).queryByText(line)).toBeNull();
+  });
+
+  it.each([
+    { status: 'awaiting_human', cursor: 0, gateOrd: 3, blocked: false },
+    { status: 'awaiting_human', cursor: 1, gateOrd: null, blocked: false },
+    { status: 'awaiting_human', cursor: 0, gateOrd: null, blocked: true },
+    { status: 'executing', cursor: 1, gateOrd: null, blocked: false },
+  ] as const)('uses the current gate or cursor for a rejected step ($status, cursor $cursor, gate $gateOrd)', async ({ status, cursor, gateOrd, blocked }) => {
+    const view = makeView({ status, unit_ix: cursor }, [
+      makeUnit({ id: 'run-1:check', ord: 2, status: 'rejected' }),
+      makeUnit({ id: 'run-1:deliver', ord: 3, status: 'done' }),
+    ]);
+    if (gateOrd !== null) useGateStore.setState({ gates: { 'run-1': {
+      runId: 'run-1', ord: gateOrd, gateKind: 'terminal', prompt: 'Finish?', lifecycle: 'open', receivedAt: 1,
+    } } });
+    vi.spyOn(client.api, 'getRunAcceptance').mockResolvedValue({
+      runId: 'run-1', summary: { required: true, satisfied: true, line: 'QE passed.', walkthrough: null },
+    } as unknown as RunAcceptanceView);
+    await tab([view]);
+    await act(async () => { openSection('checks'); });
+    expect(screen.getByTestId('run-tab-acceptance')).toHaveTextContent(blocked ? 'Step 2 did not pass.' : 'QE passed.');
+  });
+
+  it('keeps a failed QE summary visible alongside the blocked step', async () => {
+    const view = makeView({ status: 'awaiting_human', unit_ix: 0 }, [makeUnit({ id: 'run-1:check', ord: 2, status: 'rejected' })]);
+    vi.spyOn(client.api, 'getRunAcceptance').mockResolvedValue({
+      runId: 'run-1', summary: { required: true, satisfied: false, line: 'Not accepted yet: QE FAIL.', walkthrough: null },
+    } as unknown as RunAcceptanceView);
+    await tab([view]);
+    await act(async () => { openSection('checks'); });
+    expect(screen.getByTestId('run-tab-acceptance')).toHaveTextContent('Step 2 did not pass. Not accepted yet: QE FAIL.');
+  });
+
+  it('labels a recorded QE failure from before the active retry', async () => {
+    const verify = makeUnit({ ord: 2, id: 'run-1:verify', status: 'pending' });
+    const view = makeView({ status: 'executing', unit_ix: 0 }, [verify]);
+    const started = Date.parse('2026-12-20T20:30:00Z');
+    vi.mocked(client.api.getRunEvents).mockResolvedValueOnce({
+      events: [{ type: 'unitDispatched', session: 'run-1', ord: 2, ts: started, attempt: 4 }] as never,
+    });
+    const acceptance = {
+      runId: 'run-1',
+      gate: { required: true, satisfied: false, verdict: 'FAIL', runStatus: 'failed', reason: 'Earlier verdict' },
+      acceptance: { verdict: { createdAt: '2026-12-20T20:20:00Z' } },
+      summary: { required: true, satisfied: false, line: 'Not accepted yet: QE FAIL.', walkthrough: null },
+    };
+    vi.spyOn(client.api, 'getRunAcceptance').mockResolvedValue(acceptance);
+    await tab([view]);
+    await act(async () => { openSection('checks'); });
+    const checks = screen.getAllByTestId('run-panel-section').find((section) => section.dataset['section'] === 'checks')!;
+    expect(within(checks).getByTestId('run-panel-summary')).toHaveTextContent('Earlier QE result');
+    expect(within(checks).getByTestId('run-tab-acceptance')).toHaveTextContent('An earlier QE check recorded FAIL. The current step is running.');
   });
 
   it('rig 0.15.8: a floor the operator overrode reads "Overridden by you", never "Passed" — the deliver card\'s words', async () => {

@@ -267,6 +267,8 @@ describe('restore an earlier version: through the session’s one-change-at-a-ti
     const spec = SPEC();
     const rec = { version: 2, commit: 'c', tree: 't', base: 1, at: 1, author: { kind: 'human', id: 'you' }, receipt: null, summary: '', check: { level: 'spec', checked: [] } };
     expect(versionViewOf({ version: { version: rec, spec, receipt: { kind: 'you' } } }, 2)).toMatchObject({ version: 2, receipt: 'you' });
+    // A version one person accepted without a reviewer is an accepted version too.
+    expect(versionViewOf({ version: { version: rec, spec, receipt: { kind: 'accepted' } } }, 2)).toMatchObject({ version: 2, receipt: 'accepted' });
     expect(versionViewOf({ version: { version: rec, spec, receipt: { kind: 'you' } } }, 3)).toBeNull();
     expect(versionViewOf({ version: { version: rec, spec: { pages: 1 }, receipt: { kind: 'you' } } }, 2)).toBeNull();
     expect(versionViewOf({ version: { version: rec, spec, receipt: { kind: 'rejected' } } }, 2)).toBeNull();
@@ -504,6 +506,18 @@ function hostCrew(d: AppDetail, more: (c: Call) => unknown = () => undefined): C
 const openHost = () => render(<AppHostView editor="wicked-apps" version="0.13.0" sha={'a'.repeat(64)} app="desk" sample={null} caps={{ apps: CAPS.apps }} />);
 
 describe('the app host: Versions with Restore, an archived app, a phone', () => {
+  it('a version one person accepted says so and can be restored', async () => {
+    const base = detail('desk');
+    const own = { ...version(1), receipt: { ...version(1).receipt!, kind: 'accepted' } };
+    hostCrew({ ...base, versions: base.versions.map((v) => (v.version === 1 ? own : v)) } as AppDetail);
+    openHost();
+    await waitFor(() => expect((screen.getByTestId('apps-versions-open') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId('apps-versions-open'));
+    const row = screen.getAllByTestId('apps-versions-row').find((r) => r.getAttribute('data-version') === '1')!;
+    expect(row).toHaveTextContent('accepted by a person');
+    expect(within(row).getByTestId('apps-version-restore')).toBeTruthy();
+  });
+
   it('Versions lists every version; Restore reads the version first, says what it holds, and lands only on the second click', async () => {
     const d = detail('desk');
     const calls = hostCrew(d, (c) => {

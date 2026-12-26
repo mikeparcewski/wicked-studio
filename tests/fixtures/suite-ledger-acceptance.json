@@ -1,0 +1,230 @@
+{
+  "_source": "Bodies of GET /api/v1/runs/run-suite-1/acceptance produced by crew's real route (acceptanceViewOf -> buildAcceptanceView -> ledger read on a scratch directory) in repos/crew/packages/crew/tests/suite-checks-acceptance-route.test.ts, from synthetic session views of a completed suite-health job (no daemon). Only the scratch directory name was replaced by /work/evidence. Not captured from a live job.",
+  "flagged": {
+    "runId": "run-suite-1",
+    "repo": null,
+    "requirement": {
+      "declared": true,
+      "phases": [
+        "verify"
+      ]
+    },
+    "acceptance": {
+      "ledgerDir": ".wicked-qe",
+      "ledgerRoot": "/work/evidence/.wicked-qe",
+      "found": true,
+      "qeRun": null,
+      "verdict": null,
+      "manifest": null,
+      "attribution": {
+        "kind": "none",
+        "reason": "the ledger records no verdict"
+      },
+      "ledgerVerdicts": 0,
+      "attributedVerdicts": 0
+    },
+    "gate": {
+      "required": true,
+      "verdict": null,
+      "runStatus": null,
+      "satisfied": false,
+      "reason": "QE ledger at /work/evidence/.wicked-qe records no verdict (missing ⇒ deny)"
+    },
+    "summary": {
+      "required": true,
+      "satisfied": false,
+      "line": "The job completed. Its plan required an evaluator and a judge. A separate QE verdict was neither required by the plan nor recorded in the ledger.",
+      "walkthrough": null,
+      "separateQeLedger": true
+    },
+    "conformance": {
+      "claimsAvailable": true,
+      "claims": [],
+      "denials": 0,
+      "advisoryDenials": 0,
+      "denied": false,
+      "enforcement": {
+        "status": "ungoverned",
+        "unenforced": [],
+        "armedUnits": [],
+        "units": [],
+        "reason": "the run recorded no governance signal — nothing was enforced, so nothing is claimed guardrailed"
+      },
+      "guardrailed": false,
+      "summary": "no standing denial, but NOT guardrailed — the run recorded no governance signal — nothing was enforced, so nothing is claimed guardrailed"
+    }
+  },
+  "requiresQe": {
+    "runId": "run-suite-1",
+    "repo": null,
+    "requirement": {
+      "declared": true,
+      "phases": [
+        "verify"
+      ]
+    },
+    "acceptance": {
+      "ledgerDir": ".wicked-qe",
+      "ledgerRoot": "/work/evidence/.wicked-qe",
+      "found": true,
+      "qeRun": null,
+      "verdict": null,
+      "manifest": null,
+      "attribution": {
+        "kind": "none",
+        "reason": "the ledger records no verdict"
+      },
+      "ledgerVerdicts": 0,
+      "attributedVerdicts": 0
+    },
+    "gate": {
+      "required": true,
+      "verdict": null,
+      "runStatus": null,
+      "satisfied": false,
+      "reason": "QE ledger at /work/evidence/.wicked-qe records no verdict (missing ⇒ deny)"
+    },
+    "summary": {
+      "required": true,
+      "satisfied": false,
+      "line": "Not accepted yet: QE ledger at … records no verdict (missing ⇒ deny)",
+      "walkthrough": null
+    },
+    "conformance": {
+      "claimsAvailable": true,
+      "claims": [],
+      "denials": 0,
+      "advisoryDenials": 0,
+      "denied": false,
+      "enforcement": {
+        "status": "ungoverned",
+        "unenforced": [],
+        "armedUnits": [],
+        "units": [],
+        "reason": "the run recorded no governance signal — nothing was enforced, so nothing is claimed guardrailed"
+      },
+      "guardrailed": false,
+      "summary": "no standing denial, but NOT guardrailed — the run recorded no governance signal — nothing was enforced, so nothing is claimed guardrailed"
+    }
+  },
+  "negativeVerdict": {
+    "runId": "run-suite-1",
+    "repo": null,
+    "requirement": {
+      "declared": true,
+      "phases": [
+        "verify"
+      ]
+    },
+    "acceptance": {
+      "ledgerDir": ".wicked-qe",
+      "ledgerRoot": "/work/evidence/.wicked-qe",
+      "found": true,
+      "qeRun": {
+        "id": "qe-verify-FAIL",
+        "status": "done",
+        "startedAt": "2026-12-20T12:00:00.000Z",
+        "finishedAt": null,
+        "projectId": "p",
+        "scenarioId": "s"
+      },
+      "verdict": {
+        "id": "v-qe-verify-FAIL",
+        "verdict": "FAIL",
+        "reviewer": "qe",
+        "reason": null,
+        "createdAt": "2026-12-20T12:00:00.000Z",
+        "qeRunId": "qe-verify-FAIL"
+      },
+      "manifest": null,
+      "attribution": {
+        "kind": "stamped",
+        "qeRunId": "qe-verify-FAIL"
+      },
+      "ledgerVerdicts": 1,
+      "attributedVerdicts": 1
+    },
+    "gate": {
+      "required": true,
+      "verdict": "FAIL",
+      "runStatus": "failed",
+      "satisfied": false,
+      "reason": "FAIL — verdict v-qe-verify-FAIL by qe (QE run qe-verify-FAIL is stamped crew_run_id with this run's id by the writer)"
+    },
+    "summary": {
+      "required": true,
+      "satisfied": false,
+      "line": "Not accepted yet: FAIL — verdict v-qe-verify-FAIL by qe (QE run qe-verify-FAIL is stamped crew_run_id with this run's id by the writer)",
+      "walkthrough": null
+    },
+    "conformance": {
+      "claimsAvailable": true,
+      "claims": [],
+      "denials": 0,
+      "advisoryDenials": 0,
+      "denied": false,
+      "enforcement": {
+        "status": "ungoverned",
+        "unenforced": [],
+        "armedUnits": [],
+        "units": [],
+        "reason": "the run recorded no governance signal — nothing was enforced, so nothing is claimed guardrailed"
+      },
+      "guardrailed": false,
+      "summary": "no standing denial, but NOT guardrailed — the run recorded no governance signal — nothing was enforced, so nothing is claimed guardrailed"
+    }
+  },
+  "notCompleted": {
+    "runId": "run-suite-1",
+    "repo": null,
+    "requirement": {
+      "declared": true,
+      "phases": [
+        "verify"
+      ]
+    },
+    "acceptance": {
+      "ledgerDir": ".wicked-qe",
+      "ledgerRoot": "/work/evidence/.wicked-qe",
+      "found": true,
+      "qeRun": null,
+      "verdict": null,
+      "manifest": null,
+      "attribution": {
+        "kind": "none",
+        "reason": "the ledger records no verdict"
+      },
+      "ledgerVerdicts": 0,
+      "attributedVerdicts": 0
+    },
+    "gate": {
+      "required": true,
+      "verdict": null,
+      "runStatus": null,
+      "satisfied": false,
+      "reason": "QE ledger at /work/evidence/.wicked-qe records no verdict (missing ⇒ deny)"
+    },
+    "summary": {
+      "required": true,
+      "satisfied": false,
+      "line": "Not accepted yet: QE ledger at … records no verdict (missing ⇒ deny)",
+      "walkthrough": null
+    },
+    "conformance": {
+      "claimsAvailable": true,
+      "claims": [],
+      "denials": 0,
+      "advisoryDenials": 0,
+      "denied": false,
+      "enforcement": {
+        "status": "ungoverned",
+        "unenforced": [],
+        "armedUnits": [],
+        "units": [],
+        "reason": "the run recorded no governance signal — nothing was enforced, so nothing is claimed guardrailed"
+      },
+      "guardrailed": false,
+      "summary": "no standing denial, but NOT guardrailed — the run recorded no governance signal — nothing was enforced, so nothing is claimed guardrailed"
+    }
+  }
+}

@@ -412,7 +412,8 @@ describe('5. a dashboard built from Report starts on Report, and is made once', 
     // Insight → Report: two projects, so one must be chosen first (nothing was sent).
     await waitFor(() => expect(screen.getByTestId('apps-new-note').textContent).toMatch(/Choose the project/u));
     expect(creates()).toHaveLength(0);
-    fireEvent.change(screen.getByTestId('apps-new-project'), { target: { value: 'pb' } });
+    fireEvent.click(screen.getByTestId('apps-new-project-button'));
+    fireEvent.click(screen.getByTestId('apps-new-project-pb'));
     fireEvent.click(screen.getByTestId('apps-new-composer-send'));
     await waitFor(() => expect(nav2).toHaveBeenCalledWith('/apps/refund-approvals?from=report'), { timeout: 4000 });
     expect(putLists()).toStrictEqual([['refund-approvals'], ['refund-approvals']]);
@@ -591,9 +592,11 @@ describe('9. projects and seeds', () => {
     await waitFor(() => expect(screen.getByTestId('report-build')).toBeTruthy());
     fireEvent.click(screen.getByTestId('report-build'));
     await waitFor(() => expect(screen.getByTestId('apps-new-project')).toBeTruthy());
-    fireEvent.change(screen.getByTestId('apps-new-project'), { target: { value: 'pa' } });
+    fireEvent.click(screen.getByTestId('apps-new-project-button'));
+    fireEvent.click(screen.getByTestId('apps-new-project-pa'));
     await waitFor(() => expect(screen.getByTestId('report-build-sources-reading')).toBeTruthy());
-    fireEvent.change(screen.getByTestId('apps-new-project'), { target: { value: 'pb' } });
+    fireEvent.click(screen.getByTestId('apps-new-project-button'));
+    fireEvent.click(screen.getByTestId('apps-new-project-pb'));
     await waitFor(() => expect(screen.getAllByTestId('report-build-source').map((s) => s.textContent)).toStrictEqual(['beta-db']));
     await act(async () => { first.resolve(json({ servers: fake.servers, discovered: [] })); await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.getAllByTestId('report-build-source').map((s) => s.textContent)).toStrictEqual(['beta-db']);
@@ -678,8 +681,12 @@ describe('9. projects and seeds', () => {
     report();
     await waitFor(() => expect(screen.getByTestId('report-build')).toBeTruthy());
     fireEvent.click(screen.getByTestId('report-build'));
-    const options = [...(screen.getByTestId('apps-new-project') as HTMLSelectElement).options].map((o) => o.value);
-    expect(options).toStrictEqual(['', 'pa', 'pb']);
+    const projectButton = screen.getByTestId('apps-new-project-button');
+    expect(projectButton.textContent).toContain('Choose a project');
+    fireEvent.click(projectButton);
+    const options = [...screen.getByTestId('apps-new-project-list').querySelectorAll('[data-item]')].map((o) => o.getAttribute('data-item'));
+    expect(options).toStrictEqual(['pa', 'pb']);
+    fireEvent.click(projectButton);
     fireEvent.change(screen.getByTestId('apps-new-composer-input'), { target: { value: 'anything' } });
     fireEvent.click(screen.getByTestId('apps-new-composer-send'));
     await waitFor(() => expect(screen.getByTestId('apps-new-note').textContent).toBe('Choose the project it belongs to first.'));
@@ -1075,12 +1082,13 @@ describe('xreview r2 folds', () => {
     await waitFor(() => expect(screen.getByTestId('report-build')).toBeTruthy());
     fireEvent.click(screen.getByTestId('report-build'));
     await waitFor(() => expect(screen.getByTestId('apps-new-project')).toBeTruthy());
-    fireEvent.change(screen.getByTestId('apps-new-project'), { target: { value: 'pb' } });
+    fireEvent.click(screen.getByTestId('apps-new-project-button'));
+    fireEvent.click(screen.getByTestId('apps-new-project-pb'));
     fireEvent.change(screen.getByTestId('apps-new-composer-input'), { target: { value: 'refund approvals' } });
     fireEvent.click(screen.getByTestId('apps-new-composer-send'));
     await waitFor(() => expect(screen.getByTestId('apps-new-note').textContent).toMatch(/^Not made \(internal\)/u));
     expect((screen.getByTestId('apps-new-composer-input') as HTMLTextAreaElement).value).toBe('refund approvals');
-    expect((screen.getByTestId('apps-new-project') as HTMLSelectElement).value).toBe('pb');
+    expect(screen.getByTestId('apps-new-project-button').textContent).toContain('Beta');
     expect(document.activeElement).toBe(screen.getByTestId('apps-new-composer-input'));
     fireEvent.click(screen.getByTestId('apps-new-composer-send'));
     await waitFor(() => expect(creates()).toHaveLength(2));

@@ -149,6 +149,9 @@ export const EVENTS = {
   'ui.typed': null,
   'ui.gesture': null,
   'ui.status': null,
+  /** Full screen only: the plugin is showing the slide to an audience (Present). The host hides its own private
+   *  panels (speaker notes, options) while it is `on`, and shows them again exactly as they were. Asks for nothing. */
+  'ui.present': null,
   'plugin.error': null,
   'options.values': null,
   'ui.height': null,
@@ -287,6 +290,7 @@ function payloadOk(type: string, p: Record<string, unknown>, protocol: number): 
     case 'ui.gesture': return Object.keys(p).length === 0;
     case 'ui.typed': return isStr(p['grapheme'], 64);
     case 'ui.status': return isLine(p['line'], LIMITS.statusChars);
+    case 'ui.present': return typeof p['on'] === 'boolean' && Object.keys(p).length === 1;
     case 'plugin.error': return isStr(p['message'], 2_000);
     default: return false;
   }

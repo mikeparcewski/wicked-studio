@@ -159,14 +159,14 @@ describe('G2 / G3: insights and app runs place their artifact', () => {
 describe('G7 piece 2: a demo\'s made cut binds its card', () => {
   const demoRun = (): SessionView => run({ id: 'd-1', workflow_id: 'demo', project_id: 'proj_1', team_plan: { preset: 'demo' } as never });
   it('with DemoView.document the card is bound to the cut (the demo adapter opens the cut); without, the recording', async () => {
-    getDemo.mockResolvedValue({ stage: 'done', document: { projectId: 'proj_1', docId: 'demo-d-1' } });
+    getDemo.mockResolvedValue({ runId: 'd-1', stage: 'done', document: { projectId: 'proj_1', docId: 'demo-d-1' } });
     render(<RunArtifacts view={demoRun()} composerKey="k" only="made" />);
     await waitFor(() => expect(screen.getByTestId('placed').dataset['doc']).toBe('demo-d-1'));
     expect(screen.getByTestId('placed').dataset['kind']).toBe('demo-video');
   });
 
   it('a demo run draws its cut once: in its video card, never as a second document card (review r1)', async () => {
-    getDemo.mockResolvedValue({ stage: 'done', document: { projectId: 'proj_1', docId: DOC.name } });
+    getDemo.mockResolvedValue({ runId: 'd-1', stage: 'done', document: { projectId: 'proj_1', docId: DOC.name } });
     listAllDocs.mockResolvedValue(docsIndexOf({ docs: [{ projectId: 'proj_1', name: DOC.name, kind: 'doc', head: 1, versions: 1, runs: ['d-1'] }] }));
     render(<RunArtifacts view={demoRun()} composerKey="k" only="made" />);
     await waitFor(() => expect(screen.getByTestId('placed').dataset['doc']).toBe(DOC.name));
@@ -176,7 +176,7 @@ describe('G7 piece 2: a demo\'s made cut binds its card', () => {
   });
 
   it('no cut yet: the recording, unbound', async () => {
-    getDemo.mockResolvedValue({ stage: 'done', document: null });
+    getDemo.mockResolvedValue({ runId: 'd-1', stage: 'done', document: null });
     render(<RunArtifacts view={demoRun()} composerKey="k" only="made" />);
     await waitFor(() => expect(getDemo).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 20));

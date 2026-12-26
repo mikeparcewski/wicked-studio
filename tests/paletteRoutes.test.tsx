@@ -19,6 +19,14 @@ const DATA = {
 };
 
 describe('the router, enumerated', () => {
+  it('Chat Go to opens chats directly, leaves standalone records intact and gives raw events and files their own addresses', () => {
+    const targets = routeTargets(DATA);
+    expect(targets.find(t => t.label.endsWith(' · chat'))?.href).toBe('/?workspace=chat&conversation=c1');
+    expect(targets.find(t => t.label.endsWith(' · session'))?.href).toBe('/s/run%3Ar1');
+    expect(targets.filter(t => t.shape === 'run-files' || t.shape === 'run-events').map(t => t.href)).toEqual(
+      ['/runs/r1/events', '/runs/r1/files']);
+  });
+
   it('every panel but the dead-address one has a route shape, and every shape parses as it says', () => {
     for (const s of ROUTE_SHAPES) expect(s.is(parseRoute(s.example)), `${s.id} ← ${s.example}`).toBe(true);
     const covered = new Set(ROUTE_SHAPES.map((s) => parseRoute(s.example).panel));
@@ -49,7 +57,10 @@ describe('the router, enumerated', () => {
       }
       const mine = targets.filter((t) => t.shape === s.id);
       expect(mine.length, `no ⌘K entry for ${s.id}`).toBeGreaterThan(0);
-      for (const t of mine) expect(s.is(parseRoute(t.href)), `${t.label} → ${t.href}`).toBe(true);
+      // A saved chat opens in Chat, which Home hosts; every other entry parses back to its own shape.
+      const chat = (href: string): boolean => s.id === 'session' && /^\/\?workspace=chat&conversation=[^&]+/.test(href);
+      expect(mine.some((t) => !chat(t.href)), `only chats for ${s.id}`).toBe(true);
+      for (const t of mine) expect(chat(t.href) || s.is(parseRoute(t.href)), `${t.label} → ${t.href}`).toBe(true);
     }
     for (const id of REACHED_BY_OTHER_GROUPS) expect(ROUTE_SHAPES.some((s) => s.id === id)).toBe(true);
   });

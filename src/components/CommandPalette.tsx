@@ -503,7 +503,7 @@ export function CommandPalette({
         },
       },
       {
-        // S16a-4e: a new chat — the Ask dock, in the ambient project when there is one.
+        // A new chat, in the ambient project when there is one. Nothing is sent.
         name: 'New Chat',
         action: () => {
           onClose();

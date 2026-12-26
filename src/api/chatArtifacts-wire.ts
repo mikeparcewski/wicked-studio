@@ -134,6 +134,9 @@ export interface ProposalTime {
 /** A proposal as crew resolved it: every line is crew's. */
 export interface ArtifactProposal {
   pid: string;
+  helperGateSeats?: string[];
+  rigorProfile?: import('./rigorPreview.js').RigorProfile;
+  helperGateChoice?: true;
   chatId: string;
   turnId: string | null;
   sourceRunId?: string;
@@ -226,6 +229,8 @@ export interface ChatProposalDecisionBody {
   /** (api-types 0.217.0, crew#1679) A job's Go in reduced assurance: sent only after crew refused the launch with
    *  `retryWith: { reducedAssurance: true }` and the person chose it. */
   reducedAssurance?: boolean;
+  helperGateSeats?: string[];
+  rigorProfile?: import('./rigorPreview.js').RigorProfile;
 }
 
 /** `POST /chats/:id/proposals/:pid` → 200 (and the `view` a 409 carries). */

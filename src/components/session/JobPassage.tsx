@@ -1,28 +1,35 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { JobVisibilityNotice } from '../JobVisibilityNotice.js';
 import { create } from 'zustand';
 import { api } from '../../api/client.js';
 import type { ChatPlanOffer, ProposalRevisionEdits, ProposalToken, SessionView } from '../../api/types.js';
+import { seatDefaultsOf } from '../../api/seatDefaults-wire.js';
 import { ApiError } from '../../api/errors.js';
+import { rigorLabel, type RigorProfile } from '../../api/rigorPreview.js';
 import { proposalRefusal } from '../../board/artifactProposal.js';
 import { inputTokenChoices, type InputTokenChoice, type InputTokenUnavailable } from '../../board/jobInputs.js';
 import { commitGateDecision, gateKeyOf, type GateAnswer } from '../../board/gateActions.js';
-import { listedGateAnswer } from '../../board/gateContract.js';
+import { gateInstance, listedGateAnswer } from '../../board/gateContract.js';
 import { InlineUndo } from '../InlineUndo.js';
 import { anchorOutOfView, clipAncestors, clipBounds, swapPlacement } from '../../board/swapPlacement.js';
 import {
-  announceOf, changedTokenIds, foldLine, jobSettled, needsWords, proposalTarget, regionName, sentenceParts, settledLine, withWords,
+  CATALOG_CHANGED_NOTE, announceOf, changedTokenIds, foldLine, jobSettled, needsWords, proposalTarget, regionName, sentenceParts, settledLine, showsPlanRetry, withWords,
   type JobLineage, type JobReply, type JobView,
 } from '../../board/jobStream.js';
 import { newRequestId } from '../../board/planModel.js';
-import { deliverySummary, handedOf, outcomeLine, PLAN_STOP } from '../../board/proposalCard.js';
+import { deliverySummary, handedOf, outcomeLine, PLAN_STOP, reportCheckOf } from '../../board/proposalCard.js';
 import { seatResponder } from '../../board/responder.js';
+import { workingSeat } from '../../board/silentStep.js';
 import { isQueued, takeRestoredNote, useUndoQueue } from '../../board/undoQueue.js';
 import { jobRunId, useJobLocal, useJobView } from '../../hooks/useJobStream.js';
 import { useSessionDrafts } from '../../store/sessionDrafts.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { Undocked } from './DecisionDock.js';
 import { jobStartPower, usePowerDefaultOn, useReviewPlan } from '../../store/reviewPlan.js';
+import { completedAnswerSteps } from '../../board/runConversation.js';
+import { workflowLabel } from '../../board/workflowNames.js';
 import { Switch } from '../ui/Switch.js';
+import { Segmented } from '../ui/Segmented.js';
 import { usePressBinding } from '../../hooks/usePressBinding.js';
 import { useRoster } from '../../hooks/useRoster.js';
 import type { Navigate } from '../../hooks/useRoute.js';
@@ -33,8 +40,12 @@ import { focusSessionComposer, useJobBinding } from '../../store/jobBinding.js';
 import { openSheet, stopRun } from '../../store/sheets.js';
 import { RunAssuranceLabel } from './AssuranceReceipt.js';
 import { GateRow } from './GateRow.js';
+import { isDemoRun } from '../../api/demo.js';
+import { DemoScriptActions } from '../editorPorts/RecordingGateActions.js';
 import { ProposalCard } from './ProposalCard.js';
 import { useRunChain } from './ChainLine.js';
+import { takesPlanEdit } from '../../board/planOrder.js';
+import { gateDraftFor, usePlanDrafts } from '../../store/planDrafts.js';
 import { proposalKindOf } from '../../board/proposalCard.js';
 import { unitStepName } from '../../board/chainModel.js';
 import { LiveActivity } from './LiveActivity.js';
@@ -44,7 +55,7 @@ import { RunArtifacts } from './RunArtifacts.js';
 import { asksForProject, JobProjectChoices } from './JobProjectChoices.js';
 import { askingChoicesShown, asksForRepo, JobRepoChoices } from './JobRepoChoices.js';
 import { asksForRequirements, JobRequirementsChoices } from './JobRequirementsChoices.js';
-import { movedFrom, useJobMoves } from '../../store/jobMoves.js';
+import { moveOf, movedFrom, useJobMoves } from '../../store/jobMoves.js';
 import { openChat } from '../../store/chatFlow.js';
 import { PowerPauseCard } from './PowerMode.js';
 import { usePower } from '../../hooks/usePower.js';
@@ -103,18 +114,25 @@ const TOKEN_KIND: Readonly<Record<ProposalToken['kind'] | 'documents' | 'sources
   depth: 'how deep', checks: 'what checks it', detail: 'detail', documents: 'documents', sources: 'sources',
 };
 
-export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, endSourceChat = false, navigate, say, onChanged }: {
+export function JobPassage({ chatId, revisionText, lineage, runs, sessionId, inline = false, settled = false, endSourceChat = false, navigate, rigorProfile, pendingJob, say, onChanged }: {
   chatId: string;
   lineage: JobLineage;
+  /** Only the person's visible message answering this proposal, in the current chat. */
+  revisionText?: string | undefined;
   endSourceChat?: boolean;
   /** The chat's runs (the launched run is found here, by the lineage's result or `from_proposal`). */
   runs: readonly SessionView[];
   sessionId: string;
+  /** The chat workspace supplies the workflow heading and folds the completed job. */
+  inline?: boolean;
   /** A later job in this chat followed this one: once it is over, it settles to one line (§2.8.1). */
   settled?: boolean;
   navigate?: Navigate;
   /** Send words to the chat as the person's message ("Something else…" on a token binds the composer to this). */
-  say: (text: string) => void;
+  rigorProfile?: RigorProfile | undefined;
+  /** Crew can keep this proposal while a different job in the conversation is active. */
+  pendingJob?: { reason: string; inspect: () => void } | undefined;
+  say: (text: string) => void | boolean;
   /** Re-read the chat (a response landed; crew's frame follows too). */
   onChanged: () => void;
 }): React.ReactElement {
@@ -126,19 +144,21 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [ticking]);
+  const displayText = useDisplayText();
   const { view: v, run, inputs, planRetry, runRetry, gateRead, gateRetry } = useJobView(lineage, runs, now);
   /** Where this job went when it was moved to a new chat (F39/F41): said instead of "Not started". */
   const moved = useJobMoves((st) => movedFrom(st.moves, lineage));
   const roster = useRoster();
   const powerDefaultOn = usePowerDefaultOn();
   const jobPowerCap = useCapabilities((s) => s.chatJobPower);
+  const helperGatesCap = useCapabilities((s) => s.chatHelperGates === true);
   const reviewPlan = useReviewPlan((s) => s.on);
   const setReviewPlan = useReviewPlan((s) => s.set);
   const press = usePressBinding();
   const local = useJobLocal();
   const swapToken = useJobLocal((s) => s.swapToken[lineage.lineage] ?? null);
   const binding = useJobBinding((s) => s.binding);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | { standInChoice: string } | { outOfDate: string } | null>(null);
   /** F43: crew's refusal of Go again on an interrupted job (its sentence and code), said in place of "Interrupted". */
   const [goRefusal, setGoRefusal] = useState<{ words: string; code: string | null } | null>(null);
   // It speaks for the interrupted job only: once the job moves on (started, Not now, replaced), it goes.
@@ -167,19 +187,78 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
   const [explain, setExplain] = useState(false);
   const head = lineage.head;
   const pid = head.pid;
+  const previousRunId = lineage.decisions.filter((decision) => decision.pid !== pid && decision.runId !== null).at(-1)?.runId;
+  const previousLandingFailure = run === null && previousRunId !== undefined
+    ? runs.find((view) => view.session.id === previousRunId)?.session.landing_failed : undefined;
   // (operator ruling 2026-11-06; api-types 0.196.0) Power mode for new jobs is on and crew says this job's Start can
   // choose (`powerChoice`): the passage offers Review plan before Start, as the chat box does. Off = a power run (no plan
   // gate), on = it stops at its plan. A job that can't choose reviews its plan and says so.
   const preStart = v.phase === 'proposed' || v.phase === 'asking' || v.phase === 'revising' || v.phase === 'swapPending' || v.phase === 'interrupted';
-  const canChoose = jobPowerCap && head.proposal.powerChoice === true;
+  const pt = proposalTarget(head.proposal);
+  const [wording, setWording] = useState<{ target: string; text: string | null } | null>(null);
+  const wordingKey = JSON.stringify([chatId, pid, pt, head.turnId]);
+  const skipped = (note: string): boolean => note.startsWith('Not changed:') && note.includes("isn't in what you said");
+  const needsWording = inline && preStart && v.notes.some(skipped) && revisionText?.trim();
+  const proposedWords = wording?.target === wordingKey ? wording.text : revisionText ?? '';
+  const decidingWords = Boolean(needsWording && proposedWords !== null);
+  const exactWords = proposedWords?.trim() ?? '';
+  const additions = v.proposal.details ?? [];
+  const [reviewers, setReviewers] = useState<{ target: string; keys: string[] } | null>(null);
+  const selectedReviewers = reviewers?.target === pt ? reviewers.keys : null;
+  const producer = v.proposal.seats?.lead;
+  const sharesCli = (a: string, b: string): boolean => {
+    if (a.split('#')[0] === b.split('#')[0]) return true;
+    const binary = roster?.find((seat) => seat.key === a)?.binary;
+    return typeof binary === 'string' && binary === roster?.find((seat) => seat.key === b)?.binary;
+  };
+  const eligibleReviewers = (roster ?? []).filter((seat) =>
+    (producer == null || !sharesCli(seat.key, producer)) &&
+    seat.seat_eligible_for_work !== false && seat.work_eligible !== false &&
+    (seat.auth === 'signed_in' || seat.auth === 'not_required' || (seat.auth === undefined && seat.signed_in === true)));
+  const configuredClis = new Set(eligibleReviewers.flatMap((seat) => seatDefaultsOf(seat)?.provider.key ?? []));
+  const reviewerChoices = eligibleReviewers.filter((seat) => !configuredClis.has(seat.key));
+  const offerGateMode = helperGatesCap && producer != null &&
+    head.proposal.kind === 'job' && v.proposal.helperGateChoice === true &&
+    (reviewerChoices.length > 0 || selectedReviewers !== null);
+  const helperMode = offerGateMode && selectedReviewers !== null;
+  const helperGateHeld = !helperMode ? null
+    : selectedReviewers.length === 0 ? 'Choose at least one reviewer.'
+      : selectedReviewers.some((key) => !reviewerChoices.some((seat) => seat.key === key)) ? 'A selected reviewer is unavailable.' : null;
+  const startRigor = v.proposal.helperGateChoice === true && !v.proposal.rigorProfile ? rigorProfile : undefined;
+  const shownRigor = v.proposal.rigorProfile ?? (v.phase === 'proposed' ? startRigor : undefined);
+  const frozenHelperMode = (v.proposal.helperGateSeats?.length ?? 0) > 0;
+  const canChoose = jobPowerCap && head.proposal.powerChoice === true && !helperMode && !frozenHelperMode;
   const offerReview = canChoose && preStart && powerDefaultOn === true;
+  // A Start for a plan-gated run prepares the real plan. Approval is still
+  // a separate version-bound decision, never submitted by this affordance.
+  const preparePlan = inline && v.proposal.kind === 'job' && v.proposal.launch === 'run' &&
+    (v.proposal.powerChoice !== true || (offerReview && reviewPlan));
+  const draftDocument = inline && v.proposal.kind === 'create' && v.proposal.launch === 'document';
+  const startLabel = preparePlan ? 'Review plan' : draftDocument ? 'Create draft' : null;
+  const foldedSetup = inline && !v.tokensLive && !preStart && (
+    v.phase === 'planHeld' || v.phase === 'running' || v.phase === 'replanning' || v.phase === 'planning'
+    || v.phase === 'starting' || v.phase === 'delivered');
   // What a Start checks against after its reads (its own press draws "starting", so never the phase or the replies):
   // the version on screen, a change in flight, the offer and the choice, as now.
-  const startNow = useRef({ canChoose, offer: canChoose && powerDefaultOn === true, review: reviewPlan, held: false, target: '', mounted: true });
-  startNow.current = { ...startNow.current, canChoose, offer: canChoose && powerDefaultOn === true, review: reviewPlan, held: v.phase === 'revising' || v.phase === 'swapPending', target: proposalTarget(head.proposal) };
+  const startNow = useRef({ selectedReviewers, helperMode, startRigor, canChoose, offer: canChoose && powerDefaultOn === true, review: reviewPlan, held: false, target: '', mounted: true });
+  startNow.current = { ...startNow.current, selectedReviewers, helperMode, startRigor, canChoose, offer: canChoose && powerDefaultOn === true, review: reviewPlan, held: decidingWords || v.phase === 'revising' || v.phase === 'swapPending', target: proposalTarget(head.proposal) };
   useEffect(() => { startNow.current.mounted = true; return () => { startNow.current.mounted = false; }; }, []);
   const runId = run?.session.id ?? lineage.runId;
+  // A recorded launch can arrive with the chat before its run has loaded.
+  const loadingDocument = draftDocument && lineage.decision === 'go' && runId !== null && run === null;
   const gate = useGateStore((st) => (runId === null ? undefined : st.gates[runId]));
+  const readingPlan = v.phase === 'planHeld' && v.plan === null && planRetry === null && inputs.pending === null && !inputs.answering;
+  // G20 (C81): once an answer is queued or in flight, "couldn't be read" is no longer true of what the
+  // person sees ("Approved plan v2"): the alert goes and the answer's own state is said (never both).
+  const answered = inputs.pending !== null || inputs.answering;
+  const showPlanRetry = showsPlanRetry({ phase: v.phase, planLoaded: v.plan !== null, gateLoaded: gate !== undefined, retry: planRetry !== null, run: inputs });
+  // The retry alert replaces the loading hint, never an answer queued or in flight.
+  const showReplyHold = !showPlanRetry || answered;
+  const planRefusal = v.phase === 'planHeld' && gate?.gateKind === 'plan_approval'
+    && (gate.planRev === undefined || gate.planRev === v.plan?.planRev)
+    ? /\. The previous edit was refused: (.+?)\. Approve, approve with an edited plan, or reject\.$/s
+      .exec(gate.prompt)?.[1]
+    : undefined;
   const runEvents = useRunEventStore((st) => (runId === null ? undefined : st.byRun[runId]));
   // studio#1364: why a stopped job stopped, off the run's one audit read: a Decline at the install's consent is not a
   // failure or a stop (the pull request it delivered stays).
@@ -193,7 +272,6 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
   const storyRead = useProvenanceStore((st) => stoppedRun !== null && st.endedDone[stoppedRun] === true);
   const stoppedKnown = v.phase !== 'stopped' || storyRead;
   const installShown = useInstallOutcome(run !== null && v.phase === 'delivered' ? run : null).standing;
-  const pt = proposalTarget(head.proposal);
   // A confirm made for one run closes when the job's run is another.
   useEffect(() => { if (confirmStop !== null && confirmStop !== runId) setConfirmStop(null); }, [confirmStop, runId]);
   // A swap listbox open on one version closes when crew's next version lands; a press note about an old version goes.
@@ -270,12 +348,26 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
   const scopeHeld = !domainJob ? null
     : chatScope.status === 'ready' && chatScope.card.targets === 0 ? 'Change the scope before starting.'
     : domainScopeHeld(chatScope.status);
-  const shownReplies = scopeHeld === null ? v.replies : v.replies.map((r) => (r.id === 'start' && r.enabled ? { ...r, enabled: false, held: scopeHeld } : r));
+  const startHeld = pendingJob?.reason ?? scopeHeld ?? helperGateHeld ??
+    (decidingWords ? 'Choose whether to include your last edit first.' : null);
+  // The held plan can be edited step by step where the engine takes an edited plan. While the editor is open, or changes
+  // made in it wait, the plan's own card answers (it alone sends those steps), so the version's replies stand down.
+  const planInstance = v.phase === 'planHeld' && v.plan !== null && run !== null ? gateInstance(gate) : null;
+  const [editingPlan, setEditingPlan] = useState<string | null>(null);
+  const planDraft = usePlanDrafts((s) => (runId === null || planInstance === null ? null : gateDraftFor(s.gate, runId, planInstance)));
+  const planEditOpen = planInstance !== null && editingPlan === planInstance;
+  const planOnCard = planEditOpen || planDraft !== null;
+  const mayEditPlan = planInstance !== null && run !== null && takesPlanEdit(run, gate) && inputs.pending === null && !inputs.answering;
+  const shownReplies = (planOnCard ? [] : v.replies).map((r) => {
+    if (r.id !== 'start') return r;
+    if (r.enabled && startHeld !== null) return { ...r, enabled: false, held: startHeld };
+    return helperMode ? { ...r, target: `${r.target}:helpers:${selectedReviewers.join(',')}` } : r;
+  });
 
   // ── the routes ────────────────────────────────────────────────────────────────────────────────────────────────────
   const decide = (decision: 'go' | 'not_now', reduced = false): void => {
     // studio#1473: no Go (Start, or its reduced-assurance retry) while a domain job's scope is not ready.
-    if (decision === 'go' && scopeHeld !== null && v.phase !== 'interrupted') return;
+    if (decision === 'go' && startHeld !== null && v.phase !== 'interrupted') return;
     setError(null);
     setGoRefusal(null);
     setReducedRetry(null);
@@ -288,29 +380,38 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
     // read redraws it.
     const at = startNow.current;
     const checked = decision === 'go' && at.canChoose;
-    const pressed = { offer: at.offer, review: at.review, target: at.target };
+    const pressed = { offer: at.offer, review: at.review, target: at.target, reviewers: at.helperMode ? at.selectedReviewers : null, rigor: fromInterrupted ? undefined : at.startRigor };
     const send = (power: boolean | undefined): Promise<void> | void => {
       const now = startNow.current;
-      if (checked) {
+      if (decision === 'go') {
         // The reads took time: send only for what is still on screen (the same version, no change in flight, the choice
         // and its offer as pressed). Anything else starts nothing.
         if (!now.mounted) return;
         const why = now.target !== pressed.target ? 'Not started: this job changed while it was being checked. Look it over and press Start again.'
           : now.held ? 'Not started: your change is still being applied. Start waits for it.'
-            : now.offer !== pressed.offer || now.review !== pressed.review ? 'Not started: Review plan changed while the job was being checked. Press Start again.'
+            : (now.helperMode ? now.selectedReviewers : null) !== pressed.reviewers ? 'Gate mode changed. Press Start again.'
+              : !fromInterrupted && now.startRigor !== pressed.rigor ? 'Rigor changed. Press Start again.'
+              : checked && (now.offer !== pressed.offer || now.review !== pressed.review) ? 'Not started: Review plan changed while the job was being checked. Press Start again.'
               : null;
         if (why !== null) { setError(why); return; }
       }
-      return api.decideChatProposal(chatId, pid, { decision, ...(power !== undefined ? { power } : {}), ...(reduced ? { reducedAssurance: true } : {}) })
+      return api.decideChatProposal(chatId, pid, { decision, ...(power !== undefined ? { power } : {}), ...(reduced ? { reducedAssurance: true } : {}), ...(decision === 'go' && pressed.reviewers !== null ? { helperGateSeats: pressed.reviewers } : {}), ...(decision === 'go' && pressed.rigor !== undefined ? { rigorProfile: pressed.rigor } : {}) })
         .then(() => onChanged())
         .catch((e: unknown) => {
           const r = proposalRefusal(e);
           // studio#1239: crew's typed launch refusal names its way on; a job's Go in reduced assurance is offered for it.
-          if (decision === 'go' && !reduced && e instanceof ApiError && reducedRetryOffered(e.body)) setReducedRetry(refusedTarget);
+          if (decision === 'go' && pressed.reviewers === null && !reduced && e instanceof ApiError && reducedRetryOffered(e.body)) setReducedRetry(refusedTarget);
           // Only crew's own refusal (a 4xx) establishes that nothing started; a gateway or server failure (5xx) leaves the
           // outcome open, so it keeps the Interrupted line and says crew's words under it, as before (codex on F43).
           if (fromInterrupted && decision === 'go' && e instanceof ApiError && e.status >= 400 && e.status < 500) setGoRefusal({ words: r.words, code: r.code });
-          else setError(r.words);
+          // A generic catalog refresh also returns the replacement proposal. Once it
+          // arrives in the thread it carries the notice. A refusal about a particular
+          // check or helper is still shown in full, and no decision is replayed.
+          else if (inline && r.code === 'catalog_changed' &&
+            r.words === 'the catalog changed since this was proposed; check the job again and press Start') {
+            setError({ outOfDate: pid });
+          }
+          else setError(r.code === 'stand_in_choice' ? { standInChoice: r.words } : r.words);
           onChanged();
         });
     };
@@ -345,9 +446,15 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
     sendRevision({ revises: pid, edits, source, requestId: newRequestId(), ...(words !== undefined ? { words } : {}) }, token, typed);
   };
   const gateExpect = (): { ord: number; receivedAt: number } | null => {
-    if (runId === null || inputs.plan === null) return null;
+    // The store may advance between render and click, or while a Change reply
+    // is being typed. Never borrow a successor's opening for the plan shown.
+    if (runId === null || !inputs.plan?.fresh || v.phase !== 'planHeld' || v.plan === null || !gate) return null;
     const g = useGateStore.getState().gates[runId];
-    return g !== undefined && g.ord === inputs.plan.ord ? { ord: g.ord, receivedAt: g.receivedAt } : null;
+    if (!g || g.runId !== runId || g.runId !== gate.runId || g.lifecycle !== 'open' || g.lifecycle !== gate.lifecycle ||
+        g.ord !== inputs.plan.ord || g.ord !== gate.ord || g.receivedAt !== gate.receivedAt || g.gateSeq !== gate.gateSeq ||
+        g.gateKind !== gate.gateKind || (g.gateKind !== undefined && g.gateKind !== 'plan_approval') ||
+        g.prompt !== gate.prompt || g.planRev !== gate.planRev || (g.planRev !== undefined && g.planRev !== inputs.plan.planRev)) return null;
+    return { ord: gate.ord, receivedAt: gate.receivedAt };
   };
   const approve = (): void => {
     const p = inputs.plan;
@@ -406,6 +513,7 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
     const r = o.reshape;
     // Never beside an answer already queued or being sent for this plan (the reshape answers the same plan).
     if (r === undefined || runId === null || isQueued(runId) || v.offerHeld !== null || v.reshapeHeld !== null) return;
+    if (gateExpect() === null) { setError('The plan moved on. Nothing was sent.'); return; }
     setError(null);
     // One reshape per offer: a retry reuses its request id (crew answers a repeat with the same result), and while it is
     // in flight every other answer to this plan is held.
@@ -542,7 +650,7 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
       useJobBinding.getState().bind({
         sessionId, replyKey: `${lineage.lineage}:token:${t.id}`, label: `Answering: something else for “${t.label}”`,
         placeholder: `Say what to change about ${TOKEN_KIND[t.kind]}…`, instance: pt,
-        current: () => lineageHead.current, send: (text) => { if (text.trim() === '') return false; say(text); return true; },
+        current: () => lineageHead.current, send: (text) => text.trim() !== '' && say(text) !== false,
       });
       focusSessionComposer();
       return;
@@ -563,7 +671,8 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
         const inputKind = (t.kind as string) === 'documents' || (t.kind as string) === 'sources';
         const choices = input?.choices ?? (inputKind ? [] : t.swap?.choices ?? []);
         const pending = v.phase === 'swapPending' && swapToken === t.id;
-        const label = pending ? '…' : t.label;
+        const label = pending ? '…' : inline && t.kind === 'card' && t.label === v.proposal.shape?.card
+          ? workflowLabel(t.label) : t.label;
         const wash = washed.has(t.id) ? ' wk-pass-tok--chg' : '';
         if (!v.tokensLive || (input === null && (inputKind || (t.swap === null && t.kind !== 'checks')))) {
           return <b key={i} data-testid="job-passage-fact" data-token={t.id} className={`wk-pass-fact${wash}`}>{label}{t.kind === 'checks' && <span aria-hidden className="wk-pass-lock" />}</b>;
@@ -580,12 +689,13 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
             onPick={(c) => pickSwap(t, choices, c)} onClose={() => setOpenSwap(null)} expanded={t.kind === 'checks' ? explain : openSwap === t.id} />
         );
       })}
-      {v.tokensLive && sentence?.ask != null && v.question === null && <> {sentence.ask}</>}
+      {v.tokensLive && sentence?.ask != null && v.question === null &&
+        !(startLabel !== null && sentence.ask === 'Start?') && <> {sentence.ask}</>}
     </p>
   );
 
   // ── settled: one line built from the records (§2.8.1, Q45) ─────────────────────────────────────────────────────────
-  if (settled && jobSettled(v.phase)) {
+  if (settled && jobSettled(v.phase) && run?.session.landing_failed == null) {
     const pr = run !== null ? deliverySummary(run) : null;
     return (
       <section role="region" aria-label={regionName(v)} data-testid="job-passage" data-phase={v.phase} data-settled="true" data-lineage={lineage.lineage} className={`wk-pass wk-pass--settled${installShown === 'not-registered' ? ' wk-pass--needs' : installShown === 'failed' ? ' wk-pass--bad' : ''}`}>
@@ -622,6 +732,9 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
   // "N more" follows the last choice shown; pressing it moves focus to the first choice it reveals (it unmounts itself).
   const lastShownChoice = moreChoices > 0 ? replies.filter((r) => r.id.startsWith('choice:')).at(-1)?.id ?? null : null;
   const progress = v.progress;
+  const stepWorker = run !== null && v.phase === 'running' && progress?.current?.ord != null
+    ? workingSeat(runEvents ?? [], progress.current.ord, run.session.attempt)
+    : null;
   const headQuestion = head.proposal.question ?? null;
   const requirementsQuestion = asksForRequirements(head.proposal);
   const requirementsNeed = requirementsQuestion ? head.proposal.needs?.find((n) => n.required && n.status === 'missing') : undefined;
@@ -630,13 +743,18 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
   // Keep this form visible but disabled until crew answers the revision.
   // The repository chips stay too (held, the pressed one busy): a refusal brings them back as they were (codex r1).
   const question = v.question ?? (v.tokensHeld ? textQuestion ?? (requirementsQuestion || asksForRepo(head.proposal) ? headQuestion : null) : null);
+  // Once the card shows the stand-in question and its choices, remove the duplicate refusal message.
+  const errorText = typeof error === 'string' || error === null ? error
+    : 'outOfDate' in error ? head.proposal.pid !== error.outOfDate
+      ? null : 'The workflow catalog changed. Reload this conversation to review the updated proposal.'
+    : question?.kind === 'stand_in' ? null : error.standInChoice;
 
   return (
     <section
       role="region" aria-label={regionName(v)} ref={passageRef} tabIndex={-1}
       data-testid="job-passage" data-undo-host="job-passage" data-phase={v.phase} data-version={v.version} data-lineage={lineage.lineage}
       {...(runId !== null ? { 'data-run-id': runId } : {})}
-      className={`wk-pass${tone}`}
+      className={`wk-pass${tone}${inline ? ' wk-pass--inline' : ''}`}
       onPointerDown={() => setWashFrom(null)}
       onKeyDownCapture={() => setWashFrom(null)}
       onKeyDown={(e) => { if (e.key === 'Escape') { setOpenSwap(null); setExplain(false); } }}
@@ -648,8 +766,47 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
         <span className="wk-pass-mg-v" data-testid="job-passage-version">{v.versionLabel}</span>
       </div>
 
-      {lede}
-      {v.notes.map((n, i) => <p key={i} data-testid="job-passage-note" className="wk-pass-aside">{n}</p>)}
+      {foldedSetup ? <details className="wk-pass-setup"><summary>Original setup</summary>{lede}</details> : lede}
+      {previousLandingFailure != null && (
+        <div className="wk-pass-sub" data-testid="job-passage-previous-save-failed">
+          <p>{previousLandingFailure.reason === 'interrupted by a restart'
+            ? 'Studio restarted before the previous draft reached the editor.'
+            // The run's own recorded reason when it was stopped (a person's Stop or an exercise): the draft was not lost to
+            // a save error, so "couldn't save" would claim a failure the record does not show.
+            : previousLandingFailure.reason === 'the run was stopped'
+              ? 'The previous draft was stopped before it reached the editor.'
+              : 'Studio couldn’t save the previous draft.'}</p>
+          <TechDetails text={[previousLandingFailure.reason]} />
+        </div>
+      )}
+      {inline && preStart && additions.length > 0 && <div className="wk-pass-aside">
+        <strong>Included in the brief</strong>
+        {additions.map((line, i) => <div key={i}>{line}</div>)}
+      </div>}
+      {decidingWords && <fieldset className="wk-pass-words" disabled={v.tokensHeld || local.deciding[lineage.lineage] === true || v.phase === 'revising' || v.phase === 'swapPending'}>
+        <legend>Your last edit wasn’t fully applied</legend>
+        <label>Wording to include in the brief
+          <textarea value={proposedWords ?? ''} rows={3}
+            onChange={event => setWording({ target: wordingKey, text: event.currentTarget.value })} />
+        </label>
+        {exactWords.length > 200 && <p role="status">Shorten the edit to 200 characters. It has {exactWords.length}.</p>}
+        <div>
+          <button className="wk-pass-act wk-pass-act--go" type="button" disabled={!exactWords || exactWords.length > 200 || additions.length >= 8}
+            {...press.bind('include-request', JSON.stringify([wordingKey, exactWords]), () => {
+              if (exactWords && exactWords.length <= 200) revise({ detail: { add: [exactWords] } }, 'question');
+            }, 'The edit changed. Check the wording and try again.')}>Apply my wording</button>
+          <button className="wk-pass-act" type="button"
+            {...press.bind('keep-request', wordingKey, () => setWording({ target: wordingKey, text: null }), 'The proposal changed.')}>Keep current brief</button>
+        </div>
+        {additions.length >= 8 && <p>The brief has eight edits. Send a combined request in chat.</p>}
+      </fieldset>}
+      {needsWording && <details className="wk-pass-aside">
+        <summary>What was skipped</summary>
+        {v.notes.filter(skipped).map((n, i) => <p key={i}>{n}</p>)}
+      </details>}
+      {v.notes.filter(n => !needsWording || !skipped(n)).map((n, i) => <p key={i} data-testid="job-passage-note" className="wk-pass-aside">
+        {inline && n === CATALOG_CHANGED_NOTE ? 'The workflow catalog changed. Check this updated proposal before continuing.' : n}
+      </p>)}
       {explain && (
         <p id={`${lineage.lineage}-why`} data-testid="job-passage-checks-why" role="note" className="wk-pass-sub">
           These checks are the job’s own and stay with it: words in the chat can’t remove them. Only your press on wicked’s question changes them.
@@ -659,7 +816,7 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
       {/* the starting shape: crew's composed steps, labelled as such (rev 6 §2.7.2) */}
       {v.sketch !== null && (v.phase === 'proposed' || v.phase === 'asking' || v.phase === 'revising' || v.phase === 'swapPending') && (
         <p data-testid="job-passage-sketch" className="wk-pass-then">
-          <span>Starting shape</span>{' '}
+          <span>{inline ? 'Steps' : 'Starting shape'}</span>{' '}
           {v.sketch.map((s, i) => (
             <Fragment key={i}>
               {i > 0 && <i aria-hidden> → </i>}
@@ -716,15 +873,50 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
       )}
       {/* Power mode for new jobs is on (operator ruling 2026-11-06): the Start's choice, shown before Start; where crew
           can't take it (an older daemon) or this job can't run as a power run, say plainly that it reviews its plan. */}
+      {offerGateMode && v.phase === 'proposed' && (
+        <div className="wk-pass-sub wk-pass-gate-mode">
+          <div className="wk-pass-gate-label">Gate mode</div>
+          <Segmented label="Gate mode" value={helperMode ? 'helpers' : 'workflow'} options={[
+            { value: 'workflow', label: 'Workflow gates', disabled: local.deciding[lineage.lineage] === true },
+            { value: 'helpers', label: 'Helpers as gates', disabled: local.deciding[lineage.lineage] === true },
+          ]} onChange={(mode) => setReviewers(mode === 'helpers' ? { target: pt, keys: selectedReviewers ?? [] } : null)} />
+          {helperMode ? (
+            <fieldset disabled={local.deciding[lineage.lineage] === true}>
+              <legend>Reviewers</legend>
+              {[...new Set([...reviewerChoices.map((seat) => seat.key), ...selectedReviewers])].map((key) => {
+                const checked = selectedReviewers.includes(key);
+                const sameCli = !checked && selectedReviewers.some((selected) => sharesCli(key, selected));
+                return <label key={key}>
+                  <input type="checkbox" checked={checked} disabled={sameCli} onChange={(event) => {
+                    const keys = event.currentTarget.checked ? [...selectedReviewers, key] : selectedReviewers.filter((item) => item !== key);
+                    setReviewers({ target: pt, keys });
+                  }} />{' '}{seatResponder(key, roster).name}
+                </label>;
+              })}
+              <p className="wk-field-note">Choose one reviewer per CLI.</p>
+              <p className="wk-field-note">Every selected reviewer must pass alongside required workflow checks. Failed reviews go back to the builder. After three failures total, choose Approve with open findings, Keep going, or Stop.</p>
+            </fieldset>
+          ) : (
+            <p className="wk-field-note">Use this workflow’s standard checks. Choose Helpers as gates to add CLI reviewers you select.</p>
+          )}
+        </div>
+      )}
+      {shownRigor !== undefined && (
+        <p className="wk-field-note">Starting rigor · {rigorLabel[shownRigor]}</p>
+      )}
+      {frozenHelperMode && (
+        <p className="wk-pass-sub">Helpers as gates · {v.proposal.helperGateSeats?.map((key) => seatResponder(key, roster).name).join(', ')}</p>
+      )}
       {offerReview && (
         <div data-testid="job-passage-review-plan" className="wk-pass-sub">
           <Switch label="Review plan" checked={reviewPlan} onChange={setReviewPlan} data-testid="job-passage-review-plan-toggle"
             hint={reviewPlan ? 'You’ll review the plan first.' : 'Power run: no plan review.'} />
         </div>
       )}
-      {!offerReview && powerDefaultOn === true && preStart && (
+      {!offerReview && !helperMode && powerDefaultOn === true && preStart && startLabel === null && (
         <p data-testid="job-passage-review-plan-note" className="wk-pass-sub wk-pass-grey">
-          {!jobPowerCap ? 'You’ll review the plan first: this daemon stops a job proposed in the chat at its plan.' : 'You’ll review the plan first: this job can’t run as a power run.'}
+          {head.proposal.kind === 'create' ? 'Start makes a draft for you to review here.'
+            : !jobPowerCap ? 'You’ll review the plan first: this daemon stops a job proposed in the chat at its plan.' : 'You’ll review the plan first: this job can’t run as a power run.'}
         </p>
       )}
       {(v.phase === 'revising' || v.phase === 'swapPending') && (
@@ -735,7 +927,11 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
         ? <p className="wk-pass-sub wk-pass-grey" data-testid="job-passage-moved">This job moved to {moved.where} · <button type="button" className="wk-pass-inl" data-testid="job-passage-moved-open" onClick={() => openChat(moved.chatId)}>Open it</button></p>
         : <p className="wk-pass-sub wk-pass-grey" data-testid="job-passage-not-started">Not started. Say so in the chat to bring it back.</p>)}
       {v.phase === 'replaced' && <p className="wk-pass-sub wk-pass-grey">A newer proposal replaced this one. Nothing was started.</p>}
-      {v.phase === 'starting' && <p className="wk-pass-sub wk-pass-grey" data-testid="job-passage-starting">Starting the job…</p>}
+      {v.phase === 'starting' && !(loadingDocument && runRetry !== null) && (
+        <p className="wk-pass-sub wk-pass-grey" data-testid="job-passage-starting">
+          {loadingDocument ? 'Loading document status…' : preparePlan ? 'Preparing the plan…' : draftDocument ? 'Creating your draft…' : 'Starting the job…'}
+        </p>
+      )}
       {v.phase === 'interrupted' && (goRefusal === null
         ? <p className="wk-pass-sub" data-testid="job-passage-interrupted">Interrupted before it was recorded as started. Go again resumes the same job.</p>
         : (
@@ -752,7 +948,8 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
 
       {v.phase === 'planning' && (
         <>
-          <p data-testid="job-passage-planning" className="wk-pass-sub">{leadName} is planning the real steps. I’ll show you the plan before anything changes.</p>
+          <p data-testid="job-passage-planning" className="wk-pass-sub">{head.proposal.kind === 'create'
+            ? `${leadName} is preparing the draft.` : `${leadName} is planning the real steps. I’ll show you the plan before anything changes.`}</p>
           {v.sketch !== null && <ol aria-label="Starting shape" className="wk-pass-ol wk-pass-ol--ghost">{v.sketch.map((s, i) => <li key={i}><span className="n">{i + 1}</span><span className="l">{s}</span></li>)}</ol>}
         </>
       )}
@@ -764,23 +961,44 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
               : <>{leadName}’s plan, <b>version {v.plan.planRev}</b>, {v.plan.steps.length} steps.</>}
             {v.phase !== 'replanning' && v.plan.changed !== null && <> <span data-testid="job-passage-plan-changed" className="wk-pass-changed">{v.plan.changed}.</span></>}
           </p>
-          <ol data-testid="job-passage-plan" aria-label={`Plan version ${v.plan.planRev}`} className={`wk-pass-ol${v.phase === 'replanning' ? ' wk-pass-ol--dim' : ''}`}>
-            {v.plan.steps.map((s, i) => (
-              <li key={`${i}:${s.id ?? s.label}`} data-testid="job-passage-plan-step" {...(s.added ? { 'data-added': 'true' } : {})} className={s.added ? 'wk-pass-new' : undefined}>
-                <span className="n">{i + 1}</span>
-                <span className="l">
+          {planRefusal !== undefined && (
+            <p role="alert" className="wk-pass-sub wk-pass-error" data-testid="job-passage-plan-refusal">{planRefusal}</p>
+          )}
+          {planOnCard && run !== null && <PassagePlanEdit run={run} sessionId={sessionId} editing={planEditOpen}
+            onEdit={() => setEditingPlan(planEditOpen ? null : planInstance)} />}
+          {!planOnCard && <ol data-testid="job-passage-plan" aria-label={`Plan version ${v.plan.planRev}`} className={`wk-pass-ol${v.phase === 'replanning' ? ' wk-pass-ol--dim' : ''}`}>
+            {v.plan.steps.map((s, i) => {
+              const summary = (
+                <>
                   <b>{s.label}</b>
-                  {s.detail !== null && <span className="d"> {s.detail}</span>}
+                  {s.detail !== null && <span className="d"> {displayText(s.detail)}</span>}
                   {s.asks === 'always' && <em className="wk-pass-asks"> asks you</em>}
                   {s.asks === 'if-fails' && <em className="wk-pass-asks"> asks you if its check fails</em>}
                   {s.asks === 'maybe' && <em className="wk-pass-asks"> may ask you</em>}
                   {s.floor && <em className="wk-pass-floor"> added for this risk</em>}
                   {s.controls.length > 0 && <span data-testid="job-passage-plan-controls" className="wk-pass-ctl"> · {s.controls.join(' · ')}</span>}
                   {s.added && <span className="wk-visually-hidden"> (new in this version)</span>}
-                </span>
-              </li>
-            ))}
-          </ol>
+                </>
+              );
+              return (
+                <li key={v.plan!.planRev + ':' + i + ':' + (s.id ?? s.label)} data-testid="job-passage-plan-step" {...(s.added ? { 'data-added': 'true' } : {})} className={s.added ? 'wk-pass-new' : undefined}>
+                  <span className="n">{i + 1}</span>
+                  {inline && s.instructions ? (
+                    <details className="l wk-pass-instructions">
+                      <summary>{summary}<span className="wk-visually-hidden"> Full instructions</span></summary>
+                      <p>{displayText(s.instructions)}</p>
+                    </details>
+                  ) : <span className="l">{summary}</span>}
+                </li>
+              );
+            })}
+          </ol>}
+          {!planOnCard && mayEditPlan && (
+            <p className="wk-pass-sub">
+              <button type="button" className="wk-pass-inl" data-testid="job-passage-plan-edit" title="Change, add or reorder steps. Nothing is sent until you approve."
+                onClick={() => setEditingPlan(planInstance)}>Change something</button>
+            </p>
+          )}
         </>
       )}
       {v.phase === 'replanning' && v.plan === null && (
@@ -795,7 +1013,9 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
           </p>
           {progress.current !== null && run !== null && (v.phase === 'running' || v.phase === 'gate' || v.phase === 'runQuestion') && (
             <div data-testid="job-passage-now" className="wk-pass-now">
-              <p><span className="n">{progress.rows.indexOf(progress.current) + 1}</span> <b>{progress.current.label}</b>{progress.current.state === 'waiting' && <em className="wk-pass-asks"> asks you</em>}</p>
+              <p><span className="n">{progress.rows.indexOf(progress.current) + 1}</span> <b>{progress.current.label}</b>{progress.current.state === 'waiting' && <em className="wk-pass-asks"> asks you</em>}
+                {stepWorker !== null && stepWorker !== progress.current.seat && <> · {seatResponder(stepWorker, roster).name} is working</>}
+              </p>
               {v.phase === 'running' && (
                 <div className={`wk-pass-report${moreOpen ? '' : ' wk-pass-report--clamp'}`}>
                   <LiveActivity runId={run.session.id} ord={progress.current.ord} kind="step" seat={progress.current.seat} label="this step" />
@@ -815,16 +1035,16 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
                   The question hasn’t loaded yet (the daemon is slow); it is trying again.{' '}
                   <button type="button" className="wk-pass-inl" data-testid="job-passage-gate-retry" onClick={gateRetry}>Retry</button>
                 </p>
-              ) : <PassageGate run={run} gate={gate} {...(navigate !== undefined ? { navigate } : {})} />
-          )}
-          {/* A run's question (and a stalled step handed to you), answered here: never only a marker for a dock it isn't in. */}
-          {run !== null && (v.phase === 'running' || v.phase === 'gate' || v.phase === 'runQuestion') && (
-            <div className="wk-pass-gate" data-testid="job-passage-run-question"><Undocked><RunQuestions view={run} /></Undocked></div>
-          )}
-          {progress.next !== null && (v.phase === 'running' || v.phase === 'gate' || v.phase === 'runQuestion') && (
-            <p data-testid="job-passage-next" className="wk-pass-next"><span>next</span> {progress.next.label}{progress.more > 0 && ` · ${progress.more} more`}</p>
+              ) : <PassageGate inline={inline} run={run} gate={gate} {...(navigate !== undefined ? { navigate } : {})} />
           )}
         </>
+      )}
+      {/* Scoping can stall before there is a plan or progress list. Keep its question and liveness controls in the job. */}
+      {run !== null && (v.phase === 'planning' || v.phase === 'replanning' || v.phase === 'running' || v.phase === 'gate' || v.phase === 'runQuestion') && (
+        <div className="wk-pass-gate" data-testid="job-passage-run-question"><Undocked><RunQuestions view={run} /></Undocked></div>
+      )}
+      {progress?.next != null && (v.phase === 'running' || v.phase === 'gate' || v.phase === 'runQuestion') && (
+        <p data-testid="job-passage-next" className="wk-pass-next"><span>next</span> {progress.next.label}{progress.more > 0 && ` · ${progress.more} more`}</p>
       )}
       {v.checks.length > 0 && (v.phase === 'running' || v.phase === 'gate' || v.phase === 'runQuestion' || v.phase === 'planHeld') && (
         <p data-testid="job-passage-checks" className="wk-pass-checks">
@@ -835,16 +1055,19 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
         </p>
       )}
 
-      {v.phase === 'delivered' && run !== null && <Delivered run={run} {...(navigate !== undefined ? { navigate } : {})} />}
+      {v.phase === 'delivered' && run !== null && <Delivered run={run} inlineAnswer={inline && progress !== null && completedAnswerSteps(run).length > 0} {...(navigate !== undefined ? { navigate } : {})} />}
       {declined !== null && run !== null && <DeclinedInstall run={run} install={declined.install} />}
       {v.phase === 'stopped' && run !== null && storyRead && declined === null && (
         <p data-testid="job-passage-stopped" className="wk-pass-sub">Stopped. {progress !== null ? `${progress.done} of ${progress.total} steps had run.` : ''} {deliverySummary(run) ?? ''}</p>
       )}
       {v.phase === 'failed' && run !== null && (
-        <p data-testid="job-passage-failed" className="wk-pass-sub">
-          Failed. {failureWhy(run, (runEvents ?? []) as unknown as Record<string, unknown>[], unitStepName).plain} {deliverySummary(run) ?? ''}{' '}
-          <button type="button" className="wk-pass-inl" onClick={() => openSheet({ kind: 'session', sessionId: `run:${run.session.id}` })}>Look underneath</button>
-        </p>
+        <>
+          <p data-testid="job-passage-failed" className="wk-pass-sub">
+            Failed. {failureWhy(run, (runEvents ?? []) as unknown as Record<string, unknown>[], unitStepName).plain} {deliverySummary(run) ?? ''}{' '}
+            <button type="button" className="wk-pass-inl" onClick={() => openSheet({ kind: 'session', sessionId: `run:${run.session.id}` })}>Look underneath</button>
+          </p>
+          {run.session.landing_failed?.reason && <TechDetails text={[run.session.landing_failed.reason]} />}
+        </>
       )}
       {/* After a stop or a failure: the person's own next job, made in this chat by the existing person route
           (POST /chats/:id/proposals) and run only by its Start. */}
@@ -864,10 +1087,15 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
       {/* studio#1577: crew may take a while to make it, and nothing else on the page moves until it answers. */}
       {handOff && <p role="status" className="wk-pass-sub wk-pass-grey">Preparing a new job… It appears in this chat, and runs only when you press Start.</p>}
 
-      {v.phase === 'planHeld' && (v.plan === null || gate === undefined) && planRetry !== null && (
+      {readingPlan && (
+        <p data-testid="job-passage-decision-reading" role="status" className="wk-pass-sub wk-pass-grey">
+          {inputs.planUnknown ? 'Reading the decision…' : 'Loading the full plan…'}
+        </p>
+      )}
+      {showPlanRetry && (
         <p data-testid="job-passage-plan-unread" role="alert" className="wk-pass-sub wk-pass-error">
-          {v.plan === null ? 'The plan couldn’t be read, so nothing can be approved yet.' : 'The plan’s gate hasn’t loaded yet (the daemon is slow); it is trying again, and nothing can be approved until it does.'}{' '}
-          <button type="button" className="wk-pass-inl" data-testid="job-passage-plan-retry" onClick={planRetry}>Retry</button>
+          {inputs.plan !== null && gate === undefined ? 'The plan’s gate hasn’t loaded yet (the daemon is slow); it is trying again, and nothing can be approved until it does.' : inputs.planUnknown ? 'The decision couldn’t be read.' : 'The plan couldn’t be read, so nothing can be approved yet.'}{' '}
+          <button type="button" className="wk-pass-inl" data-testid="job-passage-plan-retry" onClick={planRetry ?? undefined}>Retry</button>
         </p>
       )}
       {v.phase === 'starting' && runRetry !== null && (
@@ -878,7 +1106,7 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
       )}
       {/* What the run's block drew for it and the passage now holds: a restart's Resume, a power checkpoint's answer,
           and what the run made (a document, a deck, a walkthrough, a demo video). */}
-      {run !== null && <PassageRunExtras run={run} sessionId={sessionId} gateOpen={gate !== undefined} />}
+      {run !== null && run.session.landing_failed == null && <PassageRunExtras run={run} sessionId={sessionId} gateOpen={gate !== undefined} />}
 
       {/* crew's offers at the plan held now (Lane D): only a press on one calls a route, bound to its version. */}
       {v.offers.filter((o) => !dismissed.has(o.id)).map((o) => (
@@ -914,7 +1142,8 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
           (rev 6 §2.7.1). studio 0.16.4: the shared inline Undo — countdown, what happens, Undo, the result. */}
       {runId !== null && <InlineUndo host="job-passage" keys={[gateKeyOf(runId), `stop:${runId}`]} />}
 
-      {replies.length > 0 && confirmStop === null && (
+      {preStart && <JobVisibilityNotice data-testid="job-passage-visibility" />}
+      {!readingPlan && replies.length > 0 && confirmStop === null && (
         <div ref={repliesBox} role="group" aria-label={`Replies to the job, ${v.versionLabel}`} data-testid="job-passage-replies" className="wk-pass-acts">
           {replies.map((r, i) => {
             const binds = bound !== null && bound.replyKey === `${lineage.lineage}:${r.id}`;
@@ -923,9 +1152,16 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
                 {i > 0 && <span aria-hidden className="wk-pass-dot">·</span>}
                 <button type="button" data-testid="job-passage-reply" data-reply={r.id} disabled={!r.enabled}
                   className={`wk-pass-act wk-pass-act--${r.tone}`} {...press.bind(r.id, r.target, () => act(r), changedWords)}>
-                  {r.label}{r.id === 'start' && r.enabled ? ' →' : ''}{binds ? ' · answering' : ''}
+                  {r.id === 'start' && startLabel !== null
+                    ? startLabel + (v.version > 1 ? ` (proposal v${v.version})` : '') : r.label}
+                  {r.id === 'start' && r.enabled ? ' →' : ''}{binds ? ' · answering' : ''}
                 </button>
-                {!r.enabled && r.held !== undefined && <span data-testid="job-passage-held" className="wk-pass-why">{r.held}</span>}
+                {showReplyHold && !r.enabled && r.held !== undefined && <span data-testid="job-passage-held" className="wk-pass-why">
+                  {r.held}
+                  {r.id === 'start' && pendingJob && r.held === pendingJob.reason && <>{' '}
+                    <button type="button" data-studio-part="OpenBlockingJob" className="wk-chat-link" onClick={pendingJob.inspect}>View current job</button>
+                  </>}
+                </span>}
                 {r.id === lastShownChoice && <>
                   <span aria-hidden className="wk-pass-dot">·</span>
                   <button type="button" data-testid="job-passage-choices-more" className="wk-pass-act wk-pass-act--quiet"
@@ -965,8 +1201,8 @@ export function JobPassage({ chatId, lineage, runs, sessionId, settled = false, 
             onClick={() => { if (lost.body.revises === pid && useJobLocal.getState().swapRequest[lineage.lineage] === lost.body.requestId) sendRevision(lost.body, lost.token, lost.typed); else { if (lost.typed !== null) keepWords(lost.typed); setLost(null); } }}>Try again</button>
         </p>
       )}
-      {error !== null && <p data-testid="job-passage-error" role="alert" className="wk-pass-sub wk-pass-error">{error}</p>}
-      {reducedRetry !== null && reducedRetry.pid === pid && reducedRetry.target === pt && preStart && v.phase !== 'revising' && v.phase !== 'swapPending' && (
+      {errorText !== null && <p data-testid="job-passage-error" role="alert" className="wk-pass-sub wk-pass-error">{errorText}</p>}
+      {reducedRetry !== null && reducedRetry.pid === pid && reducedRetry.target === pt && !helperMode && preStart && v.phase !== 'revising' && v.phase !== 'swapPending' && (
         <div role="group" aria-label="Start with reduced assurance" className="wk-pass-acts" data-testid="job-passage-reduced">
           <span className="wk-pass-why">{REDUCED_GO_WORDS}</span>
           <button type="button" className="wk-pass-act" data-testid="job-passage-reduced-go" disabled={scopeHeld !== null || local.deciding[lineage.lineage] === true}
@@ -1140,14 +1376,18 @@ function readDomainResult(repoId: string): Promise<DomainJobResult> {
 
 /** The delivery: what the run handed over and what was checked, each from its record (never more than it says). A domain
  *  mapping says what it mapped (studio#1365) and an MCP server's install says what it registered (studio#1367). */
-function Delivered({ run, navigate }: { run: SessionView; navigate?: Navigate }): React.ReactElement {
+function Delivered({ run, navigate, inlineAnswer }: { run: SessionView; navigate?: Navigate; inlineAnswer: boolean }): React.ReactElement {
   const handed = handedOf(run);
+  const report = reportCheckOf(run);
   const pr = deliverySummary(run);
   const domain = run.session.workflow_id === DOMAIN_EXTRACTION_ID;
   const repoId = domain ? run.session.repo_ref : null;
   const domainRead = useOutcomeRead<DomainJobResult>(repoId === null ? null : `domain:${run.session.id}`, () => readDomainResult(repoId!));
   const install = installUnitOf(run);
   const { read: installRead, record, words: installWord, standing } = useInstallOutcome(run);
+  // The answer and its review already follow the progress line. Keep its
+  // assurance, with the one Details action on that line.
+  if (inlineAnswer && !domain && install === null && handed === null && report === null && !pr) return <RunAssuranceLabel view={run} />;
   // The lead says what the job came to, once: never "Done" over an install that registered nothing, nor "nothing to
   // deliver" over a job whose result is its mapping or its install. Over an install that registered nothing it says the
   // delivery and the install in one ("Delivered, but not registered · Pull request #7", studio#1382), never "Finished"
@@ -1160,7 +1400,9 @@ function Delivered({ run, navigate }: { run: SessionView; navigate?: Navigate })
   return (
     <div data-testid="job-passage-delivered" className="wk-pass-done">
       <p className="wk-pass-sub">
-        <b>{lead}</b>{unregistered || standing === 'loading' || ((domain || install !== null) && handed === null) ? null : <> {outcomeLine(run)}</>}
+        <b>{lead}</b>{unregistered || standing === 'loading' || ((domain || install !== null || report !== null) && handed === null) ? null : <> {outcomeLine(run)}</>}
+        {report !== null && <> <button type="button" className="wk-pass-inl"
+          onClick={() => openSheet({ kind: 'step', runId: run.session.id, ord: report.ord }, 'did')}>Read report and findings</button></>}
         {handed?.href != null && <> · <a href={handed.href} target="_blank" rel="noreferrer">{pr ?? 'the pull request'}</a></>}
         {handed?.href == null && handed?.branch != null && <> · branch <code>{handed.branch}</code></>}
       </p>
@@ -1317,14 +1559,37 @@ function useJobTicking(lineage: JobLineage, runs: readonly SessionView[]): boole
 
 /** A gate under its step (§2.8.1): the existing renderers, unchanged and in place. A hand-over is the plan and
  *  hand-over card's (its consent, receipt and drift), every other gate GateRow's. */
-function PassageGate({ run, gate, navigate }: { run: SessionView; gate: ReturnType<typeof useGateStore.getState>['gates'][string] | undefined; navigate?: Navigate }): React.ReactElement {
+function PassageGate({ run, gate, navigate, inline }: { inline: boolean; run: SessionView; gate: ReturnType<typeof useGateStore.getState>['gates'][string] | undefined; navigate?: Navigate }): React.ReactElement {
   const deliver = gate !== undefined && proposalKindOf(run.session.id, gate, run.units) === 'deliver';
+  const recordingPlan = inline && !deliver && isDemoRun(run) && run.session.status === 'awaiting_human' &&
+    gate?.runId === run.session.id && gate.lifecycle === 'open' && gate.gateKind === 'def' &&
+    run.units.some((u) => u.id === run.session.id + ':plan' && u.status === 'done') &&
+    run.units.some((u) => u.id === run.session.id + ':record' && (u.status === 'pending' || u.status === 'distributed'));
+  // One decision renderer. The standalone recording host already draws its own plan.
+  const decision = (recordingBlock?: string | null): React.ReactElement => (
+    <Undocked>
+      {deliver ? <PassageDeliverCard run={run} gate={gate} /> : <GateRow view={run} gate={gate} recordingBlock={recordingBlock} {...(navigate !== undefined ? { navigate } : {})} />}
+    </Undocked>
+  );
   return (
     <div className="wk-pass-gate" data-testid="job-passage-gate" data-kind={deliver ? 'deliver' : 'gate'}>
-      <Undocked>
-        {deliver ? <PassageDeliverCard run={run} gate={gate} /> : <GateRow view={run} gate={gate} {...(navigate !== undefined ? { navigate } : {})} />}
-      </Undocked>
+      {recordingPlan
+        ? <DemoScriptActions key={run.session.id + ':' + gateInstance(gate)} runId={run.session.id} units={run.units} decision={decision} />
+        : decision()}
     </div>
+  );
+}
+
+/** The held plan's card with its step editor, as on a job's own page: Approve there sends exactly the edited steps. */
+export function PassagePlanEdit({ run, sessionId, editing, onEdit }: { run: SessionView; sessionId: string; editing: boolean; onEdit: () => void }): React.ReactElement {
+  const { chain } = useRunChain(run);
+  return (
+    <Undocked>
+      <div className="wk-pass-gate" data-testid="job-passage-plan-card">
+        <ProposalCard view={run} chain={chain} variant="chat" onEdit={onEdit} editing={editing} />
+        {editing && <RunArtifacts view={run} composerKey={sessionId} chain={chain} only="plan" frame={(_who, _suffix, cards) => <>{cards}</>} />}
+      </div>
+    </Undocked>
   );
 }
 
@@ -1352,3 +1617,12 @@ function PassageRunExtras({ run, sessionId, gateOpen }: { run: SessionView; sess
 
 /** The job a hand-off (Try again, Fix it as a bug) made: its chat and lineage, as crew answered. Claimed once, by it. */
 export const useHandOff = create<{ intent: { chatId: string; lineage: string } | null }>(() => ({ intent: null }));
+
+/** One tick of a job's history. A Not now whose job was moved to a new chat (F39/F41) says where it went instead of
+ *  "You chose Not now". */
+export function JobTickLine({ text, at, notNowPid }: { text: string; at: number; notNowPid: string | undefined }): React.ReactElement {
+  const moved = useJobMoves((s) => (notNowPid === undefined ? null : moveOf(s.moves, notNowPid)));
+  const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  // The way there is the passage's own "Open it" (one link per move, pi r7).
+  return <p data-testid="job-tick" {...(moved !== null ? { 'data-moved': 'true' } : {})} className="wk-pass-tick">{moved !== null ? `You moved this job to ${moved.where}` : text} · {time}</p>;
+}

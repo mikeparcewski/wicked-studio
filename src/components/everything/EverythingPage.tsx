@@ -14,7 +14,7 @@ import {
   EVERYTHING_TABS, EVERYTHING_VIEWS, everythingPath, filterGroups, handedRows, MADE_KINDS, MADE_WORD, madeRows, readEverythingQuery, searchGroups,
   SESSION_FILTERS, TAB_LABEL, type EverythingQuery, type EverythingTab, type HandedRow, type MadeRow, formatForMadeKind, madeKindForFormat } from '../../board/everythingModel.js';
 import { endedAtMs, finishedAtMs, type NeedRow } from '../../board/needsYou.js';
-import { sessionPath, type SessionState } from '../../board/sessionModel.js';
+import { readingPath, sessionPath, type SessionState } from '../../board/sessionModel.js';
 import { filterRunRows, pageRunRows, runRows, sortRunRows, type RunSortKey, type SortDir } from '../../board/runsTableModel.js';
 import { openSheet } from '../../store/sheets.js';
 import { useBoardModel } from '../../hooks/useBoardModel.js';
@@ -314,8 +314,10 @@ function SessionsTab({ liveness, runs, runsLoaded, runsError, onRetryRuns, needR
             const generic = s.line === sessionLine(s.state, 0, null);
             const delivery = views.length === 1 && FINISHED.has(s.state) ? deliveryWord(views[0]!, isSystemWorkflow) : null;
             const line = s.badge > 0 || !generic ? showText(s.line) : [word?.word ?? showText(s.line), delivery].filter(Boolean).join(' · ');
+            // A plain chat row opens the chat; a row with its own target (`#gate`) keeps it.
+            const path = s.path === sessionPath(s.id) ? readingPath(s.id) : s.path;
             const link = (
-              <a href={s.path} onClick={go(s.path)} className="wk-desk-session wk-everything-srow">
+              <a href={path} onClick={go(path)} className="wk-desk-session wk-everything-srow">
                 <span aria-hidden className={`wk-everything-dot wk-everything-dot--${word?.tone ?? toneOfState(s.state)}`} />
                 <span className="wk-desk-need-body">
                   <span className="wk-desk-session-title">{showText(s.title)}</span>
@@ -527,7 +529,7 @@ function RunsTable({ liveness, runs, runChatId, projects, q, runsLoaded, runsErr
           </div>
           {pageData.slice.map((r) => {
             // studio#675: an archived run opens at its run address (its chat's session reads the live index).
-            const path = sessionPath(archivedMode ? `run:${r.runId}` : r.sessionId);
+            const path = archivedMode ? sessionPath(`run:${r.runId}`) : readingPath(r.sessionId, r.runId);
             const view = archivedMode ? archivedViewOf(r.runId) : viewOf(r.runId);
             const status = view !== undefined ? statusWord(view) : { word: 'Unknown' as const, tone: 'quiet' as const };
             const silent = status.word === 'Working' && !runsScript(view, runLogOf(r.runId), runDeltaOf(r.runId)) ? snapshotSilence(liveness.get(r.runId)) : null;
@@ -687,8 +689,7 @@ function LiveChats({ known, go }: { known: ReadonlySet<string>; go: Go }): React
     <section data-testid="everything-live-chats" data-count={rows.length} className="wk-desk-card wk-everything-group">
       <p className="wk-desk-card-title"><span>Live chats</span></p>
       {rows.map((c) => {
-        // S16a-4e: a chat is its session.
-        const path = sessionPath(c.chatId);
+        const path = readingPath(c.chatId);
         const idle = c.idleSecs === null ? null : relTime(Date.now() - c.idleSecs * 1000);
         const seats = c.seats;
         return (
@@ -912,6 +913,7 @@ function HandedTab({ runs, runsLoaded, runsError, onRetryRuns, go }: { runs: Ses
 
 function HandedRowView({ r, name, now, go }: { r: HandedRow; name: string; now: number; go: Go }): React.ReactElement {
   const showText = useDisplayText();
+  const path = readingPath(r.sessionId, r.runId);
   const when = r.when > 0 ? relTime(r.when, now) : null;
   const word = r.claim === 'pr-open' ? 'pull request open' : r.claim === 'pushed' ? `pushed${r.branch !== null ? ` to ${r.branch}` : ''}` : 'handed over';
   return (
@@ -921,7 +923,7 @@ function HandedRowView({ r, name, now, go }: { r: HandedRow; name: string; now: 
         <span className="wk-desk-session-title">{showText(r.title)}</span>
         <span className="wk-desk-need-line">{word} · {name}{when !== null ? ` · ${when}` : ''}</span>
         <span className="wk-everything-acts">
-          <a href={sessionPath(r.sessionId)} onClick={go(sessionPath(r.sessionId))} data-testid="everything-handed-open" className="wk-link">Open the session</a>
+          <a href={path} onClick={go(path)} data-testid="everything-handed-open" className="wk-link">Open the session</a>
           {r.href !== null && <a href={r.href} target="_blank" rel="noreferrer" data-testid="everything-handed-pr" className="wk-link">Pull request ↗</a>}
         </span>
       </span>

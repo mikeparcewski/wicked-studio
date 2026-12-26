@@ -107,7 +107,10 @@ with sync_playwright() as p:
     page.screenshot(path=str(SHOTS / "desk-made-opens-unbound.png"))
     q = urllib.parse.parse_qs(urllib.parse.urlparse(page.url).query)
     check("unbound-opens-on-the-made-list", q.get("tab") == ["made"] and q.get("project") == [PID] and q.get("kind") == ["documents"], url=page.url)
-    # Esc from full screen is back to the card (DES §7.3); Esc on the card closes it to the list.
+    # The first Esc closes the docked Options, the next is back to the card (DES §7.3); Esc on the card closes it to the list.
+    page.get_by_test_id("host-panel-close").wait_for(state="visible", timeout=5000)
+    page.keyboard.press("Escape")
+    page.get_by_test_id("host-panel-close").wait_for(state="hidden", timeout=5000)
     page.keyboard.press("Escape")
     page.wait_for_function("() => document.querySelector('[data-testid=\"everything-made-open\"] [data-testid=\"plugin-card\"]')?.dataset.surface === 'card'", timeout=8000)
     page.keyboard.press("Escape")
