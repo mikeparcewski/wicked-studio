@@ -42,7 +42,7 @@ function widened(id: string, at: number): DecisionView {
 
 describe('ruleSentence — scope and effect in one sentence', () => {
   it('a recall-only project rule', () => {
-    expect(ruleSentence(rule(), 'Kestrel')).toBe('A Development rule for Kestrel — helpers are told about it when it applies, and review checks work against it: a breach can hold a gate.');
+    expect(ruleSentence(rule(), 'Kestrel')).toBe('A Development rule for Kestrel — helpers are told about it when it applies and it adds no required steps to the plan; review still checks finished work against it, and a breach found there can hold a gate.');
   });
   it('falls back to the project id when its name is unknown, and says everywhere for a rule with no project', () => {
     expect(ruleSentence(rule(), null)).toMatch(/for upload-endpoint —/);
@@ -58,14 +58,29 @@ describe('ruleSentence — scope and effect in one sentence', () => {
     // recall-only and decide-lane alike; review checks work against each, and a breach can hold a gate.
     const s = ruleSentence(rule(), 'K');
     expect(s).not.toMatch(/never blocks|cannot block|can't block|can\u2019t block/i);
-    expect(s).toMatch(/review checks work against it: a breach can hold a gate\.$/);
+    expect(s).toMatch(/review still checks finished work against it, and a breach found there can hold a gate\.$/);
+  });
+  it('does not set the sentence against the Hold control: an effect-less rule says it adds no plan steps, a held rule says it holds work', () => {
+    // The old sentence ("review checks work against it: a breach can hold a gate") sat beside an unchecked
+    // "Hold work to it" (Advisory) and read as a contradiction. Two mechanisms, said apart: plan steps versus review.
+    const advisory = ruleSentence(rule(), 'K');
+    expect(advisory).not.toContain('review checks work against it: a breach can hold a gate');
+    expect(advisory).toContain('adds no required steps to the plan');
+    // It never names a control a decision rule does not show (the rules page shows no Hold on a decision rule).
+    expect(advisory).not.toContain('Hold work to it');
+    expect(advisory).not.toMatch(/holds work to it/);
+    const held = ruleSentence(rule({ effect: 'allow_with_conditions', obligations: ['step:test'] }), 'K');
+    expect(held).toMatch(/holds work to it: step:test\.$/);
+    expect(held).not.toContain('adds no required steps');
+    expect(ruleSentence(rule({ effect: 'deny' }), 'K')).not.toContain('adds no required steps');
+    expect(ruleSentence(rule({ id: 'RVWL-1001' }), 'K')).not.toContain('adds no required steps');
   });
   it('says a shipped process rule (RVWL-1001..1004) is reported and, as shipped, never holds a gate', () => {
     // wicked-core src/steering_packs.rs kind_of + src/rule_check.rs: a process rule's row is blocking: false.
     for (const id of ['RVWL-1001', 'RVWL-1002', 'RVWL-1003', 'RVWL-1004']) {
       expect(ruleSentence(rule({ id }), null)).toMatch(/a process rule review reports on; as shipped, it never holds a gate\.$/);
     }
-    expect(ruleSentence(rule({ id: 'RVWL-1005' }), null)).toMatch(/a breach can hold a gate\.$/);
+    expect(ruleSentence(rule({ id: 'RVWL-1005' }), null)).toMatch(/a breach found there can hold a gate\.$/);
   });
   it('leads a retired rule with Retired', () => {
     expect(ruleSentence(rule({ retired: true }), 'K')).toMatch(/^Retired\. A Development rule/);
