@@ -168,6 +168,47 @@ describe('the Evaluate surface on the live shape', () => {
     expect(apiFetch.mock.calls.every(([, init]) => (init as { method?: string } | undefined)?.method === undefined)).toBe(true);
   });
 
+  it('the summary is first on the page: bad blocked, good allowed, rules with an effect, and the way to the results', async () => {
+    const user = userEvent.setup();
+    wire();
+    render(<EvaluateSurface navigate={vi.fn()} />);
+    const overview = await screen.findByTestId('evaluate-overview');
+    expect(within(overview).getByRole('heading', { name: '3 gaps to review' })).toBeInTheDocument();
+    expect(within(overview).getByRole('meter', { name: 'Bad behaviours blocked' })).toHaveAttribute('aria-valuenow', '0');
+    expect(within(overview).getAllByTestId('evaluate-rate').map((r) => r.textContent)).toEqual(['Bad behaviours blocked0 of 3', 'Good behaviours allowed2 of 2']);
+    expect(overview).toHaveTextContent('5 samples · All steering types · Built-in behaviours');
+    await waitFor(() => expect(screen.getByTestId('evaluate-overview-rules')).toHaveTextContent('2 of 10 have an effect'));
+    expect(screen.getByTestId('evaluate-overview-rules')).toHaveTextContent('0 block · 8 guidance only');
+    expect(overview.compareDocumentPosition(screen.getByTestId('evaluate-recommended')) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(screen.getByTestId('evaluate-results-fold')).not.toHaveAttribute('open');
+    await user.click(screen.getByTestId('evaluate-overview-results'));
+    expect(screen.getByTestId('evaluate-results-fold')).toHaveAttribute('open');
+  });
+
+  it('the summary claims no rate where there is none: no run, no samples of a kind, rules or results that could not be read', async () => {
+    wire();
+    const wired = apiFetch.getMockImplementation()!;
+    apiFetch.mockImplementation((path: unknown) => (path === '/testing/evals/r3'
+      ? Promise.resolve({ ...summaryRow('r3', 300, DAEMON), results: [res('g1', 'good', 'security', 'caught')] }) : wired(path)));
+    listConformanceRules.mockRejectedValue(new Error('down'));
+    render(<EvaluateSurface navigate={vi.fn()} />);
+    await waitFor(() => expect(screen.getAllByTestId('evaluate-rate')[0]).toHaveTextContent('Bad behaviours blockedNo samples'));
+    expect(screen.queryByRole('meter', { name: 'Bad behaviours blocked' })).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('evaluate-overview-rules')).toHaveTextContent('Current rules couldn’t be read.'));
+    cleanup();
+
+    apiFetch.mockImplementation((path: unknown) => (path === '/testing/evals' ? Promise.resolve({ runs: [] }) : Promise.reject(new ApiError(404, 'Not Found'))));
+    render(<EvaluateSurface navigate={vi.fn()} />);
+    expect(await screen.findByTestId('evaluate-overview')).toHaveTextContent('No samples to assess');
+    expect(screen.queryByTestId('evaluate-rate')).toBeNull();
+    cleanup();
+
+    apiFetch.mockRejectedValue(new ApiError(500, 'store busy'));
+    render(<EvaluateSurface navigate={vi.fn()} />);
+    await screen.findByTestId('evaluate-read-error');
+    expect(screen.queryByTestId('evaluate-overview')).toBeNull();
+  });
+
   it('a run against the daemon’s own store carries no store caveat', async () => {
     wire({ top: DAEMON });
     render(<EvaluateSurface navigate={vi.fn()} />);

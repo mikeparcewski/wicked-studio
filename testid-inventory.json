@@ -8167,6 +8167,24 @@
       ]
     },
     {
+      "testId": "evaluate-overview",
+      "files": [
+        "src/components/steer/EvaluateSurface.tsx"
+      ]
+    },
+    {
+      "testId": "evaluate-overview-results",
+      "files": [
+        "src/components/steer/EvaluateSurface.tsx"
+      ]
+    },
+    {
+      "testId": "evaluate-overview-rules",
+      "files": [
+        "src/components/steer/EvaluateSurface.tsx"
+      ]
+    },
+    {
       "testId": "evaluate-page-ask",
       "files": [
         "src/components/steer/EvaluateSurface.tsx"
@@ -8200,6 +8218,12 @@
       "testId": "evaluate-paste-text",
       "files": [
         "src/components/steer/EvalPlan.tsx"
+      ]
+    },
+    {
+      "testId": "evaluate-rate",
+      "files": [
+        "src/components/steer/EvaluateSurface.tsx"
       ]
     },
     {

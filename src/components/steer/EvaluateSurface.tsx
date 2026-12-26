@@ -25,6 +25,7 @@ import { evalMemoryView, memoryOf, memorySummaryWords, memoryVerdictWords, type 
 import { useSteerDraft } from '../../store/steerDraft.js';
 import { EVAL_FACET_MATCH_EXPLANATION, EvalHistory } from '../EvalHistory.js';
 import { readFileText } from '../fileText.js';
+import { scrollBehavior } from '../ui/motion.js';
 import { FilePick, Segmented, Skeleton, StateBanner, TechDetails } from '../ui/index.js';
 import { SystemJudgments } from './SystemJudgments.js';
 import { BringYourOwn, EvalRecommended, PastRuns, type ByoMode } from './EvalPlan.js';
@@ -154,6 +155,52 @@ function NearestRules({ result, navigate, foreign, rules }: {
   );
 }
 
+/** The last run in three numbers, at the top: bad behaviours blocked, good ones allowed, and how many active rules have
+ *  an effect. A kind with no samples has no rate; the rule count is today's rules, not the run's. */
+function EvaluationOverview({ results, scope, totals, rulesFailed, onShow }: {
+  results: readonly EvalResult[];
+  /** What the run covered ("Last run 2h ago · 40 samples · All steering types"), or null when there is none. */
+  scope: string | null;
+  totals: ReturnType<typeof steerTotals> | null;
+  rulesFailed: boolean;
+  onShow: () => void;
+}): React.ReactElement {
+  const bad = results.filter((r) => r.sample.kind === 'bad');
+  const good = results.filter((r) => r.sample.kind === 'good');
+  const missed = results.filter((r) => r.verdict === 'gap').length;
+  const falseAlarms = results.filter((r) => r.verdict === 'false_positive').length;
+  const toReview = [
+    ...(missed > 0 ? [missed === 1 ? '1 gap' : `${missed} gaps`] : []),
+    ...(falseAlarms > 0 ? [falseAlarms === 1 ? '1 false positive' : `${falseAlarms} false positives`] : []),
+  ].join(' and ');
+  const rate = (id: string, label: string, n: number, total: number): React.ReactElement => (
+    <div className="wk-eval-rate" data-testid="evaluate-rate" data-rate={id}>
+      <span>{label}</span><strong>{total === 0 ? 'No samples' : `${n} of ${total}`}</strong>
+      {total > 0 && <div className="wk-eval-track" role="meter" aria-label={label} aria-valuenow={n} aria-valuemin={0} aria-valuemax={total}><span style={{ width: `${(100 * n) / total}%` }} /></div>}
+    </div>
+  );
+  return (
+    <section className="wk-eval-overview" data-testid="evaluate-overview" aria-label="Evaluation status">
+      <div>
+        <h2>{results.length === 0 ? 'No samples to assess' : toReview !== '' ? `${toReview} to review` : 'All replayed samples passed'}</h2>
+        {scope !== null && <p className="wk-ue-note">{scope}</p>}
+        {results.length === 0 ? <p className="wk-ue-note">Run an evaluation to see which behaviours your rules catch.</p> : <>
+          {rate('blocked', 'Bad behaviours blocked', bad.filter((r) => r.verdict === 'caught').length, bad.length)}
+          {rate('allowed', 'Good behaviours allowed', good.filter((r) => r.verdict === 'caught').length, good.length)}
+          <button type="button" className="wk-ue-linkbtn" data-testid="evaluate-overview-results" onClick={onShow}>See results by steering type <span aria-hidden>→</span></button>
+        </>}
+      </div>
+      <div className="wk-eval-rules" data-testid="evaluate-overview-rules">
+        <h2>Active steering rules</h2>
+        {totals === null ? <p className="wk-ue-note">{rulesFailed ? 'Current rules couldn’t be read.' : 'Reading your rules…'}</p> : totals.live === 0 ? <p className="wk-ue-note">No active rules yet.</p> : <>
+          <p><strong>{totals.gating} of {totals.live}</strong> {totals.gating === 1 ? 'has' : 'have'} an effect</p>
+          <p className="wk-ue-note">{totals.blocks} {totals.blocks === 1 ? 'blocks' : 'block'} · {totals.guidance} guidance only</p>
+        </>}
+      </div>
+    </section>
+  );
+}
+
 /** The run's settings and the import, folded under the list: a roomy summary row with a chevron. */
 function Fold({ title, sub, testId, toggleId, open, onToggle, children }: { title: string; sub: React.ReactNode; testId: string; toggleId: string; open: boolean; onToggle: (open: boolean) => void; children: React.ReactNode }): React.ReactElement {
   return (
@@ -205,7 +252,8 @@ export function EvaluateSurface({ navigate, title = 'Evaluate', intro = SENTENCE
   const [historyKey, setHistoryKey] = useState(0);
   const latest = useLatestEval(historyKey);
   const [rules, setRules] = useState<SteeringRule[] | null>(null);
-  useEffect(() => { void api.listConformanceRules().then(({ rules: rs }) => setRules(rs as SteeringRule[])).catch(() => setRules(null)); }, []);
+  const [rulesFailed, setRulesFailed] = useState(false);
+  useEffect(() => { void api.listConformanceRules().then(({ rules: rs }) => setRules(rs as SteeringRule[])).catch(() => { setRules(null); setRulesFailed(true); }); }, []);
   const ruleMap = useMemo(() => new Map((rules ?? []).map((r) => [r.id, r])), [rules]);
 
   // ── Run ──────────────────────────────────────────────────────────────────────────────────────
@@ -314,6 +362,10 @@ export function EvaluateSurface({ navigate, title = 'Evaluate', intro = SENTENCE
     else if (a.kind === 'from-jobs') { setJobPick(a.runIds); toByo('job'); }
     else toByo('paste');
   };
+  const showResults = (): void => {
+    setResultsOpen(true);
+    setTimeout(() => rootRef.current?.querySelector('[data-testid="evaluate-results-fold"]')?.scrollIntoView?.({ block: 'start', behavior: scrollBehavior() }), 0);
+  };
   const analyze = (r: EvalRunSummary): void => {
     setAnalyzeBusy(r.id); setAnalyzeError(null);
     getEvalRun(r.id).then((d) => {
@@ -410,6 +462,12 @@ export function EvaluateSurface({ navigate, title = 'Evaluate', intro = SENTENCE
         </header>
         {runNotes}
         {summaryLine}
+
+        {reading ? <Skeleton rows={2} variant="row" /> : !unread && (
+          <EvaluationOverview results={results} totals={totals} rulesFailed={rulesFailed} onShow={showResults}
+            scope={ev === null ? null : [`Last run ${relTime(ev.at)}`, `${ev.summary.total} ${ev.summary.total === 1 ? 'sample' : 'samples'}`,
+              ev.typeFilter === null ? 'All steering types' : STEERING_TYPE_LABELS[ev.typeFilter as SteeringType] ?? ev.typeFilter, ev.corpus ?? 'Built-in behaviours'].join(' · ')} />
+        )}
 
         <EvalRecommended history={history} historyRead={latest.kind !== 'loading'} ruleCount={rules?.length ?? null} runs={runs} busy={run.kind === 'busy'} onAct={onRec} />
 
