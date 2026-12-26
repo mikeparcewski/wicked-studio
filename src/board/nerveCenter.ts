@@ -30,6 +30,9 @@ export interface NerveState {
   words: string;
   /** Every item, worst first (the dashboard's Needs attention strip). */
   attention: SystemAttention[];
+  /** How many things need a look, from the items the words are made of (the tile's badge). 0: nothing to count, as when only
+   *  the live updates are paused or crew gives no answer; the tone and the words say those. */
+  count: number;
   /** A quiet note that never changes the tone ("Not set up: OpenCode — optional"), or absent. */
   info?: string | null;
 }
@@ -53,6 +56,8 @@ export function worstFirst(items: readonly SystemAttention[]): SystemAttention[]
 
 /** The id of studio's own "live updates paused" item: said on the Nerve Center, never counted as a thing that needs you. */
 export const SOCKET_ID = 'studio-socket';
+/** The id of an older crew's one item for everything that waits on you. */
+const WAITING_ID = 'waiting-on-you';
 
 /**
  * The studio-side items no crew can know: the live socket. Said in both modes.
@@ -143,7 +148,7 @@ export function fallbackAttention(s: Signals, waitingOnYou: number): SystemAtten
     }
   }
   if (waitingOnYou > 0) {
-    out.push(item('waiting-on-you', 'yellow', 'runs', waitingOnYou === 1 ? '1 thing waits on you' : `${waitingOnYou} things wait on you`, 'Work is held until you answer.', 'Open the Desk and answer it.'));
+    out.push(item(WAITING_ID, 'yellow', 'runs', waitingOnYou === 1 ? '1 thing waits on you' : `${waitingOnYou} things wait on you`, 'Work is held until you answer.', 'Open the Desk and answer it.'));
   }
   return out;
 }
@@ -152,9 +157,9 @@ export function fallbackAttention(s: Signals, waitingOnYou: number): SystemAtten
 export function nerveState(s: Signals, ws: 'connecting' | 'connected' | 'disconnected', waitingOnYou: number, now: number): NerveState {
   const unreachable = (read: NerveRead, why: string): NerveState => {
     const reach = item('crew-unreachable', 'yellow', 'infra', CANT_REACH, why, 'Check that crew is running, then Re-check.', { kind: 'recheck', target: 'crew' });
-    return { tone: 'yellow', read, words: CANT_REACH, attention: [reach, ...socketItems(ws)] };
+    return { tone: 'yellow', read, words: CANT_REACH, attention: [reach, ...socketItems(ws)], count: 0 };
   };
-  const checking = (): NerveState => ({ tone: 'yellow', read: 'checking', words: CHECKING, attention: [] });
+  const checking = (): NerveState => ({ tone: 'yellow', read: 'checking', words: CHECKING, attention: [], count: 0 });
 
   // wicked-crew#1950: the failed read only ran out of studio's time while crew answered other reads: the same failed
   // read (never green, never fresh, nothing served from it), said as slow rather than "can't reach". The age of the
@@ -164,7 +169,7 @@ export function nerveState(s: Signals, ws: 'connecting' | 'connected' | 'disconn
     const old = lastAt === null ? ' It has not given a full answer yet.'
       : age !== null && age > STALE_MS ? ` Its last full answer is ${Math.max(1, Math.round(age / 60_000))} min old.` : '';
     const it = item('crew-slow', 'yellow', 'infra', SLOW, `Crew is answering, but a read got no answer in time (${s.slow ?? ''}). The host may be busy.${old}`, 'Wait a moment, then Re-check.', { kind: 'recheck', target: 'crew' });
-    return { tone: 'yellow', read: 'slow', words: SLOW, attention: [it, ...socketItems(ws)] };
+    return { tone: 'yellow', read: 'slow', words: SLOW, attention: [it, ...socketItems(ws)], count: 0 };
   };
   if (s.healthError !== null && s.slow != null) return slow(s.mode === 'system' ? s.snapshotAt : s.healthAt);
   if (s.healthError !== null) return unreachable('failed', `Crew's health check failed: ${s.healthError}`);
@@ -192,8 +197,10 @@ export function nerveState(s: Signals, ws: 'connecting' | 'connected' | 'disconn
     return checking();
   }
   const top = attention[0];
-  if (top === undefined) return { tone: 'green', read: 'fresh', words: ALL_CLEAR, attention };
-  return { tone: top.level === 'red' ? 'red' : 'yellow', read: 'fresh', words: top.text, attention };
+  if (top === undefined) return { tone: 'green', read: 'fresh', words: ALL_CLEAR, attention, count: 0 };
+  // The needs-you item stands for all the things it names.
+  const count = attention.filter((a) => a.id !== SOCKET_ID).reduce((n, a) => n + (a.id === WAITING_ID ? waitingOnYou : 1), 0);
+  return { tone: top.level === 'red' ? 'red' : 'yellow', read: 'fresh', words: top.text, attention, count };
 }
 
 /** Dollars in words ("$12.40", "$0.42"). */
@@ -259,10 +266,12 @@ function systemVerdict(attention: SystemAttention[], unresolved: number): NerveS
   if (said !== null && waiting > 0) parts.push(`${crew.length} need a look (${said}, ${waiting} ${waiting === 1 ? 'job' : 'jobs'})`);
   else if (said !== null) parts.push(said);
   else if (waiting > 0) parts.push(`${waiting} ${waiting === 1 ? 'needs' : 'need'} you`);
-  if (parts.length === 0 && unresolved > 0) parts.push(`${unresolved} to tidy up`);
+  // Work left to tidy up is counted only when nothing else is, in the words and in the count.
+  const count = crew.length > 0 ? crew.length : unresolved;
+  if (parts.length === 0 && count > 0) parts.push(`${count} to tidy up`);
   if (paused) parts.push(systemSummary(attention.find((a) => a.id === SOCKET_ID)!));
   const tone: NerveTone = stops.length > 0 ? 'red' : parts.length > 0 ? 'yellow' : 'green';
-  return { tone, read: 'fresh', words: parts.length === 0 ? ALL_CLEAR : parts.join(' · '), attention };
+  return { tone, read: 'fresh', words: parts.length === 0 ? ALL_CLEAR : parts.join(' · '), attention, count };
 }
 
 /** The tile's state word for an accessible name ("Nerve Center: gateway down, work is blocked"). */

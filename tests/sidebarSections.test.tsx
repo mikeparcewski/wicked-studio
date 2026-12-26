@@ -26,11 +26,12 @@ vi.mock('../src/api/client.js', () => ({
   api: new Proxy({}, { get: () => () => Promise.resolve({}) }),
   apiFetch: () => Promise.resolve({}),
 }));
-let nerve: NerveState = { tone: 'green', read: 'ok', words: 'all clear', attention: [] } as unknown as NerveState;
+let nerve: NerveState = { tone: 'green', read: 'ok', words: 'all clear', attention: [], count: 0 } as unknown as NerveState;
 vi.mock('../src/hooks/useNerveState.js', () => ({ useNerveState: () => nerve }));
 
 const { SessionRail, railWidthPx, RAIL_ICONS_PX, SESSION_RAIL_PX } = await import('../src/components/desk/SessionRail.js');
 const { SIDEBAR_KEY, parseSidebar, resetSidebar } = await import('../src/store/sidebar.js');
+const { RAIL_COLLAPSED_KEY } = await import('../src/hooks/useRailCollapsed.js');
 const { useCapabilities } = await import('../src/store/capabilities.js');
 const { useLaunchWizard, resetLaunchWizard } = await import('../src/store/launchWizard.js');
 const { useChatFlow, resetChatFlow } = await import('../src/store/chatFlow.js');
@@ -46,7 +47,7 @@ function rail(pathname = '/', navigate = vi.fn()): ReturnType<typeof render> & {
   return { ...render(<SessionRail runs={RUNS} needRows={[]} navigate={navigate} pathname={pathname} />), navigate };
 }
 
-beforeEach(() => { window.localStorage.clear(); resetSidebar(); useCapabilities.setState({ loaded: true, dataSources: true }); nerve = { tone: 'green', read: 'ok', words: 'all clear', attention: [] } as unknown as NerveState; });
+beforeEach(() => { window.localStorage.clear(); resetSidebar(); useCapabilities.setState({ loaded: true, dataSources: true }); nerve = { tone: 'green', read: 'ok', words: 'all clear', attention: [], count: 0 } as unknown as NerveState; });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); useCapabilities.setState(caps, true); resetLaunchWizard(); resetChatFlow(); });
 
 describe('Governance and Behaviors', () => {
@@ -233,14 +234,14 @@ describe('the icon rail', () => {
 });
 
 describe('Nerve Center, one line', () => {
-  const three = [{}, {}, {}];
   it.each([
-    ['green', 'fresh', 'all clear', 'nothing needs you', [], null],
-    ['yellow', 'fresh', 'disk low', 'needs a look', [{}], '1'],
-    ['red', 'fresh', 'gateway down', 'work is blocked', three, '3'],
-    ['yellow', 'failed', "can't reach crew", 'needs a look', [], '1'],
-  ] as const)('%s (%s): its fill, its name, its overview, and a badge only when something needs a look', (tone, read, words, said, attention, badge) => {
-    nerve = { tone, read, words, attention } as unknown as NerveState;
+    ['green', 'fresh', 'all clear', 'nothing needs you', 0],
+    ['yellow', 'fresh', 'disk low', 'needs a look', 1],
+    ['red', 'fresh', 'gateway down', 'work is blocked', 3],
+    ['yellow', 'failed', "can't reach crew", 'needs a look', 0],
+    ['yellow', 'fresh', 'live updates paused', 'needs a look', 0],
+  ] as const)('%s (%s): its fill, its name, its overview, and a badge only when there is something to count', (tone, read, words, said, count) => {
+    nerve = { tone, read, words, attention: [], count } as unknown as NerveState;
     for (const folded of [false, true]) {
       save({ icons: folded });
       rail('/');
@@ -251,15 +252,66 @@ describe('Nerve Center, one line', () => {
       expect(tile.querySelector('.wk-nc-name')?.textContent ?? null).toBe(folded ? null : 'Nerve Center');
       expect(screen.getByTestId('nerve-center-overview')).toContainElement(screen.getByTestId('nerve-center-words'));
       expect(screen.getByTestId('nerve-center-words')).toHaveTextContent(words);
-      expect(screen.queryByTestId('nerve-center-badge')?.textContent ?? null).toBe(badge);
+      expect(screen.queryByTestId('nerve-center-badge')?.textContent ?? null).toBe(count > 0 ? String(count) : null);
+      // Colour is not the only signal: with nothing to count, the light is a warning sign.
+      expect(screen.getByTestId('nerve-center-light').querySelector('.lucide-triangle-alert') !== null).toBe(tone !== 'green' && count === 0);
       cleanup();
     }
   });
 
   it('counts nothing before crew has answered', () => {
-    nerve = { tone: 'yellow', read: 'checking', words: 'checking…', attention: [] } as unknown as NerveState;
+    nerve = { tone: 'yellow', read: 'checking', words: 'checking…', attention: [], count: 0 } as unknown as NerveState;
     rail('/');
     expect(screen.queryByTestId('nerve-center-badge')).toBeNull();
+    expect(screen.getByTestId('nerve-center-light').querySelector('.lucide-triangle-alert')).toBeNull();
+  });
+});
+
+describe('a project folded in Recents (a crew without the chat)', () => {
+  const at = (pathname: string) => <SessionRail runs={RUNS} needRows={[]} navigate={() => {}} pathname={pathname} />;
+  const toggle = (): HTMLElement => screen.getByTestId('rail-group-toggle');
+  const saved = (): unknown => JSON.parse(window.localStorage.getItem(RAIL_COLLAPSED_KEY)!);
+  beforeEach(() => {
+    useCapabilities.setState({ chatList: false, chatJobProposals: false, workflowCatalogV2: false });
+    window.localStorage.setItem(RAIL_COLLAPSED_KEY, JSON.stringify(['']));
+  });
+
+  it('opens for the view when it holds the session on screen; shutting it holds there, unsaved (codex r1)', () => {
+    const { rerender } = render(at('/s/run%3Au1'));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByTestId('rail-session').find((r) => r.getAttribute('href') === '/s/run%3Au1')).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    expect(saved()).toEqual(['']);
+    // Another session in it opens it again for its view; a page outside Recents leaves the saved fold alone.
+    rerender(at('/s/run%3Au2'));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    rerender(at('/jobs'));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    expect(saved()).toEqual(['']);
+  });
+
+  it('coming back to a session starts over: what you shut there opens again for the view (codex r2)', () => {
+    const { rerender } = render(at('/s/run%3Au1'));
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    rerender(at('/s/run%3Au2'));
+    rerender(at('/s/run%3Au1'));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    expect(saved()).toEqual(['']);
+  });
+
+  it('shutting a project opened for the view re-measures the fade (codex r2)', () => {
+    // The list overflows only while a session row is in it.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('wk-rail-groups') ? (this.querySelector('[data-testid="rail-session"]') ? 600 : 100) : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('wk-rail-groups') ? 200 : 0; });
+    render(at('/s/run%3Au1'));
+    const scroller = screen.getByTestId('session-rail').querySelector('.wk-rail-groups')!;
+    expect(scroller).toHaveAttribute('data-more-below', 'true');
+    fireEvent.click(toggle());
+    expect(scroller).toHaveAttribute('data-more-below', 'false');
   });
 });
 
