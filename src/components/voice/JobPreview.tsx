@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pin, PinOff, X } from 'lucide-react';
 import { api } from '../../api/client.js';
 import type { SessionView } from '../../api/types.js';
+import { unreadWaitingIds } from '../../board/hydrationScope.js';
 import { narration } from '../../board/liveActivity.js';
 import { jobTitle, plainGateQuestion } from '../../board/deskWords.js';
+import { useOwnGateRead } from '../../hooks/useOwnGateRead.js';
 import { useRunEvents } from '../../hooks/useRunEvents.js';
 import { useGateStore } from '../../store/gates.js';
 import { outputKey, useRuntimeStore } from '../../store/runtime.js';
@@ -37,6 +39,8 @@ export function JobPreview({ runId, pinned }: { runId: string; pinned: boolean }
     return typeof o === 'number' ? o : null;
   }, [raw, runId]);
   const gate = useGateStore((s) => s.gates[runId]);
+  const unread = gate === undefined && unreadWaitingIds(useGateStore.getState().gates, runId).length > 0;
+  useOwnGateRead(unread ? runId : null, unread ? 'awaiting_human' : undefined);
   const { events } = useRunEvents(runId);
   const [view, setView] = useState<SessionView | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
@@ -83,7 +87,7 @@ export function JobPreview({ runId, pinned }: { runId: string; pinned: boolean }
         <div><dt>Phase</dt><dd data-testid="voice-job-phase">{facts.phase ?? '—'}</dd></div>
         <div><dt>Rigor</dt><dd data-testid="voice-job-rigor">{facts.rigor === null ? '—' : facts.rigor === 'phased' ? 'phased run' : facts.rigor}</dd></div>
         <div><dt>Checks</dt><dd data-testid="voice-job-checks" data-tone={facts.checksTone}>{facts.checks}</dd></div>
-        <div><dt>Waiting</dt><dd data-testid="voice-job-gates" data-tone={gate !== undefined ? 'warn' : 'idle'}>{gate !== undefined ? `a decision: ${plainGateQuestion(gate.prompt, gate.gateKind)}` : 'nothing on you'}</dd></div>
+        <div><dt>Waiting</dt><dd data-testid="voice-job-gates" data-tone={gate !== undefined || unread ? 'warn' : 'idle'}>{gate !== undefined ? `a decision: ${plainGateQuestion(gate.prompt, gate.gateKind)}` : unread ? 'decision details pending' : 'nothing on you'}</dd></div>
       </dl>
       {said !== null && (
         <p className="wk-voice-job-said" data-testid="voice-job-said"><small>Newest line</small>“{said}”</p>

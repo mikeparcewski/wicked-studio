@@ -52,7 +52,7 @@ export function QuestionRow({ runId, units, openPath, openLabel, onOpen }: {
   useEffect(() => {
     if (!open || (read?.key === gateKey && (read.events !== null || read.failed))) return;
     let cancelled = false;
-    api.getRunEvents(runId)
+    api.getRunEvents(runId, undefined, { fresh: true })
       .then(({ events: ev }) => { if (!cancelled) setRead({ key: gateKey, events: ev, failed: false }); })
       .catch(() => { if (!cancelled) setRead({ key: gateKey, events: null, failed: true }); });
     return () => { cancelled = true; };

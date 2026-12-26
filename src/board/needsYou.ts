@@ -455,7 +455,9 @@ export function needsYouRows(inputs: NeedsYouInputs): NeedRow[] {
         kind: 'gate',
         severity: SEVERITY.gate,
         stakes: 1 + repoStake(v),
-        ...(simpleGate(gate) ? { groupKey: 'approval' as const } : {}),
+        // G19: a gate this page has not read is not known to be simple, so it forms no "Approve all" group (a group's
+        // controls would read every member). It is its own row, still one count, and joins a group once its gate is read.
+        ...(gate !== undefined && simpleGate(gate) ? { groupKey: 'approval' as const } : {}),
         subject: jobTitle(s),
         subjectFull: jobTitleFull(s),
         text: line?.text ?? 'Gate: waiting on you',
