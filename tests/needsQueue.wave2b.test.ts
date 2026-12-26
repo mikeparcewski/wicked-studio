@@ -150,8 +150,8 @@ describe('groupAlike — alike simple items fold into one row', () => {
       makeView({ id: 'f', status: 'failed' }),
     ],
     gates: {
-      g1: { prompt: 'ok?', receivedAt: NOW - 20 * MIN, ord: 0 },
-      g2: { prompt: 'ok?', receivedAt: NOW - 10 * MIN, ord: 0 },
+      g1: { prompt: 'ok?', receivedAt: NOW - 20 * MIN, ord: 0, gateKind: 'def' },
+      g2: { prompt: 'ok?', receivedAt: NOW - 10 * MIN, ord: 0, gateKind: 'def' },
       // A free-text gate is COMPLEX: it never folds into the approvals.
       cx: { prompt: 'how?', receivedAt: NOW - 5 * MIN, ord: 0, choices: null },
     },

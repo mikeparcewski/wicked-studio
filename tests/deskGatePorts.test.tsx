@@ -45,7 +45,7 @@ const runIdsSent = (): string[] => confirmGate.mock.calls.map((c) => c[0]);
 
 function renderGroup(navigate: (path: string) => void = () => {}): void {
   for (const runId of ['g1', 'g2']) {
-    useGateStore.getState().setGate({ runId, ord: 2, gateSeq: 7, prompt: 'Continue?', lifecycle: 'open', receivedAt: NOW });
+    useGateStore.getState().setGate({ runId, ord: 2, gateSeq: 7, prompt: 'Continue?', lifecycle: 'open', receivedAt: NOW, gateKind: 'def' });
   }
   render(
     <NeedsQueueSurface
@@ -178,7 +178,7 @@ describe('approval group row — per-id failure + retry', () => {
 
 describe('QuestionRow — Reject with an optional reason (boundary 2)', () => {
   const openGate = (runId: string): void =>
-    useGateStore.getState().setGate({ runId, ord: 0, prompt: `gate ${runId}`, lifecycle: 'open', receivedAt: NOW });
+    useGateStore.getState().setGate({ runId, ord: 0, prompt: `gate ${runId}`, lifecycle: 'open', receivedAt: NOW, gateKind: 'def' });
 
   function renderRow(runId: string): void {
     render(<QuestionRow runId={runId} units={[]} openPath={`/runs/${runId}#gate`} openLabel="Open gate ›" onOpen={() => {}} />);

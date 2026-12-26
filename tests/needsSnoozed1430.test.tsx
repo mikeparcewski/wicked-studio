@@ -67,8 +67,8 @@ const run = (id: string, status: string): SessionView =>
   ({ session: { id, status, problem: `problem ${id}`, archived_at: null }, units: [] }) as unknown as SessionView;
 // `seenAt: 1`: this page saw both gates long before any /system read in this file was asked.
 const gates = {
-  '290a7fee': { ...gateFromInfo({ runId: '290a7fee', ord: 4, prompt: 'Escalation: the seat died', lifecycle: 'open', receivedAt: HELD_AT }), seenAt: 1 },
-  '68c26704': { ...gateFromInfo({ runId: '68c26704', ord: 1, prompt: 'Approve the plan?', lifecycle: 'open', receivedAt: GATE_AT }), seenAt: 1 },
+  '290a7fee': { ...gateFromInfo({ runId: '290a7fee', ord: 4, prompt: 'Escalation: the seat died', lifecycle: 'open', receivedAt: HELD_AT, gateKind: 'def' }), seenAt: 1 },
+  '68c26704': { ...gateFromInfo({ runId: '68c26704', ord: 1, prompt: 'Approve the scope?', lifecycle: 'open', receivedAt: GATE_AT, gateKind: 'def' }), seenAt: 1 },
 };
 const RUNS = [run('290a7fee', 'awaiting_human'), run('68c26704', 'awaiting_human')];
 const rowsOf = (over: Partial<NeedsYouInputs> = {}): NeedRow[] => needsYouRows({
@@ -231,7 +231,7 @@ describe('a crew hold is fail-open: it hides only on a fresh, successful read (D
     vi.useFakeTimers({ now: HELD_MS + 10_000, toFake: ['Date'] });
     useSystemStore.setState({ snapshot: snap({ snoozed: [idOnly] }), snapshotAskedAt: Date.now() - 200, snapshotAt: Date.now() } as never);
     vi.setSystemTime(HELD_MS + 20_000);
-    act(() => { useGateStore.getState().ingest({ type: 'awaitingHuman', session: '290a7fee', ord: 5, prompt: 'Approve the retry plan?' } as never); });
+    act(() => { useGateStore.getState().ingest({ type: 'awaitingHuman', session: '290a7fee', ord: 5, prompt: 'Approve the retry plan?', gateKind: 'def' } as never); });
     render(<DeskInbox rows={[...rowsOf({ gates: { ...gates, '290a7fee': useGateStore.getState().gates['290a7fee']! } }), failed(2)]} {...props} />);
     await waitFor(() => expect(calls.some((c) => c.method === 'GET')).toBe(true));
     await waitFor(() => expect([...listed()].sort()).toEqual(['fail:run-2', 'group:approval']));
@@ -242,7 +242,7 @@ describe('a crew hold is fail-open: it hides only on a fresh, successful read (D
     vi.useFakeTimers({ now: HELD_MS + 10_000, toFake: ['Date'] });
     useSystemStore.setState({ snapshotAskedAt: Date.now() - 200, snapshotAt: Date.now() } as never);
     vi.setSystemTime(HELD_MS + 31_000);
-    act(() => { useGateStore.getState().ingest({ type: 'awaitingHuman', session: '290a7fee', ord: 4, prompt: 'Escalation: the seat died again' } as never); });
+    act(() => { useGateStore.getState().ingest({ type: 'awaitingHuman', session: '290a7fee', ord: 4, prompt: 'Escalation: the seat died again', gateKind: 'def' } as never); });
     render(<DeskInbox rows={[...rowsOf({ gates: { ...gates, '290a7fee': useGateStore.getState().gates['290a7fee']! } }), failed(2)]} {...props} />);
     await waitFor(() => expect(calls.some((c) => c.method === 'GET')).toBe(true));
     await waitFor(() => expect([...listed()].sort()).toEqual(['fail:run-2', 'group:approval']));
@@ -292,7 +292,7 @@ describe('a crew hold is fail-open: it hides only on a fresh, successful read (D
   });
 
   it('a fresh, successful read asked after the gate arrived still hides it', async () => {
-    act(() => { useGateStore.getState().ingest({ type: 'awaitingHuman', session: '290a7fee', ord: 4, prompt: 'Escalation: the seat died' } as never); });
+    act(() => { useGateStore.getState().ingest({ type: 'awaitingHuman', session: '290a7fee', ord: 4, prompt: 'Escalation: the seat died', gateKind: 'def' } as never); });
     const asked = Date.now() + 1;
     useSystemStore.setState({ snapshotAskedAt: asked, snapshotAt: asked + 50, snapshotError: null } as never);
     render(<DeskInbox rows={[...rowsOf(), failed(2)]} {...props} />);

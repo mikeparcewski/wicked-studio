@@ -32,7 +32,7 @@ type NeedRow = import('../src/board/needsYou.js').NeedRow;
 const confirmGate = vi.mocked(api.confirmGate);
 const getRunEvents = vi.mocked(api.getRunEvents);
 const openGate = (runId: string, ord: number): void =>
-  useGateStore.getState().setGate({ runId, ord, prompt: `gate ${runId}`, lifecycle: 'open', receivedAt: Date.now() });
+  useGateStore.getState().setGate({ runId, ord, prompt: `gate ${runId}`, lifecycle: 'open', receivedAt: Date.now(), gateKind: 'def' });
 const results = (): string[] => useUndoQueue.getState().results.map((r) => `${r.kind}: ${r.text}`);
 
 const NOW_DS = 1_700_000_000_000;
