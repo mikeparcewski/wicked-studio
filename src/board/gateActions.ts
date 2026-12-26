@@ -9,7 +9,7 @@ import { jobTitle, plainGateQuestion } from './deskWords.js';
 import type { LaunchPlan } from '../api/teamPlan.js';
 import { sessionPath } from './sessionModel.js';
 import { PLAN_UNSEEN_TEXT, seenPlanRev } from './planRevBinding.js';
-import { beginGateRead, doneRecheck, gateFromInfo, gateGen, hasNoGate, needsRecheck, useGateStore, type GateReadTicket } from '../store/gates.js';
+import { beginGateRead, doneRecheck, gateFromInfo, gateGen, hasNoGate, needsRecheck, useGateStore, type GateReadTicket, type OpenGate } from '../store/gates.js';
 import { recordShown } from '../store/gateDiffSeen.js';
 import { useMembershipStore } from '../store/membership.js';
 import {
@@ -63,6 +63,8 @@ export interface GateActionState {
   busy: boolean;
   /** The decision landed; the run is advancing (the chip's terminal line). */
   answered: 'approved' | 'rejected' | null;
+  /** The plan revision the answer was for (a plan answer carries `planRev`), so a newer revision on record retires it (G20, C81). */
+  answeredPlanRev?: number | undefined;
   /** The named failure, adjacent to the still-enabled controls (§3.3). */
   error: string | null;
   /** The failure is crew's refusal BECAUSE QE acceptance is required (409 `qe_acceptance_required`):
@@ -123,9 +125,36 @@ function differentOpenGate(runId: string, instance: GateInstance | undefined): b
   return open !== undefined && instance !== undefined && !sameInstance(open, instance);
 }
 
-function refuseMovedGate(runId: string, instance: GateInstance | undefined): boolean {
+// A late GET can spell out the two default answers omitted on the live frame.
+function sameChoices(a: OpenGate['choices'] = ['approve', 'reject'], b: OpenGate['choices'] = ['approve', 'reject']): boolean {
+  return a === b || (a !== null && b !== null && a.length === b.length && a.every((v, i) => v === b[i]));
+}
+
+// A live frame can precede the GET that first names its opening or plan revision.
+// Retain that first evidence for the lifetime of the snapshots. Otherwise a card
+// shown before revision 3 could also match revision 4 at the same ordinal and time.
+type GateEvidence = { gateSeq: number | undefined; planRev: number | undefined };
+const evidence = new WeakMap<OpenGate, GateEvidence>();
+function sameEvidence(a: OpenGate, b: OpenGate): boolean {
+  const left = evidence.get(a) ?? a;
+  const right = evidence.get(b) ?? b;
+  return (left.gateSeq === undefined || right.gateSeq === undefined || left.gateSeq === right.gateSeq)
+    && (left.planRev === undefined || right.planRev === undefined || left.planRev === right.planRev);
+}
+
+/** A rendered decision (including a spoken Confirm) belongs to the opening it showed.
+ *  The browser can receive two frames for the same step in one clock tick. */
+export function sameGateShown(shown: OpenGate, open: OpenGate | undefined): boolean {
+  return open !== undefined && open.runId === shown.runId && open.lifecycle === 'open' && shown.lifecycle === 'open'
+    && open.ord === shown.ord && open.receivedAt === shown.receivedAt && sameEvidence(shown, open)
+    && open.gateKind === shown.gateKind && open.prompt === shown.prompt
+    && sameChoices(open.choices, shown.choices);
+}
+
+function refuseMovedGate(runId: string, instance: GateInstance | undefined, shown?: OpenGate): boolean {
   if (instance === undefined) return false;
-  if (useGateStore.getState().gates[runId] !== undefined && !differentOpenGate(runId, instance)) return false;
+  const open = useGateStore.getState().gates[runId];
+  if (open?.runId === runId && !differentOpenGate(runId, instance) && (shown === undefined || sameGateShown(shown, open))) return false;
   reportDecision('not-sent', `Not sent: the gate on ${gateLabel(runId)} has moved on since you answered it.`, { keys: [gateKeyOf(runId)] });
   return true;
 }
@@ -138,6 +167,15 @@ function refuseMovedGate(runId: string, instance: GateInstance | undefined): boo
 // arrival.
 useGateStore.subscribe((state, prev) => {
   if (state.gates === prev.gates) return;
+  for (const [runId, gate] of Object.entries(state.gates)) {
+    const before = prev.gates[runId];
+    if (before === undefined || before === gate || !sameGateShown(before, gate)) continue;
+    const known = evidence.get(before) ?? { gateSeq: before.gateSeq, planRev: before.planRev };
+    known.gateSeq ??= gate.gateSeq;
+    known.planRev ??= gate.planRev;
+    evidence.set(before, known);
+    evidence.set(gate, known);
+  }
   // Wave 2a round 3: a QUEUED decision is about one gate. If that gate leaves (answered elsewhere,
   // the run moved on) or is replaced by a new one (a new ord, or the same ord asked again), the
   // decision is dropped unsent — before the stale-state reset below re-arms the run's controls for
@@ -149,7 +187,7 @@ useGateStore.subscribe((state, prev) => {
       cancelDecision(w.id, `Not sent: the gate on ${gateLabel(runId)} was answered elsewhere or the run moved on.`);
     } else if (now.ord !== w.ord) {
       cancelDecision(w.id, `Not sent: a new gate opened on ${gateLabel(runId)} — your decision was for the one before it.`);
-    } else if (w.at !== undefined && now.receivedAt !== w.at) {
+    } else if ((w.at !== undefined && now.receivedAt !== w.at) || (w.shown !== undefined && !sameGateShown(w.shown, now))) {
       cancelDecision(w.id, `Not sent: the gate on ${gateLabel(runId)} was asked again — your decision was for the one before it.`);
     }
   }
@@ -197,7 +235,7 @@ export type DecisionOutcome = 'sent' | 'undone' | 'cancelled' | 'dropped';
 
 /** Queued decisions watching their gate: run id → the decision's queue id and the gate instance
  *  (ord, and `receivedAt` — the same ord asked again is another gate, studio#439). */
-const watched = new Map<string, { id: number; ord: number | undefined; at?: number }>();
+const watched = new Map<string, { id: number; ord: number | undefined; at?: number; shown?: OpenGate }>();
 
 /** Each run's work, in the Desk's words (`plainRunTitle`), as the one run list last read it
  *  (`useRuns` writes it; studio#443). Module state: the notices are made outside React. */
@@ -256,7 +294,7 @@ export function watchDecision(id: number, runIds: readonly string[]): Record<str
   for (const runId of runIds) {
     const gate = useGateStore.getState().gates[runId];
     ords[runId] = gate?.ord;
-    watched.set(runId, { id, ord: gate?.ord, ...(gate !== undefined ? { at: gate.receivedAt } : {}) });
+    watched.set(runId, { id, ord: gate?.ord, ...(gate !== undefined ? { at: gate.receivedAt, shown: gate } : {}) });
   }
   return ords;
 }
@@ -286,10 +324,13 @@ export function commitGateDecision(
     notice?: { preview: string; sent: string };
     /** Gate kind and chosen label for the receipt stored in GateActionState (Rule 5: remount). */
     receipt?: { kind: 'plan' | 'deliver' | 'row'; chosenLabel: string };
+    /** What the answer IS when the wire carries it as a plain approve (a Retry): words only, never sent. The Undo
+     *  headline says "Retrying" and its result "Retried", not "Approving" / "Approved" (G20, C61). */
+    says?: string;
     /** The gate instance the decision was made on, when the caller showed it earlier (a voice Confirm card): the
      *  decision is refused unsent ('cancelled') unless the run's gate is still that instance, and that instance's
      *  ord is the one sent (codex on #937: a stale card otherwise answered the CURRENT gate, delivery included). */
-    expect?: { ord: number; receivedAt: number };
+    expect?: OpenGate | { ord: number; receivedAt: number };
   } = {},
 ): Promise<DecisionOutcome> {
   const cur = useGateActionStore.getState().byGate[runId] ?? IDLE_GATE_ACTION;
@@ -304,7 +345,8 @@ export function commitGateDecision(
   // when it is that instance. crew refuses the answer (409 gate_changed) once that opening has closed.
   const seq = gateNow !== undefined && ord !== undefined && gateNow.ord === ord && (at === undefined || gateNow.receivedAt === at) ? gateNow.gateSeq : undefined;
   const instance = ord === undefined ? undefined : { ord, ...(at !== undefined ? { receivedAt: at } : {}), ...(seq !== undefined ? { gateSeq: seq } : {}) };
-  if ((opts.expect !== undefined || decision.ord !== undefined) && refuseMovedGate(runId, instance)) return Promise.resolve('cancelled');
+  const shown = opts.expect !== undefined && 'prompt' in opts.expect ? opts.expect : undefined;
+  if ((opts.expect !== undefined || decision.ord !== undefined) && refuseMovedGate(runId, instance, shown)) return Promise.resolve('cancelled');
   // DES-CATALOG-002: a run launched from a chat proposal takes a plan answer only with the revision the person was
   // shown, bound here at the moment they decided (never the newest one at send time).
   const rev = seenPlanRev(runId, decision);
@@ -329,7 +371,8 @@ export function commitGateDecision(
   // names the notice in its own words.
   const described = describeDecision(decision, 1, deliver);
   const verb = described.verb;
-  const preview = opts.notice?.preview ?? described.preview;
+  const preview = opts.notice?.preview ?? (opts.says === 'retry' && decision.approve && (decision as { action?: string }).action === undefined
+    ? 'The step runs again on the same helper; the run does not move on.' : described.preview);
   const label = gateLabel(runId);
   const amend = decision.amend ?? null;
   // Undo gives the person's words back: the note, or (DES-RULE-CHECK-001) a rule skip's reason, which rides
@@ -344,6 +387,8 @@ export function commitGateDecision(
       preview,
       label,
       amend,
+      ...((decision as { action?: string }).action !== undefined ? { action: (decision as { action?: string }).action }
+        : opts.says !== undefined ? { action: opts.says } : {}),
       commit: async () => {
         watched.delete(runId);
         patch(runId, { queued: false });
@@ -355,7 +400,7 @@ export function commitGateDecision(
           if (opts.receipt !== undefined && !differentOpenGate(runId, instance)) {
             patch(runId, { receipt: { ...opts.receipt, sentAt: Date.now() } });
           }
-          reportDecision('sent', opts.notice?.sent ?? decisionSent(decision, label), { keys: [gateKeyOf(runId)] });
+          reportDecision('sent', opts.notice?.sent ?? decisionSent(decision, label, opts.says), { keys: [gateKeyOf(runId)] });
           resolve('sent');
         } else {
           reportDecision('failed', `Not sent: ${label} — ${error}`, { keys: [gateKeyOf(runId)], qe: useGateActionStore.getState().byGate[runId]?.qeRefusal === true });
@@ -375,7 +420,7 @@ export function commitGateDecision(
         resolve('cancelled');
       },
     });
-    watched.set(runId, { id, ord, ...(at !== undefined ? { at } : {}) });
+    watched.set(runId, { id, ord, ...(at !== undefined ? { at } : {}), ...(gateNow !== undefined ? { shown: gateNow } : {}) });
   });
 }
 
@@ -386,13 +431,13 @@ export function commitGateDecision(
  * leaves the gate open and the card that asked it on screen. Same undo window, same per-gate state
  * (no double submit with another approve path), and a refusal is also said as a notice.
  */
-export function commitGateReassign(runId: string, cli: string, seatLabel: string, note?: string, expect?: GateInstance): Promise<DecisionOutcome> {
+export function commitGateReassign(runId: string, cli: string, seatLabel: string, note?: string, expect?: GateInstance | OpenGate): Promise<DecisionOutcome> {
   const cur = useGateActionStore.getState().byGate[runId] ?? IDLE_GATE_ACTION;
   if (cur.queued || cur.busy || cur.answered !== null) {
     reportDecision('not-sent', dropNotice(runId, cur), { keys: [gateKeyOf(runId)] });
     return Promise.resolve('dropped');
   }
-  if (refuseMovedGate(runId, expect)) return Promise.resolve('cancelled');
+  if (refuseMovedGate(runId, expect, expect !== undefined && 'prompt' in expect ? expect : undefined)) return Promise.resolve('cancelled');
   patch(runId, { queued: true, ...NO_ERROR });
   const label = gateLabel(runId);
   const gateNow = useGateStore.getState().gates[runId];
@@ -436,7 +481,7 @@ export function commitGateReassign(runId: string, cli: string, seatLabel: string
       onUndo: () => { watched.delete(runId); patch(runId, { queued: false }); resolve('undone'); },
       onCancel: () => { watched.delete(runId); patch(runId, { queued: false }); resolve('cancelled'); },
     });
-    watched.set(runId, { id, ord: gateNow?.ord, ...(gateNow?.receivedAt !== undefined ? { at: gateNow.receivedAt } : {}) });
+    watched.set(runId, { id, ord: gateNow?.ord, ...(gateNow !== undefined ? { at: gateNow.receivedAt, shown: gateNow } : {}) });
   });
 }
 
@@ -449,6 +494,13 @@ export function commitGateReassign(runId: string, cli: string, seatLabel: string
 export async function sendGateDecision(runId: string, decision: GateDecisionWire, instance?: GateInstance): Promise<string | null> {
   const cur = useGateActionStore.getState().byGate[runId] ?? IDLE_GATE_ACTION;
   if (cur.busy || cur.answered !== null) return 'not sent — already answered or still in flight';
+  // A read can name the opening during Undo. Carry the first observed sequence
+  // for that same instance on the wire, without changing a person's plan choice.
+  const open = useGateStore.getState().gates[runId];
+  if (decision.gateSeq === undefined && instance && open && sameInstance(open, instance)) {
+    const seq = evidence.get(open)?.gateSeq ?? open.gateSeq;
+    if (seq !== undefined) decision = { ...decision, gateSeq: seq };
+  }
   patch(runId, { busy: true, ...NO_ERROR });
   try {
     // The ONLY `confirmGate` call in studio (tests/gateWireSingleCaller.test.ts pins it). A refusal
@@ -456,7 +508,8 @@ export async function sendGateDecision(runId: string, decision: GateDecisionWire
     await api.confirmGate(runId, decision as GateDecision);
     // studio#1121: the answer landed, but a newer gate opened before its response: that gate stays, unanswered.
     if (differentOpenGate(runId, instance)) return null;
-    patch(runId, { answered: decision.approve ? 'approved' : 'rejected' });
+    const answeredRev = (decision as { planRev?: unknown }).planRev;
+    patch(runId, { answered: decision.approve ? 'approved' : 'rejected', answeredPlanRev: typeof answeredRev === 'number' ? answeredRev : undefined });
     // Prune the local gate immediately; the run's own status follows from the
     // daemon's frame, which is what actually moves the card (§1.4 live).
     useGateStore.getState().clearGate(runId);
@@ -588,6 +641,11 @@ function readSlots(limit: number): { run: (fn: () => Promise<void>) => Promise<v
 }
 const firstReadSlots = readSlots(GATE_READS_IN_FLIGHT);
 const retryReadSlots = readSlots(GATE_RETRY_READS_IN_FLIGHT);
+
+// Worker questions have their own queue. Two simultaneous lookups leave room
+// for decisions, the composer and the page the person actually opened.
+const questionReads = readSlots(2);
+export const inQuestionSlot = questionReads.run;
 
 /** The late-join passes' first gate reads, `GATE_READS_IN_FLIGHT` at a time. */
 export function inGateSlot(fn: () => Promise<void>): Promise<void> {

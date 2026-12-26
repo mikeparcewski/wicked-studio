@@ -54,7 +54,6 @@ export function topNeed(rows: readonly NeedRow[], now: number): NeedRow | null {
 
 /** One move on the card: approve a simple gate in place, a need's own act, or a plain link. */
 export type CardMove =
-  | { kind: 'approve'; label: string; runId: string }
   | { kind: 'act'; label: string; action: NeedAction }
   | { kind: 'link'; label: string; path: string };
 
@@ -76,23 +75,12 @@ function stepOf(v: SessionView): { at: number; of: number } | null {
 
 /** The need row's move label in plain words ("Approve plan…", "Retry"); the generic "Open gate" reads as what it is for. */
 function moveLabel(a: NeedAction): string {
+  if (a.kind === 'open' && /^Approve plan/.test(a.label)) return 'Review plan';
   const words = deskVerb(a.label);
   return words === 'Open gate' ? 'Review and decide' : words;
 }
 
-/**
- * A gate the card may approve in place: a SIMPLE gate (the queue's `approval` group key: at most two
- * answers, no free text) whose recommended move is to approve a low-impact plan (`gateRowVerb` names
- * "Approve plan…" only below band 40). Every other gate (a delivery, a failed verdict, a floor, a
- * high-impact plan) opens the decision, where its evidence is. The approve takes the Desk's one
- * audited path (`runBatchDecision`: the 10 s undo window, per-id failures), as the approvals group
- * row's Approve all does.
- */
-export function approvesInPlace(row: NeedRow, view: SessionView | null): boolean {
-  return row.kind === 'gate' && row.groupKey === 'approval' && view !== null
-    && row.action.kind === 'open' && /^Approve plan/.test(row.action.label);
-}
-
+/** The summary has no reviewed steps. Open the actual gate for every plan decision. */
 export function needCardWords(row: NeedRow, view: SessionView | null, { agentName, ago }: { agentName: (cli: string) => string; ago: string | null }): NeedCardWords {
   const job = view !== null ? jobTitle(view.session) : plainRunTitle(row.subject);
   const agent = view === null ? null : leadAgentOf(view);
@@ -108,9 +96,6 @@ export function needCardWords(row: NeedRow, view: SessionView | null, { agentNam
       : view !== null ? (row.text !== title ? `${row.text} In “${job}”.` : `In “${job}”.`)
         : row.text !== title ? row.text : null;
   const act: CardMove = { kind: 'act', label: moveLabel(row.action), action: row.action };
-  if (approvesInPlace(row, view)) {
-    return { context, title, body, primary: { kind: 'approve', label: 'Approve plan', runId: view!.session.id }, secondary: { ...act, label: 'See the plan' } };
-  }
   const actPath = row.action.kind === 'open' ? row.action.path.split('#')[0] : null;
   const secondary: CardMove | null = row.kind === 'failed-run'
     ? { kind: 'link', label: 'See why', path: row.subjectPath }
