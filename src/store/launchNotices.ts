@@ -16,7 +16,15 @@ export interface LaunchNoticeEntry {
   body: LaunchBodyWithDeliver;
 }
 
+/** The helpers crew left off a launch that started (`POST /runs` → 201 `leftOut`): its sentences, as sent. */
+export interface LeftOutEntry { runId: string; why: string[] }
+
 interface LaunchNoticesStore {
+  /** By the sessions that show the run, as `bySession`. */
+  leftOut: Record<string, LeftOutEntry>;
+  /** Keep what a launch answer says it left out. A launch that left nobody out clears its chat's older note. */
+  noteLeftOut: (runId: string, why: string[], chatId?: string | null) => void;
+  dropLeftOut: (runId: string) => void;
   bySession: Record<string, LaunchNoticeEntry>;
   /** Runs whose relaunch is in flight: one relaunch per notice, across remounts and the run's two sessions. */
   relaunching: Record<string, true>;
@@ -30,6 +38,18 @@ interface LaunchNoticesStore {
 }
 
 export const useLaunchNotices = create<LaunchNoticesStore>((set, get) => ({
+  leftOut: {},
+  noteLeftOut: (runId, why, chatId) => {
+    const chat = typeof chatId === 'string' && chatId !== '' ? chatId : null;
+    if (why.length === 0) {
+      const old = chat === null ? undefined : get().leftOut[chat];
+      if (old !== undefined && old.runId !== runId) set((s) => ({ leftOut: Object.fromEntries(Object.entries(s.leftOut).filter(([k]) => k !== chat)) }));
+      return;
+    }
+    const entry = { runId, why };
+    set((s) => ({ leftOut: { ...s.leftOut, [`run:${runId}`]: entry, ...(chat !== null ? { [chat]: entry } : {}) } }));
+  },
+  dropLeftOut: (runId) => set((s) => ({ leftOut: Object.fromEntries(Object.entries(s.leftOut).filter(([, e]) => e.runId !== runId)) })),
   bySession: {},
   relaunching: {},
   beginRelaunch: (runId) => {

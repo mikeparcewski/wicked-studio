@@ -26,6 +26,7 @@ export function StandInChoice({ refusal, name, signedInNow, busy, error = null, 
     <section role="group" aria-labelledby={titleId} data-testid={testId} className="wk-standin-choice">
       <p id={titleId} className="wk-standin-choice-title" data-testid={`${testId}-title`}>{words.title}</p>
       <p className="wk-standin-choice-text" data-testid={`${testId}-why`}>{words.why}</p>
+      {words.leftOut.length > 0 && <p className="wk-standin-choice-text" data-testid={`${testId}-leftout`}>{words.leftOut.join(' ')}</p>}
       <p className="wk-standin-choice-text" data-testid={`${testId}-meaning`}>{words.meaning}</p>
       <p className="wk-standin-choice-text" data-testid={`${testId}-record`}>{words.record}</p>
       <ul className="wk-standin-choice-list">

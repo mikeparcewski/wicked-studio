@@ -60,3 +60,35 @@ export function exportReportTitle(report: ExportReport | null): string | null {
     ? `${phrase} — layout from ${report.layoutSource}`
     : phrase;
 }
+
+/** What a PDF was made without: `refs` names the items (the export's answer), `count` alone comes with its event. */
+export interface ExportGap { count: number; refs: string[] }
+
+/** How many items the page asked for while printing the service records at most. */
+export const GAP_RECORD_LIMIT = 200;
+
+/**
+ * The remote content a PDF export left out, or `null` when none is recorded. The answer lists each reference in
+ * `dependencies.remote`, those left out with `blocked: true`; the `export.generated` event carries only their number,
+ * `remote_blocked`. An older bridge sends neither.
+ */
+export function exportGapOf(bag: unknown): ExportGap | null {
+  if (typeof bag !== 'object' || bag === null) return null;
+  const { dependencies, remote_blocked: n } = bag as { dependencies?: { remote?: unknown } | null; remote_blocked?: unknown };
+  const remote = dependencies?.remote;
+  const refs = [...new Set((Array.isArray(remote) ? remote : []).flatMap((r: unknown) => {
+    const { ref, blocked } = (r ?? {}) as { ref?: unknown; blocked?: unknown };
+    return blocked === true && typeof ref === 'string' && ref !== '' ? [ref] : [];
+  }))];
+  if (refs.length > 0) return { count: refs.length, refs };
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? { count: n, refs: [] } : null;
+}
+
+/** The thread line for a finished export: the file, what was printed when the bridge said, then what is missing
+ *  ("PDF export ready — brochure_v3.pdf · 2 pages · A4 portrait"). The number is what the service recorded, which may
+ *  not be everything. */
+export function exportReadyText(format: string, file: string, report: ExportReport | null, gap: ExportGap | null = null): string {
+  const phrase = describeExportReport(report);
+  return `${format.toUpperCase()} export ready${gap === null ? '' : ', with content missing'} — ${file}${phrase === null ? '' : ` · ${phrase}`}`
+    + (gap === null ? '' : ` · ${gap.count} remote item${gap.count === 1 ? '' : 's'} recorded as left out`);
+}

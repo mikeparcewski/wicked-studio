@@ -30,6 +30,9 @@
 .wk-pcard-frame .wk-editor-frame { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; background: var(--surface-base); }
 .wk-pcard:not(.wk-pcard--full) .wk-pcard-frame[data-interactive='false'] .wk-editor-frame { pointer-events: none; }
 .wk-pcard .wk-artifact-line, .wk-pcard-note { margin: var(--space-2) var(--space-4) 0; }
+/* What a PDF was made without: the names scroll, the way on stays in view. */
+.wk-export-missing p { margin: 0 0 var(--space-1); }
+.wk-export-missing ul { margin: 0 0 var(--space-2); padding-left: var(--space-4); max-height: 7.5em; overflow-y: auto; overflow-wrap: anywhere; }
 .wk-pcard-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
 .wk-pcard-gap, .wk-full-gap, .wk-hpanel-gap { flex: 1 1 auto; }
 .wk-pcard-action-wrap { position: relative; display: inline-flex; }

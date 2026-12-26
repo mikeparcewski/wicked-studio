@@ -69,6 +69,7 @@ import { useAskThreadStore } from '../../store/askThread.js';
 import { useTeamFold } from '../../hooks/useTeamFold.js';
 import { AskLineView, AskTyping } from './AskThread.js';
 import { LaunchAssuranceNote } from './LaunchAssuranceNote.js';
+import { LeftOutNote } from './LeftOutNote.js';
 import { Skeleton, StateBanner, TechDetails } from '../ui/index.js';
 import { readErrorKind } from '../../api/errors.js';
 import { splitToolFailures } from '../../board/askThread.js';
@@ -1390,6 +1391,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
       {progressLine !== null && <p data-testid="session-progress-line" className="wk-session-progress wk-measure wk-measure--thread">{progressLine}</p>}
       {/* studio#1239: crew started this session's job with no seat that can judge another's work (`assuranceNotice`). */}
       <LaunchAssuranceNote sessionId={sessionId} navigate={navigate} />
+      <LeftOutNote sessionId={sessionId} />
       {/* (DES-PM-001 §3.2) A chat in a project: the trackers its answers may read, crew's tracker set for that project. */}
       {chatProjectId !== null && trackerLinks && (
         <details className="wk-trk-chat wk-measure wk-measure--thread" data-testid="session-chat-trackers">
