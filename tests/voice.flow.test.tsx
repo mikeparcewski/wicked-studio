@@ -604,3 +604,45 @@ describe('holdToTalk outside space mode', () => {
     expect(useVoiceStore.getState().holding).toBe(false);
   });
 });
+
+describe('voice says it is a beta', () => {
+  const NOTE = 'Voice is in beta. A pause after “yes” can queue an approval before you finish speaking. Check the job and the decision on the screen, and use the on-screen buttons for decisions.';
+  /** One note, in the accessibility tree, read as the dialog's description, and never the focused element. */
+  function expectNote(): void {
+    const note = within(screen.getByRole('dialog', { name: 'Voice mode' })).getByRole('note');
+    expect(note.textContent).toBe(NOTE);
+    expect(screen.getByRole('dialog', { name: 'Voice mode', description: NOTE })).toBeTruthy();
+    expect(note.hasAttribute('tabindex')).toBe(false);
+    expect(note.querySelector('button, a, input, [tabindex]')).toBeNull();
+    expect(note.contains(document.activeElement)).toBe(false);
+  }
+
+  it('in the window (⌥V), and focus still goes to Yes', async () => {
+    render(<VoiceRoot />);
+    await act(async () => { fireEvent.keyDown(window, { key: 'v', code: 'KeyV', altKey: true }); });
+    expect(screen.getByTestId('voice-modal')).toBeTruthy();
+    expectNote();
+    expect(document.activeElement?.getAttribute('data-ask-option')).toBe('yes');
+    expect(screen.queryByTestId('voice-setup-beta')).toBeNull();
+  });
+
+  it.each(['streaming', 'space bar'])('in full screen, before and after choosing %s', async (mode) => {
+    await enterFull();
+    expectNote();
+    expect(screen.getByTestId('voice-full').contains(document.activeElement)).toBe(true);
+    await speak(mode);
+    expect(useVoiceStore.getState().mode).not.toBeNull();
+    expectNote();
+  });
+
+  it.each([
+    ['engine missing', { ...STATUS, ready: false, engine: { ...STATUS.engine, found: false, install: 'brew install whisper-cpp' } }],
+    ['model missing', { ...STATUS, ready: false, model: { ...STATUS.model, present: false, bytes: null } }],
+  ])('on the first-use setup too (%s)', async (_name, notReady) => {
+    status = notReady;
+    render(<VoiceRoot />);
+    await act(async () => { await openVoice(); });
+    expectNote();
+    expect(within(screen.getByTestId('voice-setup')).getByText('Voice is in beta. You can type or tap instead of speaking.')).toBeTruthy();
+  });
+});

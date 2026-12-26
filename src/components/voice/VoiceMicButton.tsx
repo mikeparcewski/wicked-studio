@@ -17,8 +17,8 @@ export function VoiceMicButton({ size = 'sm', testId = 'voice-open', focus = nul
       data-testid={testId}
       className={`wk-btn wk-btn--secondary ${size === 'xs' ? 'wk-voice-micbtn--xs' : 'wk-btn--sm'} wk-voice-micbtn shrink-0`}
       onClick={() => void openVoice({ focus })}
-      title="Voice mode (⌥V)"
-      aria-label="Voice mode"
+      title="Voice mode, beta (⌥V)"
+      aria-label="Voice mode (beta)"
       aria-keyshortcuts="Alt+V"
     >
       <Mic size={size === 'xs' ? 13 : 15} aria-hidden />
