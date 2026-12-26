@@ -27,12 +27,11 @@ const OWN_LABEL = /\((?:judge|reviewer|council|stand-in)\)\s*$/i;
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** One labelled choice with the picker the rest of Studio uses. Its name carries the choice, so it is read out too. */
-function Pick({ label, text, items, testId, note }: { label: string; text: string; items: readonly MenuItem[]; testId: string; note?: string }): React.ReactElement {
+function Pick({ label, text, items, testId }: { label: string; text: string; items: readonly MenuItem[]; testId: string }): React.ReactElement {
   return (
     <div>
       <p className="wk-field-label">{label}</p>
       <OverflowMenu label={`${label}: ${text}`} text={text} tone="secondary" items={items} data-testid={testId} />
-      {note !== undefined && <p className="wk-field-note">{note}</p>}
     </div>
   );
 }
@@ -72,6 +71,8 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
   /** The tool's models: `undefined` while they are read, `null` when they could not be. */
   const [catalog, setCatalog] = useState<AgentModelCatalog | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  /** Asked to save while the tools were still being read. */
+  const [waiting, setWaiting] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   /** The last save got no answer, so it may have landed. */
   const unsure = useRef(false);
@@ -129,7 +130,11 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
   };
 
   const save = async (): Promise<void> => {
-    if (chosen === undefined || saving) return;
+    if (saving) return;
+    if (tool === '') return refuse({ field: null, text: 'Choose an AI tool.' });
+    // Enter can come before the tools are read: the save waits for them instead of doing nothing.
+    if (providers === null && providersError === null) { setWaiting(true); return; }
+    if (chosen === undefined) return refuse({ field: null, text: `Studio can’t save this helper until it can read what ${toolName} takes.` });
     const defaults: SeatDefaults = {
       name: name.trim(), provider: { kind: 'cli', key: tool }, model: model.trim() || null,
       effort: effort !== '' && chosen.efforts.includes(effort) ? effort : null,
@@ -172,6 +177,15 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
     }
   };
 
+  const saveNow = useRef(save);
+  useEffect(() => { saveNow.current = save; });
+  useEffect(() => {
+    if (!waiting || (providers === null && providersError === null)) return;
+    setWaiting(false);
+    void saveNow.current();
+  }, [waiting, providers, providersError]);
+  const busy = saving || waiting;
+
   const invalid = (field: 'name' | 'model'): { 'aria-invalid'?: true; 'aria-describedby'?: string } =>
     problem?.field === field ? { 'aria-invalid': true, 'aria-describedby': `${id}-problem` } : {};
   const line = problem === null ? null : (
@@ -184,7 +198,6 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
   return (
     <CalmSection label={seat === null ? 'Add a helper' : `Change ${seat.defaults?.name ?? 'this helper'}`}>
       <form className="wk-seat-form" data-testid="agents-seat-form" noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        {seat === null && <p className="wk-calm-foot">Add the same AI tool as often as you like, each time with its own name, model and effort.</p>}
         <div>
           <label className="wk-field-label" htmlFor={`${id}-name`}>Name</label>
           <input ref={nameField} id={`${id}-name`} data-testid="agents-seat-name" className="wk-field" maxLength={80} autoComplete="off" value={name} {...invalid('name')}
@@ -192,22 +205,19 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
           {problem?.field === 'name' && line}
         </div>
         {seat === null ? (
-          <>
-            <Pick label="AI tool" testId="agents-seat-tool" note="You can’t change the tool later. For another tool, add another helper."
+            <Pick label="AI tool" testId="agents-seat-tool"
               text={chosen !== undefined ? toolName : providers === null && providersError === null ? 'Reading your tools…' : 'Choose a tool'}
               items={(providers ?? []).map((p) => ({ id: p.key, label: rows.find((r) => r.key === p.key)?.name ?? p.name, checked: p.key === tool, onSelect: () => {
                 if (p.key === tool) return;
                 setTool(p.key); setModel(''); setTyping(false); setEffort(''); setProblem(null);
               } }))} />
-            {once.length > 0 && <p className="wk-field-note" data-testid="agents-seat-once">{`${once.join(' and ')} can’t be added a second time yet.`}</p>}
-          </>
         ) : (
           <div>
             <p className="wk-field-label">AI tool</p>
             <p className="wk-seat-form-fixed" data-testid="agents-seat-tool-fixed">{toolName}</p>
-            <p className="wk-field-note">The tool can’t be changed. For another tool, add another helper.</p>
           </div>
         )}
+        {seat !== null && providers === null && providersError === null && <p className="wk-field-note" role="status" data-testid="agents-seat-loading">{`Reading ${toolName}’s settings…`}</p>}
         {providersError !== null && (
           <div role="alert" data-testid="agents-seat-tools-error">
             <p className="wk-field-note wk-field-note--bad">{providersError}</p>
@@ -217,9 +227,6 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
         {providers !== null && tool !== '' && chosen === undefined && <p role="alert" className="wk-field-note wk-field-note--bad">{`${toolName} isn’t available on this computer now, so this helper can’t be changed.`}</p>}
         {chosen !== undefined && (
           <>
-            {seat === null && (
-              <p className="wk-field-note" data-testid="agents-seat-shared">{`This helper shares ${toolName}’s sign-in and usage limits. Helpers on the same tool never count as independent reviewers of each other’s work.`}</p>
-            )}
             {!ready && (
               <div data-testid="agents-seat-not-ready">
                 <p className="wk-field-note">{signedOut ? `${toolName} is signed out. You can save this helper now, but it can’t work until you sign in to ${toolName}.`
@@ -255,14 +262,21 @@ export function SeatDefaultsForm({ seat, rows, onClose, onSaved, onRefused, open
             )}
           </>
         )}
-        <p className="wk-field-note" data-testid="agents-seat-no-delete">{`A helper can’t be deleted yet. To stop using one, open it and turn off “Use ${name.trim() || 'this helper'} for new work”.`}</p>
+        {seat === null && chosen !== undefined && (
+          <p className="wk-field-note" data-testid="agents-seat-shared">{`Helpers on ${toolName} share its sign-in and usage limits, and never count as independent reviewers of each other’s work.`}</p>
+        )}
         {problem !== null && problem.field === null && line}
         <div className="wk-calm-row-acts">
-          <button type="submit" data-testid="agents-seat-save" className="wk-calm-btn wk-calm-btn--primary" disabled={saving || chosen === undefined} aria-busy={saving}>
-            {saving ? 'Saving…' : seat === null ? 'Add helper' : 'Save'}
+          <button type="submit" data-testid="agents-seat-save" className="wk-calm-btn wk-calm-btn--primary" disabled={busy} aria-busy={busy}>
+            {waiting ? `Reading ${toolName}’s settings…` : saving ? 'Saving…' : seat === null ? 'Add helper' : 'Save'}
           </button>
-          <CalmButton testId="agents-seat-cancel" onClick={onClose} disabled={saving}>Cancel</CalmButton>
+          <CalmButton testId="agents-seat-cancel" onClick={onClose} disabled={busy}>Cancel</CalmButton>
         </div>
+        <ul className="wk-seat-form-notes">
+          <li data-testid="agents-seat-keeps-tool">You can’t change a helper’s tool. For another tool, add another helper.</li>
+          <li data-testid="agents-seat-no-delete">{`A helper can’t be deleted yet. To stop using one, open it and turn off “Use ${name.trim() || 'this helper'} for new work”.`}</li>
+          {seat === null && once.length > 0 && <li data-testid="agents-seat-once">{`${once.join(' and ')} can’t be added a second time yet.`}</li>}
+        </ul>
       </form>
     </CalmSection>
   );

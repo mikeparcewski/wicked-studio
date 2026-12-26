@@ -81,7 +81,7 @@ describe('add a helper', () => {
     page();
     await openNew();
     expect(screen.getByTestId('agents-seat-shared')).toHaveTextContent('never count as independent reviewers');
-    expect(screen.getByTestId('agents-seat-form')).toHaveTextContent('You can’t change the tool later');
+    expect(screen.getByTestId('agents-seat-form')).toHaveTextContent('You can’t change a helper’s tool');
     expect(await screen.findByRole('button', { name: 'Model: Claude Code’s own default (Sonnet)' })).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('agents-seat-model-button'));
     expect(screen.getAllByRole('menuitemradio').map((i) => i.textContent!.replace('✓', ''))).toEqual(['Claude Code’s own default (Sonnet)', 'Sonnet', 'Opus', 'Type a model ID…']);
@@ -153,6 +153,21 @@ describe('add a helper', () => {
   });
 });
 
+describe('after adding', () => {
+  it('on a signed-out tool, says it can’t work yet and offers the tool’s sign-in', async () => {
+    const out = tool('claude', 'Claude Code', signedOut);
+    getRoster.mockResolvedValue({ roster: [out, codex] });
+    page();
+    await openNew();
+    type('agents-seat-name', 'Claude for reviews');
+    getRoster.mockResolvedValue({ roster: [out, codex, named(defaults(), signedOut)] });
+    submit();
+    await waitFor(() => expect(screen.getByTestId('agents-seat-saved')).toHaveTextContent('Claude for reviews is added. It can’t work until you sign in to Claude Code.'));
+    fireEvent.click(screen.getByTestId('agents-seat-saved-signin'));
+    expect(navigate).toHaveBeenCalledWith('/agents?fix=claude');
+  });
+});
+
 describe('a save that fails', () => {
   it('403: says who may, keeps the entries, and stops offering the button', async () => {
     save.mockRejectedValue(new ApiError(403, 'Only an operator can manage seats.'));
@@ -211,7 +226,7 @@ describe('change a helper', () => {
     page();
     await openEdit();
     expect(screen.getByTestId('agents-seat-tool-fixed')).toHaveTextContent('Claude Code');
-    expect(screen.getByTestId('agents-seat-form')).toHaveTextContent('The tool can’t be changed.');
+    expect(screen.getByTestId('agents-seat-form')).toHaveTextContent('You can’t change a helper’s tool');
     expect(screen.getByTestId('agents-seat-no-delete')).toHaveTextContent('can’t be deleted yet');
     type('agents-seat-name', 'Second Claude');
     getRoster.mockResolvedValue({ roster: [claude, codex, named(defaults({ name: 'Second Claude' }))] });
@@ -219,6 +234,32 @@ describe('change a helper', () => {
     await waitFor(() => expect(screen.queryByTestId('agents-seat-form')).toBeNull());
     expect(save).toHaveBeenCalledWith('PUT', `/seat-defaults/${encodeURIComponent(KEY)}`, defaults({ name: 'Second Claude' }));
     expect(screen.getByTestId('agents-seat-edit')).toHaveFocus();
+  });
+
+  it('Enter before the tools are read: the save waits for them, then runs once', async () => {
+    let answer: (v: unknown) => void = () => {};
+    wire.providers.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    page();
+    fireEvent.click(await screen.findByTestId('agents-seat-edit'));
+    type('agents-seat-name', 'Second Claude');
+    submit();
+    expect(screen.getByTestId('agents-seat-save')).toHaveTextContent('Reading Claude Code’s settings…');
+    expect(screen.getByTestId('agents-seat-loading')).toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+    answer({ providers: [{ key: 'claude', name: 'Claude Code', ready: true, modelCatalog: true, efforts: ['high'] }] });
+    await waitFor(() => expect(screen.queryByTestId('agents-seat-form')).toBeNull());
+    expect(save.mock.calls).toEqual([['PUT', expect.any(String), defaults({ name: 'Second Claude' })]]);
+  });
+
+  it('Enter when the tools can’t be read keeps the entries and says why nothing was saved', async () => {
+    wire.providers.mockRejectedValue(new TypeError('Failed to fetch'));
+    page();
+    fireEvent.click(await screen.findByTestId('agents-seat-edit'));
+    type('agents-seat-name', 'Second Claude');
+    submit();
+    expect(await screen.findByTestId('agents-seat-error')).toHaveTextContent('can’t save this helper until it can read what Claude Code takes');
+    expect(screen.getByTestId('agents-seat-name')).toHaveValue('Second Claude');
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('changes the model and effort back to the tool’s own', async () => {

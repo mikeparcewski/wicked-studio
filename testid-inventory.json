@@ -663,6 +663,18 @@
       ]
     },
     {
+      "testId": "agents-seat-keeps-tool",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-loading",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
       "testId": "agents-seat-model",
       "files": [
         "src/components/agents/SeatDefaultsForm.tsx"
@@ -706,6 +718,12 @@
     },
     {
       "testId": "agents-seat-saved",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-saved-signin",
       "files": [
         "src/components/agents/AgentsPage.tsx"
       ]

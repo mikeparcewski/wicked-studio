@@ -232,6 +232,10 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
   const toolOf = (r: AgentRow): string | null => isProfileKey(r.key) ? v.rows.find((x) => x.key === signInKeyOf(r.key))?.name ?? cliLabel(signInKeyOf(r.key)) : null;
   const editedSeat = editor === null || editor === 'new' ? null : v.rows.find((r) => r.key === editor)?.seat;
 
+  const savedRow = saved === null ? undefined : v.rows.find((r) => r.key === saved.key);
+  /** The tool the saved helper waits for: it takes no work until the tool is signed in. */
+  const waitsFor = savedRow?.sign.word === 'Signed out' ? toolOf(savedRow) : null;
+
   let sentence: string;
   let body: React.ReactNode;
   if (rosterFailed && !v.hasRoster) {
@@ -316,10 +320,10 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
       )}
       <div role="status" data-testid="agents-seat-saved" className="wk-seat-saved">
         {saved !== null && <>
-          <p className="wk-calm-foot">{saved.added
-            ? `${saved.name} is added. New chats and jobs use it only when you pick it, or after you open it and turn on “Use ${saved.name} for new work”.`
-            : `${saved.name} is saved.`}</p>
-          {saved.added && <CalmButton onClick={() => open(saved.key)}>{`Open ${saved.name}`}</CalmButton>}
+          <p className="wk-calm-foot">{`${saved.name} is ${saved.added ? 'added' : 'saved'}.${waitsFor === null ? '' : ` It can’t work until you sign in to ${waitsFor}.`}${saved.added
+            ? ` New chats and jobs use it only when you pick it, or after you open it and turn on “Use ${saved.name} for new work”.` : ''}`}</p>
+          {waitsFor !== null ? <CalmButton testId="agents-seat-saved-signin" onClick={() => open(signInKeyOf(saved.key))}>{`Sign in to ${waitsFor}`}</CalmButton>
+            : saved.added && <CalmButton onClick={() => open(saved.key)}>{`Open ${saved.name}`}</CalmButton>}
         </>}
       </div>
       {setup && <SetupPanel rows={v.rows} helpersKnown={v.rosterState === 'ok'} open={open} navigate={navigate} create={() => setCreating(true)} author={author} setAuthor={setAuthor} />}

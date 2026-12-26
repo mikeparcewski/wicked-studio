@@ -330,7 +330,15 @@ with sync_playwright() as p:
     # ── 9. NAMED HELPERS: a stand-in for crew's `/seat-defaults` (kept in memory) over the same roster ──
     NAMED = "claude#studio_" + "0" * 31 + "1"
     seats: list[dict] = []
-    seat_api = {"lose": False, "trust": "operator", "writes": []}
+    seat_api = {"lose": False, "trust": "operator", "writes": [], "hold": False, "held": []}
+
+    def seat_defaults_get(rt) -> None:
+        rt.fulfill(status=200, json={"providers": [
+            {"key": "claude", "name": "Claude Code", "ready": False, "modelCatalog": True, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+            {"key": "codex", "name": "Codex", "ready": True, "modelCatalog": True, "efforts": ["low", "medium", "high", "xhigh"]},
+            {"key": "pi", "name": "Pi CLI", "ready": True, "modelCatalog": True, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+            {"key": "copilot", "name": "GitHub Copilot CLI", "ready": True, "modelCatalog": False, "efforts": []},
+            {"key": "opencode", "name": "opencode", "ready": False, "modelCatalog": True, "efforts": []}]})
 
     def wire_seats(pg) -> None:
         wire(pg)
@@ -348,12 +356,10 @@ with sync_playwright() as p:
 
         def seat_defaults(rt):
             if rt.request.method == "GET":
-                return rt.fulfill(status=200, json={"providers": [
-                    {"key": "claude", "name": "Claude Code", "ready": False, "modelCatalog": True, "efforts": ["low", "medium", "high", "xhigh", "max"]},
-                    {"key": "codex", "name": "Codex", "ready": True, "modelCatalog": True, "efforts": ["low", "medium", "high", "xhigh"]},
-                    {"key": "pi", "name": "Pi CLI", "ready": True, "modelCatalog": True, "efforts": ["low", "medium", "high", "xhigh", "max"]},
-                    {"key": "copilot", "name": "GitHub Copilot CLI", "ready": True, "modelCatalog": False, "efforts": []},
-                    {"key": "opencode", "name": "opencode", "ready": False, "modelCatalog": True, "efforts": []}]})
+                if seat_api["hold"]:
+                    seat_api["held"].append(rt)
+                    return None
+                return seat_defaults_get(rt)
             seat_api["writes"].append(rt.request.method)
             body = rt.request.post_data_json
             key = urllib.parse.unquote(urllib.parse.urlparse(rt.request.url).path.rsplit("/", 1)[1])
@@ -395,6 +401,10 @@ with sync_playwright() as p:
     tools_read(pn)
     nh["once"] = pn.get_by_test_id("agents-seat-once").inner_text()
     pick(pn, "tool", "claude")
+    # Model and effort are what the form is for: both on screen at this window's 700 pixels, with no scrolling.
+    nh["seen"] = pn.evaluate("""() => ['agents-seat-model-button', 'agents-seat-effort-button'].map((id) => {
+      const r = document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; })""")
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-form-700.png"))
     nh["shared"] = pn.get_by_test_id("agents-seat-shared").inner_text()
     nh["not_ready"] = pn.get_by_test_id("agents-seat-not-ready").inner_text()
     pick(pn, "model", "type")
@@ -418,16 +428,26 @@ with sync_playwright() as p:
     nh["saved"] = pn.get_by_test_id("agents-seat-saved").inner_text()
     pn.wait_for_timeout(100)
     nh["focus_back"] = pn.evaluate(FOCUS)
-    pn.screenshot(path=str(SHOTS / "desk-agents-seat-list.png"), full_page=True)
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-added.png"))
+    named.scroll_into_view_if_needed()
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-list.png"))
     named.get_by_test_id("agents-fix").click()
     pn.get_by_test_id("agents-modal").wait_for(state="visible", timeout=5000)
     nh["signin"] = pn.get_by_test_id("agents-modal").get_attribute("data-agent")
     pn.keyboard.press("Escape")
     pn.get_by_test_id("agents-modal").wait_for(state="detached", timeout=5000)
     named.get_by_test_id("calm-row-details").click()
+    # A quick Enter, before the tools are read: the form says it is reading, sends nothing, then saves by itself.
+    seat_api["hold"] = True
     named.get_by_test_id("agents-seat-edit").click()
     pn.get_by_test_id("agents-seat-name").fill("Second Claude")
     pn.keyboard.press("Enter")
+    pn.wait_for_function("() => document.querySelector('[data-testid=\"agents-seat-save\"]')?.textContent.startsWith('Reading')", timeout=5000)
+    nh["early_writes"] = list(seat_api["writes"])
+    pn.screenshot(path=str(SHOTS / "desk-agents-seat-early-enter.png"))
+    seat_api["hold"] = False
+    for rt in seat_api["held"]:
+        seat_defaults_get(rt)
     pn.get_by_test_id("agents-seat-form").wait_for(state="detached", timeout=5000)
     pn.wait_for_timeout(100)
     nh["renamed"] = named.get_by_test_id("agents-open").inner_text()
@@ -480,10 +500,13 @@ with sync_playwright() as p:
     nh["phone_list"] = pp.evaluate("""() => { const r = document.querySelector('[data-testid="agents-seat-model-list"]').getBoundingClientRect();
       return [r.left >= 0, r.right <= window.innerWidth, document.documentElement.scrollWidth <= window.innerWidth]; }""")
     pp.screenshot(path=str(SHOTS / "desk-agents-seat-phone-models.png"), full_page=True)
+    pp.keyboard.press("Escape")
+    pp.get_by_test_id("agents-seat-no-delete").scroll_into_view_if_needed()
+    pp.screenshot(path=str(SHOTS / "desk-agents-seat-phone-end.png"))
     phn.close()
     check("named-helpers", nh["focus_open"] == "agents-seat-name" and "never count as independent reviewers" in nh["shared"] and "signed out" in nh["not_ready"]
           and "already have a helper called Codex" in nh["double"] and "lost its connection" in nh["lost"] and nh["kept"] == ["Claude for reviews", "m-large", "High ▾"]
-          and nh["writes"] == ["POST"] and "Claude for reviews" in nh["row"] and "m-large · High effort" in nh["row"] and "is added" in nh["saved"]
+          and nh["writes"] == ["POST"] and nh["early_writes"] == ["POST"] and seat_api["writes"] == ["POST", "PUT", "POST"] and "Claude for reviews" in nh["row"] and "m-large · High effort" in nh["row"] and "is added. It can’t work until you sign in to Claude Code." in nh["saved"] and all(nh["seen"])
           and nh["focus_back"] == "agents-add" and nh["signin"] == "claude" and "Second Claude" in nh["renamed"] and nh["focus_edit"] == "agents-seat-edit"
           and nh["once"] == "Antigravity can’t be added a second time yet." and nh["models"] == ["Codex’s own default (Small)", "Small", "Large", "Type a model ID…"]
           and nh["chat"].get(DEEP) == ["Codex deep", True] and not any(ok for key, (_, ok) in nh["chat"].items() if key.startswith("claude"))
