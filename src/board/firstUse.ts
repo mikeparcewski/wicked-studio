@@ -1,6 +1,7 @@
 import type { SystemSnapshot } from '../api/system.js';
 import { helperNotInstalled, helperRuntimeDown } from './agentsCopy.js';
 import { authOf, boundaryHolds, type AgentRow } from './agentsModel.js';
+import { isProfileKey } from '../store/composerSeats.js';
 
 /** First use stays open until the live helper, skills, code map and runtime checks pass,
  * and there is somewhere to work. Only an explicit skip hides incomplete setup. */
@@ -297,6 +298,8 @@ export function setupMove(r: AgentRow, counted: readonly AgentRow[]): { kind: 's
   // A helper that can't be used on this floor can't be signed in yet: its modal says what to install.
   if (helperNotInstalled(r)) return { kind: 'fix', label: `Fix ${r.name}` };
   // The top issue decides (issues are sorted): a sign-in offered first only when signing in is the next move (codex #759 r1).
+  // A named helper uses its tool's sign-in, and the tool has its own button here.
+  if (r.issues[0]?.code === 'signed_out' && isProfileKey(r.key)) return null;
   if (r.issues[0]?.code === 'signed_out') return { kind: 'sign-in', label: `Sign in ${r.name}` };
   if (!r.picked && r.usable && r.jobWork && r.issues.every((i) => i.severity === 'note')) return { kind: 'use', label: `Use ${r.name} for new work` };
   return { kind: 'fix', label: `Fix ${r.name}` };

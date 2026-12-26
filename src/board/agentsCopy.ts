@@ -1,6 +1,8 @@
-import { authOf, benchRetry, commandDisplay, otherReady, qeAvailable, workAdmissionOf, type AgentIssue, type AgentRow } from './agentsModel.js';
+import { authOf, benchRetry, commandDisplay, otherReady, qeAvailable, rowForKey, workAdmissionOf, type AgentIssue, type AgentRow } from './agentsModel.js';
 import { displayText } from './homePath.js';
 import { relTime } from './relTime.js';
+import { cliLabel } from './seatNames.js';
+import { isProfileKey, signInKeyOf } from '../store/composerSeats.js';
 
 /**
  * THE AGENTS MODAL'S WORDS (DES-seats-page §4.1): one entry per issue code, studio-owned. The only
@@ -209,7 +211,10 @@ export function issueCopy(issue: AgentIssue, row: AgentRow, rows: readonly Agent
   switch (code) {
     case 'signed_out': {
       const others = otherReady(rows, row.key);
-      const signIn = containerSignIn
+      const tool = isProfileKey(row.key) ? rowForKey(rows, signInKeyOf(row.key))?.name ?? cliLabel(signInKeyOf(row.key)) : null;
+      const signIn = tool !== null
+        ? { ...step(`Sign in to ${tool}.`, `${name} uses ${tool}’s sign-in, so signing in there covers both.`), signIn: true }
+        : containerSignIn
         ? { ...step('Sign in here.', row.seat['sign_in_on'] === 'host' || row.seat.sign_in !== 'container'
           ? `Studio opens ${name}’s own sign-in on this computer; follow its steps there.`
           : `Studio opens ${name}’s sign-in; follow its steps there.`), signIn: true }
@@ -221,7 +226,7 @@ export function issueCopy(issue: AgentIssue, row: AgentRow, rows: readonly Agent
         title: 'Signed out',
         what: `${name} was signed out when studio last checked${probed !== null ? ` (${probed})` : ''}.`,
         why: `Until it is signed in it takes no chats, reviews or jobs.${others.length === 0 ? '' : ` Meanwhile ${names(others)} ${others.length === 1 ? 'is' : 'are'} ready: pick ${others.length === 1 ? 'it' : 'one'} in the new-job form.`}`,
-        fix: [{ ...signIn, check: true }],
+        fix: [{ ...signIn, check: tool === null }],
         tech: row.tech.evidence,
       };
     }

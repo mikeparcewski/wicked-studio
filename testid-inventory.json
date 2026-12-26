@@ -411,6 +411,12 @@
       ]
     },
     {
+      "testId": "agents-install",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
       "testId": "agents-issue",
       "files": [
         "src/components/agents/AgentModal.tsx"
@@ -510,6 +516,12 @@
       "testId": "agents-login-scrim",
       "files": [
         "src/components/agents/containerSignIn.tsx"
+      ]
+    },
+    {
+      "testId": "agents-manage-refused",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
       ]
     },
     {
@@ -618,6 +630,108 @@
       "testId": "agents-row",
       "files": [
         "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-cancel",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-edit",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-effort",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-error",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-form",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-model",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-model-id",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-name",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-no-delete",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-not-ready",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-save",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-saved",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-shared",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-signin",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-tool",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-tool-fixed",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
+      ]
+    },
+    {
+      "testId": "agents-seat-tools-error",
+      "files": [
+        "src/components/agents/SeatDefaultsForm.tsx"
       ]
     },
     {
@@ -796,6 +910,12 @@
     },
     {
       "testId": "agents-signin-refused",
+      "files": [
+        "src/components/agents/AgentModal.tsx"
+      ]
+    },
+    {
+      "testId": "agents-signin-tool",
       "files": [
         "src/components/agents/AgentModal.tsx"
       ]

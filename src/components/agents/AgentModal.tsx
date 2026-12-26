@@ -3,6 +3,8 @@ import { useNewWorkSeats } from '../../store/newWorkSeats.js';
 import { createPortal } from 'react-dom';
 import { AlertCircle, AlertTriangle, Info } from 'lucide-react';
 import { crewCommand, helperNotInstalled, helperRuntimeDown, issueCopy, SEVERITY_WORD, type CopyCommand } from '../../board/agentsCopy.js';
+import { cliLabel } from '../../board/seatNames.js';
+import { isProfileKey, signInKeyOf } from '../../store/composerSeats.js';
 import { authOf, commandDisplay, countWords, rowForKey, type AgentIssue, type AgentRow } from '../../board/agentsModel.js';
 import { healthText } from '../../board/rowHeadline.js';
 import { GOOGLE_AI_STUDIO_KEY_URL, hookOffers, SignInNotCompleted, useAgentLogin, useAuthOps } from './agentLogin.js';
@@ -30,11 +32,17 @@ import { Command } from './CommandLine.js';
  */
 function depositSeat(fresh: readonly RosterSeat[], key: string): void {
   const cur = getCachedRoster();
-  const mine = fresh.find((s) => s.key === key);
   if (cur === null) { setCachedRoster([...fresh]); return; }
+  // One sign-in is one reading: a tool's named helpers change with it.
+  const shares = (s: RosterSeat): boolean => signInKeyOf(s.key) === signInKeyOf(key);
+  const read = new Map(fresh.filter(shares).map((s) => [s.key, s]));
   // The agent left the roster: drop just that one (codex S4 r13); every other seat keeps its own reading.
-  if (mine === undefined) { setCachedRoster(cur.filter((s) => s.key !== key)); return; }
-  setCachedRoster(cur.some((s) => s.key === key) ? cur.map((s) => (s.key === key ? mine : s)) : [...cur, mine]);
+  const kept = cur.flatMap((s) => {
+    const next = shares(s) ? read.get(s.key) : s;
+    read.delete(s.key);
+    return next === undefined ? [] : [next];
+  });
+  setCachedRoster([...kept, ...read.values()]);
 }
 
 /**
@@ -178,7 +186,7 @@ function SeverityIcon({ issue }: { issue: AgentIssue }): React.ReactElement {
   return <Icon aria-hidden size={16} className={`wk-agents-sev-icon wk-agents-sev--${issue.severity}`} />;
 }
 
-export function AgentModal({ agentKey, onClose, intent }: {
+export function AgentModal({ agentKey: opened, onClose, intent }: {
   agentKey: string;
   onClose: () => void;
   /** `sign-in`: the caller asked to sign this agent in again (Configuration's Re-authenticate), so the
@@ -186,6 +194,10 @@ export function AgentModal({ agentKey, onClose, intent }: {
   intent?: 'sign-in';
 }): React.ReactElement | null {
   const titleId = useId();
+  // A named helper has no sign-in of its own: its "Sign in" turns this dialog into its tool's.
+  const [signInWith, setSignInWith] = useState<string | null>(null);
+  useEffect(() => { setSignInWith(null); }, [opened]);
+  const agentKey = signInWith ?? opened;
   const { rows, rosterState } = useAgentRows();
   const newWorkSeats = useNewWorkSeats();
   const terminalRefused = useCapabilities((c) => c.terminalRefused ?? null);
@@ -250,7 +262,7 @@ export function AgentModal({ agentKey, onClose, intent }: {
    * other control (check, sign in, sign out) until it settles; it is never given up on a timer, because a
    * late sign-out could then undo a newer sign-in. The lock is per agent and outlives the modal (useAuthOps).
    */
-  const busy = useAuthOps((o) => o.pending[agentKey] ?? null);
+  const busy = useAuthOps((o) => o.pending[signInKeyOf(agentKey)] ?? null);
   /** This agent's sign-in is being checked (its window closed): a modal opened meanwhile shows it too. */
   const sharedChecking = useAuthOps((o) => o.checking[agentKey] === true);
   const outcome: Outcome = ownOutcome.kind === 'idle' && sharedChecking ? { kind: 'signin-checking' } : ownOutcome;
@@ -269,7 +281,7 @@ export function AgentModal({ agentKey, onClose, intent }: {
   /** A check in flight, read synchronously (a retired check frees it at once, codex S4 r8). */
   const checking = useRef(false);
   const checkAgain = (origin: 'card' | 'foot' = 'card'): void => {
-    if (checking.current || useAuthOps.getState().pending[row?.key ?? agentKey] !== undefined) return;
+    if (checking.current || useAuthOps.getState().pending[signInKeyOf(row?.key ?? agentKey)] !== undefined) return;
     setFrom(origin);
     const key = row?.key ?? agentKey;
     const mineGen = ++gen.current;
@@ -280,7 +292,7 @@ export function AgentModal({ agentKey, onClose, intent }: {
     // Past CHECK_DEADLINE_MS nothing a late answer says is taken, and Check now is free again.
     deadline.current = setTimeout(() => { if (current()) { gen.current += 1; checking.current = false; setOutcome({ kind: 'not-rechecked' }); } }, CHECK_DEADLINE_MS);
     Promise.resolve()
-      .then(() => login.checkNow(key))
+      .then(() => login.checkNow(signInKeyOf(key)))
       .then(({ roster, outcome: answer }) => {
         if (!current()) return;
         clearDeadline();
@@ -336,8 +348,9 @@ export function AgentModal({ agentKey, onClose, intent }: {
   useEffect(() => { if (gone) onClose(); }, [gone, onClose]);
 
   // The hooks' buttons, for the agents they handle (the container hooks: only crew's container seats).
-  const hookSignIn = hookOffers(login, 'in', row?.seat);
-  const hookSignOut = hookOffers(login, 'out', row?.seat);
+  const named = row !== undefined && isProfileKey(row.key);
+  const hookSignIn = !named && hookOffers(login, 'in', row?.seat);
+  const hookSignOut = !named && hookOffers(login, 'out', row?.seat);
   const now = Date.now();
   const cards = useMemo(() => (row === undefined ? [] : (helperNotInstalled(row) || helperRuntimeDown(row) !== null ? [row.issues[0] ?? { code: 'signed_out' as const, severity: 'problem' as const, safety: false }] : row.issues).map((i) => ({ issue: i, copy: issueCopy(i, row, rows, now, hookSignIn) }))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -374,7 +387,14 @@ export function AgentModal({ agentKey, onClose, intent }: {
   // pi signs in inside its own program on the host, which can run shell commands: crew refuses it to a person it
   // refuses a terminal. Every other helper's sign-in runs one fixed command, and needs none.
   const signInRefused = row?.key === 'pi' && row.seat.sign_in_on === 'host' ? terminalRefused : null;
-  const signInButton = hookSignIn && row !== undefined ? (
+  const signInButton = named ? (
+    <div className="wk-agents-check-row">
+      <button type="button" data-testid="agents-signin-tool" className="wk-btn wk-btn--primary"
+        onClick={() => { setSignInWith(signInKeyOf(row.key)); dialog.current?.focus(); }}>
+        {`Sign in to ${rowForKey(rows, signInKeyOf(row.key))?.name ?? cliLabel(signInKeyOf(row.key))}`}
+      </button>
+    </div>
+  ) : hookSignIn && row !== undefined ? (
     <div>
       {geminiKeyLogin && <p>Open Google AI Studio and finish Google sign-in in your browser. Copy a Gemini API key there, then return here to open the key prompt.</p>}
       <div className="wk-agents-check-row">

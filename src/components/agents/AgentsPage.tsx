@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { readErrorKind } from '../../api/errors.js';
@@ -12,8 +12,12 @@ import { PAGE_NAMES } from '../../board/pageNames.js';
 import { StateBanner } from '../ui/StateBanner.js';
 import { OverflowMenu } from '../ui/OverflowMenu.js';
 import { TechDetails } from '../ui/TechDetails.js';
-import { CalmButton, CalmEmpty, CalmFacts, CalmHead, CalmLoading, CalmRow, CalmRows, CalmSection, type CalmTone } from '../calm/Calm.js';
+import { CalmAction, CalmButton, CalmEmpty, CalmFacts, CalmHead, CalmLoading, CalmRow, CalmRows, CalmSection, type CalmTone } from '../calm/Calm.js';
 import { AgentModal } from './AgentModal.js';
+import { EFFORT_WORD, SeatDefaultsForm } from './SeatDefaultsForm.js';
+import { readMayManageSeats, seatDefaultsOf } from '../../api/seatDefaults-wire.js';
+import { isProfileKey, signInKeyOf } from '../../store/composerSeats.js';
+import { cliLabel } from '../../board/seatNames.js';
 import { useAgentLogin } from './agentLogin.js';
 import { setupSettled, withRowRuntime } from '../../board/firstUse.js';
 import { useFirstUseReads } from '../../store/firstUseReads.js';
@@ -28,7 +32,7 @@ import { PageAskButton, usePageChatFor } from '../chat/PageChat.js';
  * how many passed first time, and ONE status word (Ready / Out of quota, back at HH:MM / Not signed
  * in → Sign in). The seat's details (sign-in, how it is governed, version, account) open under the
  * row; the row itself opens the agent's modal (what is happening, sign in or out, new work) —
- * `?fix=<key>` opens it. Read-only; the reads are shared with the rail's Agents dot
+ * `?fix=<key>` opens it. "Add a helper" gives a tool one more name, model and effort. The reads are shared with the rail's Agents dot
  * (`store/agentsReads.ts`).
  */
 
@@ -52,12 +56,22 @@ function agentSub(row: AgentRow): string | null {
 }
 
 /** One agent: its name, its week, its one status word; the seat's details open under it. */
-function AgentLine({ r, open }: { r: AgentRow; open: (key: string) => void }): React.ReactElement {
+function AgentLine({ r, tool, open, edit, editing }: {
+  r: AgentRow; open: (key: string) => void;
+  /** The tool a named helper runs on, or null for the tool itself. */
+  tool: string | null;
+  /** Absent when this person may not change helpers. */
+  edit?: ((key: string) => void) | undefined;
+  editing: boolean;
+}): React.ReactElement {
+  const defaults = seatDefaultsOf(r.seat);
   const runtime = helperRuntimeDown(r);
   const status = runtime === null ? agentStatus(r) : { word: runtime, tone: 'fail' as const, move: null };
   const fix = fixLabel(r);
   const week = agentWeekLine(r);
-  const sub = runtime === null && r.sign.word === 'Signed out' ? 'Not signed in' : week ?? agentSub(r);
+  const state = runtime === null && r.sign.word === 'Signed out' ? 'Not signed in' : week ?? agentSub(r);
+  const sub = defaults === undefined ? state
+    : [tool, defaults.model ?? 'its default model', defaults.effort === null ? null : `${EFFORT_WORD[defaults.effort]} effort`, state].filter((x) => x !== null).join(' · ');
   const notes = r.issues.filter((i) => i.severity === 'note').length;
   return (
     <CalmRow data-testid="agents-row" data={{ agent: r.key, ready: r.ready.word }}
@@ -67,7 +81,7 @@ function AgentLine({ r, open }: { r: AgentRow; open: (key: string) => void }): R
       onOpen={() => open(r.key)} openTestId={/* testid */ 'agents-open'} openData={{ agent: r.key }} openLabel={`Open ${r.name}: new work, sign-in and sign-out`}
       trailing={runtime !== null ? <CalmButton onClick={() => open(r.key)}>{runtimeStart(runtime).button}</CalmButton> : status.move === 'signin'
         ? <button type="button" data-testid="agents-fix" data-agent={r.key} data-tone={fix?.tone ?? 'fail'} className="wk-calm-btn wk-calm-btn--link"
-            aria-label={`Sign in to ${r.name}`} onClick={() => open(r.key)}>Sign in</button>
+            aria-label={tool === null ? `Sign in to ${r.name}` : `Sign in to ${tool} for ${r.name}`} onClick={() => open(signInKeyOf(r.key))}>Sign in</button>
         // A problem always shows; a warning only beside a ready word (a bench's word already says what is wrong).
         : fix !== null && (fix.tone === 'fail' || (fix.tone === 'gate' && status.tone === 'ok'))
           ? <button type="button" data-testid="agents-fix" data-agent={r.key} data-tone={fix.tone} className={`wk-calm-btn wk-calm-btn--link wk-agents-fixlink wk-agents-fixlink--${fix.tone}`}
@@ -77,6 +91,11 @@ function AgentLine({ r, open }: { r: AgentRow; open: (key: string) => void }): R
       details={(
         <>
           <CalmFacts data-testid="agents-details" facts={[
+            ...(defaults !== undefined ? [
+              { k: 'Tool', v: tool },
+              { k: 'Model', v: defaults.model ?? `${tool}’s own default` },
+              { k: 'Effort', v: defaults.effort === null ? `${tool}’s own default` : EFFORT_WORD[defaults.effort] },
+            ] : []),
             { k: 'Ready for work', v: <CellWords c={runtime === null ? r.ready : { word: runtime, tone: 'fail', sub: null }} testId="agents-ready" /> },
             { k: 'Sign-in', v: <CellWords c={runtime === null ? r.sign : { word: runtime, tone: 'fail', sub: null }} testId="agents-sign" /> },
             { k: 'How it’s governed', v: <CellWords c={r.governed} testId="agents-governed" /> },
@@ -90,6 +109,10 @@ function AgentLine({ r, open }: { r: AgentRow; open: (key: string) => void }): R
           ]} />
           <div className="wk-calm-row-acts">
             <CalmButton testId="agents-details-open" onClick={() => open(r.key)}>{`Open ${r.name}`}</CalmButton>
+            {defaults !== undefined && edit !== undefined && (
+              <button type="button" data-testid="agents-seat-edit" data-agent={r.key} className="wk-calm-btn wk-calm-btn--secondary" disabled={editing}
+                aria-label={`Change ${r.name}: name, model and effort`} onClick={() => edit(r.key)}>Change name, model or effort</button>
+            )}
           </div>
         </>
       )} />
@@ -169,20 +192,45 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
   const login = useAgentLogin();
   const checkAll = (): void => {
     setRetrying(true);
-    const keys = v.rows.filter((r) => r.sign.word !== 'No sign-in needed').map((r) => r.key);
+    const keys = [...new Set(v.rows.filter((r) => r.sign.word !== 'No sign-in needed').map((r) => signInKeyOf(r.key)))];
     void Promise.allSettled(keys.map((k) => login.checkNow(k))).then(() => v.reload()).finally(() => setRetrying(false));
   };
   const rosterFailed = v.rosterState === 'failed';
   const kind = rosterFailed ? readErrorKind(v.rosterError) : null;
 
-  // The page's moves, behind one quiet menu (the page itself has no primary action: its rows are the moves).
+  // The page's other moves, behind one quiet menu.
   const menu = (
     <OverflowMenu label="More for helpers" data-testid="agents-more" items={[
       { id: 'check', label: retrying ? 'Checking…' : 'Check sign-ins now', testId: 'agents-check-all', onSelect: checkAll, disabled: retrying ? 'Checking now' : null },
-      { id: 'add', label: 'Add a helper', testId: 'agents-add', onSelect: () => { window.open(INSTALL_DOCS, '_blank', 'noopener,noreferrer'); } },
+      { id: 'install', label: 'Install another AI tool', testId: 'agents-install', onSelect: () => { window.open(INSTALL_DOCS, '_blank', 'noopener,noreferrer'); } },
       ...(setup ? [] : [{ id: 'setup', label: 'Setup guide', testId: 'agents-setup-guide', onSelect: () => navigate(join(basePath, 'setup=1')) }]),
     ]} />
   );
+
+  // A person can add several helpers on one tool, each with its own name, model and effort (crew's managed seats).
+  const [mayManage, setMayManage] = useState<boolean | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void readMayManageSeats(controller.signal).then((may) => { if (!controller.signal.aborted) setMayManage(may); });
+    return () => controller.abort();
+  }, []);
+  /** The open form: a helper's key, or `new`. */
+  const [editor, setEditor] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ key: string; name: string; added: boolean } | null>(null);
+  const panel = useRef<HTMLDivElement | null>(null);
+  /** Where the focus goes once the form is gone. */
+  const returnTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (editor !== null || returnTo.current === null) return;
+    const key = returnTo.current;
+    returnTo.current = null;
+    const at = key === 'new' ? null : [...panel.current?.querySelectorAll<HTMLElement>('[data-testid="agents-seat-edit"]') ?? []].find((el) => el.dataset['agent'] === key);
+    (at ?? panel.current?.querySelector<HTMLElement>('[data-testid="agents-add"], [data-testid="agents-more-button"]'))?.focus();
+  }, [editor]);
+  const edit = (key: string): void => { setSaved(null); setEditor(key); };
+  const closeEditor = (): void => { returnTo.current = editor; setEditor(null); };
+  const toolOf = (r: AgentRow): string | null => isProfileKey(r.key) ? v.rows.find((x) => x.key === signInKeyOf(r.key))?.name ?? cliLabel(signInKeyOf(r.key)) : null;
+  const editedSeat = editor === null || editor === 'new' ? null : v.rows.find((r) => r.key === editor)?.seat;
 
   let sentence: string;
   let body: React.ReactNode;
@@ -229,8 +277,9 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
         {missing.length > 0 && <StateBanner kind="partial" what={missing.join(' and ')} data-testid="agents-partial" />}
         <CalmSection label="Your helpers" tools={menu} data-testid="agents-list-sec">
           <CalmRows data-testid="agents-list" label="Helpers">
-            {v.rows.map((r) => <AgentLine key={r.key} r={r} open={open} />)}
+            {v.rows.map((r) => <AgentLine key={r.key} r={r} tool={toolOf(r)} open={open} editing={editor !== null} edit={mayManage === true ? edit : undefined} />)}
           </CalmRows>
+          {mayManage === false && <p className="wk-calm-foot" data-testid="agents-manage-refused">Only a person with operator rights can add or change helpers here.</p>}
         </CalmSection>
         {/* The numbers a person rarely needs, behind one quiet disclosure. */}
         <details className="wk-calm-disclose" data-testid="agents-tiles">
@@ -251,8 +300,28 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
   }
 
   return (
-    <div data-testid="agents-panel" className="wk-agents-panel wk-calm-col">
-      <CalmHead title={PAGE_NAMES.agents} titleAside={<PageAskButton kind="agents" testId="agents-page-ask" />} sentence={sentence} sentenceTestId={/* testid */ 'agents-sentence'} action={v.hasRoster && v.rows.length > 0 ? undefined : null} />
+    <div ref={panel} data-testid="agents-panel" className="wk-agents-panel wk-calm-col">
+      <CalmHead title={PAGE_NAMES.agents} titleAside={<PageAskButton kind="agents" testId="agents-page-ask" />} sentence={sentence} sentenceTestId={/* testid */ 'agents-sentence'}
+        action={v.hasRoster && v.rows.length > 0 && mayManage === true
+          ? <CalmAction label="Add a helper" testId={/* testid */ 'agents-add'} disabled={editor !== null} onClick={() => edit('new')} /> : null} />
+      {editor !== null && (
+        <SeatDefaultsForm key={editor} seat={editor === 'new' ? null : { key: editor, defaults: seatDefaultsOf(editedSeat ?? undefined) }}
+          rows={v.rows} onClose={closeEditor} openHelper={open} onRefused={() => setMayManage(false)}
+          onSaved={async (key, name) => {
+            // This read started after the save, so it has the helper; the page's own reload can join an older one.
+            try { setCachedRoster((await api.getRoster()).roster); } catch { void v.reload(); }
+            setSaved({ key, name, added: editor === 'new' });
+            closeEditor();
+          }} />
+      )}
+      <div role="status" data-testid="agents-seat-saved" className="wk-seat-saved">
+        {saved !== null && <>
+          <p className="wk-calm-foot">{saved.added
+            ? `${saved.name} is added. New chats and jobs use it only when you pick it, or after you open it and turn on “Use ${saved.name} for new work”.`
+            : `${saved.name} is saved.`}</p>
+          {saved.added && <CalmButton onClick={() => open(saved.key)}>{`Open ${saved.name}`}</CalmButton>}
+        </>}
+      </div>
       {setup && <SetupPanel rows={v.rows} helpersKnown={v.rosterState === 'ok'} open={open} navigate={navigate} create={() => setCreating(true)} author={author} setAuthor={setAuthor} />}
       {creating && <NewProjectModal navigate={navigate} onClose={() => setCreating(false)} deskMode />}
       {body}

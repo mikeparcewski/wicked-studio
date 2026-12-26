@@ -218,3 +218,15 @@
 /* (wicked-core#2202) A host sign-in's browser address, pasted back when its localhost page could not load. */
 .wk-agents-callback { margin-top: 10px; }
 .wk-agents-callback-input { flex: 1 1 0; min-width: 0; font-family: var(--font-mono); font-size: var(--text-code); }
+
+/* Add or change a named helper (SeatDefaultsForm): one column of labelled fields. */
+.wk-seat-form { display: flex; flex-direction: column; gap: var(--space-4); max-width: 30rem; min-width: 0; }
+.wk-seat-form .wk-field { display: block; width: 100%; min-width: 0; box-sizing: border-box; min-height: 44px; }
+.wk-seat-form .wk-field-label, .wk-seat-form .wk-field-note { font-size: var(--text-sm); }
+.wk-seat-form .wk-field-note { line-height: 1.5; overflow-wrap: anywhere; }
+.wk-seat-form .wk-field-note:empty { margin: 0; }
+.wk-seat-form .wk-field-note + .wk-calm-btn { margin-top: var(--space-2); }
+.wk-seat-form-fixed { margin: 0; color: var(--ink-high); }
+.wk-seat-saved { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+/* Empty until a helper is saved: kept in the page so the words are announced, and out of the column's spacing. */
+.wk-seat-saved:empty { position: absolute; }
