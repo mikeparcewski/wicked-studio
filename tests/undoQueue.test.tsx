@@ -138,6 +138,8 @@ describe('the copy', () => {
 
 describe('the approval group bar shows the queue inline (studio 0.16.4: no toast)', () => {
   it('shows "Approving in 10 s" with Undo under the bar; Undo clears it and the group row is answerable again', async () => {
+    const { useGateStore } = await import('../src/store/gates.js');
+    useGateStore.getState().setGate({ runId: 'r1', ord: 3, gateSeq: 4, prompt: 'Continue?', lifecycle: 'open', receivedAt: Date.now() });
     render(
       <div data-undo-host="batch-bar">
         <ApprovalGroupActions runIds={['r1']} label="Approve all 1" />

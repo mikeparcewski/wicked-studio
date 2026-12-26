@@ -336,6 +336,31 @@ describe('GateRow submits, for each action it draws, the decision the gate lists
   // studio#1170: the session gate row draws the engine's list and nothing else — the capped QE review lands (never
   // "Retry with a note", studio#1155 / #1167), the distinct_evaluator retry offers Reassign on the distinct seat.
   const radios = (): string[] => screen.queryAllByRole('radio').map((r) => r.getAttribute('aria-label') ?? r.textContent ?? '');
+  it('draws the three named helper decisions without changing the engine’s answers', () => {
+    const actions: GateAction[] = [
+      { action: 'approve', intent: 'land_with_carried_items', note: 'optional' },
+      { action: 'request_changes', intent: 'send_back', note: 'optional' },
+      { action: 'reject', intent: 'stop', note: 'none' },
+    ];
+    const gate = gateOf({ ord: 2, gateKind: 'review_adjudication', actions,
+      prompt: 'Unit 2 verdict is NOT PASS again (round 3) — Approve = LAND WITH CARRIED ITEMS.' });
+    const units = [
+      UNITS[0]!,
+      { ...UNITS[1]!, id: `${RUN}:helper-gate-1`, reviewer_seat: 'codex' },
+    ];
+    const rerun = {
+      ord: 1, phase: 'fix', kept: [], redone: ['fix', 'review'], minutes: null, untimed: [],
+      consequence: 'Run the fix and review again.',
+      decision: { approve: false, action: 'request_changes' as const, ord: 2 },
+    };
+    const model = sessionGateChoices({ runId: RUN, gate, units, events: [], pool: ['claude', 'codex'], roster: null, actions, rerun })!;
+    expect(model.choices.map((choice) => choice.label)).toEqual(['Approve with open findings', 'Keep going', 'Stop']);
+    expect(model.overflow).toEqual([]);
+    expect(choiceTokens(model.choices)).toEqual(['approve', 'request_changes', 'reject']);
+    expect(model.choices[0]?.note).toBe('optional');
+    expect(model.choices[1]?.decision).toMatchObject({ approve: false, action: 'request_changes' });
+  });
+
   it('capped QE review with the engine\'s list: Land, Send back, Stop; no retry', async () => {
     const actions = [
       { action: 'approve', intent: 'land_with_carried_items', note: 'optional' as const },
