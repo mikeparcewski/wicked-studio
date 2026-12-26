@@ -3,7 +3,6 @@ import { JobVisibilityNotice } from '../JobVisibilityNotice.js';
 import { create } from 'zustand';
 import { api } from '../../api/client.js';
 import type { ChatPlanOffer, ProposalRevisionEdits, ProposalToken, SessionView } from '../../api/types.js';
-import { seatDefaultsOf } from '../../api/seatDefaults-wire.js';
 import { ApiError } from '../../api/errors.js';
 import { rigorLabel, type RigorProfile } from '../../api/rigorPreview.js';
 import { proposalRefusal } from '../../board/artifactProposal.js';
@@ -211,12 +210,11 @@ export function JobPassage({ chatId, revisionText, lineage, runs, sessionId, inl
     const binary = roster?.find((seat) => seat.key === a)?.binary;
     return typeof binary === 'string' && binary === roster?.find((seat) => seat.key === b)?.binary;
   };
-  const eligibleReviewers = (roster ?? []).filter((seat) =>
+  // A named profile and the helper it runs on are both offered; picking one holds the other (`sharesCli`).
+  const reviewerChoices = (roster ?? []).filter((seat) =>
     (producer == null || !sharesCli(seat.key, producer)) &&
     seat.seat_eligible_for_work !== false && seat.work_eligible !== false &&
     (seat.auth === 'signed_in' || seat.auth === 'not_required' || (seat.auth === undefined && seat.signed_in === true)));
-  const configuredClis = new Set(eligibleReviewers.flatMap((seat) => seatDefaultsOf(seat)?.provider.key ?? []));
-  const reviewerChoices = eligibleReviewers.filter((seat) => !configuredClis.has(seat.key));
   const offerGateMode = helperGatesCap && producer != null &&
     head.proposal.kind === 'job' && v.proposal.helperGateChoice === true &&
     (reviewerChoices.length > 0 || selectedReviewers !== null);

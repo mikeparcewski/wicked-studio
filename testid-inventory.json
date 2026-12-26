@@ -11275,6 +11275,18 @@
       ]
     },
     {
+      "testId": "launch-wizard-picks-note",
+      "files": [
+        "src/components/launch/LaunchWizard.tsx"
+      ]
+    },
+    {
+      "testId": "launch-wizard-picks-retry",
+      "files": [
+        "src/components/launch/LaunchWizard.tsx"
+      ]
+    },
+    {
       "testId": "launch-wizard-power",
       "files": [
         "src/components/launch/LaunchWizard.tsx"

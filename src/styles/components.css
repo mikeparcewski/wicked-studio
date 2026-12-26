@@ -1579,6 +1579,9 @@ select:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-
 .wk-artifact--inline { height: 200px; }
 .wk-artifact--pane { margin: 0; position: fixed; top: 52px; right: 12px; bottom: 12px; width: min(46vw, 760px); z-index: 30; box-shadow: var(--shadow-card); }
 .wk-artifact--full { margin: 0; position: fixed; inset: 0; z-index: 40; border: 0; border-radius: 0; }
+/* The chat keeps its width, so a floating pane would lie on the plan's own answers. There the plan editor opens in its
+   place under the card, and no answer is ever covered. */
+.wk-chatws .wk-artifact--pane[data-kind="plan"] { position: relative; inset: auto; width: auto; margin: 0 0 8px; z-index: auto; box-shadow: none; }
 /* The page measure (2026-10-16): the session itself gives the pane its room, so its head, thread and composer
    centre in what is left (a child margin would leave the measure's percentage gutters on the full width). */
 .wk-session--pane { padding-right: calc(min(46vw, 760px) + 24px); }

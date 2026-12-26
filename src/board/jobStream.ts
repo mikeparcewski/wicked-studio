@@ -1,3 +1,4 @@
+import { seatsLeftOut } from './leftOut.js';
 import type { ArtifactProposal, CatalogGateId, ChatPlanOffer, ProposalQuestion, ProposalResult, ProposalRevisionEdits, ProposalSuggestion, ProposalToken, SessionView } from '../api/types.js';
 import { choicesForAction, noteAsk, type GateAction } from './gateContract.js';
 import type { ArtifactProposal as ChatArtifactProposal } from '../api/chatArtifacts-wire.js';
@@ -980,6 +981,7 @@ export function jobView(l: JobLineage, run: JobRunInputs, opts: {
   // An offer's choices are held exactly as Approve is (a queued answer, a read not made for this gate).
   const offerHeld = phase === 'planHeld' ? planHold(run) ?? null : 'the plan isn’t held now';
   const runId = l.runId;
+  const said = (shown.sentence?.notes ?? []).filter((n) => runId === null || n !== CATALOG_CHANGED_NOTE);
   // The status and the replies read the same answer state: queued while pending, sending while answering.
   const answer = phase === 'planHeld' ? answerState(run) : null;
   const status = decisionReading ? 'reading the decision' : phase !== 'planHeld' ? STATUS[phase]
@@ -996,7 +998,9 @@ export function jobView(l: JobLineage, run: JobRunInputs, opts: {
     proposal: shown,
     previous,
     notes: [
-      ...(shown.sentence?.notes ?? []).filter((n) => runId === null || n !== CATALOG_CHANGED_NOTE),
+      ...said,
+      // Who the start left off the job, unless the accepted proposal already says it.
+      ...seatsLeftOut(l.result).map((s) => s.why).filter((why, i, all) => why !== '' && all.indexOf(why) === i && !said.some((n) => n.includes(why))),
       ...(l.note !== null && preStart ? [l.note] : []),
     ],
     sketch: shown.sketch !== undefined ? shown.sketch.steps.map((s) => s.label) : null,

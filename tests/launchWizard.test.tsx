@@ -15,6 +15,7 @@ import { LaunchWizard } from '../src/components/launch/LaunchWizard.js';
 import { openLaunchWizard, resetLaunchWizard, useLaunchWizard } from '../src/store/launchWizard.js';
 import { resetWorkflowCatalog } from '../src/store/workflowCatalog.js';
 import { useComposerChips } from '../src/store/composerChips.js';
+import { useNewWorkSeatsStore } from '../src/store/newWorkSeats.js';
 import { resetComposerSeats, useLaunchSeats } from '../src/store/composerSeats.js';
 import { resetPlanCatalog } from '../src/store/planCatalog.js';
 import { clearRepoCache } from '../src/store/repoCache.js';
@@ -67,6 +68,8 @@ const next = (): void => { fireEvent.click(screen.getByTestId('launch-wizard-nex
 
 beforeEach(() => {
   stubWire();
+  // Settings read already, and nobody picked for new work: every ordinary helper starts on.
+  useNewWorkSeatsStore.setState({ seats: null, state: 'ok', loaded: true, saving: false, error: null });
   clearCachedRoster();
   setCachedRoster(ROSTER);
   resetComposerSeats();
@@ -80,6 +83,48 @@ beforeEach(() => {
   useCapabilities.setState({ launchPrimary: false });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetComposerSeats(); });
+
+describe('the helpers picked for new work, in the wizard', () => {
+  async function options(): Promise<void> {
+    render(<Harness />);
+    act(() => { openLaunchWizard({ workflowId: 'mcp-server', intent: 'build it' }); });
+    await screen.findByTestId('launch-wizard-intent');
+    next();
+    await screen.findByTestId('launch-wizard-repo');
+    next();
+    await screen.findByTestId('launch-wizard-helpers');
+  }
+  const on = () => screen.getAllByTestId('launch-wizard-seat').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset['key']);
+  function settings(answer: () => Response | Promise<Response>): void {
+    useNewWorkSeatsStore.setState({ seats: null, state: 'idle', loaded: false });
+    const inner = globalThis.fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>;
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (new URL(url, 'http://x').pathname.endsWith('/settings') ? Promise.resolve(answer()) : inner(url, init))));
+  }
+
+  it('after a failed read only one helper starts on, it says so, and Try again brings the picks', async () => {
+    let answer = () => Response.json({ error: 'busy' }, { status: 503 });
+    settings(() => answer());
+    await options();
+    expect(await screen.findByTestId('launch-wizard-picks-retry')).toBeVisible();
+    expect(screen.getByTestId('launch-wizard-picks-note')).toHaveTextContent(/could not read which helpers are picked for new work/);
+    expect(on()).toEqual(['claude']);
+    // One turned on by hand still joins.
+    fireEvent.click(screen.getAllByTestId('launch-wizard-seat').find((b) => b.dataset['key'] === 'pi')!);
+    expect(on()).toEqual(['claude', 'pi']);
+    fireEvent.click(screen.getAllByTestId('launch-wizard-seat').find((b) => b.dataset['key'] === 'pi')!);
+    answer = () => Response.json({ settings: { newWorkSeats: ['codex', 'pi'] } });
+    fireEvent.click(screen.getByTestId('launch-wizard-picks-retry'));
+    await waitFor(() => expect(on()).toEqual(['codex', 'pi']));
+    expect(screen.queryByTestId('launch-wizard-picks-note')).toBeNull();
+  });
+
+  it('while the read is out nobody but one helper is on', async () => {
+    settings(() => new Promise<Response>(() => {}));
+    await options();
+    expect(on()).toEqual(['claude']);
+    expect(screen.getByTestId('launch-wizard-picks-note')).toHaveTextContent('Reading which helpers are picked');
+  });
+});
 
 describe('launch wizard', () => {
   // ux-tonight: a composer's `/` pick starts in its chat (tests/inlineStart.test.tsx); the wizard is what a named

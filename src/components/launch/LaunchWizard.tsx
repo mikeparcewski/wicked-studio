@@ -301,7 +301,11 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
     return st.state === 'ready' || st.state === 'unknown' ? [] : [[s.key, st.state === 'signed-out' ? 'signed out' : st.note] as const];
   })), [eligible]);
   // A helper not picked for new work (Agents), or a named profile nobody picked, starts off too, as crew draws a job's.
-  const { seats: newWorkSeats } = useNewWorkSeats();
+  // With that setting unread, only the lead starts on: nobody else is added without the person's word.
+  const newWork = useNewWorkSeats();
+  const ordinary = eligible.filter((s) => !unusable.has(s.key) && !workOnly.has(s.key) && !seatOff(s.key, dropped, picked));
+  const leadAlone = (ordinary.find((s) => s.key === draft.lead) ?? ordinary.find((s) => seatCanCarry(s)) ?? ordinary[0])?.key;
+  const newWorkSeats = newWork.loaded ? newWork.seats : leadAlone === undefined ? [] : [leadAlone];
   const offUnlessPicked = (key: string): boolean => unusable.has(key) || workOnly.has(key) || offByDefault(key, newWorkSeats);
   const isOff = (key: string): boolean => (offUnlessPicked(key) ? !picked.includes(key) : seatOff(key, dropped, picked, newWorkSeats));
   const seats = eligible.filter((s) => !isOff(s.key));
@@ -893,6 +897,14 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
                         </button>
                       ))}
                       {signIn.modal}
+                    </span>
+                  )}
+                  {!newWork.loaded && (
+                    <span className="wk-field-note" role="status" data-testid="launch-wizard-picks-note">
+                      {newWork.state === 'failed'
+                        ? <>Studio could not read which helpers are picked for new work, so only one starts on. Turn on others here, or{' '}
+                          <button type="button" className="wk-btn wk-btn--link" data-testid="launch-wizard-picks-retry" onClick={() => void newWork.load()}>try again</button>.</>
+                        : 'Reading which helpers are picked for new work…'}
                     </span>
                   )}
                   <span className="wk-field-note">Who plans, builds and checks the work. Different helpers check each other’s work.</span>

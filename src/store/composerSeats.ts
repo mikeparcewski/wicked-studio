@@ -21,9 +21,9 @@ export function isOptInKey(key: string): boolean {
   return OPT_IN_SEAT_KEYS.includes(key.split('#')[0] ?? key);
 }
 
-/** Whether a seat is in a DEFAULT pick: every seat but an opt-in one the operator has not picked. */
+/** Whether a seat is in a DEFAULT pick: every seat but an opt-in one, or a named profile, the operator has not picked. */
 export function defaultOn(key: string, picked: readonly string[] = useComposerSeats.getState().picked): boolean {
-  return !isOptInKey(key) || picked.includes(key);
+  return !offByDefault(key, null) || picked.includes(key);
 }
 
 /** A named profile of a CLI (`codex#studio_…`, crew's managed seat): a helper of its own beside the CLI it runs on. */

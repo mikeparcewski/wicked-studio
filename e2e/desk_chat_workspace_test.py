@@ -292,7 +292,33 @@ with sync_playwright() as p:
         plan_page.locator('[data-testid="artifact"][data-kind="plan"]').get_by_test_id("artifact-open").click()
         plan_page.locator('[data-testid="artifact"][data-kind="plan"]:not([data-size="inline"])').wait_for(state="visible", timeout=10000)
 
+    # Every answer of the plan's card, each brought into view: what a press at its middle and at its edges would hit.
+    COVERED = """() => {
+      const card = document.querySelector('[data-testid="job-passage-plan-card"]');
+      const buttons = [...card.querySelectorAll('[role="radio"], [data-testid="session-proposal-go"]')].filter((b) => b.getClientRects().length > 0);
+      const covered = buttons.filter((b) => {
+        b.scrollIntoView({ block: 'center' });
+        const r = b.getBoundingClientRect();
+        return [0.05, 0.5, 0.95].some((x) => { const hit = document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2); return hit === null || !b.contains(hit); });
+      });
+      return { buttons: buttons.length, covered: covered.map((b) => b.innerText) };
+    }"""
+
     edit_plan(1)
+    plan_page.wait_for_timeout(900)  # the editor's opening animation: until it ends a hit test finds the page, not a button
+    seen = plan_page.evaluate(COVERED)
+    check("no-answer-is-covered", seen["buttons"] >= 4 and seen["covered"] == [], seen=seen)
+    small = new_page(browser, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    small.goto(plan_page.url, wait_until="networkidle")
+    small.get_by_test_id("job-passage-plan-edit").tap()
+    small.get_by_test_id("artifact-open").tap()
+    small.locator('[data-testid="artifact"][data-kind="plan"]:not([data-size="inline"])').wait_for(state="visible", timeout=10000)
+    small.wait_for_timeout(900)
+    seen = small.evaluate(COVERED)
+    check("no-answer-is-covered-on-a-phone", seen["buttons"] >= 4 and seen["covered"] == []
+          and small.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), seen=seen)
+    shot(small, "plan-phone")
+    small.context.close()
     check("plan-opens-in-the-chat", urllib.parse.urlparse(plan_page.url).path == "/" and order() == ["build", "test", "deliver"], url=plan_page.url, order=order())
     rows.filter(has_text="Test").get_by_test_id("plan-step-up").click()
     check("editing-sends-nothing", order() == ["test", "build", "deliver"] and answers() == [], order=order(), sent=answers())

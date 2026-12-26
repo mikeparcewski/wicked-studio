@@ -128,14 +128,22 @@ describe('wicked’s passage (proposal half)', () => {
     const choices = within(screen.getByRole('group', { name: 'Reviewers' }));
     expect(choices.queryByRole('checkbox', { name: 'Codex' })).toBeNull();
     expect(choices.queryByRole('checkbox', { name: 'Antigravity' })).toBeNull();
-    expect(choices.queryByRole('checkbox', { name: 'Claude Code' })).toBeNull();
+    // The helper a named profile runs on is offered beside it, under its own name (it used to be hidden here).
+    const base = choices.getByRole<HTMLInputElement>('checkbox', { name: 'Claude Code' });
+    expect(base.disabled).toBe(false);
     const claude = choices.getByRole<HTMLInputElement>('checkbox', { name: 'Claude reviewer' });
     const alternate = choices.getByRole<HTMLInputElement>('checkbox', { name: 'Claude fast' });
     expect(alternate.disabled).toBe(false);
     fireEvent.click(claude);
+    // Two helpers of one tool cannot both review: the others wait, with the reason below.
     expect(alternate.disabled).toBe(true);
+    expect(base.disabled).toBe(true);
+    expect(choices.getByText('Choose one reviewer per CLI.')).toBeVisible();
     fireEvent.click(claude);
     expect(alternate.disabled).toBe(false);
+    fireEvent.click(base);
+    expect(claude.disabled).toBe(true);
+    fireEvent.click(base);
     fireEvent.click(claude);
     fireEvent.click(choices.getByRole('checkbox', { name: 'Pi' }));
     fireEvent.click(reply('start'));
@@ -155,6 +163,47 @@ describe('wicked’s passage (proposal half)', () => {
     expect(reply('start').textContent).toBe('Start v1 →');
     expect(within(passage).getByTestId('job-passage-sketch').textContent).toContain('Deliver (asks you)');
     expect(screen.queryByTestId('artifact-proposal')).toBeNull();
+  });
+
+  describe('a helper the start left off the job', () => {
+    const WHY = 'Codex sits this one out: Codex for docs runs the same tool.';
+    const NAMED = 'codex#studio_0123456789abcdef0123456789abcdef';
+    const pid = `${CHAT}:t1`;
+    /** Crew's own records: what Start took, then what it launched. The accepted plan can carry the sentence already. */
+    const started = (run: string, over: { notes?: string[]; leftOut?: unknown; pid?: string; at?: number } = {}) => {
+      const p = jobProposal({ pid: over.pid ?? pid, lineage: over.pid ?? pid });
+      const at = over.at ?? T0 + 3;
+      return [
+        { at, turnId: 't1', kind: 'proposal_accepting', pid: p.pid, actor: 'local', edits: null, identity: { runId: run },
+          resolution: { ...p, seats: { lead: 'claude', keys: ['claude', NAMED], label: 'Claude and Codex for docs' }, sentence: { ...p.sentence!, notes: over.notes ?? [] } } },
+        { at: at + 1, turnId: 't1', kind: 'proposal_decided', pid: p.pid, actor: 'local', decision: 'go',
+          result: { runId: run, artifactRef: null, adopted: false, stub: false, ...(over.leftOut === undefined ? {} : { leftOut: over.leftOut }) } },
+      ];
+    };
+    const notes = () => screen.queryAllByTestId('job-passage-note').map((n) => n.textContent);
+    const said = () => notes().filter((n) => n?.includes(WHY)).length;
+
+    it.each([['the start says it', []], ['the accepted plan says it too', [WHY]]])('is said once, and again after a reload, when %s', async (_name, already) => {
+      messages = [USER, SEAT, P1, ...started('run-1', { notes: already, leftOut: [{ seat: 'codex', why: WHY }] })];
+      const view = page();
+      await waitFor(() => expect(said()).toBe(1));
+      view.unmount();
+      page();
+      await waitFor(() => expect(said()).toBe(1));
+    });
+
+    it('is said on that job only, and nothing is said when Crew left nobody out', async () => {
+      const other = `${CHAT}:t9`;
+      messages = [USER, SEAT, P1, ...started('run-1', { leftOut: [{ seat: 'codex', why: WHY }] }),
+        { at: T0 + 20, turnId: 't9', kind: 'proposal', proposal: jobProposal({ pid: other, turnId: 't9', lineage: other }) }, ...started('run-9', { pid: other, at: T0 + 21 })];
+      page();
+      await waitFor(() => expect(screen.getAllByTestId('job-passage')).toHaveLength(2));
+      const [first, second] = screen.getAllByTestId('job-passage');
+      expect(first).toHaveTextContent(WHY);
+      expect(second).not.toHaveTextContent(WHY);
+      expect(said()).toBe(1);
+      expect(within(second!).queryAllByTestId('job-passage-note')).toEqual([]);
+    });
   });
 
   it('keeps the local passage free of team sharing controls', async () => {
