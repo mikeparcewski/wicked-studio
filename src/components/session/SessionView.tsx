@@ -224,7 +224,8 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   runsLoaded: boolean;
   needRows: NeedRow[];
   navigate: Navigate;
-  onAsk: (text: string, opts: ComposerSend) => void;
+  /** `onPage`: the job this page shows when the job list leaves it out (an archived one). */
+  onAsk: (text: string, opts: ComposerSend, onPage?: RunView) => void;
 }): React.ReactElement {
   const ref = useMemo(() => parseSessionId(sessionId), [sessionId]);
   const runChatId = useCapabilities((s) => s.runChatId);
@@ -413,6 +414,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   // studio#606 (4): a live run here is NOT what a job page's Send reaches (it asks in the chat), and the composer
   // says so.
   const scopeNote = composerScopeNote(mine, false);
+  const jobUnread = ref.kind === 'run' && mine.length === 0;
 
   // ── ASK-S1: the ask path behind this chat ──────────────────────────────────────────────────
   const askPathOn = useCapabilities((s) => s.askPath);
@@ -1259,7 +1261,9 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     onJobChanged: () => setChatTry((n) => n + 1),
     jobRev: chatTry,
     // studio#606 (4): while a run here is live, Send starts a separate Ask — say so before Send.
-    footer: scopeNote !== null ? (
+    footer: jobUnread ? (
+      <p data-testid="session-composer-scope" role="status" className="wk-composer-hint">Studio has not read this job, so it does not know the job’s project. Your words stay here until it can.</p>
+    ) : scopeNote !== null ? (
       <p data-testid="session-composer-scope" role="note" className="wk-composer-hint">
         {scopeNote}
         {messageJob !== null && (
@@ -1271,7 +1275,13 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     text: draft,
     setText: (t: string) => setDraft(sessionId, t),
     // Words from a chat's own address go into THAT chat's box; a question on a job's page goes to the chat (App).
-    onSend: (text: string, opts: ComposerSend) => onAsk(text, ref.kind === 'chat' ? { ...opts, chatId: ref.chatId } : opts),
+    onSend: (text: string, opts: ComposerSend) => {
+      if (ref.kind === 'chat') onAsk(text, { ...opts, chatId: ref.chatId });
+      else if (runInIndex) onAsk(text, opts);
+      else onAsk(text, opts, mine[0]);
+    },
+    // A job that is not read yet has no known project, so nothing is sent from its page: never to another project.
+    sendBlocked: jobUnread,
     runs: mine,
     started: entries.length > 0,
     // A run launched in the chat (its kickoff) fixes the seats as a first message does.

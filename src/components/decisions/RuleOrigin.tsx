@@ -39,7 +39,7 @@ const HOW_WORDS = { auto: 'remembered on the spot', chip: 'remembered when you c
 function whereWords(w: OriginWhere): string {
   switch (w.kind) {
     case 'chat': return 'in a conversation';
-    case 'run': return w.ord !== null ? `in a run, step ${w.ord + 1}` : 'in a run';
+    case 'run': return w.ord !== null ? `in a run, step ${w.ord}` : 'in a run';
     case 'gate': return 'at a run’s gate';
     case 'elicitation': return 'answering a run’s question';
     default: return '';

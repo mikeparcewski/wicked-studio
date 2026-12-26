@@ -222,7 +222,7 @@ export function whereConsidered(ruleId: string, considerations: readonly Conside
     } else {
       // The run's title is the operator's own words; as a row title they read sentence-cased.
       const title = ctx.runTitle(c.subject.run_id)?.replace(/^\p{Ll}/u, (ch) => ch.toUpperCase());
-      const step = ctx.stepName(c.subject.run_id, c.subject.ord) ?? `step ${c.subject.ord + 1}`;
+      const step = ctx.stepName(c.subject.run_id, c.subject.ord) ?? `step ${c.subject.ord}`;
       rows.push({
         key: c.key, kind: 'unit', label: `${title !== undefined && title !== '' ? title : 'A run'} · ${step}`, verdict,
         href: sessionPath(`run:${c.subject.run_id}`), object: `step:${c.subject.run_id}:${c.subject.ord}`,

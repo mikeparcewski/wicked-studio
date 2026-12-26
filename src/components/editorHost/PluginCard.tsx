@@ -24,6 +24,7 @@ import './hostTabs.js';
 import { chipsToComposer, forwardedKey, typedToComposer } from './composerBridge.js';
 import { askAbout } from '../../board/askAbout.js';
 import { artifactRefOf } from '../../api/chatArtifacts-wire.js';
+import { unavailableHint } from '../../api/interactive.js';
 import { useCapabilities } from '../../store/capabilities.js';
 import { noteShown, noteWritten, placementEntry, registerInView } from '../../store/artifactInView.js';
 import { onCutLanded, retryCutLanded } from '../../store/chatCutLanded.js';
@@ -339,11 +340,13 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
     writtenRef.current = written;
     const start = async (): Promise<void> => {
       const decided = grantsProp !== undefined ? { grants: grantsProp, note: null } : await fetchGrants(editor.id, editor.version, editor.sha256, binding.projectId === '' ? null : binding.projectId);
-      await adapter.refresh?.().catch(() => null);
+      const down = await adapter.refresh?.().then(() => null, unavailableHint) ?? null;
       // Nothing counts as announced yet: the first idle re-read tells every instance of the group (an open Options
       // frame included) the head as it stands, however it moved meanwhile (codex h2-r16/r17 P2).
       announced.current = null;
       if (cancelled || frameBox.current === null) return;
+      // Without the document service the editor would only say that the page has no version.
+      if (down !== null) { setTorn(down); return; }
       setNote(grantNote(decided));
       const src = srcProp ?? bundleUrl(apiBase(), editor.id, editor.version, editor.sha256);
       const regrant = grantsProp === undefined

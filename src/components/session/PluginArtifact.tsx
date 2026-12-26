@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiBase } from '../../api/client.js';
 import type { EditorView } from '../../api/editors.js';
-import { getVersions } from '../../api/interactive.js';
+import { getVersions, unavailableHint } from '../../api/interactive.js';
 import { useFrameSrc } from './useFrameSrc.js';
 import { editedLine, notUndoneLine, shrink, undoneLine, writtenWords, type ArtifactSize, type EditorKind, type WriteVerb } from '../../board/artifactMorph.js';
 import { focusBeside } from '../../editors/focus.js';
@@ -97,8 +97,10 @@ export function PluginArtifact({ projectId, docId, title, composerKey, size, mor
     setTorn(null);
     const start = async (): Promise<void> => {
       const decided = await fetchGrants(editor.id, editor.version, editor.sha256, projectId);
-      await adapter.refresh().catch(() => null);
+      const down = await adapter.refresh().then(() => null, unavailableHint);
       if (cancelled || frameBox.current === null) return;
+      // Without the document service the editor would only say that the page has no version.
+      if (down !== null) { setTorn(down); return; }
       setNote(grantNote(decided));
       const host = new EditorHost({
         container: frameBox.current,
@@ -242,15 +244,23 @@ export function NoEditorPage({ projectId, docId, size, reason, onHead, what = 'p
   onHead?: (head: number) => void;
 }): React.ReactElement {
   const [head, setHead] = useState<number | null>(null);
+  const [torn, setTorn] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    void getVersions(projectId, docId).then((m) => { if (!cancelled) { setHead(m.head); onHead?.(m.head); } }).catch(() => undefined);
+    setTorn(null);
+    void getVersions(projectId, docId).then((m) => { if (!cancelled) { setHead(m.head); onHead?.(m.head); } }, (e: unknown) => { if (!cancelled) setTorn(unavailableHint(e)); });
     return () => { cancelled = true; };
-  }, [projectId, docId, onHead]);
+  }, [projectId, docId, onHead, tries]);
   const frameSrc = useFrameSrc(projectId, docId, head);
   return (
     <div className="wk-artifact-body" data-testid="artifact-no-editor" data-size={size} data-head={head ?? ''}>
       {frameSrc !== null && <iframe title={`${docId} version ${head}`} className="wk-artifact-frame" sandbox="allow-scripts" src={frameSrc} />}
+      {torn !== null && (
+        <p data-testid="plugin-torn" className="wk-artifact-hint wk-plugin-note">
+          {torn} · <button type="button" data-testid="plugin-reload" onClick={() => setTries((n) => n + 1)} className="wk-since-toggle">Reload it</button>
+        </p>
+      )}
       <p className="wk-artifact-hint" data-testid="artifact-no-editor-note">No editor is installed for {what}{reason === null ? '' : ` — ${reason}`}</p>
     </div>
   );

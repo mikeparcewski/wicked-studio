@@ -162,7 +162,7 @@ describe('whereConsidered — what studio has read that names the rule', () => {
     subject: { kind: 'unit', run_id: 'r-pay-2', ord: 1, attempt: 0 }, key: 'considered:r-pay-2:1:0', project_id: 'upload-endpoint',
     considered: [{ id: 'proposal:pr-auto', statement: 'x', severity: 'warn' }], set_aside: [], cited: [], source: 'considerRules',
   };
-  const aside: Consideration = { ...unit, key: 'considered:r-other:0:0', subject: { kind: 'unit', run_id: 'r-other', ord: 0, attempt: 0 }, considered: [], set_aside: [{ id: 'proposal:pr-auto', statement: 'x', reason: 'out_of_scope' }] };
+  const aside: Consideration = { ...unit, key: 'considered:r-other:3:0', subject: { kind: 'unit', run_id: 'r-other', ord: 3, attempt: 0 }, considered: [], set_aside: [{ id: 'proposal:pr-auto', statement: 'x', reason: 'out_of_scope' }] };
   const ctx = {
     runTitle: (id: string) => (id === 'r-pay-2' ? 'Fix the double charge' : null),
     stepName: (id: string, ord: number) => (id === 'r-pay-2' && ord === 1 ? 'Build' : null),
@@ -172,7 +172,7 @@ describe('whereConsidered — what studio has read that names the rule', () => {
     expect(rows.map((r) => [r.kind, r.label, r.verdict, r.href])).toEqual([
       ['chat', 'A conversation', 'cited', '/?workspace=chat&conversation=chat-pay'],
       ['unit', 'Fix the double charge · Build', 'considered', '/s/run%3Ar-pay-2'],
-      ['unit', 'A run · step 1', 'set-aside', '/s/run%3Ar-other'],
+      ['unit', 'A run · step 3', 'set-aside', '/s/run%3Ar-other'],
     ]);
     expect(rows[1]?.object).toBe('step:r-pay-2:1');
     expect(rows[0]?.object).toBeNull();

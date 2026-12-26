@@ -42,7 +42,8 @@ function stepOf(run: SessionView, ord: number | undefined): string | null {
   const raw = typeof unit?.description === 'string' ? unit.description : typeof unit?.role === 'string' ? unit.role : '';
   const words = raw.split('\n')[0]!.trim();
   const cut = words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words;
-  return cut === '' ? `Step ${ord + 1}` : `Step ${ord + 1}: ${cut}`;
+  // A step's `ord` counts from 1.
+  return cut === '' ? `Step ${ord}` : `Step ${ord}: ${cut}`;
 }
 
 export function gateDecisionRows(decisions: readonly DecisionView[], runs: readonly SessionView[]): GateDecisionRow[] {

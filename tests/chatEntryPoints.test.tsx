@@ -235,6 +235,49 @@ describe('a project named on a job’s page', () => {
   });
 });
 
+describe('asking from an archived job (the job list leaves it out)', () => {
+  const read = (answer: () => Response) => {
+    crew.answer = ((prior) => (path, init, url) => (path === '/runs/r-old' ? answer() : prior(path, init, url)))(crew.answer);
+  };
+  async function ask(): Promise<void> {
+    const input = await screen.findByTestId('session-composer-input');
+    fireEvent.change(input, { target: { value: 'What changed here?' } });
+    fireEvent.click(screen.getByTestId('session-composer-send'));
+  }
+
+  it('keeps the job’s own project for the new chat', async () => {
+    read(() => Response.json({ run: job('r-old', null, { archived_at: 1_759_601_000 }) }));
+    await open('/s/run%3Ar-old');
+    await screen.findByTestId('session-run-archived');
+    await ask();
+    await waitFor(() => expect(crew.writes.filter((w) => w.path.endsWith('/messages'))).toHaveLength(1));
+    expect((crew.writes.find((w) => w.path === '/chats')!.body as { projectId?: string }).projectId).toBe('notes');
+    expect(JSON.stringify(crew.writes.find((w) => w.path.endsWith('/messages'))!.body)).toMatch(/r-old/);
+  });
+
+  it('goes to the chat the job came from, with the words in its box and nothing sent', async () => {
+    read(() => Response.json({ run: job('r-old', 'c1', { archived_at: 1_759_601_000 }) }));
+    await open('/s/run%3Ar-old');
+    await screen.findByTestId('session-run-archived');
+    await ask();
+    await savedChat('c1');
+    expect(screen.getByTestId('session-composer-input')).toHaveValue('What changed here?');
+    expect(screen.queryByTestId('job-link-missing')).toBeNull();
+  });
+
+  it('sends nothing while the job cannot be read, says so, and keeps the words', async () => {
+    read(() => Response.json({ error: 'busy' }, { status: 500 }));
+    await open('/s/run%3Ar-old');
+    await screen.findByTestId('session-run-detail-error');
+    await ask();
+    fireEvent.submit(screen.getByTestId('session-composer-input').closest('form')!);
+    expect(screen.getByTestId('session-composer-scope')).toHaveTextContent('Studio has not read this job, so it does not know the job’s project.');
+    expect(screen.getByTestId('session-composer-input')).toHaveValue('What changed here?');
+    expect(window.location.pathname).toBe('/s/run%3Ar-old');
+    await quiet();
+  });
+});
+
 describe('opening a saved chat', () => {
   it('from the store’s open request', async () => {
     await open('/repos');

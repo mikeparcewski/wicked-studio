@@ -31,6 +31,9 @@
 .wk-everything-frow-line > a { min-width: 0; }
 .wk-everything-actrow { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; }
 .wk-everything-grow { flex: 1 1 auto; min-width: 0; }
+/* Why a job could not be archived or brought back: beside its button, or under its row. */
+.wk-everything-refused { margin: 0; color: var(--status-fail); }
+.wk-runs-line > .wk-everything-refused, .wk-everything-actrow > .wk-everything-refused { flex: 0 1 18rem; }
 .wk-everything-srow .wk-desk-need-line, .wk-everything-actrow .wk-desk-need-line { font-size: var(--text-xs); color: var(--ink-muted); }
 
 /* Projects: the button, the lens and the find field in one left-aligned row. */

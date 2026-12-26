@@ -109,7 +109,7 @@ import { changesRunList, useSharedStores } from './hooks/useSharedStores.js';
 import { WatchtowerPage } from './components/watch/WatchtowerPage.js';
 import { SteerSurface } from './components/steer/SteerSurface.js';
 import { useNeedsNumber } from './hooks/useRankedNeeds.js';
-import type { CoreEvent, RepoEntry } from './api/types.js';
+import type { CoreEvent, RepoEntry, SessionView } from './api/types.js';
 import { isTestingSubPage, readLaunchIntent } from './api/testing.js';
 import { api } from './api/client.js';
 import { useAppearanceStore } from './theming/appearance.js';
@@ -391,10 +391,12 @@ export function App(): React.ReactElement {
   // A question from a job's page goes to the chat of that job, or to a new chat with the job as its context.
   // `handedJob`: the job the chat opens on, for the one open that follows.
   const handedJob = useRef<{ chat: string; job: string } | null>(null);
-  const handToAsk = useCallback((text: string, opts: ComposerSend = {}) => {
+  const handToAsk = useCallback((text: string, opts: ComposerSend = {}, onPage?: SessionView) => {
     const ref = artifactId === null ? null : parseSessionId(artifactId);
     const jobId = ref?.kind === 'run' ? ref.runId : new URLSearchParams(search).get('jumpRun');
-    const view = jobId === null ? undefined : runsRef.current.find((v) => v.session.id === jobId);
+    const listed = jobId === null ? undefined : runsRef.current.find((v) => v.session.id === jobId);
+    // An archived job is not in the list: its page read it on its own and hands it over.
+    const view = listed ?? (onPage !== undefined && onPage.session.id === jobId ? onPage : undefined);
     // A project the person named wins over the job they were on: that job, and a document only on screen beside it,
     // stay behind when they belong to another project. A document they picked goes along, and the chat checks it.
     const projectOf = (id: string | null | undefined): string => id || 'default';
@@ -403,7 +405,8 @@ export function App(): React.ReactElement {
     const own = opts.fresh === true || opts.projectId !== undefined ? undefined
       : opts.chatId ?? (view === undefined || !runChatIdCap ? undefined : runChatIdOf(view) ?? undefined);
     const project = opts.projectId ?? view?.session.project_id ?? undefined;
-    handedJob.current = own !== undefined && jobId !== null ? { chat: own, job: jobId } : null;
+    // The chat finds its job in the list, so an archived one is not named in its address.
+    handedJob.current = own !== undefined && listed !== undefined ? { chat: own, job: listed.session.id } : null;
     const { artifact, ...rest } = opts;
     handToChat(text, {
       ...rest,
