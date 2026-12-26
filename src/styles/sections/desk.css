@@ -332,6 +332,8 @@
 .wk-newproj { max-width: min(520px, calc(100vw - 32px)); width: 100%; box-sizing: border-box; }
 .wk-newproj .wk-field-label { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .wk-newproj .wk-field-label > .wk-field { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+/* studio#1666: the window is centred and does not scroll, so its menu ends above the bottom edge. */
+.wk-newproj .wk-menu { max-height: min(320px, calc(50vh - 56px)); }
 
 /* ══ Desk v2 (design/DES-desk-v2.md) ═══════════════════════════════════════════════════════════
    Clean, room to breathe: 24 px card padding, 24 px gaps, one title tier (lg), quiet secondary text.

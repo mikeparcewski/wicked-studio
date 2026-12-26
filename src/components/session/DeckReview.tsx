@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   closeDeckProposal, getDeckReview, HeadMovedError, interactiveDocUrl, openDeckProposal, postEvent, postFork, postSlideDecision,
   putDeckAudience, type DeckReview as Review, type SlideDecisionKind,
@@ -6,8 +6,9 @@ import {
 import { AUDIENCES, audienceLabel, deckOf, type AudiencePreset, type DeckSlide, type Length } from '../../board/deck.js';
 import { diffSummary, slideDiff, type SlideDiffRow, type WordPart } from '../../board/deckDiff.js';
 import { adaptItems, proposalRun, proposalView, reviewRows, reviewSummary, type ProposalRunLike, type ReviewRow } from '../../board/deckReview.js';
-import { runsFromPage } from '../../board/hydrationScope.js';
+import { runsFromPage, runsReadFailed, watchKnownRuns } from '../../board/hydrationScope.js';
 import { FEEDBACK_EVENT } from '../../interactive/feedbackBatch.js';
+import { useConnectionStore } from '../../store/connection.js';
 
 /**
  * P-D1 — a deck's review, drawn by the HOST beside the `wicked-deck` editor (DES-PRESENTATION-EDITOR-001
@@ -116,13 +117,17 @@ export function DeckReview({ projectId, docId, head, onForked }: {
     return () => { cancelled = true; };
   }, [waiting, asks]);
 
+  // studio#1665: that list is old while the live connection is down or its last read failed.
+  const listFailed = useSyncExternalStore(watchKnownRuns, runsReadFailed);
+  const listOld = useConnectionStore((s) => s.status === 'disconnected') || listFailed;
+
   // A compare is of one proposed version: when the head moves on, it is no longer what Keep would keep,
   // and a compare still being read for an older head is dropped when it arrives (codex r2).
   const headRef = useRef(head);
   headRef.current = head;
   useEffect(() => { setCompare((c) => (c !== null && c.proposed !== head ? null : c)); }, [head]);
 
-  // The "a helper is rewriting it" line is about the wait: once the proposal is ready it gives way.
+  // The "Asked a helper" line is about the wait: once the proposal is ready it gives way. The proposal says how the run stands.
   const ready = review !== null && review !== 'absent' && review.proposal !== null && head > review.proposal.base;
   useEffect(() => { if (ready) setLine(null); }, [ready]);
 
@@ -189,7 +194,7 @@ export function DeckReview({ projectId, docId, head, onForked }: {
         }
         throw e;
       }
-      setLine({ bad: false, text: `A helper is rewriting ${items.length} slide${items.length === 1 ? '' : 's'} for ${audienceLabel(audience)}. It opens here as a proposal to compare.` });
+      setLine({ bad: false, text: `Asked a helper to rewrite ${items.length} slide${items.length === 1 ? '' : 's'} for ${audienceLabel(audience)}.` });
       setForm(null);
       reread();
     } catch (e) { fail('Not started', e); reread(); } finally { setBusy(null); }
@@ -303,7 +308,9 @@ export function DeckReview({ projectId, docId, head, onForked }: {
       {proposal.state !== 'none' && (
         <div data-testid="deck-proposal" data-state={proposal.state} className="wk-deck-proposal">
           {proposal.state === 'waiting'
-            ? <p>Rewriting version {proposal.base} for {proposal.audience}: a helper is working on it. It opens here when it lands.</p>
+            ? <p>Rewriting version {proposal.base} for {proposal.audience}{listOld
+              ? '. The job list here is out of date, so it is not known if the rewrite is still running. '
+              : ': a helper is working on it. '}It opens here when it lands.</p>
             : proposal.state === 'stopped'
               ? <p data-testid="deck-proposal-stopped">The rewrite for {proposal.audience} stopped: its run {proposal.how === 'ended' ? 'ended' : `was ${proposal.how}`} before a new version landed. Drop it, or try again.</p>
               : <p>Proposed for {proposal.audience}: version {proposal.proposed} (from version {proposal.base}).</p>}

@@ -21,11 +21,13 @@ export function JobRequirementsChoices({ proposal, disabled, onPick, navigate }:
   const project = proposal.filedIn?.projectId ?? proposal.needs?.find((n) => n.kind === 'project' && n.status === 'met')?.value ?? null;
   const [chosen, setChosen] = useState<ReadonlyMap<string, ChosenRequirement>>(new Map());
   if (project === null) return <p className="wk-pass-sub">Pick a project first: requirements belong to a project.</p>;
+  // Crew maps one repository, the proposal's first, and refuses the others at Start (crew#2371).
+  const mapped = proposal.shape?.card === 'map-requirements' ? proposal.repoRefs?.[0] : undefined;
   const href = `/projects/${encodeURIComponent(project)}/requirements`;
   return (
     <div className="wk-pass-sub">
       <div style={{ maxHeight: '24rem', overflowY: 'auto' }}>
-        <RequirementsBrowser projectId={project} navigate={navigate ?? goToPath} selection={{ chosen, max: COMPOSE_MAX,
+        <RequirementsBrowser projectId={project} navigate={navigate ?? goToPath} selection={{ chosen, max: COMPOSE_MAX, ...(mapped !== undefined ? { repoId: mapped } : {}),
           onToggle: (row) => {
             if (disabled) return;
             setChosen((prev) => {

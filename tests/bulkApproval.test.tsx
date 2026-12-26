@@ -213,6 +213,46 @@ describe('a mixed list: ordinary, delivery, plan and team pause', () => {
   });
 });
 
+describe('a job of the group that asks again (studio#1662)', () => {
+  const setGate = (g: Gate): void => { act(() => { useGateStore.getState().setGate(g); }); };
+  const bar = (ids: string[]): React.ReactElement => <ApprovalGroupActions runIds={ids} label={`Approve all ${ids.length}`} navigate={() => {}} />;
+  beforeEach(() => { for (const id of ['ok1', 'ok2']) useGateStore.getState().setGate(base(id)); });
+
+  it.each(['stays in the list', 'leaves the list'])('joins as a normal member once its first question is gone, when the job %s meanwhile', async (how) => {
+    const shown = render(bar(['ok1', 'ok2']));
+    act(() => { useGateStore.getState().clearGate('ok2'); });
+    if (how === 'leaves the list') shown.rerender(bar(['ok1']));
+    setGate(base('ok2', { ord: 3, prompt: 'And now?', receivedAt: NOW }));
+    shown.rerender(bar(['ok1', 'ok2']));
+    expect(screen.queryByTestId('need-group-review')).toBeNull();
+    expect(screen.getByTestId('need-group-approve-all').textContent).toBe('Approve all 2');
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent().sort()).toEqual(['ok1', 'ok2']);
+    expect(confirmGate.mock.calls.find(([id]) => id === 'ok2')?.[1]).toMatchObject({ approve: true, ord: 3 });
+  });
+
+  it.each([false, true])('replaced with no gap, it goes to separate review and is not sent (out of the list for a moment: %s)', async (out) => {
+    const shown = render(bar(['ok1', 'ok2']));
+    if (out) shown.rerender(bar(['ok1']));
+    setGate(base('ok2', { ord: 3, prompt: 'And now?', receivedAt: NOW }));
+    if (out) shown.rerender(bar(['ok1', 'ok2']));
+    expect(screen.getByTestId('need-group-review').textContent).toBe('Review separately');
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual(['ok1']);
+  });
+
+  it.each([['a delivery', DELIVER], ['a plan', PLAN], ['a kind nobody knows', { gateKind: 'merge' }]] as const)('a second question that is %s never joins', async (_name, over) => {
+    render(bar(['ok1', 'ok2']));
+    act(() => { useGateStore.getState().clearGate('ok2'); });
+    setGate(base('ok2', { ord: 3, receivedAt: NOW, ...over }));
+    fireEvent.click(screen.getByTestId('need-group-approve-all'));
+    await settle(UNDO_WINDOW_MS + 50);
+    expect(sent()).toEqual(['ok1']);
+  });
+});
+
 describe('words handed back belong to the opening they were written for', () => {
   const row = (): React.ReactElement => <QuestionRow runId="r1" units={[]} openPath="/s/r1#gate" openLabel="Open" onOpen={() => {}} />;
   const reject = async (): Promise<HTMLInputElement> => {

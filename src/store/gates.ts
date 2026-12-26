@@ -238,10 +238,13 @@ export interface GateReadTicket {
   gen: number;
   seq: number;
 }
+/** Raised on every change of the connection: a shared read is joined only within one (studio#1664). */
+export let connectionGen = 0;
 /** The socket connected or dropped: frames may be missed, so every read begun before it is obsolete (never applied,
  *  never joined). Run on every connection status change, synchronously (below), so it precedes any read a re-render
  *  starts for the new status. */
 export function invalidateGateReads(): void {
+  connectionGen += 1;
   for (const id of Object.keys(readSeq)) bump(id);
 }
 /** Begin a gate read: take its ticket before the request goes out. */

@@ -44,7 +44,7 @@ import type {
 
 import { ApiError, apiStatus } from './errors.js';
 import { useCapabilities } from '../store/capabilities.js';
-import { gateGen, useGateStore, type OpenGate } from '../store/gates.js';
+import { connectionGen, gateGen, useGateStore, type OpenGate } from '../store/gates.js';
 import type { GuidanceUpdate } from './guidance.js';
 import type { ElicitationAnswerBody } from './ask.js';
 import type { ChatAttachmentUploadResponse, ChatCloseResponse, ChatHistoryPage, ChatMessagesResponse } from './chatHistory-wire.js';
@@ -186,7 +186,7 @@ export function savedFileReadHints(path: string, init?: RequestInit): Pick<Reque
  * one request (two surfaces mounting together each paid one). Nothing outlives the answer: the entry goes the moment the
  * request settles, so no later read is served from it. A write (any non-GET) bumps the epoch when it starts and again
  * when it settles, and a read joins only a request begun in the current epoch: a read asked after a decision is never
- * handed an answer to a question asked before it. Only a bare read with no signal, headers or body is shared.
+ * handed an answer to a question asked before it. The same holds for a read begun before the connection dropped. Only a bare read with no signal, headers or body is shared.
  */
 const SHARED_READ = /^\/runs\/([^/?#]+)\/(?:team|events)(?:\?[^#]*)?$/;
 // A new gate can arrive without a write in this window. Compare the opening
@@ -205,7 +205,7 @@ export function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   let id: string;
   try { id = decodeURIComponent(match[1]!); } catch { return fetchOnce<T>(path, init); }
   const gate = useGateStore.getState().gates[id];
-  const key = `${apiBase()} ${writeEpoch} ${gateGen(id)} ${path}`;
+  const key = `${apiBase()} ${writeEpoch} ${connectionGen} ${gateGen(id)} ${path}`;
   const pending = sharedReads.get(key);
   if (pending !== undefined && pending.gate === gate) return pending.result as Promise<T>;
   const read = fetchOnce<T>(path).finally(() => { if (sharedReads.get(key)?.result === read) sharedReads.delete(key); });
