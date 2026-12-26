@@ -97,6 +97,8 @@ export const SOURCES_PATH = '/sources';
 export function sourcesPath(source?: string | null): string {
   return source ? `${SOURCES_PATH}?source=${encodeURIComponent(source)}` : SOURCES_PATH;
 }
+/** The page on its Project management tab, where Jira, GitHub Issues and the other trackers are added. */
+export const SOURCES_TRACKERS_PATH = `${SOURCES_PATH}?tab=trackers`;
 export function readSourceDeepLink(search: string): string | null {
   const v = new URLSearchParams(search).get('source');
   return v === null || v === '' ? null : v;

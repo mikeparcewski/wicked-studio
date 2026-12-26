@@ -184,6 +184,43 @@ describe('review r3 folds (codex)', () => {
   });
 });
 
+describe('the tabs', () => {
+  it('the heading promises no project choice: a REST API or MCP server reaches every project’s apps', async () => {
+    render(<SourcesPage navigate={vi.fn()} search="" />);
+    await screen.findAllByTestId('data-panel-source');
+    const page = screen.getByTestId('sources-page');
+    expect(page).toHaveTextContent('Apps in every project can use a REST API or MCP server you add as a data source.');
+    expect(page).not.toHaveTextContent('You choose which projects have access');
+  });
+
+  it('a source added from another tab shows on Data & APIs once saved; closing without saving stays on that tab', async () => {
+    useCapabilities.setState({ trackerLinks: true });
+    try {
+      render(<SourcesPage navigate={vi.fn()} search="" />);
+      const pm = await screen.findByRole('tab', { name: 'Project management' });
+      fireEvent.click(pm);
+      fireEvent.click(screen.getByTestId('sources-add'));
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('source-sheet')).toBeNull());
+      expect(pm).toHaveAttribute('aria-selected', 'true');
+      fireEvent.click(screen.getByTestId('sources-add'));
+      fireEvent.change(screen.getByTestId('source-name'), { target: { value: 'support-pg' } });
+      fireEvent.change(screen.getByTestId('source-host'), { target: { value: 'db.support.internal' } });
+      fireEvent.change(screen.getByTestId('source-database'), { target: { value: 'support' } });
+      fireEvent.change(screen.getByTestId('source-user'), { target: { value: 'reader' } });
+      fireEvent.click(screen.getByTestId('source-test-run'));
+      await screen.findByTestId('source-test-ok');
+      servers = [...servers, pgServer({ name: 'support-pg' })];
+      fireEvent.click(screen.getByTestId('source-save'));
+      fireEvent.click(await screen.findByTestId('source-done'));
+      expect(screen.getByRole('tab', { name: 'Data & APIs' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getAllByTestId('data-panel-source').map((e) => e.getAttribute('data-source'))).toContain('support-pg');
+    } finally {
+      useCapabilities.setState({ trackerLinks: false });
+    }
+  });
+});
+
 it('slice C: a source-free page uses complete sentences and calls coding tools helpers', async () => {
   servers = [];
   render(<SourcesPage navigate={vi.fn()} search="" />);

@@ -152,6 +152,8 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
     ...(web === null ? [] : [{ id: 'web', label: 'Web' }]),
     ...(pmOn ? [{ id: 'trackers', label: 'Project management' }] : []),
   ];
+  // `?tab=trackers` (the tracker picker's link) opens Project management; a crew without it stays on Data & APIs.
+  useEffect(() => { if (new URLSearchParams(search).get('tab') === 'trackers') setTab('trackers'); }, [search]);
   const active = tabs.some((t) => t.id === tab) ? tab : 'data';
   /** The source (name and id) a rename crew answered unsure was made on: the address on that name follows only it. */
   const heldId = useRef<{ name: string; id: string } | null>(null);
@@ -292,7 +294,7 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
     <CalmPage data-testid="sources-page" className="wk-src-page">
       <CalmHead
         title={PAGE_NAMES.sources}
-        sentence="Connect the information your chats and apps can use. You choose which projects have access and what helpers can read or change."
+        sentence="Connect the information your chats and apps can use. Apps in every project can use a REST API or MCP server you add as a data source."
         action={<CalmAction label="Add a data source" onClick={openAdd} testId="sources-add" />}
       />
       {tabs.length > 1 && <Tabs aria-label="Source type" idBase="sources" data-testid="sources-tabs" tabs={tabs} active={active} onChange={setTab} />}
@@ -340,6 +342,7 @@ function SourcesPageBody({ navigate, search, grants = NO_APP_GRANTS }: { navigat
             const prior = sources.find((s) => s.name === saved.name);
             if (prior !== undefined && prior.descriptorHash !== saved.descriptorHash) bumpRevoked(saved.name);
             setSources((list) => (list.some((s) => s.name === saved.name) ? list.map((s) => (s.name === saved.name ? saved : s)) : appReadable(saved) ? [...list, saved] : list));
+            setTab('data'); // the tab that lists it, whichever tab the header's button was pressed on
             void refresh();
           }}
           // Only the secret's state changed: merged into the latest record (the re-key's settle re-reads crew's list).
