@@ -28,6 +28,7 @@ import { useCapabilities } from '../../store/capabilities.js';
 import { noteShown, noteWritten, placementEntry, registerInView } from '../../store/artifactInView.js';
 import { onCutLanded, retryCutLanded } from '../../store/chatCutLanded.js';
 import { authedDownloadClick } from '../../api/authedMedia.js';
+import { ExportMissing } from './ExportMissing.js';
 import { FullShell, focusFullOptions } from './FullShell.js';
 import { useRunHost } from './RunHostContext.js';
 
@@ -48,7 +49,8 @@ type Line =
   | { kind: 'working' | 'status'; text: string }
   | { kind: 'failed'; text: string; headMoved?: boolean }
   | { kind: 'drafted'; editor: string; text: string }
-  | { kind: 'export'; out: ExportOutcome };
+  /** `again`: the same export of the same version with its remote content, offered when some was left out. */
+  | { kind: 'export'; out: ExportOutcome; again?: () => Promise<void> };
 
 /** F37: a status line over the current one. Over "edited · Undo" it rides beside it, so Undo is never taken away. */
 function statusOver(cur: Line | null, text: string): Line {
@@ -645,9 +647,15 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
     setExportOpen(false);
     if (adapter?.exportFile === undefined || head < 1 || lensShown) return;
     const label = exports.find((x) => x.format === format)?.label ?? format;
-    setLine({ kind: 'working', text: `Making the ${label} of version ${head}…` });
-    const out = await adapter.exportFile(format, head);
-    if (live.current) { setLine({ kind: 'export', out }); if (out.ok) setDiskReads((n) => n + 1); }
+    // The document and version are fixed here: the head may move before "again" is pressed.
+    const make = async (allowRemote: boolean): Promise<void> => {
+      setLine({ kind: 'working', text: `Making the ${label} of version ${head}${allowRemote ? ' with remote content' : ''}…` });
+      const out = await (allowRemote ? adapter.exportFile!(format, head, { allowRemote }) : adapter.exportFile!(format, head));
+      if (!live.current) return;
+      setLine({ kind: 'export', out, ...(out.ok && out.missing !== undefined && !allowRemote ? { again: () => make(true) } : {}) });
+      if (out.ok) setDiskReads((n) => n + 1);
+    };
+    await make(false);
   };
   // studio#234: the files already exported for the version shown, from the adapter's listing — re-read on a new head
   // and after an export, so a download made in an earlier session is still offered after a reload.
@@ -933,6 +941,9 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
           {line.kind === 'drafted' && <>Suggested by {line.editor}: {line.text}</>}
           {line.kind === 'export' && <>{line.out.text}{line.out.ok && <> <a data-testid="artifact-export-download" href={line.out.href} download={line.out.file} onClick={authedDownloadClick(line.out.href, line.out.file)} className="wk-since-toggle">Download</a></>}</>}
         </p>
+      )}
+      {line?.kind === 'export' && line.out.ok && line.out.missing !== undefined && !presenting && (
+        <ExportMissing missing={line.out.missing} again={line.again} />
       )}
       {!full && filesOnDisk.length > 0 && (
         <p data-testid="artifact-exports" className="wk-artifact-line">

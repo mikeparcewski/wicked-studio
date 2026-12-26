@@ -1,4 +1,6 @@
 import { observeRequest } from '../usage/collector.js';
+import { seatsLeftOut } from '../board/leftOut.js';
+import { useLaunchNotices } from '../store/launchNotices.js';
 import type { SearchResponse, SearchType } from './search.js';
 import type {
   ActivityPage,
@@ -397,7 +399,11 @@ export const api = {
   /** Launch a run → the new run id. (`LaunchBodyWithDeliver` = `LaunchRunBody`
    *  with 0.18.0's widened `deliver: 'pr' | 'none'` — see api/types.ts.) */
   launchRun: (body: LaunchBodyWithDeliver) =>
-    apiFetch<{ runId: string }>('/runs', { method: 'POST', body: JSON.stringify(body) }),
+    apiFetch<{ runId: string }>('/runs', { method: 'POST', body: JSON.stringify(body) }).then((out) => {
+      // Every launcher goes through here, so the helpers crew left off are kept for the job's session in one place.
+      useLaunchNotices.getState().noteLeftOut(out.runId, seatsLeftOut(out).map((s) => s.why).filter((w) => w !== ''), body.chatId ?? null);
+      return out;
+    }),
 
   /** (studio#1150) The human gates a launch of `body` would keep — crew's one decision, the same one `POST /runs`
    *  makes (api-types 0.212.0). Nothing is launched. Rejects on an older daemon (404): show nothing then. */

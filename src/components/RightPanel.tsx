@@ -22,6 +22,7 @@ import { Terminal } from './Terminal.js';
 import { WhatWhere } from './WhatWhere.js';
 import { PlanEditPanel } from './PlanEditPanel.js';
 import { planEditAvailability } from '../board/planModel.js';
+import { useCapabilities } from '../store/capabilities.js';
 import { useDisplayPath, useDisplayText } from '../hooks/useHomePath.js';
 
 /** The sections a run has: delivery only where it can deliver, plan only on a live planned run. */
@@ -329,6 +330,7 @@ export function RunTranscriptView({ runId, units, onOpenShell, live = null }: {
   live?: { ord: number; phase: string } | null;
 }): React.ReactElement {
   const showText = useDisplayText();
+  const refused = useCapabilities((c) => c.terminalRefused ?? null);
   const captured = [...units]
     .filter((u) => u.status === 'done' || u.status === 'rejected')
     .sort((a, b) => a.ord - b.ord);
@@ -378,11 +380,14 @@ export function RunTranscriptView({ runId, units, onOpenShell, live = null }: {
           type="button"
           data-testid="term-open-shell"
           onClick={onOpenShell}
-          className="text-xs font-mono underline transition-opacity hover:opacity-70"
-          style={{ color: 'var(--ink-muted)', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+          disabled={refused !== null}
+          {...(refused !== null ? { 'aria-describedby': 'term-refused' } : {})}
+          className="text-xs font-mono underline transition-opacity hover:opacity-70 disabled:opacity-50"
+          style={{ color: 'var(--ink-muted)', background: 'none', border: 'none', padding: 0, cursor: refused !== null ? 'default' : 'pointer' }}
         >
           Open operator shell (ungoverned) instead
         </button>
+        {refused !== null && <span id="term-refused" data-testid="term-refused" className="text-xs" style={{ color: 'var(--ink-muted)' }}>{refused}</span>}
       </div>
     </div>
   );
@@ -586,6 +591,10 @@ export function RightPanel({ view, runs, onSelectRun, navigate }: Props): React.
   // Slice R (§1.3-4): the Term tab lands on the run's captured transcript when
   // one exists; the ungoverned operator shell is the labeled SECONDARY action.
   const [termShell, setTermShell] = useState(false);
+  // With no output to show, Term is only a shell: disabled, with the reason, when crew refuses this person one.
+  const terminalRefused = useCapabilities((c) => c.terminalRefused ?? null);
+  const hasOutput = executingOrd(view.session, view.units) !== null || view.units.some((u) => u.status === 'done' || u.status === 'rejected');
+  const shellRefused = hasOutput ? null : terminalRefused;
   const [coverageOpen, setCoverageOpen] = useState(false);
 
   // Steering INPUT lives in the run thread's composer (ChatInput routes by run
@@ -674,7 +683,8 @@ export function RightPanel({ view, runs, onSelectRun, navigate }: Props): React.
         <button
           type="button"
           onClick={() => setTermOpen(true)}
-          title="Terminal"
+          disabled={shellRefused !== null}
+          title={shellRefused ?? 'Terminal'}
           aria-label="Open terminal"
           className="w-7 h-7 flex items-center justify-center rounded text-sm"
           style={{ color: 'var(--ink-dim)' }}
@@ -719,11 +729,12 @@ export function RightPanel({ view, runs, onSelectRun, navigate }: Props): React.
         <button
           type="button"
           onClick={() => setTermOpen(true)}
-          title={executingOrd(session, view.units) !== null
+          disabled={shellRefused !== null}
+          title={shellRefused ?? (executingOrd(session, view.units) !== null
             ? "View this run's live output"
             : view.units.some((u) => u.status === 'done' || u.status === 'rejected')
               ? "View this run's transcript"
-              : 'Terminal'}
+              : 'Terminal')}
           aria-label={executingOrd(session, view.units) !== null
             ? "View this run's live output"
             : view.units.some((u) => u.status === 'done' || u.status === 'rejected')
@@ -829,6 +840,8 @@ export function RightPanel({ view, runs, onSelectRun, navigate }: Props): React.
                   ? { ord: liveUnitOrd, phase: liveUnit?.stage ?? `unit #${liveUnitOrd}` }
                   : null}
               />
+            ) : terminalRefused !== null ? (
+              <p data-testid="term-refused" className="text-xs" style={{ color: 'var(--ink-muted)' }}>{terminalRefused}</p>
             ) : (
               <Terminal
                 cwd={session.workdir ?? '.'}

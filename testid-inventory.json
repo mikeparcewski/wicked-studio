@@ -795,6 +795,12 @@
       ]
     },
     {
+      "testId": "agents-signin-refused",
+      "files": [
+        "src/components/agents/AgentModal.tsx"
+      ]
+    },
+    {
       "testId": "agents-signout",
       "files": [
         "src/components/agents/AgentModal.tsx"
@@ -2105,6 +2111,12 @@
       ]
     },
     {
+      "testId": "artifact-export-again",
+      "files": [
+        "src/components/editorHost/ExportMissing.tsx"
+      ]
+    },
+    {
       "testId": "artifact-export-download",
       "files": [
         "src/components/editorHost/PluginCard.tsx"
@@ -2126,6 +2138,18 @@
       "testId": "artifact-export-menu",
       "files": [
         "src/components/editorHost/PluginCard.tsx"
+      ]
+    },
+    {
+      "testId": "artifact-export-missing",
+      "files": [
+        "src/components/editorHost/ExportMissing.tsx"
+      ]
+    },
+    {
+      "testId": "artifact-export-missing-ref",
+      "files": [
+        "src/components/editorHost/ExportMissing.tsx"
       ]
     },
     {
@@ -15439,6 +15463,12 @@
       ]
     },
     {
+      "testId": "palette-row-refused",
+      "files": [
+        "src/components/CommandPalette.tsx"
+      ]
+    },
+    {
       "testId": "peek-card",
       "files": [
         "src/board/objectActions.ts",
@@ -23013,6 +23043,18 @@
       ]
     },
     {
+      "testId": "session-left-out",
+      "files": [
+        "src/components/session/LeftOutNote.tsx"
+      ]
+    },
+    {
+      "testId": "session-left-out-dismiss",
+      "files": [
+        "src/components/session/LeftOutNote.tsx"
+      ]
+    },
+    {
       "testId": "session-loading",
       "files": [
         "src/components/session/SessionView.tsx"
@@ -27208,6 +27250,12 @@
       ]
     },
     {
+      "testId": "term-refused",
+      "files": [
+        "src/components/RightPanel.tsx"
+      ]
+    },
+    {
       "testId": "term-transcript",
       "files": [
         "src/components/RightPanel.tsx"
@@ -29767,6 +29815,12 @@
       "pattern": "*-label",
       "files": [
         "src/components/session/RunDataUse.tsx"
+      ]
+    },
+    {
+      "pattern": "*-leftout",
+      "files": [
+        "src/components/StandInChoice.tsx"
       ]
     },
     {

@@ -111,6 +111,10 @@ interface CapabilitiesStore {
   memoryRestore: boolean | null;
   /** `knowledgeForget` (crew#1697): `POST /knowledge/forget` is served. Absent or false: no Forget is offered. */
   knowledgeForget: boolean;
+  /** `GET /health` `terminal` (crew's next api-types, read here until they are published): why the person asking may not
+   *  open a terminal, in crew's words. `null` or absent: they may, or an older crew did not say. Every shell studio
+   *  offers, and pi's own sign-in, is then shown disabled with this reason; any other helper's sign-in needs none. */
+  terminalRefused?: string | null;
   load: () => Promise<void>;
 }
 
@@ -122,10 +126,18 @@ export const BUSY_REREAD_MS = 3000;
 
 type Caps = Omit<CapabilitiesStore, 'load'>;
 
+/** Crew's refusal of a terminal to this person, or `null` when it allows one or does not say. */
+function terminalRefusedOf(h: unknown): string | null {
+  const t = (h as { terminal?: { allowed?: unknown; reason?: unknown } | null }).terminal;
+  if (typeof t !== 'object' || t === null || t.allowed !== false) return null;
+  const why = typeof t.reason === 'string' ? t.reason.trim() : '';
+  return why === '' ? 'You can’t open a terminal on this server.' : why.charAt(0).toUpperCase() + why.slice(1);
+}
+
 /** The capabilities a `GET /health` answer carries (absent ones are false). */
 function capsOf(h: unknown): Caps {
   const caps = ((h as { capabilities?: Record<string, unknown> }).capabilities) ?? {};
-  return { loaded: true, chatAnswerContext: caps['chatAnswerContext'] === true, compactGate: caps['compactGate'] === true, runChatId: caps['runChatId'] === true, walkthroughRoots: caps['walkthroughRoots'] === true, askPath: caps['askPath'] === true, chatIdOnLaunch: caps['chatIdOnLaunch'] === true, deliverGate: caps['deliverGate'] === true, reducedAssurance: caps['reducedAssurance'] === true, launchPrimary: caps['launchPrimary'] === true, chatList: caps['chatList'] === true, chatAttachments: caps['chatAttachments'] === true, chatWorkflows: Array.isArray(caps['chatWorkflows']) ? (caps['chatWorkflows'] as unknown[]).filter((w): w is string => typeof w === 'string') : [], powerMode: caps['powerMode'] === true, gateActions: caps['gateActions'] === true, voice: caps['voice'] === true, chatContext: (caps['chatArtifacts'] as { context?: unknown } | undefined)?.context === true, chatProposals: (caps['chatArtifacts'] as { proposals?: unknown } | undefined)?.proposals === true, chatArtifactsStub: (caps['chatArtifacts'] as { stub?: unknown } | undefined)?.stub === true, chatOnboard: (caps['chatArtifacts'] as { onboard?: unknown } | undefined)?.onboard === true, chatArtifactsStubOps: stubOpsOf(caps['chatArtifacts']), chatCutInView: (caps['chatArtifacts'] as { cutInView?: unknown } | undefined)?.cutInView === true, chatCut: (caps['chatArtifacts'] as { cut?: unknown } | undefined)?.cut === true, dataSources: (caps['apps'] as { uploads?: unknown } | undefined)?.uploads === true, trackerLinks: caps['trackerLinks'] === true, planGateNote: caps['planGateNote'] === true, chatJobProposals: caps['chatJobProposals'] === true, reshapeRun: caps['reshapeRun'] === true, chatJobPower: caps['chatJobPower'] === true, chatHelperGates: caps['chatHelperGates'] === true, workflowCatalogV2: caps['workflowCatalogV2'] === true, memoryRestore: caps['memoryRestore'] === true, knowledgeForget: caps['knowledgeForget'] === true };
+  return { loaded: true, chatAnswerContext: caps['chatAnswerContext'] === true, compactGate: caps['compactGate'] === true, runChatId: caps['runChatId'] === true, walkthroughRoots: caps['walkthroughRoots'] === true, askPath: caps['askPath'] === true, chatIdOnLaunch: caps['chatIdOnLaunch'] === true, deliverGate: caps['deliverGate'] === true, reducedAssurance: caps['reducedAssurance'] === true, launchPrimary: caps['launchPrimary'] === true, chatList: caps['chatList'] === true, chatAttachments: caps['chatAttachments'] === true, chatWorkflows: Array.isArray(caps['chatWorkflows']) ? (caps['chatWorkflows'] as unknown[]).filter((w): w is string => typeof w === 'string') : [], powerMode: caps['powerMode'] === true, gateActions: caps['gateActions'] === true, voice: caps['voice'] === true, chatContext: (caps['chatArtifacts'] as { context?: unknown } | undefined)?.context === true, chatProposals: (caps['chatArtifacts'] as { proposals?: unknown } | undefined)?.proposals === true, chatArtifactsStub: (caps['chatArtifacts'] as { stub?: unknown } | undefined)?.stub === true, chatOnboard: (caps['chatArtifacts'] as { onboard?: unknown } | undefined)?.onboard === true, chatArtifactsStubOps: stubOpsOf(caps['chatArtifacts']), chatCutInView: (caps['chatArtifacts'] as { cutInView?: unknown } | undefined)?.cutInView === true, chatCut: (caps['chatArtifacts'] as { cut?: unknown } | undefined)?.cut === true, dataSources: (caps['apps'] as { uploads?: unknown } | undefined)?.uploads === true, trackerLinks: caps['trackerLinks'] === true, planGateNote: caps['planGateNote'] === true, chatJobProposals: caps['chatJobProposals'] === true, reshapeRun: caps['reshapeRun'] === true, chatJobPower: caps['chatJobPower'] === true, chatHelperGates: caps['chatHelperGates'] === true, workflowCatalogV2: caps['workflowCatalogV2'] === true, memoryRestore: caps['memoryRestore'] === true, knowledgeForget: caps['knowledgeForget'] === true, terminalRefused: terminalRefusedOf(h) };
 }
 
 /** The chat needs saved conversations, in-chat job proposals and the command catalog. */
@@ -148,7 +160,7 @@ export function chatCrewState(
 }
 
 /** Every capability off: a failed read (an older or unreachable daemon). */
-const NO_CAPS: Caps = { loaded: true, chatAnswerContext: false, compactGate: false, gateActions: false, runChatId: false, walkthroughRoots: false, askPath: false, chatIdOnLaunch: false, deliverGate: false, reducedAssurance: false, launchPrimary: false, chatList: false, chatAttachments: false, chatWorkflows: [], powerMode: false, voice: false, chatContext: false, chatProposals: false, chatArtifactsStub: false, chatOnboard: false, chatArtifactsStubOps: null, chatCutInView: false, chatCut: false, dataSources: false, trackerLinks: false, planGateNote: false, chatJobProposals: false, reshapeRun: false, chatJobPower: false, chatHelperGates: false, workflowCatalogV2: false, memoryRestore: null, knowledgeForget: false };
+const NO_CAPS: Caps = { loaded: true, chatAnswerContext: false, compactGate: false, gateActions: false, runChatId: false, walkthroughRoots: false, askPath: false, chatIdOnLaunch: false, deliverGate: false, reducedAssurance: false, launchPrimary: false, chatList: false, chatAttachments: false, chatWorkflows: [], powerMode: false, voice: false, chatContext: false, chatProposals: false, chatArtifactsStub: false, chatOnboard: false, chatArtifactsStubOps: null, chatCutInView: false, chatCut: false, dataSources: false, trackerLinks: false, planGateNote: false, chatJobProposals: false, reshapeRun: false, chatJobPower: false, chatHelperGates: false, workflowCatalogV2: false, memoryRestore: null, knowledgeForget: false, terminalRefused: null };
 
 export const useCapabilities = create<CapabilitiesStore>((set, get) => ({
   loaded: false,
@@ -185,6 +197,7 @@ export const useCapabilities = create<CapabilitiesStore>((set, get) => ({
   trackerLinks: false,
   memoryRestore: null,
   knowledgeForget: false,
+  terminalRefused: null,
   load: () => {
     if (get().loaded) return Promise.resolve();
     // The HTTP client is reached lazily: the stores that read a capability (gates, the ask thread)

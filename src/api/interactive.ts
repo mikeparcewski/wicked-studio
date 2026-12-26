@@ -132,6 +132,9 @@ export interface ExportResult {
   layout_source?: string;
   page_size?: string;
   pages?: number;
+  /** The dependency receipt. A PDF prints without the document's remote content unless `allow_remote` is sent; each
+   *  item it did without carries `blocked: true`. Read through `exportGapOf`; an older bridge marks none. */
+  dependencies?: { remote?: { ref: string; kind: string; blocked?: boolean }[] };
 }
 
 /**
@@ -501,10 +504,12 @@ export function postExport(
   docId: string,
   version: number,
   format: ExportFormat,
+  /** Load remote content while the PDF is printed (`allow_remote`): sent only when the person asked for it. */
+  opts: { allowRemote?: boolean } = {},
 ): Promise<ExportResult> {
   return iFetch<ExportResult>(
     `${docBase(projectId, docId)}/api/export`,
-    jsonPost({ version, format }),
+    jsonPost({ version, format, ...(opts.allowRemote === true ? { allow_remote: true } : {}) }),
   );
 }
 

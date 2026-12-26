@@ -56,7 +56,8 @@ export type ArtifactAttempt = { state: 'working' } | { state: 'completed' } | { 
 export type AdapterCapability = 'read' | 'write' | 'versions' | 'parts' | 'media' | 'export' | 'theme' | 'mcp' | 'review' | 'checks';
 
 export interface ExportOption { format: string; label: string }
-export type ExportOutcome = { ok: true; text: string; href: string; file: string } | { ok: false; text: string };
+/** `missing`: what the file was made without (`refs` names the items recorded, `count` how many). */
+export type ExportOutcome = { ok: true; text: string; href: string; file: string; missing?: { count: number; refs: readonly string[] } } | { ok: false; text: string };
 /** A file already exported for a version, on disk (studio#234): the host lists it on the card so a download made in an
  *  earlier session survives a reload. */
 export interface ExportedFile { format: string; label: string; name: string; href: string }
@@ -81,7 +82,8 @@ export interface SurfaceAdapter extends HostAdapter {
   /** Re-read the head; a moved head is posted to every instance as `artifact.changed`. Polled at idle (5 s). */
   refresh?(): Promise<{ head: number; kind: VersionKind } | null>;
   /** Make an export file of `version` (needs `export`): the host draws the working line and the Download link. */
-  exportFile?(format: string, version: number): Promise<ExportOutcome>;
+  /** `allowRemote`: the person asked for the export again with the artifact's remote content. */
+  exportFile?(format: string, version: number, opts?: { allowRemote?: boolean }): Promise<ExportOutcome>;
   /** The files already exported for `version` (needs `export`), read from the data plane's own listing; a failed
    *  listing rejects and the host shows nothing — never a guessed link. */
   exported?(version: number): Promise<readonly ExportedFile[]>;

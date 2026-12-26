@@ -17,6 +17,7 @@
 import { ApiError } from '../api/errors.js';
 import { api } from '../api/client.js';
 import type { LaunchBodyWithDeliver } from '../api/types.js';
+import { seatsLeftOut, type SeatLeftOut } from './leftOut.js';
 import { cliLabel, seatKeyName, standInBase, type SeatNameInput } from './seatNames.js';
 
 /** (wicked-core#1843 P3) The workflows that take no stand-ins: crew's one classifier (`api/stand-in-scope.ts`
@@ -72,6 +73,8 @@ export interface StandInChoiceRefusal {
   preflight: IndependencePreflight;
   choices: Array<{ id: StandInChoiceId; label: string }>;
   retryWith: { standIns: true };
+  /** Helpers this launch named that crew left out: never ones to pick. */
+  leftOut?: SeatLeftOut[];
 }
 
 /** The launch body a "this job" answer sends: §5.2 `LaunchRunBody += standIns?: boolean` (local until K1). */
@@ -122,6 +125,7 @@ export function standInChoiceOf(e: unknown): StandInChoiceRefusal | null {
     choices.push({ id: id as StandInChoiceId, label: typeof label === 'string' ? label : '' });
   }
   if (choices.length === 0) return null;
+  const leftOut = seatsLeftOut(b);
   return {
     code: STAND_IN_CHOICE_CODE,
     error: typeof b['error'] === 'string' ? b['error'] : '',
@@ -135,6 +139,7 @@ export function standInChoiceOf(e: unknown): StandInChoiceRefusal | null {
     },
     choices,
     retryWith: { standIns: true },
+    ...(leftOut.length > 0 ? { leftOut } : {}),
   };
 }
 
@@ -198,6 +203,8 @@ export interface StandInChoiceWords {
   title: string;
   /** Who is signed in, and what the job needs that they can't give. */
   why: string;
+  /** Why crew left a named helper out, one sentence each. */
+  leftOut: string[];
   /** What a stand-in is (the same tool, in a separate session). */
   meaning: string;
   /** What the record says. */
@@ -225,11 +232,13 @@ const PICK_WORDS: readonly [string, string] = ['Pick another helper', 'Opens thi
  * nothing more: the card says who is signed in, as before.
  */
 export function standInChoiceWords(r: StandInChoiceRefusal, name: (cli: string) => string, signedInNow?: readonly string[] | undefined): StandInChoiceWords {
-  // A helper the preflight benched is out of work for now: not one to pick.
-  const launchKeys = new Set([...r.preflight.signedIn, ...r.preflight.benched.map((b) => b.seat)]);
+  // A helper the preflight benched is out of work for now, and one crew left out does not count: not ones to pick.
+  const launchKeys = new Set([...r.preflight.signedIn, ...r.preflight.benched.map((b) => b.seat), ...(r.leftOut ?? []).map((s) => s.seat)]);
   const signedIn = uniq(r.preflight.signedIn.map(name));
   const unpicked = uniq((signedInNow ?? []).filter((k) => !launchKeys.has(k)).map(name));
   const picked = unpicked.length > 0;
+  // Crew left a helper out, so the one it kept is neither the only one signed in nor the only one picked.
+  const dropped = (r.leftOut ?? []).length > 0;
   // (wicked-crew#1932, coord N5) The card names the short roles a stand-in fills, and only those: a short council,
   // monitor or rules check is met by the run as it would be with no stand-ins. A crew that asks for those alone (before
   // wicked-crew#1936) is told so, and no stand-in is promised.
@@ -240,10 +249,10 @@ export function standInChoiceWords(r: StandInChoiceRefusal, name: (cli: string) 
   const councils = short.filter((x) => x.role === 'council');
   const council = councils.length > 0 ? `a council of ${Math.max(...councils.map((c) => Math.max(c.needed, 1)))} if a disagreement comes up` : null;
 
-  const title = signedIn.length === 1 ? (picked ? 'Only one helper is picked for this job' : 'Only one helper can check this job')
+  const title = signedIn.length === 1 ? (picked && !dropped ? 'Only one helper is picked for this job' : 'Only one helper can check this job')
     : picked ? 'Not enough helpers are picked for this job' : 'Not enough helpers can check this job';
 
-  const who = picked
+  const who = dropped && signedIn.length === 1 ? `Only ${signedIn[0]!} can take this job.` : picked
     ? signedIn.length === 0 ? 'No helper picked for this job can take work now.'
       : signedIn.length === 1 ? `Only ${signedIn[0]!} is picked for this job.` : `${listWords(signedIn)} are picked for this job.`
     : signedIn.length === 0 ? 'No other helper is signed in.'
@@ -273,6 +282,7 @@ export function standInChoiceWords(r: StandInChoiceRefusal, name: (cli: string) 
   return {
     title,
     why: `${who} ${needs}${enough}${pick}`,
+    leftOut: uniq((r.leftOut ?? []).map((s) => s.why)),
     meaning,
     record,
     choices: r.choices.map((c) => (c.id === 'sign_in' && picked
