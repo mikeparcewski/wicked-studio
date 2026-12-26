@@ -1,2 +1,2 @@
 category: changed
-Run insights says when there is nothing to improve and shows short waits correctly, and a schedule is set with an on/off switch and clear choices for how often it runs.
+Run insights shows a wait above zero but under a minute as "<1 min", and a schedule is set with an on/off switch and a row of choices for how often it runs. Removed: the review header no longer says "Nothing got better, nothing needs changing" when a cancelled run recorded a chat answer and the review has no improvements or recommendations; it says the answer was recorded instead.
