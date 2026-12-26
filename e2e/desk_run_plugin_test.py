@@ -13,7 +13,7 @@ log is a real rig run's recorded trail, cut at the fix step's failed floor. `/ws
      topics are made from (no qeAcceptanceDecided, no gateDecided).
   2. LIVE: three live frames (the decision answered, Fix done, Review started) move the heading to "Review · step 7 of
      10" within 1.5 s, and add one "Phase report updated · Review · Show in Details" row in the thread.
-  3. SHOW IN DETAILS: with the section folded, the row opens it (the dashboard: Now, Checks, Decisions, Helpers, Time
+  3. SHOW IN DETAILS: with the section folded, the row opens it (the dashboard: Now, Repository checks, Decisions, Helpers, Time
      and cost), lights it and brings it into view in the panel; what is open is remembered for this run.
   4. PIN / UNPIN (keyboard): Enter on Pin moves the section to the top of the panel (before Now), aria-pressed=true,
      the focus stays on Pin at its new place; a live frame makes the pinned heading pulse. A reload keeps it pinned
@@ -163,7 +163,7 @@ with sync_playwright() as p:
     tiles = page.frame_locator(f"{SECTION} iframe").first.locator(".tile .label").all_inner_texts()
     check("3-show-in-details", folded == "false" and j["open"] == "true" and j["flash"] == "highlight" and j["inPanel"] and j["inView"] and j["height"] > 300
           and j["stored"].get(RUN, {}).get(KEY) is True
-          and [t.upper() for t in tiles] == ["NOW", "CHECKS", "DECISIONS", "HELPERS", "TIME AND COST"], jump=j, tiles=tiles)
+          and [t.upper() for t in tiles] == ["NOW", "REPOSITORY CHECKS", "DECISIONS", "HELPERS", "TIME AND COST"], jump=j, tiles=tiles)
     page.wait_for_timeout(1700)
     page.screenshot(path=str(SHOTS / "desk-run-plugin-shown-1440.png"))
 

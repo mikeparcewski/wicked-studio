@@ -355,7 +355,7 @@ body[data-coverage="side"] #coverage{position:absolute;right:0;top:0;width:min(3
     inks.hidden = !canRestyle();
     drawPeek();
     // The hint: what the pick lets you do (S8 words), or why typing cannot change this element.
-    if (!canEditText() || !pickable() || editing !== null) { hint.hidden = true; return; }
+    if (!canEditText() || !pickable() || editing !== null || (selected === null && window.innerWidth < 480)) { hint.hidden = true; return; }
     hint.hidden = false;
     if (selected === null) { hint.removeAttribute('data-editable'); hint.textContent = 'Click an element to make it the subject · type on it to change it'; return; }
     const words = anchorWords(selected, cfg.kind);
