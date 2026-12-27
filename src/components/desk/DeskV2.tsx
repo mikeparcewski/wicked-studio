@@ -81,7 +81,7 @@ import { ReportPage } from '../report/ReportPage.js';
  *  4. One visual language: every widget is a `ChartCard`; every chart is the kit in
  *     `components/charts/Chart.tsx`; a helper has one colour everywhere.
  */
-export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRuns, needRows: rawNeedRows, now, navigate, search = '', hosted, projectId, projectHead, workExtra, settings, runActions, view, comparisonOnly = false }: {
+export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRuns, needRows: rawNeedRows, now, navigate, search = '', hosted, projectId, projectHead, overview, workExtra, settings, runActions, view, comparisonOnly = false }: {
   /** The global Desk's page (ui-v2 nav regroup): Home (`/`), Jobs, Report or Understand, each at its own
    *  address and reached from the sidebar. A project's page ignores it and reads its tab off `?tab=`. */
   view?: DeskTab;
@@ -98,12 +98,14 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
    */
   projectId?: string;
   projectHead?: { title: string; meta?: React.ReactNode; actions: React.ReactNode; back?: React.ReactNode };
+  /** A project's first tab, open by default: what needs you, what runs, its repositories (ProjectHome). */
+  overview?: React.ReactNode;
   /** The project's own Work-tab sections (requirements, documents), under the inbox. */
   workExtra?: React.ReactNode;
   /** A project's Settings tab (name and description, personality, the danger zone); absent = no Settings
    *  tab (the global Desk, and work not in a project, which nothing can edit). */
   settings?: React.ReactNode;
-  /** The route's query: a project page's `?tab=` (Work is the default); Report's `?focus=spend`. */
+  /** The route's query: a project page's `?tab=` (Overview is the default); Report's `?focus=spend`. */
   search?: string;
   runs: SessionView[];
   runsLoaded: boolean;
@@ -125,15 +127,15 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
   const base = projectId === undefined ? '/' : projectDetailPath(projectId);
   const projectRunIds = useMemo(() => (projectId === undefined ? null : new Set(runs.map((v) => v.session.id))), [runs, projectId]);
   const tabPath = (t: ProjectTab, at?: string): string => deskTabPath(t, at, base);
-  // A project's tabs: Settings only when the page has one to show.
-  const projectTabs = settings === undefined ? DESK_TABS.filter((t) => t.id !== 'settings') : DESK_TABS;
+  // A project's tabs: Overview and Settings only when the page has one to show.
+  const projectTabs = DESK_TABS.filter((t) => (t.id !== 'overview' || overview !== undefined) && (t.id !== 'settings' || settings !== undefined));
   // Where you were: the Desk's scroll position comes back on Back (useHistoryScroll, as before).
   const scroller = useRef<HTMLDivElement | null>(null);
   useHistoryScroll(scroller, 'desk.scroll');
   const query = new URLSearchParams(search);
   // The global Desk's pages have no tabs (the sidebar is the way between them); a project's page does.
   const tabbed = projectId !== undefined;
-  const tab: ProjectTab = tabbed ? (projectTabs.find((t) => t.id === query.get('tab'))?.id ?? 'work') : (view ?? 'work');
+  const tab: ProjectTab = tabbed ? (projectTabs.find((t) => t.id === query.get('tab'))?.id ?? (overview === undefined ? 'work' : 'overview')) : (view ?? 'work');
   // Where the Jobs list starts (`?filter=`, the Sessions filter's words: one vocabulary for "Running now" and "Failed").
   const jobsFilter = query.get('filter');
   /** A view's panel is a tabpanel of the project's tabs; on a global page it is the page itself. */
@@ -227,7 +229,7 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
   // Read again when work moves: a unit finishes, fails or retries, or a run changes state (a failed,
   // cancelled or resumed run moves quality/record/spend without finishing a unit).
   const workPrint = useMemo(() => workFingerprint(runs), [runs]);
-  const record = useDeskRecord(refine.days, step, scope, workPrint);
+  const record = useDeskRecord(refine.days, step, scope, workPrint, tab !== 'overview');
   const [acp, setAcp] = useState<AcpFallbacks | null>(null);
   useEffect(() => {
     let alive = true;
@@ -317,7 +319,7 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
     <header className="wk-desk2-head">
       <div className="wk-desk-a-titles">
         {projectHead?.back}
-        <h1 className="wk-desk-a-title" data-testid={projectHead !== undefined ? 'project-title' : undefined}>{projectHead?.title ?? (tab === 'settings' ? 'Settings' : PAGE_TITLE[tab])}</h1>
+        <h1 className="wk-desk-a-title" data-testid={projectHead !== undefined ? 'project-title' : undefined}>{projectHead?.title ?? (tab === 'settings' ? 'Settings' : tab === 'overview' ? 'Overview' : PAGE_TITLE[tab])}</h1>
         <p data-testid="desk-as-of" className="wk-desk-a-when">{projectHead?.meta ?? (readState === 'known' ? `As of ${asOf}` : readState === 'stale' ? 'As of the last read' : 'Reading…')}</p>
       </div>
       {/* Search, New job and Chat live in the rail on every page (SessionRail's action row): the header
@@ -512,7 +514,7 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
     </div>
   );
 
-  if (tab !== 'settings' && isHostedView(tab)) {
+  if (tab !== 'settings' && tab !== 'overview' && isHostedView(tab)) {
     // A project's hosted tabs (Repositories, Steering, Memory, Agents, Evaluate): App renders the page for
     // the address the tab carries (`&at=/rules/...`, `&at=/memory?view=proposals`), so every sub-page and
     // deep link keeps working. The global ones are pages of their own (`DeskHostedPage`).
@@ -538,7 +540,8 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
             second title over them. A project's page keeps the header. */}
         {!(home && (tab === 'work' || tab === 'inbox' || tab === 'runs' || tab === 'report' || tab === 'understand')) && header}
         {tabs}
-        {tab === 'work' ? (home ? firstRunHome : work) : tab === 'inbox' ? inboxView : tab === 'runs' ? runsTab : tab === 'report' ? report : tab === 'settings'
+        {tab === 'overview' ? <div {...panelOf('overview')} data-testid="desk-overview">{overview}</div>
+          : tab === 'work' ? (home ? firstRunHome : work) : tab === 'inbox' ? inboxView : tab === 'runs' ? runsTab : tab === 'report' ? report : tab === 'settings'
           ? <div {...panelOf('settings')} data-testid="desk-settings" className="wk-project-settings-panel">{settings}</div> : understand}
       </div>
       {signIn !== null && <AgentModal agentKey={signIn.key} onClose={() => setSignIn(null)} />}
@@ -548,8 +551,8 @@ export function DeskV2({ runs: rawRuns, runsLoaded, runsError = null, onRetryRun
 
 export type DeskTab = DeskView;
 export type HostedTab = HostedView;
-/** A project page's tab: a Desk view, or its own Settings (a project's page only; the global Desk has none). */
-export type ProjectTab = DeskTab | 'settings';
+/** A project page's tab: a Desk view, or its own Overview and Settings (a project's page only; the global Desk has neither). */
+export type ProjectTab = DeskTab | 'overview' | 'settings';
 
 /** A global Desk page's title (one name per page, board/pageNames). */
 const PAGE_TITLE: Record<DeskTab, string> = {
@@ -558,10 +561,11 @@ const PAGE_TITLE: Record<DeskTab, string> = {
 };
 
 /**
- * A project page's tabs, in order (the address carries `?tab=`; Work is the default), named as the
+ * A project page's tabs, in order (the address carries `?tab=`; with none it opens Overview), named as the
  * sidebar names the same views. The global Desk has no tabs: each view is a page (board/navModel.ts).
  */
 export const DESK_TABS: readonly { id: ProjectTab; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
   { id: 'work', label: 'Work' },
   { id: 'runs', label: PAGE_NAMES.jobs },
   { id: 'repositories', label: PAGE_NAMES.repos },
@@ -588,9 +592,9 @@ export const HOSTED_HOME: Record<HostedTab, string> = {
 export function deskTabPath(t: ProjectTab, at?: string, base = '/'): string {
   // Settings is a project's own tab; there is no global Settings view behind this address.
   if (t === 'settings') return `${base}?tab=settings`;
+  // The project's own address opens its Overview, so every link to the project does.
+  if (t === 'overview') return base;
   if (base === '/') return isHostedView(t) && at !== undefined ? at : DESK_VIEW_PATH[t];
-  // A project's Work view is a tab of its own: the project's address with no `?tab=` is its home.
-  if (t === 'work') return `${base}?tab=work`;
   return `${base}?tab=${t}${at !== undefined ? `&at=${encodeURIComponent(at)}` : ''}`;
 }
 

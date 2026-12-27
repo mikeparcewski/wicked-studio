@@ -13,6 +13,7 @@ import { useMembershipStore } from '../../store/membership.js';
 import { fetchReposCached, getCachedRepos } from '../../store/repoCache.js';
 import { openLaunchWizard } from '../../store/launchWizard.js';
 import { seedNewChat } from '../../board/chatMoves.js';
+import { PROJECTS_PATH } from '../../board/navModel.js';
 import { projectDetailPath, type Navigate } from '../../hooks/useRoute.js';
 import { sharedChangeOf } from '../../api/shared-wire.js';
 import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
@@ -144,10 +145,9 @@ export function ProjectDesk({ projectId, navigate, runs, needRows, now, search, 
     setLoading(false);
   });
   const base = projectDetailPath(projectId);
-  // No `?tab=` is the project's home (the calm page); its views keep their tabs (`?tab=work`, `?tab=runs`…).
+  // No `?tab=` opens the Overview tab; the other views are the tabs beside it (`?tab=work`, `?tab=runs`…).
   const rawTab = new URLSearchParams(search).get('tab');
-  const atHome = rawTab === null;
-  const tab = rawTab ?? 'work';
+  const tab = rawTab ?? 'overview';
   const [hashTick, setHashTick] = useState(0);
   useEffect(() => {
     const on = (): void => setHashTick((n) => n + 1);
@@ -162,19 +162,19 @@ export function ProjectDesk({ projectId, navigate, runs, needRows, now, search, 
     if (target === null) return;
     if (target === 'repositories') {
       navigate(deskTabPath('repositories', undefined, base), { replace: true });
-    } else if (atHome || tab !== 'work') {
+    } else if (tab !== 'work') {
       navigate(`${deskTabPath('work', undefined, base)}${hash}`, { replace: true });
     }
-  }, [base, hash, hashTick, tab, atHome, navigate]);
+  }, [base, hash, hashTick, tab, navigate]);
   useEffect(() => {
-    if (loading || atHome || tab !== 'work') return;
+    if (loading || tab !== 'work') return;
     const id = hash === '#requirements' || hash === '#project-documents' ? hash.slice(1) : null;
     if (id === null) return;
     const timer = setTimeout(() => {
       document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
     }, 300);
     return () => clearTimeout(timer);
-  }, [loading, atHome, tab, hash, hashTick]);
+  }, [loading, tab, hash, hashTick]);
 
   // A run member the run list does not serve (an archived run, an older one) is read on its own, so the
   // project shows every job it holds (the page read each member's run before concept P too).
@@ -278,18 +278,19 @@ export function ProjectDesk({ projectId, navigate, runs, needRows, now, search, 
   return <div data-testid="project-desk" data-project-id={projectId} className="wk-project-desk">
     {failure && <StateBanner kind={readErrorKind(failure.error)} what={failure.what} error={failures.map((f) => f.error).join('\n')} onRetry={() => failures.forEach((f) => f.retry())} retrying={loading} />}
     {unshown > 0 && <StateBanner data-testid="project-jobs-unshown" kind="partial" what={unshown === 1 ? '1 job in this project' : `${unshown} jobs in this project`} />}
-    {loading ? <Skeleton rows={3} variant="card" /> : !project ? !error && <EmptyState title="Project not found" /> : atHome ? <ProjectHome
-      project={project} projectId={projectId} runs={mine} allRuns={runs} needRows={needRows} repos={used} now={now} known={runsLoaded && membersRead} loading={false}
-      navigate={navigate} isDefault={isDefault} /> : <DeskV2
+    {loading ? <Skeleton rows={3} variant="card" /> : !project ? !error && <EmptyState title="Project not found" /> : <DeskV2
+      overview={<ProjectHome
+        project={project} projectId={projectId} runs={mine} allRuns={runs} needRows={needRows} repos={used} now={now} known={runsLoaded && membersRead} loading={false}
+        navigate={navigate} isDefault={isDefault} />}
       projectId={projectId} runs={mine} needRows={needRows} now={now} navigate={navigate}
       runActions={(runId, runTitle) => { const m = members.find((x) => x.member_kind === RUN_KIND && x.member_ref === runId); return m === undefined ? [] : [{ id: 'detach', label: `Remove “${runTitle}” from this project`, danger: true, onSelect: () => handleDetach(m.id) }]; }}
       search={search} hosted={hostedForProject} runsLoaded={runsLoaded && membersRead} runsError={runsError ?? null}
       {...(onRetryRuns !== undefined ? { onRetryRuns } : {})} workExtra={workExtra}
       // Settings (operator 2026-11-09): a real project's name, description, personality and danger zone; work in no project has none.
       {...(isDefault ? {} : { settings: <ProjectSettings project={project} navigate={navigate} onSaved={(updated) => setDetail((d) => d !== null && d.project.id === updated.id ? { ...d, project: updated } : d)} /> })}
-      projectHead={{ title, back: <a href={base} onClick={go(base)} className="wk-link wk-pj-back" data-testid="project-home-link"><span aria-hidden>←</span> {isDefault ? 'Not in a project' : project.name}</a>, meta: <>
+      projectHead={{ title, back: <a href={PROJECTS_PATH} onClick={go(PROJECTS_PATH)} className="wk-link wk-pj-back" data-testid="project-back"><span aria-hidden>←</span> Projects</a>, meta: <>
         <span data-testid="project-meta">
-          {project.status === 'archived' && <><span className="wk-tag">Archived</span>{' '}</>}
+          {project.status === 'archived' && <><span className="wk-tag" data-testid="project-archived">Archived</span>{' '}</>}
           {projectMeta(project.created_at > 0 ? `Created ${relTime(project.created_at, now)}` : null, jobsCount, used)}
         </span>
         {project.description && <span data-testid="project-desc" className="wk-project-desk-desc" title={project.description}>{project.description}</span>}

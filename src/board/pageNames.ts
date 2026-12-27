@@ -1,3 +1,5 @@
+import { SETTINGS_SCHEDULES_PATH } from './settingsTabs.js';
+
 /**
  * ONE NAME PER PAGE (studio#725, reel UX gate): the rail, the ⌘K "Go to" rows and each page's
  * own title read these words, so a link never lands on a page that calls itself something else
@@ -37,6 +39,8 @@ export const PAGE_NAMES = {
   repos: 'Repositories',
   workflows: 'Workflows',
   theme: 'Theme',
+  /** Settings' Schedules tab: the one place for work that starts by itself. */
+  schedules: 'Schedules',
 } as const;
 
 const BY_PATH: ReadonlyArray<[string, string]> = [
@@ -69,6 +73,8 @@ const BY_PATH: ReadonlyArray<[string, string]> = [
 
 /** The page's one name for an address (its path; a query is ignored), or null when it has none here. */
 export function pageNameFor(href: string): string | null {
+  // Settings' Schedules tab is a destination of its own (Build & settings and the palette name it).
+  if (href === SETTINGS_SCHEDULES_PATH) return PAGE_NAMES.schedules;
   const path = href.split('?')[0] ?? href;
   if (path === '/') return PAGE_NAMES.home;
   // Only the list itself: a project's own page (`/projects/:id`) is named by its project.

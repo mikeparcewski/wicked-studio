@@ -50,6 +50,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 
 NOW = int(time.time())
 sent: list = []
+kept: dict = {}  # the crew settings Capture writes, over the fixture's own store
 persona = {"user": None, "projects": {}, "voice": {"user": None, "projects": {}}}
 rules: list = []
 runs = {}
@@ -76,6 +77,13 @@ def handle(r):
     m = req.method
     if m != "GET":
         sent.append({"m": m, "path": path, "body": body(r)})
+    if path == "/settings":
+        if m == "PUT" and any(k in ("runLearnings", "onboardingAutoCapture") for k in (body(r) or {})):
+            kept.update(body(r))
+        res = r.fetch()
+        doc = res.json()
+        doc["settings"] = {**doc["settings"], **{k: v for k, v in kept.items() if v is not None}}
+        return give(r, {**doc, "environment": {}}, res.status)
     if path == "/persona":
         if m == "PUT":
             b = body(r)
@@ -126,7 +134,7 @@ with sync_playwright() as pw:
     for (w, h) in [(1440, 900), (390, 844)]:
         # Fresh state per size: unused Learn, no style jobs, no personality, no rules.
         set_fixture(origin, appearance=dict(DEFAULT_APPEARANCE))
-        sent.clear(); rules.clear(); runs.clear(); persona["user"] = None
+        sent.clear(); kept.clear(); rules.clear(); runs.clear(); persona["user"] = None
         ctx = b.new_context(viewport={"width": w, "height": h})
         page = ctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)[:300]))
@@ -143,7 +151,8 @@ with sync_playwright() as pw:
             check("1-rail-unused", rail["foot"] == ["nav-learn", "rail-sec-toggle-govern", "rail-sec-toggle-behaviors", "rail-workspace-settings"] and not rail["inGroup"] and "Start here" not in rail["text"],
                   foot=rail["foot"], inGroup=rail["inGroup"])
         tabs = page.get_by_test_id("learn-tab").all_inner_texts()
-        check(f"2-tabs-{w}", tabs == ["Style", "Rules", "Personality", "Brand"], tabs=tabs)
+        check(f"2-tabs-{w}", tabs == ["Style", "Rules", "Personality", "Brand", "Capture"] and page.evaluate(NO_HSCROLL)
+              and page.get_by_test_id("learn-tab").last.evaluate("(e) => e.getBoundingClientRect().right <= e.parentElement.getBoundingClientRect().right + 1"), tabs=tabs)
 
         # 3. Personality
         page.get_by_test_id("learn-tab").nth(2).click()
@@ -215,6 +224,27 @@ with sync_playwright() as pw:
         # 6. Brand + Theme's link
         page.get_by_test_id("learn-tab").nth(3).click()
         page.get_by_test_id("brand-learn").wait_for(timeout=15000)
+
+        # 6a. Capture: what Studio keeps after a job; Settings points here and holds no second copy.
+        page.goto(f"{origin}/system?tab=advanced", wait_until="domcontentloaded")
+        page.get_by_test_id("adv-learning-link").wait_for(timeout=20000)
+        copies = page.get_by_test_id("adv-runLearnings").count()
+        page.get_by_test_id("adv-learning-link").click()
+        page.get_by_test_id("learn-capture-settings").wait_for(timeout=15000)
+        here = page.evaluate("() => location.pathname + location.search")
+        page.get_by_role("radio", name="Off", exact=True).click()
+        page.get_by_test_id("adv-save").click()
+        page.get_by_text("Saved", exact=True).wait_for(timeout=15000)
+        put = [s["body"] for s in sent if s["m"] == "PUT" and s["path"] == "/settings" and "runLearnings" in s["body"]]
+        page.reload(wait_until="domcontentloaded")
+        off = page.get_by_role("radio", name="Off", exact=True)
+        off.wait_for(timeout=20000)
+        for look in ("wicked-light", "wicked-dark"):
+            page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", look)
+            page.wait_for_timeout(500)
+            page.screenshot(path=str(SHOTS / f"desk-learn-capture-{w}-{look}.png"))
+        check(f"6a-capture-{w}", copies == 0 and here == "/learn?tab=capture" and put == [{"runLearnings": "off"}]
+              and off.get_attribute("aria-checked") == "true" and page.evaluate(NO_HSCROLL), copies=copies, here=here, put=put)
         page.goto(f"{origin}/system?tab=theme", wait_until="domcontentloaded")
         page.get_by_test_id("theme-learn-brand").wait_for(timeout=20000)
         check(f"6-theme-link-{w}", page.get_by_test_id("brand-learn").count() == 0)
