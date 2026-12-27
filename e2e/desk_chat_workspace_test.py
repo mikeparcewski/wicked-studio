@@ -212,7 +212,27 @@ with sync_playwright() as p:
 
     # 7b. The Workflows page says what a workflow is, and its first way to make one is an unsent draft in the chat.
     set_fixture(origin, workflow_catalog=True, chat_workspace_caps={"chatWorkflows": ["workflow-author"]})
-    page.goto(f"{origin}/workflows", wait_until="networkidle")
+    # From a project, by the sidebar, Build & settings and the palette: the page keeps the project.
+    def by_sidebar() -> None:
+        page.get_by_test_id("rail-sec-toggle-behaviors").click()
+        page.get_by_test_id("nav-workflows").click()
+
+    def by_build() -> None:
+        page.goto(f"{origin}/build?project=upload-endpoint", wait_until="networkidle")
+        page.get_by_test_id("build-link-workflows").click()
+
+    def by_palette() -> None:
+        page.keyboard.press("ControlOrMeta+k")
+        page.get_by_role("combobox").last.fill("Workflows")
+        page.get_by_role("option", name=re.compile("^Workflows")).first.click()
+
+    came = {}
+    for how, go in {"build": by_build, "palette": by_palette, "sidebar": by_sidebar}.items():
+        page.goto(f"{origin}/p/upload-endpoint", wait_until="networkidle")
+        go()
+        page.wait_for_function("() => location.pathname === '/workflows'", timeout=8000)
+        came[how] = query(page)
+    check("workflows-keep-the-project", all(q == {"project": "upload-endpoint"} for q in came.values()), came=came)
     page.get_by_text("A workflow is a list of steps for work you repeat").wait_for(state="visible", timeout=10000)
     page.get_by_role("button", name="Build by hand").wait_for(state="visible", timeout=8000)
     # The library: the chat's tasks with what each makes, a search, the saved ones and every workflow's steps.
@@ -228,7 +248,8 @@ with sync_playwright() as p:
     page.get_by_test_id("workflow-use").click()
     page.get_by_test_id(BOX).wait_for(state="visible", timeout=10000)
     page.get_by_test_id("composer-chip").or_(page.locator("textarea", has_text="/bug")).first.wait_for(state="visible", timeout=10000)
-    check("task-opens-unsent", len(posts(origin)) == wrote and query(page).get("workspace") == "chat", url=page.url)
+    kept = page.get_by_test_id("chatws-project-button").inner_text()
+    check("task-opens-unsent", len(posts(origin)) == wrote and query(page).get("workspace") == "chat" and "upload-endpoint" in kept, url=page.url, project=kept)
     shot(page, "workflow-task")
     page.go_back(wait_until="networkidle")
     # Keys alone: to All steps, and its steps with Edit and Duplicate.
@@ -249,7 +270,15 @@ with sync_playwright() as p:
     page.get_by_test_id("workflow-create-chat").click()
     page.get_by_test_id(BOX).wait_for(state="visible", timeout=10000)
     page.get_by_test_id("composer-chip").filter(has_text="Create a workflow").wait_for(state="visible", timeout=10000)
-    check("workflow-draft-is-unsent", len(posts(origin)) == wrote, posts=posts(origin)[wrote:])
+    kept = page.get_by_test_id("chatws-project-button").inner_text()
+    check("workflow-draft-is-unsent", len(posts(origin)) == wrote and "upload-endpoint" in kept, posts=posts(origin)[wrote:], project=kept)
+    # From the workspace there is no project to keep.
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+    by_sidebar()
+    page.get_by_test_id("workflow-create-chat").click()
+    page.get_by_test_id("composer-chip").filter(has_text="Create a workflow").wait_for(state="visible", timeout=10000)
+    free = page.get_by_test_id("chatws-project-button").inner_text()
+    check("workspace-workflow-has-no-project", "upload-endpoint" not in free, project=free)
     set_fixture(origin, workflow_catalog=False, chat_workspace_caps={})
 
     # 7c. The repositories a chat reads: each graph says its state and value before it is opened.

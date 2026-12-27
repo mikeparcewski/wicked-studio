@@ -56,7 +56,7 @@ import { pageComposerKey } from '../store/composerSeed.js';
 
 const ACTIVE: ReadonlySet<string> = new Set(['planning', 'distributing', 'executing']);
 /** Destinations that start a job in the project in view, or lead to one that does: their rows carry it. */
-const KEEPS_PROJECT: ReadonlySet<string> = new Set(['build', 'mcp', 'mcp-inspect', 'plugins', 'editors-dev']);
+const KEEPS_PROJECT: ReadonlySet<string> = new Set(['build', 'mcp', 'mcp-inspect', 'plugins', 'editors-dev', 'workflows']);
 /** Keystrokes coalesce for this long before a search goes out. */
 const SEARCH_DEBOUNCE_MS = 150;
 /** A source still reading: ask again after this long, at most {@link INDEXING_RETRIES} times. */
