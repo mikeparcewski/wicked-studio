@@ -259,7 +259,8 @@ describe('the name of the page on screen', () => {
   it.each([
     ['/', 'desk', 'workspace'], ['/', 'chat', 'new-chat'], ['/?workspace=chat&conversation=private-repo', 'chat', 'conversation'],
     ['/report', 'chat', 'insights'], ['/report?tab=usage', 'chat', 'usage'], ['/agents', 'chat', 'helpers'],
-    ['/projects/private-repo', 'chat', 'project'], ['/projects/private-repo?tab=nonsense', 'chat', 'project'],
+    ['/projects/private-repo', 'chat', 'project.overview'], ['/projects/private-repo?tab=nonsense', 'chat', 'project.overview'],
+    ['/learn', 'chat', 'learn.style'], ['/learn?tab=capture', 'chat', 'learn.capture'], ['/system?tab=schedules', 'chat', 'settings.schedules'],
     ['/s/run%3Aprivate-repo', 'chat', 'run-detail'], ['/s/private-repo#gate', 'chat', 'conversation-detail'],
     ['/system', 'chat', 'settings.general'], ['/system?tab=local', 'chat', 'settings.local'],
     ['/understand', 'chat', 'understand'], ['/build', 'chat', 'build'], ['/private-repo', 'chat', 'not-found'],
@@ -274,6 +275,6 @@ describe('the name of the page on screen', () => {
     expect(view('/s/x', 'chat', 'redirect')).toEqual({ view: 'session', redirect: true });
   });
   it('knows every tab of a project', () => {
-    for (const t of DESK_TABS) if ((t.id as string) !== 'overview') expect(views).toContain(`project.${t.id}`);
+    for (const t of DESK_TABS) expect(views).toContain(`project.${t.id}`);
   });
 });

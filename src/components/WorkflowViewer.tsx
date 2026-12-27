@@ -536,17 +536,20 @@ function PhaseEditor({
 // ── Workflow builder ───────────────────────────────────────────────────────────
 
 /** What the builder opens on: a preset's own steps, or a def (a runtime-registered one) to convert. */
-export type BuilderInitial = { name: string; steps: PresetStep[] } | { name: string; def: WorkflowDef };
+export type BuilderInitial = { name: string; steps: PresetStep[]; projectId?: string } | { name: string; def: WorkflowDef };
 
 function WorkflowBuilder({
   createOnly = false,
   initial,
+  projectNames = null,
   builtinNames,
   initialEntries,
   onSaved,
   onCancel,
 }: {
   initial?: BuilderInitial;
+  /** Names that would hide a workspace save in the current project. */
+  projectNames?: ReadonlySet<string> | null;
   /** Save as a new workflow only: a name already in use is refused, never overwritten. */
   createOnly?: boolean;
   /** The built-in presets' names: read-only, so a save under one is refused before it is sent. */
@@ -577,11 +580,14 @@ function WorkflowBuilder({
   const [previewJson, setPreviewJson] = useState('');
 
   const allIds = phases.map((p) => p.id).filter(Boolean);
-  const blocker = createOnly && builtinNames.has(workflowId.trim())
-    ? 'This workflow name is already in use. Choose a different name.'
-    : createOnly && workflowId.trim() !== '' && !/^[a-zA-Z0-9_.-]{1,64}$/u.test(workflowId.trim())
-      ? 'Use up to 64 letters, numbers, dots, dashes or underscores, with no spaces.'
-      : saveBlockerOf(workflowId.trim(), builtinNames);
+  const saveProject = initial && 'steps' in initial ? initial.projectId : undefined;
+  const blocker = saveProject === undefined && projectNames?.has(workflowId.trim())
+    ? 'This project already has a workflow with this name. Edit that workflow or choose a different name.'
+    : createOnly && builtinNames.has(workflowId.trim())
+      ? 'This workflow name is already in use. Choose a different name.'
+      : createOnly && workflowId.trim() !== '' && !/^[a-zA-Z0-9_.-]{1,64}$/u.test(workflowId.trim())
+        ? 'Use up to 64 letters, numbers, dots, dashes or underscores, with no spaces.'
+        : saveBlockerOf(workflowId.trim(), builtinNames);
 
   function updatePhase(i: number, p: BuilderPhase) {
     setPhases((prev) => prev.map((x, j) => (j === i ? p : x)));
@@ -619,7 +625,7 @@ function WorkflowBuilder({
       // over the catalog and refuses one that weakens its entry, in words (translateWireError).
       const steps = await buildPresetSteps(phases);
       const saved = createOnly ? await teamPlanApi.createPreset(name, { steps })
-        : await teamPlanApi.putPreset(name, { steps });
+        : await teamPlanApi.putPreset(name, saveProject === undefined ? { steps } : { steps, projectId: saveProject });
       onSaved(name, saved?.preset);
     } catch (e) { setErrorSource(e); setError(e instanceof Error ? e.message : String(e)); }
     finally { setSaving(false); }
@@ -672,6 +678,9 @@ function WorkflowBuilder({
         </button>
       </div>
 
+      {projectNames !== null && <p className="wk-field-note">{saveProject === undefined
+        ? 'This saves the workflow for the whole workspace.'
+        : 'This saves the workflow for this project only.'}</p>}
       {showJson && <TechDetails summary="JSON preview" text={previewJson} defaultOpen />}
 
       {/* phases */}
@@ -748,6 +757,11 @@ export function WorkflowViewer({ projectId = null }: {
   /** The project the person is in: a workflow created in chat starts there. */
   projectId?: string | null;
 } = {}): React.ReactElement {
+  // A different project has a different set of steps, including the last good read on a failed refresh.
+  return <WorkflowLibrary key={projectId ?? ''} projectId={projectId} />;
+}
+
+function WorkflowLibrary({ projectId }: { projectId: string | null }): React.ReactElement {
   // The chat's own list of tasks: only a crew that serves the chat has one. Any other shows the steps alone.
   const canBrowse = useCapabilities(chatWorkspaceReady);
   const canAuthor = useCapabilities((s) => chatWorkspaceReady(s) && s.chatWorkflows.includes(AUTHOR_ID));
@@ -795,7 +809,7 @@ export function WorkflowViewer({ projectId = null }: {
       // A daemon without the route (404) has none; any other failure keeps the last good read and
       // says so, rather than silently dropping the saved rows (codex r3).
       const [saved, catalog] = await Promise.all([
-        teamPlanApi.presets().then((r) => r.presets).catch((e: unknown) => {
+        teamPlanApi.presets(projectId).then((r) => r.presets).catch((e: unknown) => {
           if (e instanceof ApiError && e.status === 404) return [] as Preset[];
           setErrorSource((previous: unknown) => readErrorKind(previous) === 'offline' ? previous : e);
           setError(`Saved presets could not be read: ${e instanceof Error ? e.message : String(e)}`);
@@ -819,19 +833,23 @@ export function WorkflowViewer({ projectId = null }: {
       else if (list.length > 0 && !selectedRef.current) setSelected(list[0]?.id ?? null);
     } catch (e) { setErrorSource(e); setError(e instanceof Error ? e.message : String(e)); }
     finally { setLoading(false); }
-  }, []);
+  }, [projectId]);
 
   useEffect(() => { void load(); }, [load]);
 
   const builtinNames = new Set([...presets.values()].filter((p) => p.created_by === 'builtin').map((p) => p.name));
 
-  /** Open the builder on `wf` under `name`: from the preset's own steps when it is one. */
+  const projectNames = projectId === null ? null : new Set([...presets.values()]
+    .filter((p) => p.scope === `project:${projectId}`).map((p) => p.name));
+
+  /** Edit and copy in the original scope. An inherited workspace preset still belongs to the workspace. */
   function openBuilder(wf?: WorkflowDef, name?: string) {
     if (wf === undefined) setEditTarget(undefined);
     else {
       const preset = presets.get(wf.id);
       const as = name ?? wf.id;
-      setEditTarget(preset !== undefined ? { name: as, steps: preset.steps } : { name: as, def: wf });
+      const target = projectId !== null && projectNames?.has(wf.id) ? { projectId } : {};
+      setEditTarget(preset !== undefined ? { name: as, steps: preset.steps, ...target } : { name: as, def: wf });
     }
     setBuilding(true);
   }
@@ -895,7 +913,7 @@ export function WorkflowViewer({ projectId = null }: {
           <div className="wk-list-row-meta"><TechDetails text={w.reason} /></div>
         </div>)}
       </section>}
-      {building && <WorkflowBuilder {...(editTarget !== undefined ? { initial: editTarget } : {})} builtinNames={builtinNames} initialEntries={catalogRef.current} onSaved={onSaved} onCancel={() => setBuilding(false)} />}
+      {building && <WorkflowBuilder {...(editTarget !== undefined ? { initial: editTarget } : {})} builtinNames={builtinNames} projectNames={projectNames} initialEntries={catalogRef.current} onSaved={onSaved} onCancel={() => setBuilding(false)} />}
       {!building && !loading && <>
         {canBrowse && <Tabs idBase="workflow-library" data-testid="workflow-tabs" aria-label="Workflows"
           tabs={[{ id: 'chat', label: 'In chat' }, { id: 'saved', label: 'Saved' }, { id: 'steps', label: 'All steps' }]}
@@ -999,8 +1017,8 @@ export function WorkflowDraftReview({ draft, projectId, receipt = null, onUse }:
   // A receipt identifies the save from this turn. Never infer a save from a
   // matching name. Only show Use if the server still has this exact revision.
   const key = receipt === null ? null : 'wicked:workflow-save:' + receipt;
-  const [save, setSave] = useState<{ key: string | null; name: string } | null>(null);
-  const saved = save?.key === key ? save.name : null;
+  const [save, setSave] = useState<{ key: string | null; projectId: string | null; name: string } | null>(null);
+  const saved = save?.key === key && save.projectId === projectId ? save.name : null;
   useEffect(() => {
     if (key === null || saved !== null) return;
     let stored: { name?: unknown; at?: unknown } | null;
@@ -1012,7 +1030,7 @@ export function WorkflowDraftReview({ draft, projectId, receipt = null, onUse }:
     setChecking(true);
     void teamPlanApi.presets(projectId).then(({ presets }) => {
       if (live && presets.some((p) => p.name === name && p.updated_at === at &&
-        p.scope === 'global' && p.created_by !== 'builtin' && !p.system)) setSave({ key, name });
+        p.scope === 'global' && p.created_by !== 'builtin' && !p.system)) setSave({ key, projectId, name });
     }).catch(() => { /* Keep the original draft if the saved version is unavailable. */ })
       .finally(() => { if (live) setChecking(false); });
     return () => { live = false; };
@@ -1021,7 +1039,7 @@ export function WorkflowDraftReview({ draft, projectId, receipt = null, onUse }:
     setChecking(true);
     setError(null);
     try {
-      const [available, existing, registered] = await Promise.all([teamPlanApi.catalog(), teamPlanApi.presets(), api.listWorkflows()]);
+      const [available, existing, registered] = await Promise.all([teamPlanApi.catalog(), teamPlanApi.presets(projectId), api.listWorkflows()]);
       if (draft.steps.some((step) => !available.entries.some((entry) => entry.id === step.catalog && entry.executor === 'agent'))) {
         setError('One of these steps is unavailable. Ask for a revised workflow.');
         return;
@@ -1035,7 +1053,7 @@ export function WorkflowDraftReview({ draft, projectId, receipt = null, onUse }:
   }
   function onSaved(name: string, preset: Preset): void {
     setCatalog(null);
-    setSave({ key, name });
+    setSave({ key, projectId, name });
     if (key && preset?.name === name && preset.scope === 'global' && typeof preset.updated_at === 'number') {
       try { localStorage.setItem(key, JSON.stringify({ name, at: preset.updated_at })); }
       catch { /* A blocked browser store cannot prevent a workspace save. */ }

@@ -9,7 +9,7 @@ const LABELS: Record<string, string> = {
   'old-helpers': 'Old helpers tab', 'mcp-inspect': 'MCP inspector',
   'project.work': 'Project work', 'project.repositories': 'Project repositories',
   'project.memory': 'Project memory', 'project.settings': 'Project settings',
-  'project': 'Project overview', 'project.runs': 'Project jobs', 'project.report': 'Project insights',
+  'project.overview': 'Project overview', 'project.runs': 'Project jobs', 'project.report': 'Project insights',
   'project.agents': 'Project helpers', 'project.understand': 'Project understanding', 'project.steer': 'Project steering', 'project.evaluate': 'Project evaluation',
   'everything': 'Everything · Sessions', 'everything.made': 'Everything · Made',
   'everything.handed': 'Everything · Handed over', 'everything.projects': 'Everything · Projects',
@@ -19,7 +19,8 @@ const LABELS: Record<string, string> = {
   SessionRail: 'Sidebar', CommandPalette: 'Search', DeskV2: 'Workspace pages', ChatWorkspace: 'Chat', UsagePage: 'Studio usage page', ReportPage: 'Insights page',
   'mcp': 'MCP', watch: 'Nerve Center', needs: 'Needs you', evaluation: 'Evaluate', build: 'Build and settings', rules: 'Steering', workspace: 'Home', 'add-repository': 'Add repository', 'propose-job': 'Propose job', 'start-job': 'Start job',
   'decide-proposal': 'Proposal decision', 'change-helper': 'Change helper', gate: 'Gate decision',
-  'settings.general': 'Settings', 'settings.theme': 'Theme settings', 'settings.advanced': 'Advanced settings', 'settings.local': 'Local models',
+  'settings.general': 'Settings', 'settings.theme': 'Theme settings', 'settings.advanced': 'Advanced settings', 'settings.local': 'Local models', 'settings.schedules': 'Schedules',
+  'learn.style': 'Learn · Style', 'learn.rules': 'Learn · Rules', 'learn.personality': 'Learn · Personality', 'learn.brand': 'Learn · Brand', 'learn.capture': 'Learn · Capture',
   'history': 'Back / forward', direct: 'Direct or reload', internal: 'Within Studio', redirect: 'Old link',
   'Attach': 'Attach a file', 'attach': 'Upload attachment', message: 'Send a message',
 };

@@ -27,7 +27,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import CHATWS_CATALOG, HIDE_GATE_TOASTS, REPO, TEAM_CATALOG, ensure_build, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4636"))
 SHOTS = REPO / "e2e" / "shots"
@@ -272,6 +272,56 @@ with sync_playwright() as p:
     page.get_by_test_id("composer-chip").filter(has_text="Create a workflow").wait_for(state="visible", timeout=10000)
     kept = page.get_by_test_id("chatws-project-button").inner_text()
     check("workflow-draft-is-unsent", len(posts(origin)) == wrote and "upload-endpoint" in kept, posts=posts(origin)[wrote:], project=kept)
+
+    # A project-only workflow and one that replaces a workspace workflow of the same name.
+    # Keep the scoped replies on this page, separate from the other chat fixtures.
+    project_id = "upload-endpoint"
+    workspace_row = {"name": "weekly-brief", "scope": "global", "created_by": "api", "updated_at": 1,
+                     "steps": [{"id": "workspace-step", "catalog": "understand"}]}
+    project_row = dict(workspace_row, scope=f"project:{project_id}", steps=[{"id": "project-step", "catalog": "understand"}])
+    only_row = dict(project_row, name="release-notes")
+    scoped_reads, scoped_writes = [], []
+    scoped_routes = re.compile(r"/api/v1/(?:catalog|presets(?:/weekly-brief)?(?:\?.*)?|workflows/catalog\?v=2(?:&.*)?)$")
+
+    def scoped_workflows(route) -> None:
+        url = urllib.parse.urlparse(route.request.url)
+        here = urllib.parse.parse_qs(url.query).get("projectId") == [project_id]
+        served = [project_row, only_row] if here else [workspace_row]
+        if url.path == "/api/v1/catalog":
+            route.fulfill(json={"entries": TEAM_CATALOG})
+        elif url.path.endswith("/workflows/catalog"):
+            example = next(c for c in CHATWS_CATALOG["cards"] if c["category"] == "yours")
+            cards = [dict(example, source="saved", status="available", hidden=False, id=r["name"], title=r["name"],
+                          command=None, aliases=[], variant=None, launch={"kind": "run", "workflow": r["name"]}) for r in served]
+            route.fulfill(json=dict(CHATWS_CATALOG, cards=CHATWS_CATALOG["cards"] + cards))
+        elif route.request.method == "PUT":
+            scoped_writes.append(route.request.post_data_json)
+            route.fulfill(json={"preset": project_row})
+        else:
+            scoped_reads.append(here)
+            route.fulfill(json={"presets": served})
+
+    page.route(scoped_routes, scoped_workflows)
+    page.goto(f"{origin}/workflows?project={project_id}", wait_until="networkidle")
+    page.get_by_role("tab", name="Saved", exact=True).click()
+    page.get_by_role("button", name="Weekly brief", exact=True).click()
+    detail = page.get_by_test_id("workflow-details")
+    check("project-workflow-steps", page.get_by_role("button", name="Release notes", exact=True).count() == 1
+          and "Step 1: project step" in detail.inner_text() and "workspace step" not in detail.inner_text(), reads=scoped_reads)
+    page.get_by_test_id("workflow-edit").get_by_role("button").click()
+    page.get_by_role("menuitem", name="Edit", exact=True).click()
+    check("project-workflow-editor", page.get_by_label("Step name", exact=True).input_value() == "project-step")
+    page.get_by_role("button", name="Save preset", exact=True).click()
+    page.get_by_test_id("workflow-use").wait_for(state="visible", timeout=10000)
+    check("project-workflow-save", scoped_writes == [{"steps": project_row["steps"], "projectId": project_id}]
+          and scoped_reads.count(True) >= 2, reads=scoped_reads, writes=scoped_writes)
+    wrote = len(posts(origin))
+    page.get_by_test_id("workflow-use").click()
+    page.get_by_test_id("composer-chip").filter(has_text="Weekly brief").wait_for(state="visible", timeout=10000)
+    check("project-workflow-opens-unsent", len(posts(origin)) == wrote and query(page).get("project") == project_id
+          and project_id in page.get_by_test_id("chatws-project-button").inner_text(), url=page.url)
+    page.unroute(scoped_routes, scoped_workflows)
+
     # From the workspace there is no project to keep.
     page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
     by_sidebar()

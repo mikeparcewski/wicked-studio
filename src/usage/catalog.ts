@@ -8,9 +8,9 @@ export const panels = {
   understand: 'understand', build: 'build', runs: 'runs', 'run-events': 'events', 'run-files': 'files',
   workflows: 'workflows', skills: 'skills', mcp: 'mcp', steering: 'steering', memory: 'memory',
   testing: 'evaluation', repos: 'repositories', system: 'settings', theme: 'theme',
-  'repo-detail': 'repository', 'project-detail': 'project', session: 'session', editors: 'editors',
+  'repo-detail': 'repository', 'project-detail': 'project.overview', session: 'session', editors: 'editors',
   watch: 'watch', rules: 'rules', everything: 'everything', product: 'product',
-  'project-requirements': 'requirements', plugins: 'plugins', agents: 'helpers', learn: 'learn',
+  'project-requirements': 'requirements', plugins: 'plugins', agents: 'helpers', learn: 'learn.style',
   insights: 'run-insights', health: 'health', sources: 'data-sources', apps: 'apps', 'not-found': 'not-found',
 } as const satisfies Record<Panel, string>;
 
@@ -19,6 +19,7 @@ export const views = [
   'app', 'add-repository', 'launch', 'campaign', 'campaigns', 'testing', 'usage', 'knowledge',
   'policies', 'proposals', 'old-desk', 'old-settings', 'old-campaigns', 'old-steering', 'old-helpers',
   'mcp-inspect', 'everything.made', 'everything.handed', 'everything.projects',
+  'learn.rules', 'learn.personality', 'learn.brand', 'learn.capture',
   'project.work', 'project.runs', 'project.repositories', 'project.report', 'project.understand', 'project.steer',
   'project.memory', 'project.agents', 'project.evaluate', 'project.settings',
   ...SETTINGS_TABS.map(t => 'settings.' + t),

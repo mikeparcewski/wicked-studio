@@ -50,6 +50,7 @@ export function describeVisit(r: Page, home: HomeView, session: SessionTarget): 
     case 'repos': if (r.showRegisterRepo) return { view: 'add-repository' }; break;
     case 'apps': if (r.artifactId !== null) return { view: 'app' }; break;
     case 'runs': if (r.showLaunch) return { view: 'launch' }; break;
+    case 'learn': return tabView('learn', tab, panels.learn);
     case 'project-detail': return tabView('project', tab, panels['project-detail']);
     case 'product':
     case 'health':
