@@ -46,11 +46,19 @@ const NODE = { id: 'sym:target', name: 'computeTotal', kind: 'function', file: '
 const repo = { id: 'billing-api', name: 'billing-api' } as never;
 
 describe('blastRows: estate rows to ring rows', () => {
-  it('keeps each row\'s depth, and a row past the searched horizon sits on the last ring searched', () => {
+  it('keeps each row\'s depth, and leaves rows past the searched horizon unplaced', () => {
     const rows = blastRows({ target: 'f', unresolved: 0, searched_depth: 3, dependents: [dep(1, 1), dep(2, 2), dep(3, 5)] } as never);
     expect(rows.map((r) => [r.symbolId, r.name, r.file, r.depth])).toEqual([
-      ['sym:1', 'caller1', 'src/f1.ts', 1], ['sym:2', 'caller2', 'src/f2.ts', 2], ['sym:3', 'caller3', 'src/f3.ts', 3],
+      ['sym:1', 'caller1', 'src/f1.ts', 1], ['sym:2', 'caller2', 'src/f2.ts', 2], ['sym:3', 'caller3', 'src/f3.ts', null],
     ]);
+  });
+
+  it('keeps implausible or unsafe depths out of the layout with or without a horizon', () => {
+    const dependents = [dep(1, 2 ** 54), dep(2, 2 ** 30), dep(3, 2)];
+    for (const searched_depth of [undefined, 2 ** 54, 2 ** 30, 12]) {
+      const rows = blastRows({ target: 'f', unresolved: 0, searched_depth, dependents } as never);
+      expect(rows.map((r) => r.depth)).toEqual([null, null, 2]);
+    }
   });
 
   it('a row with no usable depth (an older estate, a bad value) is left unplaced, never put on ring 1', () => {

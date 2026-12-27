@@ -65,6 +65,13 @@ describe('normaliseEdges', () => {
       { src: 'a', tgt: 'q:' },
     ]);
   });
+
+  it('keeps distinct edges whose endpoint IDs include NUL', () => {
+    const edges = [{ src: 'a', tgt: 'b\u0000c' }, { src: JSON.stringify(['a', 'b']), tgt: 'c' }];
+    expect(normaliseEdges([...edges, ...edges], 'root', new Set())).toEqual(edges);
+    const classified = edges.map((edge): ClassifiedEdge => ({ ...edge, cls: 'same', colorLevel: 1 }));
+    expect(project(classified, (id) => id).edges).toMatchObject(edges.map((edge) => ({ ...edge, count: 1 })));
+  });
 });
 
 describe('computeParents (code mode)', () => {
@@ -75,7 +82,7 @@ describe('computeParents (code mode)', () => {
     const res = computeParents(norm, levelOf, 'q:');
     expect(res.parent.get('a')).toBe('q:');
     expect(res.edges).toContainEqual({ src: 'a', tgt: 'q:' });
-    expect(res.primaryKeys.has('a\u0000q:')).toBe(true);
+    expect(res.primaryKeys.has(JSON.stringify(['a', 'q:']))).toBe(true);
   });
 
   it('gives an edgeless placed hop-1 node a synthetic focus parent (nodeIds, not edge endpoints)', () => {
@@ -84,7 +91,7 @@ describe('computeParents (code mode)', () => {
     const res = computeParents(norm, lvl, 'q:', undefined, ['a', 'lonely']);
     expect(res.parent.get('lonely')).toBe('q:');
     expect(res.edges).toContainEqual({ src: 'lonely', tgt: 'q:' }); // synthetic
-    expect(res.primaryKeys.has('lonely\u0000q:')).toBe(true);
+    expect(res.primaryKeys.has(JSON.stringify(['lonely', 'q:']))).toBe(true);
   });
 
   it('keeps the real hop-1→focus edge instead of synthesizing', () => {
@@ -133,9 +140,18 @@ describe('computeParents (hint mode)', () => {
     expect(res.hintMode).toBe(true);
     expect(res.parent.get('a')).toBe('root');
     expect(res.parent.get('b')).toBe('a');
-    expect(res.primaryKeys.has('root\u0000a')).toBe(true); // parent→node
-    expect(res.primaryKeys.has('a\u0000b')).toBe(true);
+    expect(res.primaryKeys.has(JSON.stringify(['root', 'a']))).toBe(true); // parent→node
+    expect(res.primaryKeys.has(JSON.stringify(['a', 'b']))).toBe(true);
     expect(res.edges).toEqual(norm); // no synthetic edge
+  });
+
+  it('rejects parents on focus and level-zero nodes, drops self-hints, and folds centre members', () => {
+    const lvl = levelMap({ root: 0, centre: 0, otherRoot: 0, a: 1, b: 2 });
+    const norm = [{ src: 'a', tgt: 'root' }, { src: 'root', tgt: 'a' }];
+    const hints = { root: 'a', centre: 'a', otherRoot: 'a', a: 'centre', b: 'b' };
+    const res = computeParents(norm, lvl, 'root', hints, undefined, new Set(['centre']));
+    expect([...res.parent]).toEqual([['a', 'root']]);
+    expect(classifyEdges(res.edges, lvl, res.primaryKeys).classified.map((edge) => edge.cls)).toEqual(['alt', 'primary']);
   });
 });
 
@@ -151,7 +167,7 @@ describe('classifyEdges', () => {
       { src: 'c', tgt: 'a' }, // skip (3 vs 1)
       { src: 'b', tgt: 'u' }, // dropped (u unplaced)
     ];
-    const primaryKeys = new Set(['a\u0000q:', 'b\u0000a']);
+    const primaryKeys = new Set([JSON.stringify(['a', 'q:']), JSON.stringify(['b', 'a'])]);
     const { classified, dropped } = classifyEdges(edges, levelOf, primaryKeys);
     const by = (s: string, t: string) => classified.find((e) => e.src === s && e.tgt === t)!;
     expect(by('a', 'q:').cls).toBe('primary');
@@ -168,7 +184,7 @@ describe('classifyEdges', () => {
 
   it('classifies a primary reverse as alt', () => {
     const edges: RingEdge[] = [{ src: 'q:', tgt: 'a' }]; // reverse of the a→q: primary
-    const { classified } = classifyEdges(edges, levelOf, new Set(['a\u0000q:']));
+    const { classified } = classifyEdges(edges, levelOf, new Set([JSON.stringify(['a', 'q:'])]));
     expect(classified[0]!.cls).toBe('alt');
   });
 });
