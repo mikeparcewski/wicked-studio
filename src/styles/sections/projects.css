@@ -37,16 +37,10 @@ a.wk-pj-chip--link:focus-visible { outline: 2px solid transparent; box-shadow: v
 .wk-pj-chip + .wk-pj-add { margin-left: 6px; }
 .wk-pj-add + .wk-pj-add { margin-left: 12px; }
 
-/* A project's home: a narrower column (760 px), the back link over the title. */
-.wk-pj-home-col { max-width: 760px; gap: 44px; }
-.wk-pj-home-top { display: flex; flex-direction: column; gap: 10px; }
+/* A project's Overview tab: a narrower column (760 px) under the page's header and tabs. */
+.wk-pj-home-col { max-width: 760px; gap: 32px; }
 .wk-pj-back { align-self: flex-start; display: inline-flex; gap: 6px; font-size: var(--text-body); text-decoration: none; }
 .wk-pj-home-desc { margin: 0; font-size: var(--text-body); line-height: 1.5; color: var(--ink-muted); }
-.wk-pj-views { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--text-body); color: var(--ink-muted); }
-.wk-pj-views-label { color: var(--ink-muted); }
-/* "More info" beside a project's title on its home: a quiet link to the project page's first tab. */
-.wk-pj-more-info { font-size: var(--text-body); white-space: nowrap; }
-.wk-pj-archived { margin-left: 10px; align-self: center; }
 /* A project's Settings tab: its name and description, its personality, and the danger zone. */
 .wk-pj-settings { display: flex; flex-direction: column; gap: var(--space-6); max-width: 760px; }
 .wk-pj-settings .wk-card { padding: var(--d2-pad); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); }
@@ -68,8 +62,6 @@ a.wk-pj-chip--link:focus-visible { outline: 2px solid transparent; box-shadow: v
   .wk-pj-card-top { flex-wrap: wrap; row-gap: 4px; padding-right: 48px; }
   .wk-pj-card-name { white-space: normal; }
   .wk-pj-home-col { gap: 32px; }
-  .wk-pj-views { align-items: center; }
-  .wk-pj-views .wk-link { display: inline-flex; align-items: center; min-height: var(--tap-min); }
 }
 
 /* "Not in a project": one line instead of the ask box, and the move list it opens. */

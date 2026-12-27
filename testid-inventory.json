@@ -6468,6 +6468,12 @@
       ]
     },
     {
+      "testId": "desk-overview",
+      "files": [
+        "src/components/desk/DeskV2.tsx"
+      ]
+    },
+    {
       "testId": "desk-pick-add",
       "files": [
         "src/components/desk/DeskUnderstand.tsx"
@@ -17538,7 +17544,7 @@
     {
       "testId": "project-archived",
       "files": [
-        "src/components/desk/ProjectHome.tsx"
+        "src/components/desk/ProjectDesk.tsx"
       ]
     },
     {
@@ -17592,7 +17598,7 @@
     {
       "testId": "project-back",
       "files": [
-        "src/components/desk/ProjectHome.tsx"
+        "src/components/desk/ProjectDesk.tsx"
       ]
     },
     {
@@ -17646,8 +17652,7 @@
     {
       "testId": "project-desc",
       "files": [
-        "src/components/desk/ProjectDesk.tsx",
-        "src/components/desk/ProjectHome.tsx"
+        "src/components/desk/ProjectDesk.tsx"
       ]
     },
     {
@@ -17849,12 +17854,6 @@
       ]
     },
     {
-      "testId": "project-home-link",
-      "files": [
-        "src/components/desk/ProjectDesk.tsx"
-      ]
-    },
-    {
       "testId": "project-home-loading",
       "files": [
         "src/components/desk/ProjectHome.tsx"
@@ -17894,12 +17893,6 @@
       "testId": "project-meta",
       "files": [
         "src/components/desk/ProjectDesk.tsx"
-      ]
-    },
-    {
-      "testId": "project-more-info",
-      "files": [
-        "src/components/desk/ProjectHome.tsx"
       ]
     },
     {
@@ -18119,6 +18112,12 @@
       ]
     },
     {
+      "testId": "project-sentence",
+      "files": [
+        "src/components/desk/ProjectHome.tsx"
+      ]
+    },
+    {
       "testId": "project-settings",
       "files": [
         "src/components/desk/ProjectSettings.tsx"
@@ -18308,18 +18307,6 @@
       "testId": "project-unfiled-row",
       "files": [
         "src/components/desk/UnfiledLine.tsx"
-      ]
-    },
-    {
-      "testId": "project-view",
-      "files": [
-        "src/components/desk/ProjectHome.tsx"
-      ]
-    },
-    {
-      "testId": "project-views",
-      "files": [
-        "src/components/desk/ProjectHome.tsx"
       ]
     },
     {
