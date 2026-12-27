@@ -1,2 +1,0 @@
-category: changed
-The sidebar is in a new order. New starts a chat in the project on screen, and Insights, Projects, Repositories and Apps follow Search. Recents lists the last seven days of chats and jobs, with a filter; its heading opens the Jobs page, where New job now is. Governance and Behaviors open their pages beside the sidebar, and Settings is its own link. The Nerve Center is one line that shows its overview when you point at it or reach it with the keyboard, and a number when something needs a look. Every page keeps its address.
