@@ -1,7 +1,8 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import inventory from '../testid-inventory.json';
-import { makeUsageCatalog, views } from '../src/usage/catalog.js';
+import { controls, makeUsageCatalog, views } from '../src/usage/catalog.js';
 import { PREFERENCE, allowedHere, componentKeys, observeRequest, setAllowed, usageAction, usageCollector, flushUsage } from '../src/usage/collector.js';
+import { INSIGHT_PAGES, JOBS_ITEM, LEARN_ITEM, NAV_GROUPS, SETTINGS_ITEM, SIDEBAR_LINKS } from '../src/board/navModel.js';
 import { usageRate, usageTotals } from '../src/usage/summary.js';
 import type { StudioUsageBatch, StudioUsageResponse } from '../src/usage/types.js';
 
@@ -47,7 +48,16 @@ describe('Studio usage catalog', () => {
     }
     expect(new Set(views).size).toBe(views.length);
     for (const key of [...views, ...catalog.components, ...catalog.actions]) expect(key).toMatch(/^[A-Za-z][A-Za-z0-9.-]{0,79}$/u);
+    expect(Object.values(controls).join(' ')).not.toMatch(/Seat/u);
     for (const id of inventory.dynamic) expect(Object.hasOwn(catalog.selectors, id.pattern)).toBe(false);
+  });
+  it('names every link of the sidebar and of Insights, and no control Studio does not have', () => {
+    const links = [...SIDEBAR_LINKS, ...NAV_GROUPS.flatMap((g) => g.items), ...INSIGHT_PAGES, JOBS_ITEM, LEARN_ITEM, SETTINGS_ITEM];
+    for (const link of links) expect(Object.keys(controls), link.testId).toContain(link.testId);
+    for (const g of NAV_GROUPS) expect(Object.keys(controls)).toContain(`rail-sec-toggle-${g.id}`);
+    const known = new Set(inventory.static.map((s) => s.testId));
+    const patterns = inventory.dynamic.map((d) => new RegExp(`^${d.pattern.split('*').map((x) => x.replace(/[^\w-]/gu, '\\$&')).join('.+')}$`, 'u'));
+    for (const id of Object.keys(controls)) expect(known.has(id) || patterns.some((x) => x.test(id)), id).toBe(true);
   });
   it('classifies only named mutations without counting reads, analytics or credentials', () => {
     expect(usageAction('/chats', 'POST')).toBe('start-conversation');

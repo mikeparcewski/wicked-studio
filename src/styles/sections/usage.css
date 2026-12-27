@@ -1,0 +1,69 @@
+/* Studio usage (components/report/UsagePage.tsx), a page of Insights. On a phone each row of the table stacks, in the
+ * same reading order. */
+.wk-usage .wk-rep-col { gap: 22px; }
+.wk-usage .wk-rep-sec { gap: 14px; }
+.wk-usage .wk-rep-link, .wk-usage-entry { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; }
+.wk-usage-bar, .wk-usage-scope, .wk-usage-controls, .wk-usage-nav {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-width: 0;
+}
+.wk-usage-bar, .wk-usage-scope { justify-content: space-between; }
+.wk-usage-controls { gap: 8px; }
+.wk-usage .wk-field { width: min(100%, 220px); padding: 6px 10px; font-size: var(--text-sm); }
+.wk-usage-scope, .wk-usage-note, .wk-usage-table .wk-usage-bar {
+  color: var(--ink-muted); font-size: var(--text-sm); line-height: 1.55;
+}
+.wk-usage-note { margin: 0; }
+.wk-usage-scope strong { color: var(--ink-high); }
+.wk-usage-stats {
+  display: grid; grid-template-columns: 1fr 1fr 1.55fr 1fr; gap: 20px 12px;
+  padding-block: 24px; border-block: 1px solid var(--border-subtle);
+}
+.wk-usage-stats div { font-size: var(--text-sm); color: var(--ink-muted); }
+.wk-usage-stats strong {
+  display: block; margin-bottom: 6px; font-size: var(--text-title); line-height: 1.15; font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums; letter-spacing: var(--tracking-title); color: var(--ink-high);
+}
+.wk-usage-stats small { color: var(--ink-muted); font-size: var(--text-sm); font-weight: var(--weight-regular); }
+.wk-usage-nav button {
+  appearance: none; padding: 9px 0; background: none; border: none; border-bottom: 2px solid transparent;
+  color: var(--ink-muted); font-size: var(--text-body); cursor: pointer;
+}
+.wk-usage-nav button:hover { color: var(--ink-high); }
+.wk-usage-nav button[aria-pressed=true] { border-bottom-color: var(--accent); color: var(--ink-high); font-weight: var(--weight-semi); }
+.wk-usage-table table { width: 100%; border-collapse: collapse; color: var(--ink-body); font-size: var(--text-sm); }
+.wk-usage-table :is(td, th) {
+  border-bottom: 1px solid var(--border-subtle); text-align: left; padding: 12px 14px 12px 0; line-height: 1.5;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.wk-usage-table thead th { color: var(--ink-muted); font-weight: var(--weight-strong); white-space: nowrap; }
+.wk-usage-table th[scope=row] { color: var(--ink-high); font-weight: var(--weight-semi); width: 29%; }
+.wk-usage-table .wk-usage-bar { padding-top: 12px; }
+.wk-usage summary { cursor: pointer; }
+.wk-usage-choice { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
+.wk-usage-choice p { margin: 0; }
+.wk-usage-kept { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; font-size: var(--text-sm); line-height: 1.55; }
+.wk-usage-kept dt { color: var(--ink-high); font-weight: var(--weight-semi); }
+.wk-usage-kept dd { margin: 0; color: var(--ink-body); max-width: 72ch; }
+.wk-usage-evidence {
+  margin-top: -12px; color: var(--ink-muted); font-size: var(--text-sm); line-height: 1.55;
+}
+.wk-usage-evidence summary { width: fit-content; max-width: 100%; color: var(--ink-high); }
+.wk-usage-evidence summary span { display: inline-block; margin-inline-start: 12px; color: var(--ink-muted); }
+.wk-usage-evidence p { margin: 8px 0 0; max-width: 84ch; }
+@media (max-width: 540px) {
+  .wk-usage-evidence summary span { display: block; margin-inline-start: 16px; }
+}
+.wk-usage { container-type: inline-size; }
+@container (max-width: 650px) {
+  .wk-usage-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wk-usage-table :is(table, tbody, th, tr) { display: block; }
+  .wk-usage-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .wk-usage-table tr { padding-block: 10px; border-bottom: 1px solid var(--border-subtle); }
+  .wk-usage-table :is(td, th), .wk-usage-table th[scope=row] { width: auto; border: 0; padding: 3px 0; }
+  .wk-usage-table td { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: 6px; }
+  .wk-usage-table td::before { content: attr(data-label); color: var(--ink-muted); }
+  .wk-usage-kept { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .wk-usage-kept dd { margin-bottom: 8px; }
+  .wk-usage-nav { gap: 4px 14px; }
+  .wk-usage .wk-field { width: 100%; }
+}
