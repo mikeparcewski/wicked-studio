@@ -253,6 +253,15 @@ with sync_playwright() as p:
             say(page, "Tell it to keep the old URL working.", "() => !!document.querySelector('[data-testid=voice-ask-steer]')")
             shot(page, f"voice-job-{w}-{theme}.png")
             if w == 390:
+                # A mounted prompt can still have almost no usable space inside its own scroll area.
+                exposed = page.get_by_test_id("voice-ask-steer").evaluate("""ask => {
+                    const buttons = [...ask.querySelectorAll('button')]
+                    return buttons.map(button => {
+                        const r = button.getBoundingClientRect()
+                        return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+                    })
+                }""")
+                check(f"look-{w}-{theme}-steer-choices", exposed == [True, True], exposed=exposed)
                 over = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
                 check(f"look-{w}-{theme}-fits", over <= 1, over=over)
             ctx.close()
