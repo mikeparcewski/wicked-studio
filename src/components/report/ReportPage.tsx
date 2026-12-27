@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, Minus, Plus } from 'lucide-react';
 import type { SessionView } from '../../api/types.js';
 import {
-  agentReportRows, beforeWords, changeOf, customLimits, customProblem, endedIn, firstPassOf, isoDate,
+  agentReportRows, beforeWords, historyNote, changeOf, customLimits, customProblem, endedIn, firstPassOf, isoDate,
   periodBuckets, periodOf, periodWords, previousOf, recordBetween, recordReads, RECORD_REACH_DAYS, repoRows, shippedRows,
   spendOfDeltas, spendPerBucket, stepOf, sumOf, SYSTEM_WINDOW_DAYS, systemPartialNote, throughput, timeToPr, DAY_MS,
   type AgentReportRow, type Change, type CustomRange, type Ending, type Period, type PeriodKind, type RepoRow,
@@ -18,6 +18,7 @@ import { useSystemPoll, useSystemStore } from '../../store/systemSnapshot.js';
 import type { Navigate } from '../../hooks/useRoute.js';
 import { agentColor, StackedBars } from '../charts/Chart.js';
 import { Segmented, Skeleton } from '../ui/index.js';
+import { scrollBehavior } from '../ui/motion.js';
 import { ago } from '../AgeStamp.js';
 import { PageAskButton, pageTextLines, useAskableItems, usePageChatHostPage } from '../chat/PageChat.js';
 import { framing } from '../../store/reportShown.js';
@@ -29,7 +30,8 @@ import { canBuild, ReportDashboards, useAppsGates } from './ReportDashboards.js'
  * THE REPORT (ui-v2; the `report` entry of design/mockups/desk-pages-redesign + the operator's
  * "more detailed, as they usually are … more whitespace, easy to scan"): one centred column, a title
  * and one sentence, the period as the one control, then one section after another: headline numbers
- * with their change, throughput, quality, cost, by repository, by agent, shipped.
+ * with their change and what they count, links to each section, job outcomes, quality, cost, by repository,
+ * by helper, shipped.
  *
  * Right after the headline sit "Your dashboards" (DES-REPORT-DASHBOARDS-001): the apps whose Show on Report switch is
  * on, live, kept out of the page chat's reading; the header's Build a dashboard opens the K5 composer in a sheet.
@@ -73,7 +75,6 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
   const ttpPrev = timeToPr(prevJobs);
   const repos = useMemo(() => repoRows(jobs), [jobs]);
   const shipped = useMemo(() => shippedRows(jobs, (v) => jobTitle(v.session)), [jobs]);
-  const delivered = shipped.length;
 
   // ── The agent record ──
   const noSpend = projectId === 'default';
@@ -102,15 +103,20 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
   const qe = useQualityChecks(qeIds, work);
 
   // ── Headline ──
-  const finishedChange = changeOf(jobs.length, prevJobs.length, 'good', (d) => String(d), before, ['more', 'fewer'], true);
+  // More jobs is neither good nor bad: they can all have failed.
+  const volume = changeOf(jobs.length, prevJobs.length, 'good', (d) => String(d), before, ['more', 'fewer'], true);
+  const finishedChange = volume === null ? null : { ...volume, tone: 'neutral' as const };
   const fpChange = fp?.rate == null || fpPrev?.rate == null ? null
     : changeOf(Math.round(fp.rate * 100), Math.round(fpPrev.rate * 100), 'good', (d) => `${d} pts`, before, ['higher', 'lower']);
   const ttpChange = changeOf(ttp.minutes, ttpPrev.minutes, 'bad', (d) => durationWords(d), before, ['slower', 'faster']);
   const spendChange = spend === null || spendPrev === null || spend.partial || spendPrev.partial ? null
     : changeOf(spend.usd, spendPrev.usd, 'bad', (d) => moneyWords(d), before, ['more', 'less'], true);
 
+  const spent = spend !== null && !noSpend ? ` ${spend.partial ? 'At least ' : ''}${moneyWords(spend.usd)} spent.` : '';
   const lede = !runsShown ? 'Reading your jobs…'
-    : `${periodWords(period, now)}: ${count(jobs.length, 'job')} finished, ${delivered} delivered${spend !== null && !noSpend ? `, ${spend.partial ? 'at least ' : ''}${moneyWords(spend.usd)} spent` : ''}.`;
+    : jobs.length === 0 ? `${periodWords(period, now)}: no job ended.${spent}`
+    : `${periodWords(period, now)}: ${count(jobs.length, 'job')} ended. ${cap(endingsSentence(flow))}.${spent}`;
+  const history = runsShown ? historyNote(runs, jobs.length, now) : null;
 
   const goLast7 = (): void => setKind('7');
   const limits = customLimits(now);
@@ -119,7 +125,7 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
   const rootRef = useRef<HTMLDivElement | null>(null);
   const pw = periodWords(period, now);
   usePageChatHostPage('report', {
-    knows: `Knows this page: ${pw.toLowerCase()}: the 4 headline numbers, throughput, quality, cost, by repository, by helper and shipped; ${count(jobs.length, 'job')} behind them.`,
+    knows: `Knows this page: ${pw.toLowerCase()}: the 4 headline numbers, job outcomes, quality, cost, by repository, by helper and shipped; ${count(jobs.length, 'job')} behind them.`,
     data: () => [`period: ${pw}`, ...pageTextLines(rootRef.current)],
   });
   const askable = useAskableItems('report', rootRef, () => [`period: ${pw}`]);
@@ -140,6 +146,7 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
           <div className="wk-rep-hello">
             <div className="wk-pagetitle"><h1 className="wk-rep-title">{PAGE_NAMES.report}</h1><PageAskButton kind="report" testId="report-ask" /></div>
             <p className="wk-rep-lede" data-testid="report-lede">{lede}</p>
+            {history !== null && <p className="wk-rep-lede" data-testid="report-history">{history}</p>}
             <InsightsLine navigate={navigate} testId="report-insights-line" />
           </div>
           <div className="wk-rep-period">
@@ -171,36 +178,39 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
 
         {/* 1. Headline numbers */}
         <section className="wk-rep-sec" aria-labelledby="report-h-headline">
-          <h2 id="report-h-headline" className="wk-rep-label">{periodWords(period, now)}</h2>
+          <h2 id="report-h-headline" className="wk-sr-only">{periodWords(period, now)}</h2>
           <ul className="wk-rep-tiles" data-testid="report-headline">
-            <Tile period={pw} testId="report-tile-finished" label="jobs finished" loading={!runsShown} value={String(jobs.length)} change={finishedChange}
+            <Tile period={pw} testId="report-tile-finished" label="Jobs ended" loading={!runsShown} value={String(jobs.length)} change={finishedChange}
               note={undated > 0 ? `${undated} ended with no end time and ${undated === 1 ? 'is' : 'are'} left out` : null} />
-            <Tile period={pw} testId="report-tile-firstpass" label="passed first time" loading={!noSpend && !recordRead}
+            <Tile period={pw} testId="report-tile-firstpass" label="Passed first time" loading={!noSpend && !recordRead}
               value={fp === null ? null : fp.rate === null ? '—' : fp.gated < 20 ? `${fp.passed} of ${fp.gated}` : `${Math.round(fp.rate * 100)}%`}
               change={fp !== null && fp.gated < 20 ? null : fpChange}
               note={noSpend ? 'counted per project: work in no project has no record of its own' : fp === null ? 'Couldn’t read the helper record for this period'
                 : fp.rate === null ? 'no checked steps in this period' : fp.gated < 20 ? 'checked steps that passed first try (too few to compare)' : `of ${fp.gated} checked steps`}
 />
-            <Tile period={pw} testId="report-tile-ttp" label="median time to PR" loading={!runsShown} value={ttp.minutes === null ? '—' : durationWords(ttp.minutes)} change={ttpChange}
+            <Tile period={pw} testId="report-tile-ttp" label="Median time to PR" loading={!runsShown} value={ttp.minutes === null ? '—' : durationWords(ttp.minutes)} change={ttpChange}
               note={ttp.n === 0 ? 'no pull request opened in this period' : `start to PR, over ${count(ttp.n, 'delivered job')}`} />
-            <Tile period={pw} testId="report-tile-spend" label="spend" loading={!noSpend && !recordRead}
+            <Tile period={pw} testId="report-tile-spend" label="Spend" loading={!noSpend && !recordRead}
               value={spend === null ? null : `${spend.partial ? '≥ ' : ''}${moneyWords(spend.usd)}`} change={spendChange}
               note={noSpend ? 'spend is counted per project' : now7 === null ? 'Couldn’t read spend for this period' : spend === null ? 'usage recorded, no price reported' : spend.partial ? 'priced usage only: some helpers report no price' : null}
 />
           </ul>
+          <p className="wk-rep-note" data-testid="report-counted">Jobs count when they end, however they ended; a job still running is not here yet. Passed first time counts checked steps, not whole jobs. The small line under a number compares it with the same length of time before.</p>
         </section>
+
+        <SectionJump />
 
         {/* Your dashboards: the apps switched on for Report (never every app), kept out of the page chat. */}
         <ReportDashboards projectId={projectId} navigate={navigate} gates={gates} onBuild={buildOn ? () => setBuilding(true) : null} />
 
-        {/* 2. Throughput */}
-        <section className="wk-rep-sec" aria-labelledby="report-h-flow" data-testid="report-throughput" {...ask('Throughput')} data-ask-key="throughput">
-          <SecHead id="report-h-flow" label="Throughput" meta={`jobs finished per ${per}, by how they ended`} />
-          {!runsShown ? <Skeleton rows={3} variant="line" /> : jobs.length === 0 ? <p className="wk-rep-quiet">No job finished in this period.</p> : (
-            <ChartFigure summary={`${count(jobs.length, 'job')} finished: ${flow.filter((s) => sumOf(s.values) > 0).map((s) => `${sumOf(s.values)} ${ENDING_WORDS[s.key]}`).join(', ')}.`}
-              table={{ caption: `Jobs finished per ${per}`, head: cap(per), rows: bucketWords(buckets, per), series: flow, format: String, note: dayNote(buckets, per) }} testId="report-throughput-chart">
+        {/* 2. Job outcomes */}
+        <section className="wk-rep-sec" aria-labelledby="report-h-flow" data-testid="report-throughput" {...ask('Job outcomes')} data-ask-key="throughput">
+          <SecHead id="report-h-flow" label="Job outcomes" meta={`jobs per ${per}, by how they ended`} />
+          {!runsShown ? <Skeleton rows={3} variant="line" /> : jobs.length === 0 ? <p className="wk-rep-quiet">No job ended in this period.</p> : (
+            <ChartFigure summary={`${count(jobs.length, 'job')} ended: ${endingsSentence(flow)}.`}
+              table={{ caption: `Jobs ended per ${per}`, head: cap(per), rows: bucketWords(buckets, per), series: flow, format: String, note: dayNote(buckets, per) }} testId="report-throughput-chart">
               <StackedBars buckets={buckets} series={flow.map((s) => ({ ...s, color: ENDING_COLOR[s.key] }))} format={(v) => String(Math.round(v))}
-                label={`Jobs finished per ${per}, ${periodWords(period, now).toLowerCase()}, by how they ended`} height={180} ownTable />
+                label={`Jobs ended per ${per}, ${periodWords(period, now).toLowerCase()}, by how they ended`} height={180} ownTable />
             </ChartFigure>
           )}
           <p className="wk-rep-note">Delivered: a pull request opened or the branch pushed. Done, nothing to ship: an answer, an onboarding, a job with no change to deliver. Stopped: cancelled before it ended.</p>
@@ -213,12 +223,12 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
             <div className="wk-rep-block" data-testid="report-qe" {...ask('QE acceptance')} data-ask-key="qe">
               <h3 className="wk-rep-block-title">QE acceptance</h3>
               {!runsShown || qe.tally === null ? <Skeleton rows={2} variant="line" /> : qe.tally.recorded === 0 ? (
-                <p className="wk-rep-quiet">{jobs.length === 0 ? 'No job finished in this period.' : qe.failed > 0 && qe.tally.read === 0 ? 'Couldn’t read the verdicts.' : 'No QE verdict recorded for these jobs.'}</p>
+                <p className="wk-rep-quiet">{jobs.length === 0 ? 'No job ended in this period.' : qe.failed > 0 && qe.tally.read === 0 ? 'Couldn’t read the verdicts.' : 'No QE verdict recorded for these jobs.'}</p>
               ) : (
                 <>
                   <p className="wk-rep-big">{qe.tally.recorded < 20 ? `${qe.tally.passed} of ${qe.tally.recorded}` : `${Math.round((qe.tally.passed / qe.tally.recorded) * 100)}%`}</p>
                   <Meter parts={[{ key: 'passed', label: 'Passed', value: qe.tally.passed, color: 'var(--rep-delivered)' }, { key: 'failed', label: 'Not passed', value: qe.tally.recorded - qe.tally.passed, color: 'var(--rep-failed)' }]} label="QE acceptance verdicts" />
-                  <p className="wk-rep-note">passed acceptance, of the finished jobs with a verdict{qe.capped ? ` (the newest ${qe.tally.read} jobs read)` : ''}{qe.failed > 0 ? `; ${qe.failed} couldn’t be read` : ''}</p>
+                  <p className="wk-rep-note">passed acceptance, of the ended jobs with a verdict{qe.capped ? ` (the newest ${qe.tally.read} jobs read)` : ''}{qe.failed > 0 ? `; ${qe.failed} couldn’t be read` : ''}</p>
                 </>
               )}
             </div>
@@ -301,9 +311,9 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
 
         {/* 5. By repository */}
         <section className="wk-rep-sec" aria-labelledby="report-h-repos" data-testid="report-repos" {...ask('Jobs by repository')} data-ask-key="repos">
-          <SecHead id="report-h-repos" label="By repository" meta="jobs that finished in this period" />
-          {!runsShown ? <Skeleton rows={3} variant="line" /> : repos.length === 0 ? <p className="wk-rep-quiet">No job finished in this period.</p> : (
-            <SortTable<RepoRow> caption="Jobs finished by repository" testId="report-repos-table" rows={repos} rowKey={(r) => r.key} initial="jobs"
+          <SecHead id="report-h-repos" label="By repository" meta="jobs that ended in this period" />
+          {!runsShown ? <Skeleton rows={3} variant="line" /> : repos.length === 0 ? <p className="wk-rep-quiet">No job ended in this period.</p> : (
+            <SortTable<RepoRow> caption="Jobs ended by repository" testId="report-repos-table" rows={repos} rowKey={(r) => r.key} initial="jobs"
               cols={[
                 { key: 'repo', label: 'Repository', sort: (r) => r.label, cell: (r) => r.label, head: true },
                 { key: 'jobs', label: 'Jobs', num: true, sort: (r) => r.jobs, cell: (r) => <>{r.jobs}{r.delivered > 0 && <span className="wk-rep-dim"> · {r.delivered} delivered</span>}</> },
@@ -384,6 +394,33 @@ const ENDING_COLOR: Record<Ending, string> = {
 /** How a job ended, in the summary sentence ("4 delivered, 7 done with nothing to ship"). */
 const ENDING_WORDS: Record<Ending, string> = { delivered: 'delivered', finished: 'done with nothing to ship', failed: 'failed', stopped: 'stopped' };
 
+/** "4 delivered, 1 failed": the endings that happened, in the fixed order. */
+function endingsSentence(flow: readonly { key: Ending; values: readonly number[] }[]): string {
+  return flow.filter((s) => sumOf(s.values) > 0).map((s) => `${sumOf(s.values)} ${ENDING_WORDS[s.key]}`).join(', ');
+}
+
+/** The report's sections in reading order: the id its heading carries, and its link. */
+const SECTIONS = [
+  ['report-h-flow', 'Job outcomes'], ['report-h-quality', 'Quality'], ['report-h-cost', 'Cost'],
+  ['report-h-repos', 'By repository'], ['report-h-agents', 'By helper'], ['report-h-shipped', 'Shipped'],
+] as const;
+
+/** Links to each section. Focus moves to the section's heading, so the next Tab continues from there. */
+function SectionJump(): React.ReactElement {
+  const go = (id: string): void => {
+    const heading = document.getElementById(id);
+    if (heading === null) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView?.({ block: 'start', behavior: scrollBehavior() });
+  };
+  return (
+    <nav className="wk-rep-jump" aria-label="On this page" data-testid="report-jump">
+      {SECTIONS.map(([id, label]) => <button key={id} type="button" className="wk-rep-link" data-testid="report-jump-link" data-section={id} onClick={() => go(id)}>{label}</button>)}
+    </nav>
+  );
+}
+
 function money(v: number): string { return v === 0 ? '$0' : v < 1 ? `$${v.toFixed(2)}` : `$${Math.round(v)}`; }
 
 /** A share in whole percent; a sliver is "<1%", never "0%". */
@@ -412,11 +449,11 @@ function Tile({ label, value, change, note, loading, testId, period }: {
   period?: string;
 }): React.ReactElement {
   const Arrow = change?.dir === 'up' ? ArrowUp : change?.dir === 'down' ? ArrowDown : Minus;
-  const askable = period !== undefined && !loading ? { 'data-askable': `${value ?? '—'} ${label} · ${period}`, 'data-ask-key': testId, tabIndex: 0 } : {};
+  const askable = period !== undefined && !loading ? { 'data-askable': `${value ?? '—'} ${label.charAt(0).toLowerCase()}${label.slice(1)} · ${period}`, 'data-ask-key': testId, tabIndex: 0 } : {};
   return (
     <li className="wk-rep-tile" data-testid={testId} {...askable}>
-      <span className="wk-rep-tile-value" aria-busy={loading ? 'true' : undefined}>{loading ? '…' : value ?? '—'}</span>
       <span className="wk-rep-tile-label">{label}</span>
+      <span className="wk-rep-tile-value" aria-busy={loading ? 'true' : undefined}>{loading ? '…' : value ?? '—'}</span>
       {!loading && change !== null && (
         <span className="wk-rep-change" data-tone={change.tone} data-dir={change.dir} data-testid={`${testId}-change`}>
           <Arrow size={14} aria-hidden />

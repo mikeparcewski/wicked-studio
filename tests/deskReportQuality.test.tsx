@@ -73,7 +73,7 @@ describe('Report (ui-v2): quality and honesty', () => {
     const runs = [ended('older', 2), ended('outside', 9), ended('newer', 1)];
     report(runs);
     expect(qualityMock).toHaveBeenLastCalledWith(['newer', 'older'], workFingerprint(runs));
-    expectQe('1 of 2', 'passed acceptance, of the finished jobs with a verdict');
+    expectQe('1 of 2', 'passed acceptance, of the ended jobs with a verdict');
     fireEvent.click(screen.getByTestId('report-period-30'));
     expect(qualityMock).toHaveBeenLastCalledWith(['newer', 'older', 'outside'], workFingerprint(runs));
   });
@@ -100,7 +100,7 @@ describe('Report (ui-v2): quality and honesty', () => {
   it('with no job finished it says so, never 0%', () => {
     qualityMock.mockReturnValue({ tally: { read: 0, recorded: 0, passed: 0 }, failed: 0, capped: false });
     report([]);
-    expectQe(null, 'No job finished in this period.');
+    expectQe(null, 'No job ended in this period.');
     expect(screen.getByTestId('report-qe')).not.toHaveTextContent('0%');
   });
 });

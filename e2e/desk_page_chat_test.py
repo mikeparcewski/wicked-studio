@@ -1,8 +1,8 @@
 """Page chats (DES-LEARN §6.2, §5; the operator-approved mockup learn-and-panels states e and f).
 
 The operator's path, through the real buttons, on the fixture's capable crew (`chat_workspace`):
-  1. Report → Ask opens the page's chat beside the page (a 400 px column at 1440). Clicking the
-     "jobs finished" tile puts a question about it in the box with the tile as a chip — nothing is sent.
+  1. Report: its section links bring each section up with the focus on its heading. Report → Ask opens the page's chat beside the page (a 400 px column at 1440). Clicking the
+     "jobs ended" tile puts a question about it in the box with the tile as a chip — nothing is sent.
      Send: the message carries what the page shows and the tile (the fixture's chat-posts), the
      reply lands as text with the guided "What next?" outside its bubble; choosing
      "Open the jobs behind it" lands on Jobs and the ask collapses into "You chose: …".
@@ -95,6 +95,13 @@ with sync_playwright() as pw:
     check("report-knows", "Knows this page" in knows(page), text=knows(page))
     tid(page, "session-composer-input").wait_for(timeout=15_000)
     posts_before = len(sends(origin))
+    # The page reads as a report: what is counted, then a link to each section; a link brings its section up.
+    links = tid(page, "report-jump-link")
+    names = links.all_inner_texts()
+    links.filter(has_text="Shipped").click()
+    page.wait_for_function("() => { const h = document.activeElement; const r = h.getBoundingClientRect(); return h.id === 'report-h-shipped' && r.top >= 0 && r.bottom <= innerHeight; }", timeout=5_000)
+    check("report-order", names == ["Job outcomes", "Quality", "Cost", "By repository", "By helper", "Shipped"]
+          and "Jobs count when they end" in tid(page, "report-counted").inner_text(), names=names)
     tile = tid(page, "report-tile-finished")
     tile.wait_for(timeout=15_000)
     page.wait_for_function("() => document.querySelector('[data-testid=report-tile-finished]')?.hasAttribute('data-askable')", timeout=20_000)
@@ -103,7 +110,7 @@ with sync_playwright() as pw:
     chip.wait_for(timeout=5_000)
     page.wait_for_function("() => (document.querySelector('[data-testid=session-composer-input]')?.value ?? '') !== ''", timeout=5_000)
     typed = tid(page, "session-composer-input").input_value()
-    check("tile-asks-unsent", "jobs finished" in chip.inner_text() and typed.startswith("What’s behind") and tile.get_attribute("data-asked") == "true"
+    check("tile-asks-unsent", "jobs ended" in chip.inner_text() and typed.startswith("What’s behind") and tile.get_attribute("data-asked") == "true"
           and len(sends(origin)) == posts_before, chip=chip.inner_text(), typed=typed)
     page.screenshot(path=str(SHOTS / "desk-page-chat-report-asking.png"))
     tid(page, "session-composer-send").click()
@@ -111,7 +118,7 @@ with sync_playwright() as pw:
     tid(page, "page-chat-next").wait_for(timeout=15_000)
     posts = sends(origin)
     sent = json.dumps(posts[-1]) if posts else ""
-    check("pack-has-page-and-tile", "what this page shows" in sent and "the question is about" in sent and "jobs finished" in sent, last=sent[:400])
+    check("pack-has-page-and-tile", "what this page shows" in sent and "the question is about" in sent and "jobs ended" in sent, last=sent[:400])
     check("what-next-is-not-in-the-answer", page.evaluate(ASK_IN_BUBBLES) == 0)
     check("what-next", tid(page, "page-chat-next").locator('[data-testid="ask-question"]').inner_text() == "What next?"
           and tid(page, "page-chat-next").locator('[data-testid="ask-recommended"]').count() == 1)

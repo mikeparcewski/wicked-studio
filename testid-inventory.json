@@ -20304,6 +20304,12 @@
       ]
     },
     {
+      "testId": "report-counted",
+      "files": [
+        "src/components/report/ReportPage.tsx"
+      ]
+    },
+    {
       "testId": "report-custom",
       "files": [
         "src/components/report/ReportPage.tsx"
@@ -20448,7 +20454,25 @@
       ]
     },
     {
+      "testId": "report-history",
+      "files": [
+        "src/components/report/ReportPage.tsx"
+      ]
+    },
+    {
       "testId": "report-insights-line",
+      "files": [
+        "src/components/report/ReportPage.tsx"
+      ]
+    },
+    {
+      "testId": "report-jump",
+      "files": [
+        "src/components/report/ReportPage.tsx"
+      ]
+    },
+    {
+      "testId": "report-jump-link",
       "files": [
         "src/components/report/ReportPage.tsx"
       ]

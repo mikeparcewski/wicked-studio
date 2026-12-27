@@ -264,8 +264,8 @@ describe('1. Report’s chat never reads a dashboard', () => {
     // The card draws crew's number (the runtime's own formatting: "5100" or "5,100" by locale).
     await waitFor(() => expect(screen.getAllByTestId('apps-card-kpi-value')[0]!.textContent).toMatch(/^5[,.\s ]?100$/u), { timeout: 4000 });
     const data = usePageChatHost.getState().host!.provider.current.data().join('\n');
-    expect(data).toMatch(/jobs finished/u);
-    expect(data).toMatch(/Throughput/u);
+    expect(data).toMatch(/Jobs ended/u);
+    expect(data).toMatch(/Job outcomes/u);
     expect(data).toMatch(/Shipped/u);
     expect(data).not.toMatch(/5[,.\s ]?100/u);
     expect(data).not.toMatch(/Escalations|Your dashboards/u);
