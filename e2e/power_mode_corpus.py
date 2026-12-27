@@ -189,6 +189,12 @@ def _power(t0: int, history: list, *, rigor: str, turns: int, in_turn: bool, che
             "checkpoints": checkpoints, "handoff": handoff, "pause": pause, "outcome": None}
 
 
+def steerable(t0: int) -> dict:
+    """The power state of a run whose first step is the orchestrator's: a message reaches it at its next turn."""
+    p = _power(t0, [], rigor="standard", turns=1, in_turn=False, checkpoints=0)
+    return {**p, "orchestrator": {**p["orchestrator"], "ord": 0}}
+
+
 def _run(rid: str, status: str, t0: int, units: list, power: dict, *, ended=None) -> dict:
     s = {"id": rid, "workflow_id": "bugfix", "problem": PROBLEM, "entity_mode": "shared", "collection_scope": None,
          "clis": ["claude", "codex", "pi"], "status": status, "human_confirm": "none", "unit_ix": 1, "attempt": 0,

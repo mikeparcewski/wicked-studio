@@ -5017,6 +5017,13 @@ def assemble_runs() -> list:
             bound_run["session"]["project_id"] = bound["pid"]
             if isinstance(bound.get("repo"), str):
                 bound_run["session"]["repo_ref"] = bound["repo"]
+            # Its editor's chat: "chat" names the conversation it was started in; "power" makes its working step one that
+            # reads a message at its next turn.
+            if isinstance(bound.get("chat"), str):
+                bound_run["session"]["chat_id"] = bound["chat"]
+            if bound.get("power"):
+                bound_run["session"]["power"] = power_mode_corpus.steerable(NOW0)
+                bound_run["units"][0].update(assigned_cli="claude", status="distributed")
             runs = runs + [bound_run]
         # Wave 6: the completed governed test + every New test launched this lifetime
         # (each awaiting its intake gate) ride BOTH wires (list + detail).
