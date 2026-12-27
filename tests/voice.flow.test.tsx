@@ -68,6 +68,7 @@ function respond(url: string, init?: RequestInit): Response {
 /** Speak into the fake mic: a sustained voice, then a pause long enough to end the turn. */
 async function speak(words: string): Promise<void> {
   heard.push(words);
+  clock += 300; // The person waits for the previous read-aloud to finish.
   await act(async () => {
     for (let t = 0; t <= 300; t += 50) { clock += 50; mic.onFrame?.({ level: 0.3, bars: [0.6, 0.4] }); }
     for (let t = 0; t <= 1100; t += 100) { clock += 100; mic.onFrame?.({ level: 0.001, bars: [0, 0] }); }
@@ -191,6 +192,7 @@ describe('voice mode', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       heard.push('what is running');
+      clock += 300;
       await act(async () => { for (let t = 0; t < 4; t++) { clock += 50; mic.onFrame?.({ level: 0.3, bars: [0.5] }); } });
       await act(async () => { vi.advanceTimersByTime(1600); await new Promise((r) => setTimeout(r, 0)); });
       const partial = useVoiceStore.getState().lines.at(-1);
