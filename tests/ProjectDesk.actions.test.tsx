@@ -48,7 +48,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-/** The project's tabbed views (`?tab=work`): the home (no `?tab=`) has its own suite below. */
+/** The project's Work tab; its Overview (no `?tab=`) has its own suite below. */
 async function renderLoaded(projectId: string, navigate = vi.fn(), search = '?tab=work'): Promise<void> {
   render(<ProjectDesk needRows={[]} now={1_757_300_000_000} runsLoaded={true} search={search} runs={[]} projectId={projectId} navigate={navigate} />);
   await waitFor(() => expect(getProject).toHaveBeenCalledWith(projectId));
@@ -125,17 +125,17 @@ describe('ProjectDesk — default-project guard', () => {
   });
 });
 
-describe('ProjectDesk — the home', () => {
-  it('the home has More info (to Work) and no ⋯; Settings is one of its views', async () => {
+describe('ProjectDesk — the Overview', () => {
+  it('opens first, with Work beside it, Settings last and no ⋯', async () => {
     getProject.mockResolvedValue(detail(proj('proj-1')));
     const navigate = vi.fn();
     await renderLoaded('proj-1', navigate, '');
     expect(screen.getByTestId('project-home')).toBeInTheDocument();
-    expect(screen.queryByTestId('desk-tabs')).toBeNull();
+    expect(screen.getByTestId('desk-tab-overview')).toHaveAttribute('aria-selected', 'true');
     noMenu();
-    fireEvent.click(screen.getByTestId('project-more-info'));
+    fireEvent.click(screen.getByTestId('desk-tab-work'));
     expect(navigate).toHaveBeenCalledWith('/projects/proj-1?tab=work');
-    expect(screen.getAllByTestId('project-view').at(-1)).toHaveAttribute('href', '/projects/proj-1?tab=settings');
+    expect(screen.getAllByRole('tab').at(-1)).toHaveAttribute('href', '/projects/proj-1?tab=settings');
   });
 
   it('work in no project is not a project: no ask box, no ⋯, one line offering to file it', async () => {
@@ -145,7 +145,7 @@ describe('ProjectDesk — the home', () => {
     expect(screen.queryByTestId('project-ask')).toBeNull();
     expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
     expect(screen.getByTestId('project-unfiled')).toHaveTextContent('These jobs aren\u2019t filed in a project · Move to a project'.replace('\u2019', "'"));
-    // Its documents stay one link away (the Work view).
-    expect(screen.getAllByTestId('project-view')[0]).toHaveAttribute('href', '/projects/default?tab=work');
+    // Its documents stay one press away (the Work tab).
+    expect(screen.getByTestId('desk-tab-work')).toHaveAttribute('href', '/projects/default?tab=work');
   });
 });

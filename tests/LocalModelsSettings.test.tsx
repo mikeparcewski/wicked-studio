@@ -26,11 +26,11 @@ beforeEach(() => {
 });
 
 describe('the Local models tab', () => {
-  it('is the fourth tab, on its own address', () => {
+  it('is the fifth tab, on its own address', () => {
     expect(readSettingsTab('?tab=local')).toBe('local');
     expect(settingsPath('local')).toBe(SETTINGS_LOCAL_PATH);
     render(<SettingsPage navigate={vi.fn()} search="?tab=local" />);
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['General', 'Theme', 'Advanced', 'Local models']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['General', 'Theme', 'Schedules', 'Advanced', 'Local models']);
     expect(screen.getByTestId('settings-panel')).toHaveAttribute('data-tab', 'local');
   });
 

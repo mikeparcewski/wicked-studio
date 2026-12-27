@@ -3,7 +3,7 @@ import { scrollBehavior } from './ui/motion.js';
 /** The sections of the two long Settings tabs, in page order: the id its `SectionTitle` carries, and that title. */
 export const SETTINGS_SECTIONS = {
   general: [
-    ['set-theme', 'Theme'], ['set-schedules', 'Schedules'], ['set-notifications', 'Notifications'], ['set-view', 'View'], ['set-work', 'Work'], ['set-graph', 'Code graph'],
+    ['set-theme', 'Theme'], ['set-schedules', 'Schedules'], ['set-build', 'Build & settings'], ['set-notifications', 'Notifications'], ['set-view', 'View'], ['set-work', 'Work'], ['set-graph', 'Code graph'],
     ['set-reviews', 'Reviews'], ['set-helpers', 'Helper configuration'], ['set-login', 'Start at login'], ['set-maintenance', 'Maintenance'],
   ],
   advanced: [
