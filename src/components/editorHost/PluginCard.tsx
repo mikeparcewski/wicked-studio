@@ -870,7 +870,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
       ref={sectionRef}
       data-testid="plugin-card"
       data-editor={editor.id}
-      data-docked={docked ? 'true' : undefined}
+      data-docked={docked && !presenting ? 'true' : undefined}
       data-rail-collapsed={docked && folded ? 'true' : undefined}
       data-protocol={protocol}
       data-surface={full ? 'full' : 'card'}

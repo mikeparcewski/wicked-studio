@@ -380,6 +380,14 @@ with sync_playwright() as p:
     moved = state()["current"] != pres["current"]
     page.wait_for_timeout(SETTLE_MS)
     page.screenshot(path=str(SHOTS / "desk-deck-editor-present.png"))
+    # The drawer can be hidden while the empty dock still exposes the job behind it.
+    coverage = page.locator(CARD).evaluate("""card => {
+        const r = card.getBoundingClientRect()
+        const corners = [3, innerWidth - 4].flatMap(x =>
+            [3, innerHeight - 4].map(y => card.contains(document.elementFromPoint(x, y))))
+        return { edges: [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom], corners }
+    }""")
+    check("present-covers-the-job", all(abs(x) < 1 for x in coverage["edges"]) and all(coverage["corners"]), coverage=coverage)
     drawer_gone = drawer.is_hidden() and page.get_by_test_id("full-shell-chat").count() == 0
     page.keyboard.press("Escape")
     page.wait_for_timeout(200)
