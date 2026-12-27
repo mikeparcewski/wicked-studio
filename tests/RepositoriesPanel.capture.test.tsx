@@ -89,7 +89,7 @@ describe('Add a repository: the chained Capture learnings job (studio#1083)', ()
     vi.mocked(client.api.getSettings).mockResolvedValue(settings(false));
     const user = userEvent.setup();
     render(<RepositoriesPanel navigate={vi.fn()} autoShowRegister />);
-    expect(await screen.findByTestId('repo-capture-off')).toHaveTextContent('automatic capture is off in Settings');
+    expect(await screen.findByTestId('repo-capture-off')).toHaveTextContent('automatic capture is off in Learn');
     expect(screen.queryByTestId('repo-capture-after')).toBeNull();
     await fill(user);
     await submit(user);

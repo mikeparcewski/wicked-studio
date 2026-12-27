@@ -2,6 +2,7 @@ import { mcpPath } from '../api/mcp.js';
 import { skillsPath } from '../api/skills.js';
 import { SOURCES_PATH } from '../api/sources.js';
 import { PAGE_NAMES } from './pageNames.js';
+import { SETTINGS_SCHEDULES_PATH } from './settingsTabs.js';
 
 /**
  * THE SIDEBAR (operator 2026-12-21). Top to bottom:
@@ -13,7 +14,7 @@ import { PAGE_NAMES } from './pageNames.js';
  *   Nerve Center
  *
  * Home is the wordmark at the rail's top. Understand is the second page of Insights (`INSIGHT_PAGES`: both pages
- * show the pair), and "Build & settings" (`/build`, the schedules and the list of these pages) is linked from
+ * show the pair), and "Build & settings" (`/build`, the list of these pages) is linked from
  * Settings. A project's page keeps its own tabs (`/projects/:id?tab=`): they scope a view to the project, which the
  * sidebar does not. The old global Desk addresses (`/?tab=…[&at=…]`) only redirect (`legacyDeskTarget`). Pure.
  */
@@ -129,6 +130,7 @@ export const BUILD_LINKS: readonly { id: string; label: string; path: string; te
   { id: 'plugins', label: PAGE_NAMES.plugins, path: '/plugins', testId: 'build-link-plugins', hint: 'Editor plugins, and making one' },
   { id: 'workflows', label: PAGE_NAMES.workflows, path: '/workflows', testId: 'build-link-workflows', hint: 'The steps a job goes through' },
   { id: 'sources', label: PAGE_NAMES.sources, path: SOURCES_PATH, testId: 'build-link-sources', hint: 'The databases, APIs, files and trackers your work reads from, and what agents may see or query' },
+  { id: 'schedules', label: PAGE_NAMES.schedules, path: SETTINGS_SCHEDULES_PATH, testId: 'build-link-schedules', hint: 'When Studio reviews recent work and runs evaluations by itself' },
   { id: 'settings', label: PAGE_NAMES.system, path: '/system', testId: 'build-link-settings', hint: 'Helpers, notifications and the theme for this computer' },
 ];
 

@@ -27,11 +27,11 @@ beforeEach(() => {
 });
 
 describe('the Advanced tab', () => {
-  it('is the third of four tabs, on its own address', () => {
+  it('is the fourth of five tabs, on its own address', () => {
     expect(readSettingsTab('?tab=advanced')).toBe('advanced');
     expect(settingsPath('advanced')).toBe(SETTINGS_ADVANCED_PATH);
     render(<SettingsPage navigate={vi.fn()} search="?tab=advanced" />);
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['General', 'Theme', 'Advanced', 'Local models']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['General', 'Theme', 'Schedules', 'Advanced', 'Local models']);
     expect(screen.getByTestId('settings-panel')).toHaveAttribute('data-tab', 'advanced');
     expect(screen.getByText('Each change applies the next time Studio uses that setting, including in jobs already running.')).toBeInTheDocument();
   });
@@ -269,7 +269,7 @@ describe('the Advanced tab', () => {
       const user = userEvent.setup();
       vi.mocked(client.api.getSettings).mockResolvedValue(respond({ runLearnings: 'off' }));
       const updated = vi.spyOn(client.api, 'updateSettings').mockResolvedValue({ settings: { graphNodeLimit: 150 } as never });
-      render(<AdvancedSettings />);
+      render(<AdvancedSettings area="capture" />);
       await user.click(await screen.findByRole('radio', { name: 'Collect and summarize' }));
       expect(screen.queryByTestId('adv-runLearnings-default')).toBeNull();
       await user.click(screen.getByTestId('adv-save'));

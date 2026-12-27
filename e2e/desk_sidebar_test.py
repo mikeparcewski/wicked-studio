@@ -10,7 +10,8 @@ desk_sidebar_test.py — THE SIDEBAR (operator 2026-12-21 and 2026-12-23) in a r
      inside the window, by mouse and by keyboard. Escape closes and gives focus back; a click elsewhere closes; opening
      one closes the other. A short window pushes the list up instead of cutting it.
   5. EVERY PAGE of the old sidebar is still reached by pressing: Jobs, Understand and Build & settings among them; the
-     button of the open page's group is marked, and the page in its list.
+     button of the open page's group is marked, and the page in its list. SCHEDULES: Settings leads to their one place,
+     with the review and the evaluations; a change is saved and is there after a reload, also on a phone.
   6. NERVE CENTER is one line. Its overview is hidden at rest and shows on hover and on keyboard focus. A number shows
      when something needs a look; a live connection that is down is not counted: alone it shows a
      warning sign.
@@ -267,12 +268,58 @@ with sync_playwright() as p:
     understand = page.get_by_test_id("nav-understand").get_attribute("aria-current")
     in_rail = page.locator('[data-testid="session-rail"] [data-testid="nav-understand"]').count()
     check("5b-understand", here["pages"] == ["nav-report"] and understand == "page" and in_rail == 0, here=here, understand=understand)
-    # Build & settings, with the schedules, from Settings.
+    # Build & settings from Settings.
     page.get_by_test_id("rail-workspace-settings").click()
     page.wait_for_function("() => window.location.pathname === '/system'", timeout=8000)
     page.get_by_test_id("build-page-link").click()
     page.get_by_test_id("build-page").wait_for(state="visible", timeout=8000)
     check("5c-build-from-settings", path(page) == "/build" and page.evaluate(CURRENT)["pages"] == ["rail-workspace-settings"], here=page.evaluate(CURRENT))
+    # The schedules: one place, from Settings and from Build & settings.
+    saved: list = []
+    plans = {i: {"id": i, "workflow": i, "everyHours": 48, "enabled": True, "projectIds": [PROJECT], "repoRef": None, "problem": None,
+                 "nextDueAt": "2026-12-29T05:00:00.000Z", "lastRunId": None, "lastRunAt": None, "lastOutcome": None, "lastNote": None, "failures": 0,
+                 "createdAt": "2026-12-20T05:00:00.000Z", "updatedAt": "2026-12-20T05:00:00.000Z"} for i in ("review-recent-work", "run-evals")}
+
+    def schedules(r) -> None:
+        sid = urllib.parse.urlparse(r.request.url).path.rsplit("/", 1)[-1]
+        if r.request.method == "PUT":
+            saved.append({"id": sid, "body": r.request.post_data_json})
+            plans[sid].update(r.request.post_data_json)
+            return r.fulfill(status=200, json=plans[sid])
+        r.fulfill(status=200, json={"schedules": list(plans.values())})
+
+    own = new_page(browser, W, H)
+    own.route("**/api/v1/schedules**", schedules)
+    own.goto(f"{origin}/build", wait_until="networkidle")
+    own.get_by_test_id("build-page").wait_for(state="visible", timeout=8000)
+    second_copy = own.get_by_test_id("schedules-section").count()
+    own.get_by_test_id("build-link-schedules").click()
+    own.get_by_test_id("schedule-row").nth(1).wait_for(state="visible", timeout=8000)
+    from_build = own.evaluate("() => location.pathname + location.search")
+    own.get_by_test_id("rail-workspace-settings").click()
+    own.get_by_test_id("schedules-page-link").click()
+    rows = own.get_by_test_id("schedule-row")
+    rows.nth(1).wait_for(state="visible", timeout=8000)
+    from_general = own.evaluate("() => location.pathname + location.search")
+    evals = own.locator('[data-testid="schedule-row"][data-schedule="run-evals"]')
+    evals.get_by_role("switch").click()
+    expect(evals).to_have_attribute("data-enabled", "false", timeout=5000)
+    own.reload(wait_until="networkidle")
+    expect(evals).to_have_attribute("data-enabled", "false", timeout=8000)
+    kept = rows.evaluate_all("(els) => els.map((e) => [e.dataset.schedule, e.dataset.enabled])")
+    over = {}
+    for look in ("wicked-light", "wicked-dark"):
+        own.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", look)
+        for w, h in ((W, H), (390, 844)):
+            own.set_viewport_size({"width": w, "height": h})
+            own.wait_for_timeout(500)
+            over[f"{w}-{look}"] = own.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            shot(own, f"schedules-{look}", f"{w}x{h}")
+    own.context.close()
+    check("5d-schedules-home", second_copy == 0 and from_build == from_general == "/system?tab=schedules"
+          and kept == [["review-recent-work", "true"], ["run-evals", "false"]]
+          and len(saved) == 1 and saved[0]["id"] == "run-evals" and saved[0]["body"]["enabled"] is False and saved[0]["body"]["projectIds"] == [PROJECT]
+          and all(v <= 0 for v in over.values()), fromBuild=from_build, fromGeneral=from_general, kept=kept, saved=saved, over=over)
     page.get_by_test_id("desk-rail-wordmark").click()
     page.wait_for_function("() => location.pathname === '/' && new URLSearchParams(location.search).get('workspace') === 'desk'", timeout=8000)
 

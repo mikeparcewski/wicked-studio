@@ -31,7 +31,7 @@ export function scheduleLine(s: WorkflowSchedule): string {
 }
 
 /**
- * SCHEDULES (Settings; crew DES-RUNS-REVIEW-001 §2): each scheduled workflow, with on/off, how often, which
+ * SCHEDULES (Settings' Schedules tab, their one home; crew DES-RUNS-REVIEW-001 §2): each scheduled workflow, with on/off, how often, which
  * projects it covers and "Run it now". The default is "Review recent work" every 2 days.
  */
 export function SchedulesSection({ navigate }: { navigate: Navigate }): React.ReactElement | null {

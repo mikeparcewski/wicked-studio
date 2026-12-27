@@ -141,6 +141,12 @@
       ]
     },
     {
+      "testId": "adv-learning-link",
+      "files": [
+        "src/components/AdvancedSettings.tsx"
+      ]
+    },
+    {
       "testId": "adv-network",
       "files": [
         "src/components/AdvancedSettings.tsx"
@@ -3480,6 +3486,12 @@
       ]
     },
     {
+      "testId": "build-link-schedules",
+      "files": [
+        "src/board/navModel.ts"
+      ]
+    },
+    {
       "testId": "build-link-settings",
       "files": [
         "src/board/navModel.ts"
@@ -6510,6 +6522,12 @@
       "testId": "desk-outcomes-table",
       "files": [
         "src/components/charts/Chart.tsx"
+      ]
+    },
+    {
+      "testId": "desk-overview",
+      "files": [
+        "src/components/desk/DeskV2.tsx"
       ]
     },
     {
@@ -11761,6 +11779,18 @@
       "testId": "learn-cancel",
       "files": [
         "src/components/BrandLearn.tsx"
+      ]
+    },
+    {
+      "testId": "learn-capture",
+      "files": [
+        "src/components/AdvancedSettings.tsx"
+      ]
+    },
+    {
+      "testId": "learn-capture-settings",
+      "files": [
+        "src/components/AdvancedSettings.tsx"
       ]
     },
     {
@@ -17583,7 +17613,7 @@
     {
       "testId": "project-archived",
       "files": [
-        "src/components/desk/ProjectHome.tsx"
+        "src/components/desk/ProjectDesk.tsx"
       ]
     },
     {
@@ -17637,7 +17667,7 @@
     {
       "testId": "project-back",
       "files": [
-        "src/components/desk/ProjectHome.tsx"
+        "src/components/desk/ProjectDesk.tsx"
       ]
     },
     {
@@ -17691,8 +17721,7 @@
     {
       "testId": "project-desc",
       "files": [
-        "src/components/desk/ProjectDesk.tsx",
-        "src/components/desk/ProjectHome.tsx"
+        "src/components/desk/ProjectDesk.tsx"
       ]
     },
     {
@@ -17894,12 +17923,6 @@
       ]
     },
     {
-      "testId": "project-home-link",
-      "files": [
-        "src/components/desk/ProjectDesk.tsx"
-      ]
-    },
-    {
       "testId": "project-home-loading",
       "files": [
         "src/components/desk/ProjectHome.tsx"
@@ -17939,12 +17962,6 @@
       "testId": "project-meta",
       "files": [
         "src/components/desk/ProjectDesk.tsx"
-      ]
-    },
-    {
-      "testId": "project-more-info",
-      "files": [
-        "src/components/desk/ProjectHome.tsx"
       ]
     },
     {
@@ -18164,6 +18181,12 @@
       ]
     },
     {
+      "testId": "project-sentence",
+      "files": [
+        "src/components/desk/ProjectHome.tsx"
+      ]
+    },
+    {
       "testId": "project-settings",
       "files": [
         "src/components/desk/ProjectSettings.tsx"
@@ -18353,18 +18376,6 @@
       "testId": "project-unfiled-row",
       "files": [
         "src/components/desk/UnfiledLine.tsx"
-      ]
-    },
-    {
-      "testId": "project-view",
-      "files": [
-        "src/components/desk/ProjectHome.tsx"
-      ]
-    },
-    {
-      "testId": "project-views",
-      "files": [
-        "src/components/desk/ProjectHome.tsx"
       ]
     },
     {
@@ -22540,6 +22551,18 @@
       ]
     },
     {
+      "testId": "schedules-learn-link",
+      "files": [
+        "src/components/SettingsPage.tsx"
+      ]
+    },
+    {
+      "testId": "schedules-page-link",
+      "files": [
+        "src/components/SystemSettings.tsx"
+      ]
+    },
+    {
       "testId": "schedules-said",
       "files": [
         "src/components/insights/SchedulesSection.tsx"
@@ -24176,6 +24199,12 @@
       "testId": "settings-path",
       "files": [
         "src/components/SystemSettings.tsx"
+      ]
+    },
+    {
+      "testId": "settings-schedules",
+      "files": [
+        "src/components/SettingsPage.tsx"
       ]
     },
     {

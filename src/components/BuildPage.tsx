@@ -4,15 +4,14 @@ import { PAGE_NAMES } from '../board/pageNames.js';
 import { withProject } from '../hooks/ambientProject.js';
 import type { Navigate } from '../hooks/useRoute.js';
 import { CalmHead, CalmPage, CalmRow, CalmRows } from './calm/Calm.js';
-import { SchedulesSection } from './insights/SchedulesSection.js';
 
 /** The pages that can start a job in the project in view, or lead to one that can. */
 const KEEPS_PROJECT: ReadonlySet<string> = new Set(['mcp', 'plugins']);
 
 /**
  * BUILD & SETTINGS (`/build`, the ui-v2 nav regroup): the rail's one foot entry opens this list of the
- * pages that shape what agents can do and how studio runs — Skills, MCP, Plugins, Workflows and
- * Settings (the rail's old Workspace group, `BUILD_LINKS`). Navigation only: each row is a link to its
+ * pages that shape what agents can do and how studio runs — Skills, MCP, Plugins, Workflows,
+ * Schedules and Settings (the rail's old Workspace group, `BUILD_LINKS`). Navigation only: each row is a link to its
  * page, with one line on what is there.
  */
 export function BuildPage({ navigate, project = null }: { navigate: Navigate; project?: string | null }): React.ReactElement {
@@ -29,7 +28,6 @@ export function BuildPage({ navigate, project = null }: { navigate: Navigate; pr
           );
         })}
       </CalmRows>
-      <SchedulesSection navigate={navigate} />
     </CalmPage>
   );
 }
