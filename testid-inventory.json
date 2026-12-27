@@ -25210,6 +25210,30 @@
       ]
     },
     {
+      "testId": "skills-import-example",
+      "files": [
+        "src/components/SkillFilesMapModal.tsx"
+      ]
+    },
+    {
+      "testId": "skills-import-file",
+      "files": [
+        "src/components/SkillFilesMapModal.tsx"
+      ]
+    },
+    {
+      "testId": "skills-import-issue",
+      "files": [
+        "src/components/SkillFilesMapModal.tsx"
+      ]
+    },
+    {
+      "testId": "skills-import-pick",
+      "files": [
+        "src/components/SkillFilesMapModal.tsx"
+      ]
+    },
+    {
       "testId": "skills-keep-editing",
       "files": [
         "src/components/SkillDrawer.tsx"

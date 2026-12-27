@@ -36,6 +36,8 @@ npm publish dates. Every version listed here exists on
 
 - The Workflows page lists the tasks you can start in the chat, your saved workflows and every workflow's steps, with a search. Any task opens in the chat as an unsent draft.
 
+- On the Skills page, Add skill takes one SKILL.md: paste its text or choose the file from your computer. The name is read from the file, and a name that doesn't match is shown before you save.
+
 ### Changed
 
 - In Run insights, the trend charts and the before-and-after figures on recommendations show a wait above zero but under a minute as "<1 min"; sentences written by crew can still say "0 min". A schedule is set with an on/off switch and a row of choices for how often it runs. When crew reports how many cancelled runs recorded a chat answer first, the review header says so; if that review also has no improvements or recommendations, it no longer says "Nothing got better, nothing needs changing". With a crew version that does not report this count, the header is unchanged.

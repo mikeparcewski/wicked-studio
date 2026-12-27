@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SkillsPage } from '../src/components/SkillsPage.js';
+import { skillMdName } from '../src/components/SkillFilesMapModal.js';
 import { ApiError } from '../src/api/errors.js';
 import type {
   SkillAnalyzeResult,
@@ -2315,5 +2316,202 @@ describe('studio#388: a root behind the installed plugin, and unpublished suppor
     expect(row.textContent).not.toMatch(/Refresh baseline picks up the install/);
     // No markdown left as literal text (caught by looking at it, not by measuring it).
     expect(row.textContent).not.toContain('`');
+  });
+});
+
+describe('SkillsPage: import one SKILL.md by paste or file', () => {
+  const NEW = 'wicked-garden-release-notes';
+  const md = (name: string, text = 'Write the notes.'): string => `---\nname: ${name}\ndescription: Notes.\n---\n\n${text}\n`;
+  const MAX = 256 * 1024;
+
+  /** A chosen file: jsdom's File has no `arrayBuffer`, so the test serves its bytes. */
+  function mdFile(contents: string | Uint8Array, name = 'SKILL.md', read?: () => Promise<ArrayBuffer>): File {
+    const bytes = typeof contents === 'string' ? new TextEncoder().encode(contents) : contents;
+    const file = new File([bytes as BlobPart], name, { type: 'text/markdown' });
+    Object.defineProperty(file, 'arrayBuffer', { value: read ?? (() => Promise.resolve(Uint8Array.from(bytes).buffer)) });
+    return file;
+  }
+
+  async function openAdd(post?: Handler): Promise<{ posts: unknown[]; modal: HTMLElement }> {
+    const posts: unknown[] = [];
+    let added = false;
+    wire({
+      'GET /skills': () => Promise.resolve(added ? catalog({ revision: REV_2, skills: { [NEW]: entry({ dir: 'skills/release-notes', provenance: 'user-added' }) } }) : catalog()),
+      'POST /skills': (init) => {
+        posts.push(body(init));
+        if (post !== undefined) return post(init);
+        added = true;
+        return Promise.resolve(clear());
+      },
+      ...fileHandlers(NEW),
+    });
+    render(<Harness />);
+    await screen.findAllByTestId('skills-row');
+    fireEvent.click(screen.getByTestId('skills-add-open'));
+    return { posts, modal: screen.getByTestId('skills-files-modal') };
+  }
+  const paste = (text: string): void => { fireEvent.change(screen.getByTestId('skills-files-map'), { target: { value: text } }); };
+  const typeName = (name: string): void => { fireEvent.change(screen.getByTestId('skills-files-name'), { target: { value: name } }); };
+  const choose = (file: File): void => { fireEvent.change(screen.getByTestId('skills-import-file'), { target: { files: [file] } }); };
+  const save = (): HTMLElement => screen.getByTestId('skills-files-save');
+
+  it('a pasted SKILL.md names the skill; only the click on Add skill saves it, at the revision the page holds', async () => {
+    const { posts } = await openAdd();
+    paste(md(NEW));
+    expect(screen.getByTestId('skills-files-name')).toHaveValue(NEW);
+    expect(save()).toBeEnabled();
+    expect(posts).toHaveLength(0);
+    fireEvent.click(save());
+    await waitFor(() => expect(screen.queryByTestId('skills-files-modal')).toBeNull());
+    expect(posts).toEqual([{ name: NEW, files: { 'SKILL.md': md(NEW) }, expectedRevision: REV_1 }]);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/skills?skill=${NEW}`));
+  });
+
+  it('a chosen file fills the form and is saved only by Add skill', async () => {
+    const { posts } = await openAdd();
+    choose(mdFile(md(NEW)));
+    await waitFor(() => expect(screen.getByTestId('skills-files-map')).toHaveValue(md(NEW)));
+    expect(screen.getByTestId('skills-files-name')).toHaveValue(NEW);
+    expect(posts).toHaveLength(0);
+    await waitFor(() => expect(save()).toBeEnabled());
+    fireEvent.click(save());
+    await waitFor(() => expect(posts).toEqual([{ name: NEW, files: { 'SKILL.md': md(NEW) }, expectedRevision: REV_1 }]));
+  });
+
+  it('a file that cannot be read, is not text or is not Markdown is refused and the draft stays', async () => {
+    const { posts } = await openAdd();
+    paste(md(NEW));
+    for (const file of [
+      mdFile('x', 'SKILL.md', () => Promise.reject(new DOMException('gone', 'NotReadableError'))),
+      mdFile(new Uint8Array([0x89, 0x50, 0xff, 0xfe, 0x00])),
+    ]) {
+      choose(file);
+      expect(await screen.findByTestId('skills-import-issue')).toHaveTextContent('couldn’t read that file as text');
+      await waitFor(() => expect(save()).toBeEnabled());
+    }
+    choose(mdFile(md(NEW), 'skill.zip'));
+    expect(screen.getByTestId('skills-import-issue')).toHaveTextContent('Choose a Markdown file');
+    expect(screen.getByTestId('skills-files-map')).toHaveValue(md(NEW));
+    expect(posts).toHaveLength(0);
+  });
+
+  it('a file of exactly 256 KB is taken; one byte more is refused, chosen or pasted', async () => {
+    const { posts } = await openAdd();
+    const exact = md(NEW, 'x'.repeat(MAX - md(NEW, '').length));
+    expect(new TextEncoder().encode(exact)).toHaveLength(MAX);
+    choose(mdFile(`${exact}x`));
+    expect(screen.getByTestId('skills-import-issue')).toHaveTextContent('larger than 256 KB');
+    expect(screen.getByTestId('skills-files-map')).toHaveValue('');
+    choose(mdFile(exact));
+    await waitFor(() => expect(save()).toBeEnabled());
+    expect(screen.queryByTestId('skills-import-issue')).toBeNull();
+    paste(`${exact}x`);
+    expect(screen.getByTestId('skills-files-issue')).toHaveTextContent('larger than 256 KB');
+    expect(save()).toBeDisabled();
+    // Bytes count, not characters: the same length with one two-byte letter is over.
+    paste(exact.replace('x', 'é'));
+    expect(save()).toBeDisabled();
+    paste(exact);
+    expect(save()).toBeEnabled();
+    expect(posts).toHaveLength(0);
+  });
+
+  it('a name that differs from SKILL.md is said before saving, for a paste and for a file chosen after the name', async () => {
+    const { posts } = await openAdd();
+    paste(md(NEW));
+    typeName('wicked-garden-other');
+    expect(screen.getByTestId('skills-files-issue')).toHaveTextContent(`SKILL.md says ${NEW}, the skill name is wicked-garden-other.`);
+    expect(save()).toBeDisabled();
+    choose(mdFile(md('wicked-garden-third')));
+    await waitFor(() => expect(screen.getByTestId('skills-files-issue')).toHaveTextContent('SKILL.md says wicked-garden-third'));
+    expect(save()).toBeDisabled();
+    fireEvent.click(save());
+    expect(posts).toHaveLength(0);
+    typeName('wicked-garden-third');
+    await waitFor(() => expect(save()).toBeEnabled());
+    typeName('');
+    expect(screen.getByTestId('skills-files-name')).toHaveValue('');
+    expect(save()).toBeDisabled();
+  });
+
+  it('a name outside the published rule, or no name in the header, cannot be saved', async () => {
+    const { posts } = await openAdd();
+    for (const name of ['release-notes', 'wicked-garden-', '"my notes"']) {
+      paste(md(name));
+      expect(screen.getByTestId('skills-files-issue')).toHaveTextContent(/^Skill name: use wicked-garden-/);
+      expect(save()).toBeDisabled();
+    }
+    for (const text of ['# Release notes', '---\ndescription: Notes.\n---\n', `---\nname: ${NEW}\nname: ${MINE}\n---\n`]) {
+      paste(text);
+      expect(screen.getByTestId('skills-files-issue')).toHaveTextContent('must start with a header');
+      expect(save()).toBeDisabled();
+    }
+    expect(posts).toHaveLength(0);
+  });
+
+  it('reads the plain spellings of a header name', () => {
+    for (const line of [`name: ${NEW}`, `name: "${NEW}"`, `name: '${NEW}'`, `name:  ${NEW}  # ours`]) {
+      expect(skillMdName(`---\n${line}\n---\n`)).toBe(NEW);
+      expect(skillMdName(`---\r\n${line}\r\n---\r\n`)).toBe(NEW);
+    }
+    expect(skillMdName(`---\nmeta:\n  name: ${NEW}\n---\n`)).toBeNull();
+    expect(skillMdName(`---\nname: ${NEW}\n`)).toBeNull();
+  });
+
+  it('Cancel saves nothing, and the form is empty the next time', async () => {
+    const { posts } = await openAdd();
+    paste(md(NEW));
+    fireEvent.click(screen.getByTestId('skills-files-cancel'));
+    expect(screen.queryByTestId('skills-files-modal')).toBeNull();
+    expect(posts).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('skills-add-open'));
+    expect(screen.getByTestId('skills-files-map')).toHaveValue('');
+    expect(screen.getByTestId('skills-files-name')).toHaveValue('');
+  });
+
+  it('the example is a skill that can be saved, and never replaces a draft', async () => {
+    const { posts } = await openAdd();
+    fireEvent.click(screen.getByTestId('skills-import-example'));
+    expect(screen.getByTestId('skills-files-name')).toHaveValue(NEW);
+    expect(save()).toBeEnabled();
+    expect(screen.getByTestId('skills-import-example')).toBeDisabled();
+    expect(posts).toHaveLength(0);
+  });
+
+  it('a name the catalog already has is refused by the daemon: the findings show and the draft stays', async () => {
+    const { posts, modal } = await openAdd(() => Promise.resolve({
+      verdict: 'blocked', revision: REV_1,
+      findings: [finding({ kind: 'name-collision', severity: 'blocking', skill: REPO_LEARN, againstSkill: REPO_LEARN, explanation: 'a skill with this name exists' })],
+    }));
+    paste(md(REPO_LEARN));
+    fireEvent.click(save());
+    expect((await within(modal).findByTestId('skills-files-findings')).dataset.verdict).toBe('blocked');
+    expect(screen.getByTestId('skills-files-map')).toHaveValue(md(REPO_LEARN));
+    expect(posts).toHaveLength(1);
+    expect(calls('GET', '/skills')).toBe(1);
+  });
+
+  it('replacing a skill still takes the full files map: no file button, and a lone SKILL.md is refused', async () => {
+    wire({ 'GET /skills': () => Promise.resolve(catalog()), ...fileHandlers(MINE) });
+    render(<Harness />);
+    const drawer = await openDrawer(MINE);
+    await within(drawer).findByTestId('skills-editor');
+    fireEvent.click(within(drawer).getByTestId('skills-replace-open'));
+    expect(screen.getByTestId('skills-files-modal').dataset.mode).toBe('replace');
+    expect(screen.queryByTestId('skills-import-pick')).toBeNull();
+    paste(md(MINE));
+    expect(screen.getByTestId('skills-files-issue')).toHaveTextContent('not valid JSON');
+    expect(save()).toBeDisabled();
+  });
+
+  it('a person who may only read is told so: nothing is saved, the draft stays, and there is no Retry', async () => {
+    const { modal } = await openAdd(() => Promise.reject(new ApiError(403, 'only a human operator can change the skills root (you are human/observer)', { code: 'human_only' })));
+    paste(md(NEW));
+    fireEvent.click(save());
+    const banner = await within(modal).findByTestId('skills-files-error');
+    expect(banner).toHaveTextContent('You can’t change skills on this crew. Nothing was saved.');
+    expect(within(modal).queryByTestId('skills-files-error-retry')).toBeNull();
+    expect(screen.getByTestId('skills-files-map')).toHaveValue(md(NEW));
+    expect(calls('GET', '/skills')).toBe(1);
   });
 });
