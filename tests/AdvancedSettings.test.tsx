@@ -269,7 +269,7 @@ describe('the Advanced tab', () => {
       const user = userEvent.setup();
       vi.mocked(client.api.getSettings).mockResolvedValue(respond({ runLearnings: 'off' }));
       const updated = vi.spyOn(client.api, 'updateSettings').mockResolvedValue({ settings: { graphNodeLimit: 150 } as never });
-      render(<AdvancedSettings />);
+      render(<AdvancedSettings area="capture" />);
       await user.click(await screen.findByRole('radio', { name: 'Collect and summarize' }));
       expect(screen.queryByTestId('adv-runLearnings-default')).toBeNull();
       await user.click(screen.getByTestId('adv-save'));

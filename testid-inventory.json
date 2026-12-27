@@ -141,6 +141,12 @@
       ]
     },
     {
+      "testId": "adv-learning-link",
+      "files": [
+        "src/components/AdvancedSettings.tsx"
+      ]
+    },
+    {
       "testId": "adv-network",
       "files": [
         "src/components/AdvancedSettings.tsx"
@@ -11722,6 +11728,18 @@
       "testId": "learn-cancel",
       "files": [
         "src/components/BrandLearn.tsx"
+      ]
+    },
+    {
+      "testId": "learn-capture",
+      "files": [
+        "src/components/AdvancedSettings.tsx"
+      ]
+    },
+    {
+      "testId": "learn-capture-settings",
+      "files": [
+        "src/components/AdvancedSettings.tsx"
       ]
     },
     {

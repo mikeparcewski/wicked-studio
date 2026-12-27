@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import type { RepoEntry, SystemSettings as Settings } from '../api/types.js';
 import { apiStatus, readErrorKind } from '../api/errors.js';
+import type { Navigate } from '../hooks/useRoute.js';
+import { learnPath } from '../board/learnPath.js';
 import { SectionTitle } from './ui/PageFrame.js';
 import { Segmented } from './ui/Segmented.js';
 import { Skeleton, StateBanner } from './ui/StateBanner.js';
@@ -14,6 +16,9 @@ import { TechDetails } from './ui/TechDetails.js';
  * patch + Save as the General tab. Each row: a label, one plain sentence, its default, the control
  * with its unit. A row the host environment pins (`GET /settings.environment`) is read-only and says
  * so; "Use default" clears the key (`null`).
+ *
+ * LEARN → CAPTURE is the same form with only the learning settings (`area="capture"`): what Studio keeps after a
+ * job. Settings points there, so each setting has one place.
  */
 
 /** The crew#2013 keys (api-types `next`; spelled here until studio's pin carries them, the
@@ -176,7 +181,8 @@ interface SaveFailure { text: string; refused: boolean }
 
 const pinsOf = (res: unknown): Pins => ((res as { environment?: Pins }).environment) ?? {};
 
-export function AdvancedSettings(): React.ReactElement {
+export function AdvancedSettings({ area = 'all', navigate }: { area?: 'all' | 'capture'; navigate?: Navigate }): React.ReactElement {
+  const capture = area === 'capture';
   const [settings, setSettings] = useState<LocalSettings | null>(null);
   const [pins, setPins] = useState<Pins>({});
   /** The daemon reports its pins (`environment`, crew#2014). An older one does not, and drops these keys:
@@ -244,7 +250,7 @@ export function AdvancedSettings(): React.ReactElement {
         bump('*');
       })
       .catch((e: unknown) => { setErrorSource(e); setError(e instanceof Error ? e.message : String(e)); });
-    loadRepos();
+    if (!capture) loadRepos(); // the push accounts are the only rows that name repositories
   }
   // Read once on mount; a retry calls load() itself.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -334,7 +340,7 @@ export function AdvancedSettings(): React.ReactElement {
   if (settings === null) {
     return (
       <div className="wk-pg-set-content wk-adv" data-testid="advanced-settings">
-        {error !== null ? <StateBanner kind={readErrorKind(errorSource ?? error)} what="advanced settings" error={error} onRetry={load} /> : <Skeleton rows={4} variant="card" />}
+        {error !== null ? <StateBanner kind={readErrorKind(errorSource ?? error)} what={capture ? 'learning settings' : 'advanced settings'} error={error} onRetry={load} /> : <Skeleton rows={4} variant="card" />}
       </div>
     );
   }
@@ -414,8 +420,28 @@ export function AdvancedSettings(): React.ReactElement {
   const hasDirty = Object.keys(omit(dirty, Object.keys(pins))).length > 0;
   const hasInvalid = Object.keys(invalid).length > 0;
 
+  /** What Studio keeps after a job: Learn's Capture tab. */
+  const learning = (
+    <section className="wk-card" data-testid="learn-capture-settings">
+      <SectionTitle>What Studio keeps</SectionTitle>
+      <Row label="After-job learnings" description="What Studio keeps from a finished job for later work. Summarizing uses one helper per job." def="Collect and summarize"
+        pin={pin('runLearnings')} testId="adv-runLearnings" onDefault={pin('runLearnings') !== undefined ? undefined : clear('runLearnings')}>
+        {pin('runLearnings') === undefined && (
+          <Segmented label="After-job learnings" data-testid="adv-runLearnings-input" value={merged.runLearnings ?? 'distill'}
+            options={[{ value: 'off', label: 'Off' }, { value: 'extract', label: 'Collect' }, { value: 'distill', label: 'Collect and summarize' }]}
+            onChange={(v) => patch('runLearnings', v === 'distill' ? null : v)} />
+        )}
+      </Row>
+      <div className="wk-pg-set-row" data-testid="adv-onboardingAutoCapture">
+        <Switch label="Capture learnings after onboarding a repository" data-testid="adv-onboardingAutoCapture-toggle" checked={merged.onboardingAutoCapture !== false}
+          onChange={(checked) => patch('onboardingAutoCapture', checked)}
+          hint="Default: On. The proposals still wait for your approval." />
+      </div>
+    </section>
+  );
+
   return (
-    <div className="wk-pg-set-content wk-adv" data-testid="advanced-settings">
+    <div className="wk-pg-set-content wk-adv" data-testid={capture ? 'learn-capture' : 'advanced-settings'}>
       {/* Nothing is editable while a save is in flight: an edit then would be cleared by its answer (round 1). */}
       {!supported && (
         <p className="wk-field-note wk-field-note--bad" role="status" data-testid="adv-unsupported">
@@ -423,6 +449,7 @@ export function AdvancedSettings(): React.ReactElement {
         </p>
       )}
       <fieldset className="wk-adv-form" disabled={saving || !supported}>
+      {capture ? learning : <>
       {/* Helper isolation */}
       <section className="wk-card" data-testid="adv-isolation">
         <SectionTitle id="set-isolation">Helper isolation</SectionTitle>
@@ -565,22 +592,15 @@ export function AdvancedSettings(): React.ReactElement {
         {numRow('deliverChecksPollSecs', 'Check again every', 'How often a delivery looks at those checks again.', '20 seconds', { min: 5, max: 300, unit: 'seconds' })}
       </section>
 
-      {/* Learning */}
+      {/* Learning: its settings are in Learn; this only points there. */}
       <section className="wk-card" data-testid="adv-learning">
         <SectionTitle id="set-learning">Learning</SectionTitle>
-        <Row label="After-job learnings" description="What Studio keeps from a finished job for later work. Summarizing uses one helper per job." def="Collect and summarize"
-          pin={pin('runLearnings')} testId="adv-runLearnings" onDefault={pin('runLearnings') !== undefined ? undefined : clear('runLearnings')}>
-          {pin('runLearnings') === undefined && (
-            <Segmented label="After-job learnings" data-testid="adv-runLearnings-input" value={merged.runLearnings ?? 'distill'}
-              options={[{ value: 'off', label: 'Off' }, { value: 'extract', label: 'Collect' }, { value: 'distill', label: 'Collect and summarize' }]}
-              onChange={(v) => patch('runLearnings', v === 'distill' ? null : v)} />
-          )}
-        </Row>
-        <div className="wk-pg-set-row" data-testid="adv-onboardingAutoCapture">
-          <Switch label="Capture learnings after onboarding a repository" data-testid="adv-onboardingAutoCapture-toggle" checked={merged.onboardingAutoCapture !== false}
-            onChange={(checked) => patch('onboardingAutoCapture', checked)}
-            hint="Default: On. The proposals still wait for your approval." />
-        </div>
+        <p>Choose what Studio keeps from finished jobs and new repositories in Learn.</p>
+        <a href={learnPath('capture')} className="wk-link" data-testid="adv-learning-link" onClick={(e) => {
+          if (navigate === undefined || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          navigate(learnPath('capture'));
+        }}>Open Capture in Learn</a>
       </section>
 
       {/* Councils */}
@@ -588,6 +608,7 @@ export function AdvancedSettings(): React.ReactElement {
         <SectionTitle id="set-councils">Councils</SectionTitle>
         {numRow('councilSpawnStaggerMs', 'Gap between council helpers starting', 'Spaces out the helpers of one council so they do not all start at once.', '3000 ms', { min: 0, max: 30_000, unit: 'ms' }, 3000)}
       </section>
+      </>}
       </fieldset>
 
       <div>

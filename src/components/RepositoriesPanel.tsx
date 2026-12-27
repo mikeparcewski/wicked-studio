@@ -680,7 +680,7 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
 
               {captureWillFollow === false ? (
                 <p data-testid="repo-capture-off" className="wk-field-note">
-                  No Capture learnings job follows: automatic capture is off {typeof projectCapture === 'boolean' ? 'for this project' : 'in Settings'}.
+                  No Capture learnings job follows: automatic capture is off {typeof projectCapture === 'boolean' ? 'for this project' : 'in Learn'}.
                 </p>
               ) : (
                 <div className="wk-pg-repo-field" data-testid="repo-capture">

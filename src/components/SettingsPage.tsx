@@ -44,7 +44,7 @@ export function SettingsPage({ navigate, search }: { navigate: Navigate; search:
         {tab === 'general' ? (
           // (crew#1475) Maintenance follows the General settings, one gap apart; (studio#1324) Start at login just before it.
           <div className="wk-pg-set-content"><SettingsJump tab="general" /><SystemSettings navigate={navigate} /><StartOnLoginSettings /><DaemonSignOut /><MaintenanceSettings navigate={navigate} /></div>
-        ) : tab === 'advanced' ? <div className="wk-pg-set-content"><SettingsJump tab="advanced" /><AdvancedSettings /></div> : tab === 'local' ? <LocalModelsSettings /> : <ThemeSettings navigate={navigate} />}
+        ) : tab === 'advanced' ? <div className="wk-pg-set-content"><SettingsJump tab="advanced" /><AdvancedSettings navigate={navigate} /></div> : tab === 'local' ? <LocalModelsSettings /> : <ThemeSettings navigate={navigate} />}
       </div>
     </PageFrame>
   );
