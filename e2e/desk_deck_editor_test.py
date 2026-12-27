@@ -26,7 +26,7 @@ audience, proposals); an audience rewrite is answered by a stand-in for crew's g
      the version with `expect_head`; the proposal waits, then (the run lands) compares slide by slide; Keep
      records the audience. A second change (Customers) is Dropped: the version it adapted is back (a fork
      with `expect_head`).
- 10. PRESENT: Present hides the editor's chrome and the chat drawer (studio#1661); → moves; Esc leaves present first, and the
+ 10. The chat beside the editor is the shared chat, wide and on a phone. PRESENT: Present hides the editor's chrome and the chat drawer (studio#1661); → moves; Esc leaves present first, and the
      drawer is back with the words typed in it.
  11. 0 page errors, no horizontal scroll.
 
@@ -348,7 +348,25 @@ with sync_playwright() as p:
     if drawer.count() == 0:
         page.get_by_test_id("full-shell-chat").click()
     drawer.wait_for(state="visible", timeout=8000)
+    # The chat beside the editor is the shared one: its frame, one scroll area, the box in view, nothing cut off.
+    FRAME = """() => { const d = document.querySelector('[data-testid="full-shell-drawer"]'), r = d.getBoundingClientRect();
+      const box = d.querySelector('textarea').getBoundingClientRect(), body = d.querySelector('.wk-full-drawer-body');
+      return { shared: d.querySelectorAll('[data-studio-part="ArtifactConversation"]').length, body: body.scrollHeight - body.clientHeight,
+               side: body.scrollWidth - body.clientWidth, inView: box.bottom <= innerHeight && box.left >= r.left && box.right <= r.right,
+               page: document.documentElement.scrollWidth <= innerWidth }; }"""
+    page.wait_for_timeout(SETTLE_MS)
+    frames = {"wide": page.evaluate(FRAME)}
+    page.screenshot(path=str(SHOTS / "desk-deck-editor-chat.png"))
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(SETTLE_MS)
+    frames["phone"] = page.evaluate(FRAME)
+    page.screenshot(path=str(SHOTS / "desk-deck-editor-chat-phone.png"))
+    page.set_viewport_size({"width": W, "height": H})
+    page.wait_for_timeout(SETTLE_MS)
+    check("chat-is-the-shared-one", all(f["shared"] == 1 and f["body"] <= 1 and f["side"] <= 0 and f["inView"] and f["page"] for f in frames.values()), frames=frames)
     drawer.locator("textarea").first.fill("half a thought about slide 2")
+    drawer.locator("textarea").first.press("Escape")
+    check("escape-in-the-box-stays", drawer.is_visible() and drawer.locator("textarea").first.input_value() == "half a thought about slide 2")
     plugin.locator('[data-testid="deck-present"]').click()
     page.wait_for_function("() => true")
     t0 = time.time()

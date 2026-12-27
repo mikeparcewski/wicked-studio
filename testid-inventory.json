@@ -21414,15 +21414,27 @@
       ]
     },
     {
+      "testId": "run-chat-announce",
+      "files": [
+        "src/components/session/RunChatDrawer.tsx"
+      ]
+    },
+    {
       "testId": "run-chat-drawer",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
       "testId": "run-chat-turn",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
+      ]
+    },
+    {
+      "testId": "run-chat-waiting",
+      "files": [
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
@@ -24022,13 +24034,13 @@
     {
       "testId": "session-tool-failure",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
       "testId": "session-tool-failure-detail",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {

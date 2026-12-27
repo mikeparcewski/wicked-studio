@@ -1,5 +1,5 @@
 import { chatWorkspaceReady, useCapabilities } from '../../store/capabilities.js';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppDetail, SessionView } from '../../api/types.js';
 import { conversationPath, runChatIdOf } from '../../board/sessionModel.js';
 import { busyText, changeLine, componentWords, decideAppTurn, endedLine, hasTurnLog, readCheckedAppDraft, readConversationApps, seatWord, sendTurn, suggestionsFor, turnsOf, type AppTurnRecord, type CheckedAppDraft } from '../../editors/apps/appTurns.js';
@@ -21,6 +21,7 @@ import { useGateStore } from '../../store/gates.js';
 import { useTurnRulesHold } from '../../editors/apps/turnHold.js';
 import { RigorRunPanel } from '../chat/RigorRunPanel.js';
 import { agentFixPath, runEventsPath } from '../../hooks/useRoute.js';
+import { useNewestInView } from '../../hooks/useNewestInView.js';
 
 /**
  * THE APP'S CHAT (DES-APPS-001 §6.1-§6.2, §9.2; operator 2026-11-04: "I should be driving the changes mostly via chat"):
@@ -255,32 +256,8 @@ export function AppConversation({ slug, visible = true, detail, runs, framed, na
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(t); }, []);
   const last = turns[turns.length - 1];
   const needsDraftReview = last?.state === 'awaiting_acceptance';
-  // A folded sheet has no scroll range. Follow the newest reply once the
-  // sheet is visible, unless the reader left it on an earlier line.
-  const readingAt = useRef<number | null>(null);
   const changes = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const el = thread.current;
-    if (!visible || !el) return;
-    const remember = (): void => {
-      if (el.clientHeight === 0) return;
-      readingAt.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 2 ? null : el.scrollTop;
-    };
-    const position = (): void => {
-      if (el.clientHeight > 0) el.scrollTop = readingAt.current ?? el.scrollHeight;
-    };
-    position();
-    el.addEventListener('scroll', remember);
-    // The composer, a late turn summary or a change in orientation can
-    // change the visible range after the panel opens.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position);
-    observer?.observe(el);
-    if (changes.current) observer?.observe(changes.current);
-    return () => {
-      observer?.disconnect();
-      el.removeEventListener('scroll', remember);
-    };
-  }, [visible, turns.length, last?.state, publishMark, publishRunId]);
+  useNewestInView(thread, changes, visible, `${turns.length}:${last?.state ?? ''}:${publishMark}:${publishRunId ?? ''}`);
   const latestLandedRun = [...turns].reverse().find((t) => t.state === 'landed')?.runId ?? null;
   const supported = detail === null || hasTurnLog(detail);
   // (DES-KNOWLEDGE-DATA-001 §9.1) What the app's project knows: one chip offers to add it when the app reads none yet.
