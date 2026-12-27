@@ -29768,6 +29768,18 @@
       ]
     },
     {
+      "testId": "workflow-create",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-create-chat",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
       "testId": "workflow-draft",
       "files": [
         "src/components/WorkflowViewer.tsx"

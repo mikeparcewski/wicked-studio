@@ -6,7 +6,7 @@
   4. A dropped file goes with the next message.
   5. A `/` command proposes a job; nothing runs until Start; the job then opens from its own address in this chat.
   6. Another helper takes the chat over; a refused change keeps the words.
-  7. End chat keeps the history.
+  7. End chat keeps the history. The Workflows page says what a workflow is and starts one as an unsent draft in the chat.
      A chat's details offer each repository's two graphs with their state and value, as Understand does, and open them.
   8. A page's Ask is the same chat: it grows to the full screen and back, on the page's own address.
   9. A phone: no sideways scroll, the box and Send are reachable.
@@ -210,7 +210,25 @@ with sync_playwright() as p:
     page.wait_for_function("(id) => new URLSearchParams(location.search).get('conversation') === id", arg=chat, timeout=10000)
     no_earlier(page, "no-earlier-chat")
 
-    # 7b. The repositories a chat reads: each graph says its state and value before it is opened.
+    # 7b. The Workflows page says what a workflow is, and its first way to make one is an unsent draft in the chat.
+    set_fixture(origin, workflow_catalog=True, chat_workspace_caps={"chatWorkflows": ["workflow-author"]})
+    page.goto(f"{origin}/workflows", wait_until="networkidle")
+    page.get_by_text("A workflow is a list of steps for work you repeat").wait_for(state="visible", timeout=10000)
+    page.get_by_role("button", name="Build by hand").wait_for(state="visible", timeout=8000)
+    shot(page, "workflows")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(300)
+    check("workflows-fit-a-phone", page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"))
+    shot(page, "workflows-phone")
+    page.set_viewport_size({"width": 1440, "height": 860})
+    wrote = len(posts(origin))
+    page.get_by_test_id("workflow-create-chat").click()
+    page.get_by_test_id(BOX).wait_for(state="visible", timeout=10000)
+    page.get_by_test_id("composer-chip").filter(has_text="Create a workflow").wait_for(state="visible", timeout=10000)
+    check("workflow-draft-is-unsent", len(posts(origin)) == wrote, posts=posts(origin)[wrote:])
+    set_fixture(origin, workflow_catalog=False, chat_workspace_caps={})
+
+    # 7c. The repositories a chat reads: each graph says its state and value before it is opened.
     set_fixture(origin, chat_scope=True, repo=True, repo_member=True, requirements={"studio-api": []}, requirements_header={"studio-api": {"graphBuild": {"generation": 2, "coverage": None, "behind": True}}},
                 graph_kinds={"studio-api": [{"kind": "File", "count": 2}, {"kind": "Function", "count": 5}]})
     page.get_by_test_id("desk-rail-chat").click()
