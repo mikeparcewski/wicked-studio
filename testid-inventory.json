@@ -3453,6 +3453,12 @@
       ]
     },
     {
+      "testId": "build-link-schedules",
+      "files": [
+        "src/board/navModel.ts"
+      ]
+    },
+    {
       "testId": "build-link-settings",
       "files": [
         "src/board/navModel.ts"
@@ -22464,6 +22470,18 @@
       ]
     },
     {
+      "testId": "schedules-learn-link",
+      "files": [
+        "src/components/SettingsPage.tsx"
+      ]
+    },
+    {
+      "testId": "schedules-page-link",
+      "files": [
+        "src/components/SystemSettings.tsx"
+      ]
+    },
+    {
       "testId": "schedules-said",
       "files": [
         "src/components/insights/SchedulesSection.tsx"
@@ -24100,6 +24118,12 @@
       "testId": "settings-path",
       "files": [
         "src/components/SystemSettings.tsx"
+      ]
+    },
+    {
+      "testId": "settings-schedules",
+      "files": [
+        "src/components/SettingsPage.tsx"
       ]
     },
     {

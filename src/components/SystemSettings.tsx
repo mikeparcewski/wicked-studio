@@ -6,7 +6,7 @@ import type { BaseSkillPosture, SystemSettings as Settings } from '../api/types.
 import { getDiagnostics } from '../api/diagnostics.js';
 import { readErrorKind } from '../api/errors.js';
 import { SectionTitle } from './ui/PageFrame.js';
-import { SETTINGS_THEME_PATH } from '../board/settingsTabs.js';
+import { SETTINGS_SCHEDULES_PATH, SETTINGS_THEME_PATH } from '../board/settingsTabs.js';
 import { StateBanner, Skeleton } from './ui/StateBanner.js';
 import { Switch } from './ui/Switch.js';
 import { TechDetails } from './ui/TechDetails.js';
@@ -231,10 +231,17 @@ export function SystemSettings({ navigate = (p) => { history.pushState(null, '',
         <a href={SETTINGS_THEME_PATH} data-testid="theme-page-link" className="wk-link" onClick={(e) => { e.preventDefault(); navigate(SETTINGS_THEME_PATH); }}>Open Theme</a>
       </section>
 
-      {/* Build & settings (`/build`): the schedules, and the list of the pages behind Behaviors. */}
+      {/* Schedules has its own tab; this points there. */}
       <section className="wk-card">
         <SectionTitle id="set-schedules">Schedules</SectionTitle>
-        <p>Work that starts by itself, and one list of skills, tools, plugins, workflows and data sources.</p>
+        <p>Choose when Studio reviews recent work and runs evaluations by itself.</p>
+        <a href={SETTINGS_SCHEDULES_PATH} data-testid="schedules-page-link" className="wk-link" onClick={(e) => { e.preventDefault(); navigate(SETTINGS_SCHEDULES_PATH); }}>Open Schedules</a>
+      </section>
+
+      {/* Build & settings (`/build`): the list of the pages behind Behaviors. */}
+      <section className="wk-card">
+        <SectionTitle id="set-build">{PAGE_NAMES.build}</SectionTitle>
+        <p>One list of skills, tools, plugins, workflows and data sources.</p>
         <a href={BUILD_PATH} data-testid="build-page-link" className="wk-link" onClick={(e) => { e.preventDefault(); navigate(BUILD_PATH); }}>Open {PAGE_NAMES.build}</a>
       </section>
 
