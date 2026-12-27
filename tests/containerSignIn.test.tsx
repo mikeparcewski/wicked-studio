@@ -11,12 +11,13 @@ import type { RosterSeat } from '../src/api/types.js';
  * "exit" on demand (xterm needs a real layout). Nothing here signs anyone in.
  */
 vi.mock('../src/components/Terminal.js', () => ({
-  Terminal: ({ open, onOpenError, onExit, onLinks }: { open?: (c: number, r: number) => Promise<{ id: string }>; onOpenError?: (e: unknown) => void; onExit?: () => void; onLinks?: (urls: readonly string[]) => void }) => {
+  Terminal: ({ open, onOpenError, onExit, onLinks }: { open?: (c: number, r: number) => Promise<{ id: string }>; onOpenError?: (e: unknown) => void; onExit?: () => void; onLinks?: (urls: readonly string[] | null) => void }) => {
     const [id, setId] = useState<string | null>(null);
     useEffect(() => { open?.(100, 30).then((r) => setId(r.id), (e) => onOpenError?.(e)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
     // (studio#1362) What the real terminal tells its host after the helper draws: the addresses on screen, oldest first.
     const draw = (urls: string): void => onLinks?.(urls === '' ? [] : urls.split(' '));
     return <div data-testid="terminal-stub" data-id={id ?? ''}><button type="button" data-testid="terminal-stub-exit" onClick={() => onExit?.()}>exit</button>
+      <button type="button" data-testid="terminal-stub-stop" onClick={() => onLinks?.(null)}>stop</button>
       <input data-testid="terminal-stub-links" onChange={(e) => draw(e.target.value)} /></div>;
   },
 }));
@@ -141,7 +142,9 @@ const posts = (): { path: string; body: unknown }[] => d.calls.filter((c) => c.m
 describe('container sign-in hooks (crew#1006)', () => {
   // crew-0182: pi stays open after /login, so the window says how to finish (and that closing it keeps the sign-in).
   it('the terminal says how each agent\'s sign-in is finished', () => {
-    expect(loginFinishLine('pi', 'Pi', true)).toBe('Type /login and finish it in your browser. Signed in? Quit pi (ctrl+d) or close this window to save it.');
+    // The words are the entries pi 1.11.0 and opencode 2.5.1 show; crew cannot take opencode's "Sign in with ChatGPT" (core seat_login).
+    expect(loginFinishLine('pi', 'Pi', true)).toBe('Type /login and press Enter. Choose “Sign in with an account”, then OpenAI Codex, Anthropic or GitHub Copilot (type a name to find it), and finish in your browser. Signed in? Quit pi (ctrl+d) or close this window to save it.');
+    expect(loginFinishLine('opencode', 'opencode', true)).toBe('Type openai and press Enter, then choose “Codex browser (legacy)”, not “Sign in with ChatGPT”: that one doesn’t work here yet. GitHub Copilot or an API key works too. This closes by itself when opencode is done, and studio checks the sign-in.');
     expect(loginFinishLine('codex', 'Codex', true)).toMatch(/closes by itself when Codex is done.*Closing it early keeps a sign-in that already finished/);
     expect(loginFinishLine('claude', 'Claude Code', false)).toMatch(/When it finishes, this closes and studio checks the sign-in/);
   });
@@ -348,10 +351,10 @@ describe('container sign-in hooks (crew#1006)', () => {
     await waitFor(() => expect(login).toHaveAttribute('data-state', 'open'));
     // Nothing printed yet: no box.
     expect(within(login).queryByTestId('agents-login-link')).toBeNull();
-    fireEvent.change(screen.getByTestId('terminal-stub-links'), { target: { value: `https://example.com/docs ${LINK}` } });
+    fireEvent.change(screen.getByTestId('terminal-stub-links'), { target: { value: `https://example.com/earlier ${LINK}` } });
     // The words point at it now, not at the terminal the helper holds.
     expect(within(login).getByTestId('agents-login-copy')).toHaveTextContent(/^Open the sign-in link below, or press Copy link and paste it into your browser\. To copy text from the terminal/u);
-    // The newest address the helper printed, as a link that opens in a new tab with no opener.
+    // The newest sign-in address the helper printed, as a link that opens in a new tab with no opener.
     const a = within(login).getByTestId('agents-login-link-url');
     expect(a).toHaveAttribute('href', LINK);
     expect(a).toHaveAttribute('target', '_blank');
@@ -362,6 +365,11 @@ describe('container sign-in hooks (crew#1006)', () => {
     // The helper's screen moves on (the link scrolled away or was cleared): the link stays for the person.
     fireEvent.change(screen.getByTestId('terminal-stub-links'), { target: { value: '' } });
     expect(within(login).getByTestId('agents-login-link-url')).toHaveAttribute('href', LINK);
+    // Stopped to start again or to choose another way: that link is gone until the helper prints one.
+    fireEvent.click(screen.getByTestId('terminal-stub-stop'));
+    expect(within(login).queryByTestId('agents-login-link')).toBeNull();
+    fireEvent.change(screen.getByTestId('terminal-stub-links'), { target: { value: 'https://github.com/login/device' } });
+    expect(within(login).getByTestId('agents-login-link-url')).toHaveAttribute('href', 'https://github.com/login/device');
     finishSignIn('claude');
     await waitFor(() => expect(screen.queryByTestId('agents-login')).toBeNull());
   }, 15_000);

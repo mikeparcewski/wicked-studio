@@ -6293,6 +6293,13 @@ container_posts: list = []     # {"method", "path", "body"}
 container_seq = [0]
 
 
+# Claude's sign-in address in its public shape, with made-up values: studio offers only a helper's real sign-in page as the
+# sign-in link. No journey may open it; the ones that show it refuse every address but the fixture's.
+FAKE_SIGN_IN_LINK = (
+    "https://claude.ai/oauth/authorize?code=true&client_id=00000000-0000-4000-8000-000000000000&response_type=code"
+    "&redirect_uri=https%3A%2F%2Fexample.invalid%2Fcallback&scope=fixture&state=made-up-by-the-fixture")
+
+
 def term_frame(data: bytes, opcode: int = 0x2) -> bytes:
     """One server→client WebSocket frame (unmasked), binary by default — raw PTY bytes, like crew's TerminalHub."""
     n = len(data)
@@ -6416,7 +6423,7 @@ class W2Handler(SimpleHTTPRequestHandler):
         try:
             self.wfile.write(term_frame(
                 (f"\x1b[1mFixture login container\x1b[0m for {cli} (a stand-in: nothing signs in for real).\r\n"
-                 "https://example.invalid/sign-in\r\n"
+                 f"{FAKE_SIGN_IN_LINK}\r\n\r\n"
                  "Press Enter to finish the fake sign-in: ").encode()))
             self.wfile.flush()
             while True:

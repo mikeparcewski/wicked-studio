@@ -6,7 +6,7 @@ import { api, terminalWsUrl } from '../api/client.js';
 import { wsProtocols } from '../api/authToken.js';
 import { homeMasker } from '../board/homePath.js';
 import { splitUtf8 } from '../board/utf8Segments.js';
-import { copyAskWords, copyNote, linksAt, openUrl, opensOnRelease, osc52Text, readRow, urlsIn } from '../board/terminalLinks.js';
+import { copyAskWords, copyNote, isCutSignIn, linksAt, openUrl, opensOnRelease, osc52Text, readRow, signInLinks, signInTarget, urlsIn } from '../board/terminalLinks.js';
 import { resolveToken } from '../styles/resolveToken.js';
 
 interface Props {
@@ -47,12 +47,13 @@ interface Props {
   /** Use Tab and Shift+Tab for focus navigation in a modal sign-in. */
   tabNavigates?: boolean;
   /**
-   * (studio#1362) Told the web addresses on screen, oldest first, a moment after the program draws (at most every
+   * (studio#1362) Told the sign-in links on screen, oldest first, a moment after the program draws (at most every
    * {@link LINK_SCAN_MS}): the sign-in window shows the newest outside the terminal, as a link with a copy button.
    * Read when the terminal opens, like the other open-time props: a terminal opened without it never scans (the newest
-   * callback given is the one called).
+   * callback given is the one called). Told `null` when the person stops the program's step with Ctrl+C: a link told
+   * before is no longer the one to open.
    */
-  onLinks?: (urls: readonly string[]) => void;
+  onLinks?: (urls: readonly string[] | null) => void;
 }
 
 /** How often, at most, a terminal with `onLinks` reads its screen for addresses while the program draws. */
@@ -127,6 +128,23 @@ export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome,
       term.attachCustomKeyEventHandler((e) => e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey);
     }
 
+    // A sign-in terminal (one with `onLinks`) also keeps the exact addresses of the program's hyperlinks (OSC 8), the
+    // last drawn last: pi's sign-in link is cut in the text. xterm still draws and opens the hyperlinks itself.
+    const signsIn = propsRef.current.onLinks !== undefined;
+    let targets: string[] = [];
+    /** Links of a step the person stopped: their text can stay on screen, but they are not offered again. A device code page
+     *  has one address for every try, so a new hyperlink to it counts again. */
+    let stopped: string[] = [];
+    const osc8 = !signsIn ? undefined : term.parser.registerOscHandler(8, (data) => {
+      const url = signInTarget(data);
+      if (url !== null) targets = [...targets.filter((t) => t !== url), url].slice(-20);
+      if (url !== null && !url.includes('?')) stopped = stopped.filter((t) => t !== url);
+      return false;
+    });
+    const linksNow = (): string[] => {
+      const buf = term.buffer.active;
+      return signInLinks(urlsIn((i) => readRow(buf.getLine(i), term.cols), buf.length, term.cols), targets).filter((u) => !stopped.includes(u));
+    };
     // (studio#1362) A printed web address opens in a new tab on a click, joined across the rows it spans. It works while
     // a program has mouse reporting on (xterm's link layer reads the click before the report is sent). A drag, or a
     // press with Option or Shift (they select), never opens it.
@@ -137,7 +155,8 @@ export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome,
       provideLinks: (y, callback) => {
         const read = (row: number) => {
           const buf = term.buffer.active;
-          return linksAt((i) => readRow(buf.getLine(i), term.cols), buf.length, row, term.cols);
+          const found = linksAt((i) => readRow(buf.getLine(i), term.cols), buf.length, row, term.cols);
+          return signsIn ? found.filter((u) => !isCutSignIn(u.url, targets)) : found;
         };
         const found = read(y - 1);
         callback(found.length === 0 ? undefined : found.map((u) => ({
@@ -176,12 +195,12 @@ export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome,
       scan = setTimeout(() => {
         scan = undefined;
         if (disposed) return;
-        const buf = term.buffer.active;
-        propsRef.current.onLinks?.(urlsIn((i) => readRow(buf.getLine(i), term.cols), buf.length, term.cols));
+        propsRef.current.onLinks?.(linksNow());
       }, LINK_SCAN_MS);
     });
     // xterm keystrokes → PTY stdin over the dedicated WS (raw, as a text frame).
     const dataSub = term.onData((chunk: string) => {
+      if (signsIn && chunk === '\x03') { stopped = [...stopped, ...targets, ...linksNow()]; targets = []; propsRef.current.onLinks?.(null); }
       if (socket && socket.readyState === WebSocket.OPEN) socket.send(chunk);
     });
 
@@ -322,6 +341,7 @@ export function Terminal({ cwd, cmd, governed = true, initialInput, concealHome,
       observe?.disconnect();
       dataSub.dispose();
       links.dispose();
+      osc8?.dispose();
       osc52.dispose();
       host.removeEventListener('mousedown', onDown, true);
       try {

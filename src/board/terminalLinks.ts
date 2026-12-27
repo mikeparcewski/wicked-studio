@@ -234,6 +234,35 @@ export function urlsIn(read: (i: number) => TermRow, length: number, width: numb
   return findUrls(rows, width).filter((u) => u.start.row > cutRun).map((u) => u.url);
 }
 
+/** The helpers' sign-in pages: the OAuth pages of Claude, OpenAI and Google, and the device code pages of GitHub and OpenAI. */
+const OAUTH_PAGE = /^https:\/\/(?:claude\.ai\/oauth\/authorize|claude\.com\/cai\/oauth\/authorize|platform\.claude\.com\/oauth\/authorize|auth\.openai\.com\/oauth\/authorize|accounts\.google\.com\/o\/oauth2\/(?:v2\/)?auth)(?:\?|$)/u;
+const DEVICE_PAGES: readonly string[] = ['https://github.com/login/device', 'https://auth.openai.com/codex/device'];
+
+/** One of the sign-in pages with all it needs. A cut request, a broken `%` escape or any other page is no sign-in link. */
+export function isWholeSignIn(url: string): boolean {
+  if (DEVICE_PAGES.includes(url)) return true;
+  if (!OAUTH_PAGE.test(url) || /%(?![0-9a-f]{2})/iu.test(url) || !isAddress(url)) return false;
+  const q = new URL(url).searchParams;
+  return q.get('response_type') === 'code' && ['client_id', 'redirect_uri', 'state'].every((k) => (q.get(k) ?? '') !== '');
+}
+
+/** An OSC 8 hyperlink's sign-in address (`params;URI`, exact as the program wrote it), or null. */
+export function signInTarget(data: string): string | null {
+  const url = data.slice(data.indexOf(';') + 1);
+  return url.length <= 8_192 && isWholeSignIn(url) ? url : null;
+}
+
+/** Is `url`, read from the text, only a part of a sign-in address? pi draws its link short of the last cell, so the text
+ *  gives the first row alone; `targets` are its hyperlinks' own addresses. */
+export const isCutSignIn = (url: string, targets: readonly string[]): boolean =>
+  targets.some((t) => t !== url && t.startsWith(url)) || (OAUTH_PAGE.test(url) && !isWholeSignIn(url));
+
+/** The sign-in links among the addresses on screen, in their order: the newest hyperlink target that starts like it,
+ *  else the text's own address when it is whole. */
+export function signInLinks(urls: readonly string[], targets: readonly string[]): string[] {
+  return urls.map((url) => targets.filter((t) => t.startsWith(url)).at(-1) ?? url).filter(isWholeSignIn);
+}
+
 /** Open a printed address in a new tab, never handing this page to it. Only http(s). */
 export function openUrl(url: string, open: typeof window.open = window.open.bind(window)): boolean {
   if (!/^https?:\/\//iu.test(url)) return false;

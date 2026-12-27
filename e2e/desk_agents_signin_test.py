@@ -29,7 +29,7 @@ import sys
 import urllib.parse
 import urllib.request
 
-from uxfix_fixture import DEFAULT_APPEARANCE, HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import DEFAULT_APPEARANCE, FAKE_SIGN_IN_LINK, HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4393"))
 SHOTS = REPO / "e2e" / "shots"
@@ -124,7 +124,9 @@ def sign_in(page, theme: str) -> dict:
     page.keyboard.press("Shift+Tab")
     expect(copy).to_be_focused()
     page.keyboard.press("Shift+Tab")
-    expect(login.get_by_test_id("agents-login-link-url")).to_be_focused()
+    link = login.get_by_test_id("agents-login-link-url")
+    expect(link).to_be_focused()
+    expect(link).to_have_attribute("href", FAKE_SIGN_IN_LINK)
     page.keyboard.press("Shift+Tab")
     expect(login.get_by_test_id("agents-login-close")).to_be_focused()
     page.keyboard.press("Tab")

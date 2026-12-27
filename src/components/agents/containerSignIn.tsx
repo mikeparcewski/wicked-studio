@@ -63,7 +63,8 @@ export async function waitForOutcome(key: string, waitMs = OUTCOME_WAIT_MS, poll
  * themselves. A container sign-in (claude, copilot) ends when its own steps finish.
  */
 export function loginFinishLine(key: string, name: string, onHost: boolean): string {
-  if (key === 'pi') return 'Type /login and finish it in your browser. Signed in? Quit pi (ctrl+d) or close this window to save it.';
+  if (key === 'pi') return 'Type /login and press Enter. Choose “Sign in with an account”, then OpenAI Codex, Anthropic or GitHub Copilot (type a name to find it), and finish in your browser. Signed in? Quit pi (ctrl+d) or close this window to save it.';
+  if (key === 'opencode') return `Type openai and press Enter, then choose “Codex browser (legacy)”, not “Sign in with ChatGPT”: that one doesn’t work here yet. GitHub Copilot or an API key works too. This closes by itself when ${name} is done, and studio checks the sign-in.`;
   if (key === 'agy' && onHost) return 'Open the Google sign-in link. Paste the authorization code into this terminal and press Enter.';
   if (onHost) return `Follow ${name}’s sign-in steps in this terminal. It closes by itself when ${name} is done, and studio checks the sign-in. Closing it early keeps a sign-in that already finished.`;
   return `Follow ${name}’s sign-in steps in this terminal. When it finishes, this closes and studio checks the sign-in (up to a minute).`;
@@ -251,10 +252,11 @@ function LoginTerminal({ session, open, onOpenError, onClosed, onExit }: {
   };
   const { key, name, opened, onHost, googleOAuth } = session;
   const geminiKeyLogin = key === 'agy' && !onHost && googleOAuth !== true;
-  // (studio#1362) The newest link the helper printed; kept when its screen moves on (the person may still need it).
+  // (studio#1362) The newest sign-in link the helper printed; kept when its screen moves on (the person may still need it),
+  // dropped when the person stops that step to start again or choose another way (`null`).
   const [link, setLink] = useState<string | null>(null);
-  const onLinks = useCallback((urls: readonly string[]): void => {
-    const newest = urls[urls.length - 1];
+  const onLinks = useCallback((urls: readonly string[] | null): void => {
+    const newest = urls === null ? null : urls[urls.length - 1];
     if (newest !== undefined) setLink(newest);
   }, []);
   return createPortal(
