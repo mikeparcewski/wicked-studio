@@ -56,8 +56,12 @@ describe('the page and its states (§3.3)', () => {
     renderPage();
     const rows = await screen.findAllByTestId('agents-row');
     expect(rows.map((r) => r.getAttribute('data-agent'))).toEqual(['claude', 'codex', 'pi']);
-    // One sentence (the calm page): one of 3 is ready; the glance numbers sit behind "At a glance".
+    // One sentence (the calm page): one of 3 is ready; the rest sits behind "Readiness and safety checks".
     await waitFor(() => expect(screen.getByTestId('agents-sentence')).toHaveTextContent('1 of 3 are ready to work.'));
+    // Beside the count, at the top: what a helper is, what a connection is.
+    expect(screen.getByTestId('agents-sentence')).toHaveTextContent('A helper is who you pick for a chat or a job');
+    expect(screen.getByTestId('agents-sentence')).toHaveTextContent('A connection is the AI tool behind it');
+    expect(screen.queryByText('At a glance')).toBeNull();
     expect(screen.getByTestId('agents-tile-ready')).toHaveTextContent('1 / 3 · 1 more with limits · 1 signed out');
     expect(screen.getByTestId('agents-tile-fix')).toHaveTextContent('2 · plus 1 note');
     // Claude is signed out: its row says so, with Sign in beside it.

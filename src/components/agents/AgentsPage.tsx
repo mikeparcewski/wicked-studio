@@ -5,7 +5,7 @@ import { readErrorKind } from '../../api/errors.js';
 import { getCachedRoster, setCachedRoster } from '../../store/rosterCache.js';
 import { agentTiles, authOf, fixLabel, newWorkWord, readyNote, type AgentRow, type Cell } from '../../board/agentsModel.js';
 import { agentStatus, agentsSentence, agentWeekLine } from '../../board/calmAgents.js';
-import { helperRuntimeDown, runtimeStart } from '../../board/agentsCopy.js';
+import { helperNotInstalled, helperRuntimeDown, runtimeStart } from '../../board/agentsCopy.js';
 import { relTime } from '../../board/relTime.js';
 import { AGENTS_PATH, type Navigate } from '../../hooks/useRoute.js';
 import { PAGE_NAMES } from '../../board/pageNames.js';
@@ -32,7 +32,8 @@ import { PageAskButton, usePageChatFor } from '../chat/PageChat.js';
  * how many passed first time, and ONE status word (Ready / Out of quota, back at HH:MM / Not signed
  * in → Sign in). The seat's details (sign-in, how it is governed, version, account) open under the
  * row; the row itself opens the agent's modal (what is happening, sign in or out, new work) —
- * `?fix=<key>` opens it. "Add a helper" gives a tool one more name, model and effort. The reads are shared with the rail's Agents dot
+ * `?fix=<key>` opens it. "Add a helper" gives a tool one more name, model and effort. Under the helpers, apart from
+ * them, sit the connections: each tool once, the helpers that share it, and its sign-in. The reads are shared with the rail's Agents dot
  * (`store/agentsReads.ts`).
  */
 
@@ -116,6 +117,22 @@ function AgentLine({ r, tool, open, edit, editing }: {
           </div>
         </>
       )} />
+  );
+}
+
+/** One connection: the tool, the helpers that use it, and its sign-in. Its row opens the tool's dialog, where that is managed. */
+function ConnectionLine({ r, helpers, open }: { r: AgentRow; helpers: readonly string[]; open: (key: string) => void }): React.ReactElement {
+  const runtime = helperRuntimeDown(r);
+  const state: { word: string; tone: CalmTone } = runtime !== null ? { word: runtime, tone: 'fail' }
+    : helperNotInstalled(r) ? { word: 'Not installed', tone: 'fail' }
+    : r.sign.word === 'Signed out' ? { word: 'Not signed in', tone: 'quiet' }
+    : { word: r.sign.word, tone: TONE[r.sign.tone] };
+  return (
+    <CalmRow data-testid="agents-connection" data={{ agent: r.key }} tone={state.tone} title={r.name}
+      sub={helpers.length === 1 ? 'Used by one helper' : `Used by ${new Intl.ListFormat('en', { type: 'conjunction' }).format(helpers)}`}
+      meta={<span data-testid="agents-connection-sign">{state.word}</span>} metaTone={state.tone}
+      onOpen={() => open(r.key)} openTestId={/* testid */ 'agents-connection-open'} openData={{ agent: r.key }}
+      openLabel={`Open the ${r.name} connection, used by ${helpers.length} ${helpers.length === 1 ? 'helper' : 'helpers'}: ${state.word}`} />
   );
 }
 
@@ -233,10 +250,15 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
   const editedSeat = editor === null || editor === 'new' ? null : v.rows.find((r) => r.key === editor)?.seat;
 
   const savedRow = saved === null ? undefined : v.rows.find((r) => r.key === saved.key);
+  /** The connections: every helper but a named one has its own; a named one uses its tool's. */
+  const connections = v.rows.filter((r) => !isProfileKey(r.key));
+  const signedOutN = connections.filter((r) => r.sign.word === 'Signed out').length;
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
+
   /** The tool the saved helper waits for: it takes no work until the tool is signed in. */
   const waitsFor = savedRow?.sign.word === 'Signed out' ? toolOf(savedRow) : null;
 
-  let sentence: string;
+  let sentence: React.ReactNode;
   let body: React.ReactNode;
   if (rosterFailed && !v.hasRoster) {
     sentence = 'Studio couldn’t ask your helpers just now.';
@@ -269,7 +291,13 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
         </>} />
     );
   } else {
-    sentence = agentsSentence(v.rows);
+    sentence = (
+      <>
+        <span data-testid="agents-ready-count">{agentsSentence(v.rows)}</span>{' '}
+        {/* Away while a helper is added or changed: that form says it too, and its model and effort need the room. */}
+        {editor === null && <span data-testid="agents-about">A helper is who you pick for a chat or a job: a name, a model and an effort. A connection is the AI tool behind it, with its sign-in, models and usage limits. Several helpers can share one connection.</span>}
+      </>
+    );
     const missing = [v.diagState === 'failed' ? 'how often each helper has to start fresh' : null, v.recordState === 'failed' ? 'this week’s steps' : null].filter((x): x is string => x !== null);
     const qeShared = v.rows.every((r) => r.qe === null);
     const checked = v.readAt !== null ? relTime(v.readAt) : null;
@@ -285,9 +313,22 @@ export function AgentsPanel({ search, navigate, basePath = AGENTS_PATH }: {
           </CalmRows>
           {mayManage === false && <p className="wk-calm-foot" data-testid="agents-manage-refused">Only a person with operator rights can add or change helpers here.</p>}
         </CalmSection>
-        {/* The numbers a person rarely needs, behind one quiet disclosure. */}
+        <CalmSection label="Connections" data-testid="agents-connections">
+          <p className="wk-calm-foot" data-testid="agents-connections-about">Sign-in is kept here, once for each AI tool. Signing out of a connection stops every helper that uses it.</p>
+          <details className="wk-calm-disclose" open={connectionsOpen} onToggle={(e) => setConnectionsOpen(e.currentTarget.open)}>
+            <summary data-testid="agents-connections-toggle"><ChevronDown size={16} aria-hidden className="wk-calm-chev" /> {`${connections.length} ${connections.length === 1 ? 'connection' : 'connections'}${signedOutN > 0 ? ` · ${signedOutN} not signed in` : ''}`}</summary>
+            <div className="wk-calm-disclose-body">
+              {connectionsOpen && (
+                <CalmRows data-testid="agents-connection-list" label="Connections">
+                  {connections.map((r) => <ConnectionLine key={r.key} r={r} open={open} helpers={v.rows.filter((x) => signInKeyOf(x.key) === r.key).map((x) => x.name)} />)}
+                </CalmRows>
+              )}
+            </div>
+          </details>
+        </CalmSection>
+        {/* What the top of the page leaves out: how ready, how closely checked, what to fix. */}
         <details className="wk-calm-disclose" data-testid="agents-tiles">
-          <summary><ChevronDown size={16} aria-hidden className="wk-calm-chev" /> At a glance</summary>
+          <summary><ChevronDown size={16} aria-hidden className="wk-calm-chev" /> Readiness and safety checks</summary>
           <div className="wk-calm-disclose-body">
             <CalmFacts facts={[
               { k: 'Ready for work', v: `${t.ready} / ${t.total} · ${readyNote(t)}`, testId: 'agents-tile-ready' },

@@ -297,6 +297,12 @@
       ]
     },
     {
+      "testId": "agents-about",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
       "testId": "agents-add",
       "files": [
         "src/components/agents/AgentsPage.tsx"
@@ -348,6 +354,48 @@
       "testId": "agents-command",
       "files": [
         "src/components/agents/CommandLine.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connection",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connection-list",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connection-open",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connection-sign",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connections",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connections-about",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connections-toggle",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
       ]
     },
     {
@@ -610,6 +658,12 @@
     },
     {
       "testId": "agents-ready",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-ready-count",
       "files": [
         "src/components/agents/AgentsPage.tsx"
       ]
