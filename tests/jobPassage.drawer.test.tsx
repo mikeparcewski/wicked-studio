@@ -293,3 +293,23 @@ describe('full screen’s chat drawer: transcript entries', () => {
     expect(within(drawer).getByText('Nothing has been said in this run yet.')).toBeTruthy();
   });
 });
+
+describe('full screen’s chat drawer on a job’s own page', () => {
+  it('is the shared chat, holds the page’s one draft, and sends it once, as the page’s own box does', async () => {
+    const onAsk = vi.fn();
+    const RUN = 'run-solo';
+    const view = makeView({ id: RUN, status: 'executing' as never, unit_ix: 0, project_id: 'demo', intent: 'Fix the banner', created_at: T0 / 1000 } as never, [
+      makeUnit({ id: `${RUN}:u0`, session_id: RUN, ord: 0, status: 'distributed', phase_ref: 'build' })]);
+    render(<SessionPage sessionId={`run:${RUN}`} runs={[view]} runsLoaded needRows={[]} navigate={() => {}} onAsk={onAsk} />);
+    fireEvent.change(await screen.findByTestId('session-composer-input'), { target: { value: 'half a thought' } });
+    const drawer = openDrawer();
+    expect(drawer.querySelector('[data-studio-part="ArtifactConversation"]')).not.toBeNull();
+    const box = within(drawer).getByTestId('session-composer-input') as HTMLTextAreaElement;
+    expect(box.value).toBe('half a thought');
+    fireEvent.change(box, { target: { value: 'Why this colour?' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(onAsk).toHaveBeenCalledTimes(1));
+    expect(onAsk.mock.calls[0]![0]).toBe('Why this colour?');
+    expect(posts).toEqual([]);
+  });
+});

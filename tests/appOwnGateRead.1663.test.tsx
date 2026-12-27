@@ -3,7 +3,6 @@ import { cleanup, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../src/api/client.js';
 import * as conversation from '../src/components/apps/AppConversation.js';
-import * as earlier from '../src/components/apps/AppChat.js';
 import { resetTurnHoldReads, useTurnRulesHold } from '../src/editors/apps/turnHold.js';
 import { useConnectionStore } from '../src/store/connection.js';
 import { useGateStore } from '../src/store/gates.js';
@@ -33,7 +32,7 @@ afterEach(() => {
 const mine = () => read.mock.calls.filter(([id]) => id === RUN).length;
 
 describe('an app’s own waiting decision, behind eight other waiting jobs', () => {
-  it.each([['the app’s conversation', conversation.AppRunQuestions], ['the earlier app chat', earlier.AppRunQuestions]])('a publish shows its question in %s', async (_name, Questions) => {
+  it.each([['the app’s conversation', conversation.AppRunQuestions]])('a publish shows its question in %s', async (_name, Questions) => {
     render(<Questions view={view()} navigate={vi.fn()} />);
     expect((await screen.findAllByText(/Publish this app\?/)).length).toBeGreaterThan(0);
     expect(mine()).toBe(1);

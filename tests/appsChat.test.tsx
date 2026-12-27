@@ -15,7 +15,7 @@ import { AppHostView } from '../src/components/editorHost/AppHostView.js';
 import { rulesHoldHeadline } from '../src/board/gateHeadline.js';
 import { plainGateQuestion } from '../src/board/deskWords.js';
 import { AppConversation } from '../src/components/apps/AppConversation.js';
-import { AppChat, aboutComponent, appComposerKey } from '../src/components/apps/AppChat.js';
+import { aboutComponent, appComposerKey } from '../src/components/apps/AppChat.js';
 import { AppsPage } from '../src/components/apps/AppsPage.js';
 import { busyText, changeLine, createByChat, endedLine, readConversationApps, slugFrom, suggestionsFor, turnsOf, type CheckedAppDraft } from '../src/editors/apps/appTurns.js';
 import { TileScheduler, tileEveryMs, tileKpis, type QueryOutcome } from '../src/editors/apps/liveTiles.js';
@@ -283,7 +283,7 @@ describe('Chat app conversation', () => {
 });
 
 /** The chat's own thread, and the earlier one that is kept as a component: both hold every case below. */
-const CHATS = [['AppConversation', AppConversation], ['AppChat', AppChat]] as const;
+const CHATS = [['AppConversation', AppConversation]] as const;
 
 describe.each(CHATS)('the app chat (%s): crew\'s turn log, in words', (_name, Chat) => {
   it('reads crew\'s records defensively and says each outcome in crew\'s words', () => {

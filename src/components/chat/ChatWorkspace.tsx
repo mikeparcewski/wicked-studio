@@ -100,6 +100,7 @@ import { HostPanel, useNarrow } from '../editorHost/HostPanel.js';
 import { CoverageView } from '../CoverageView.js';
 import { KnowledgeView } from '../desk/KnowledgeView.js';
 import { Modal } from '../Modal.js';
+import { ChatScopeRepos } from '../graph/RepoGraphButtons.js';
 import { RepoGraphModal } from '../RepoGraphModal.js';
 import { RunHostProvider } from '../editorHost/RunHostContext.js';
 import { RunTab } from '../session/RunTab.js';
@@ -2407,17 +2408,8 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           {trackerLinks && scope?.projectId && scope.projectId !== 'default' &&
             <TrackerSet projectId={scope.projectId} projectName={projects.find(item => item.id === scope.projectId)?.name ?? null}
               repoId={null} kind="chat" data-testid="chat-trackers" />}
-          {scope !== null && scope.repos.length > 0 && <details><summary>Repositories in scope ({scope.repos.length})</summary>
-            <ul>{scope.repos.map((repo) => {
-              const registered = repos?.find((entry) => entry.id === repo.id);
-              return <li key={repo.id}>{repo.name}
-                {renderComparison !== undefined && registered !== undefined && <div className="wk-chatws-insight-views">
-                  <button type="button" className="wk-link" onClick={() => setRepoGraph({ repo: registered, view: 'code' })}>Code graph</button>
-                  <button type="button" className="wk-link" onClick={() => setRepoGraph({ repo: registered, view: 'domain' })}>Requirements graph</button>
-                </div>}
-              </li>;
-            })}</ul>
-          </details>}
+          {scope !== null && scope.repos.length > 0 && <ChatScopeRepos key={chat ?? 'new'} scoped={scope.repos} registered={repos} runs={runsLoaded ? runs : null}
+            onOpenGraph={renderComparison === undefined ? undefined : (repo, view) => setRepoGraph({ repo, view })} />}
           {renderComparison !== undefined && <details data-studio-part="KnowledgeAndAnalysis">
             <summary>Knowledge and analysis</summary>
             <div className="wk-chatws-insight-views">

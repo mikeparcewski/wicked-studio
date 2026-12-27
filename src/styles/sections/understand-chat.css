@@ -102,7 +102,12 @@
 }
 .wk-uc-graph-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .wk-uc-graph-name:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
-.wk-uc-graph-links { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.wk-uc-graph-links {
+  --ue-hover-strong: color-mix(in oklab, var(--ink-high) 16%, transparent); --ue-link: color-mix(in oklab, var(--accent) 50%, var(--ink-high));
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+}
+/* The chat's details list the same buttons under each repository it reads. */
+li > .wk-uc-graph-links { margin-block: 6px 10px; }
 .wk-uc-graphbtn {
   display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px; border-radius: 999px;
   border: 1px solid var(--border-subtle); background: transparent; color: var(--ue-link); font-family: inherit;

@@ -1142,147 +1142,126 @@
     {
       "testId": "app-chat",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-busy",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-change",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-code",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-empty",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-gate",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-job",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-kept",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-landed",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-lines",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-note",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-publish",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-putback",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-reason",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-refused",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-step",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-thread",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-turn",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-undo",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-unsupported",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-you",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
@@ -4434,6 +4413,18 @@
       "testId": "chat-scope-query",
       "files": [
         "src/components/chat/ChatScopeChips.tsx"
+      ]
+    },
+    {
+      "testId": "chat-scope-repo",
+      "files": [
+        "src/components/graph/RepoGraphButtons.tsx"
+      ]
+    },
+    {
+      "testId": "chat-scope-repos",
+      "files": [
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
@@ -21480,15 +21471,27 @@
       ]
     },
     {
+      "testId": "run-chat-announce",
+      "files": [
+        "src/components/session/RunChatDrawer.tsx"
+      ]
+    },
+    {
       "testId": "run-chat-drawer",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
       "testId": "run-chat-turn",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
+      ]
+    },
+    {
+      "testId": "run-chat-waiting",
+      "files": [
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
@@ -24088,13 +24091,13 @@
     {
       "testId": "session-tool-failure",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
       "testId": "session-tool-failure-detail",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
@@ -28560,13 +28563,13 @@
     {
       "testId": "understand-graph-flag",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
       "testId": "understand-graph-open",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
@@ -28578,13 +28581,13 @@
     {
       "testId": "understand-graph-req",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
       "testId": "understand-graph-value",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
@@ -29829,6 +29832,18 @@
     },
     {
       "testId": "workflow-builder-note",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-create",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-create-chat",
       "files": [
         "src/components/WorkflowViewer.tsx"
       ]

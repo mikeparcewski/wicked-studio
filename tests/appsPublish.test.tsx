@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppDetail, AppPublishBody, AppPublished, SessionView } from '../src/api/types.js';
 import { PublishSheet, isCidr, publishOrigin, suggestedRanges } from '../src/components/apps/PublishSheet.js';
 import { ShareSheet, dockerRun } from '../src/components/apps/ShareSheet.js';
-import { AppChat } from '../src/components/apps/AppChat.js';
 import { AppConversation } from '../src/components/apps/AppConversation.js';
 import { publishedOf } from '../src/editors/apps/appsDirectory.js';
 import { AppSession } from '../src/editors/apps/appSession.js';
@@ -13,7 +12,7 @@ import { useGateStore } from '../src/store/gates.js';
 import { useRunEventStore } from '../src/store/events.js';
 
 /** The chat's own thread, and the earlier one that is kept as a component. */
-const CHATS = [['AppConversation', AppConversation], ['AppChat', AppChat]] as const;
+const CHATS = [['AppConversation', AppConversation]] as const;
 
 const detail = (): AppDetail => ({
   slug: 'desk', name: 'Desk', projectId: 'p', repoId: 'desk', createdAt: 1,

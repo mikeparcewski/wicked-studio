@@ -1,8 +1,9 @@
-import type { WorkflowDraft } from '../board/workflowDraft.js';
+import { AUTHOR_COMMAND, AUTHOR_ID, type WorkflowDraft } from '../board/workflowDraft.js';
 import { Modal } from './Modal.js';
 import { savedCommand } from '../board/slashCatalog.js';
 import { seedNewChat } from '../board/chatMoves.js';
 import { readCatalogV2 } from '../store/catalogV2.js';
+import { chatWorkspaceReady, useCapabilities } from '../store/capabilities.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import type { GateSpec, PhaseDef, PhaseExecutor, PresetStep, WorkflowDef } from '../api/types.js';
@@ -740,7 +741,12 @@ export function viewerListOf(workflows: readonly WorkflowDef[], presets: readonl
   return out;
 }
 
-export function WorkflowViewer(): React.ReactElement {
+export function WorkflowViewer({ projectId = null }: {
+  /** The project the person is in: a workflow created in chat starts there. */
+  projectId?: string | null;
+} = {}): React.ReactElement {
+  const canAuthor = useCapabilities((s) => chatWorkspaceReady(s) && s.chatWorkflows.includes(AUTHOR_ID));
+  const capsLoaded = useCapabilities((s) => s.loaded);
   const [workflows, setWorkflows] = useState<WorkflowDef[]>([]);
   /** The saved presets by name (`GET /presets`): Edit opens a preset from its OWN steps. */
   const [presets, setPresets] = useState<Map<string, Preset>>(new Map());
@@ -830,14 +836,23 @@ export function WorkflowViewer(): React.ReactElement {
   const current = workflows.find((w) => w.id === selected) ?? null;
 
   return (
-    <PageFrame title="Workflows" intro="Browse the steps for your work or create your own workflow."
-      actions={!building ? <>
-        <button type="button" className="wk-btn wk-btn--primary" onClick={() => openBuilder()} disabled={loading || error !== null}>New workflow</button>
-        <button type="button" className="wk-btn wk-btn--secondary" onClick={() => void load()}>Refresh</button>
-      </> : undefined}>
-      {!building && (loading || error !== null) && <p className="wk-field-note">{loading ? 'Wait for workflows to load before creating one.' : 'Refresh workflows before creating one.'}</p>}
+    <PageFrame title="Workflows" intro="A workflow is a list of steps for work you repeat: what to do, in which order, and where to ask you."
+      actions={!building ? <button type="button" className="wk-btn wk-btn--secondary" onClick={() => void load()}>Refresh</button> : undefined}>
       {!building && error && <StateBanner kind={readErrorKind(errorSource ?? error)} what="workflows" error={error} onRetry={() => void load()} retrying={loading} />}
-      <p className="wk-field-note">The composer's / menu offers workflows for starting work, including saved workflows for the current project; setup and background workflows have their own entry points. It shows up to eight matches as you type.</p>
+      {!building && <section className="wk-card" data-testid="workflow-create" aria-labelledby="workflow-create-title">
+        <SectionTitle id="workflow-create-title">Create a workflow</SectionTitle>
+        {canAuthor && <div className="wk-workflow-way">
+          <p><strong>In the chat.</strong> Say what you want to repeat. A helper drafts the steps for you to review. Nothing is saved until you choose Save.</p>
+          <button type="button" className="wk-btn wk-btn--primary" data-testid="workflow-create-chat" onClick={() => seedNewChat(projectId, AUTHOR_COMMAND + ' ')}>Create in chat</button>
+        </div>}
+        <div className="wk-workflow-way">
+          <p>{canAuthor && <strong>By hand. </strong>}Choose each step, what it does and where it needs your approval.
+            {!canAuthor && capsLoaded && <> Creating one in the chat is not available with this version of crew.</>}
+            {(loading || error !== null) && <span className="wk-workflow-wait"> {loading ? 'Wait for workflows to load before building one.' : 'Refresh workflows before building one.'}</span>}</p>
+          <button type="button" className={canAuthor ? 'wk-btn wk-btn--secondary' : 'wk-btn wk-btn--primary'} onClick={() => openBuilder()} disabled={loading || error !== null}>{canAuthor ? 'Build by hand' : 'New workflow'}</button>
+        </div>
+        <p className="wk-field-note">To use one, type / in the chat and pick it. The menu lists workflows that start work, with the ones saved for the current project. It shows up to eight matches as you type. Setup and background workflows start elsewhere.</p>
+      </section>}
       {loading && <Skeleton rows={4} />}
       {!loading && error === null && refused.length > 0 && <section className="wk-card" data-testid="workflows-refused" data-count={refused.length}>
         <SectionTitle>Unavailable workflows</SectionTitle>
@@ -847,7 +862,7 @@ export function WorkflowViewer(): React.ReactElement {
           <div className="wk-list-row-meta"><TechDetails text={w.reason} /></div>
         </div>)}
       </section>}
-      {!loading && !building && error === null && workflows.length === 0 && <EmptyState title="No workflows yet." body="Use New workflow to choose the steps for your work." />}
+      {!loading && !building && error === null && workflows.length === 0 && <EmptyState title="No workflows yet." body="Create the first one above." />}
       <div className={building ? 'wk-pg-set-stack' : 'wk-pg-set-workflows'}>
         {!building && !loading && <section className="wk-card">
           <SectionTitle>Available workflows</SectionTitle>

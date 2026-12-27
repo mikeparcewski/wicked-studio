@@ -713,7 +713,7 @@ export function App(): React.ReactElement {
     if (panel === 'workflows') {
       return (
         <div className="flex-1 overflow-y-auto">
-          <WorkflowViewer />
+          <WorkflowViewer projectId={ambientProject} />
         </div>
       );
     }
