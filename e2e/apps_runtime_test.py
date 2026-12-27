@@ -221,6 +221,34 @@ def layout_checks(page, frame, width: int) -> None:
     shot(page, f"layout-{width}")
 
 
+def check_card_pointer(page, origin: str) -> None:
+    """Verify the dock by wheel and pointer. A locator click could scroll hidden content into view."""
+    page.goto(f"{origin}/apps/fixture-app")
+    frame = app_frame(page)
+    row = frame.locator(".wk-table tbody tr", has_text="Printer on fire")
+    row.locator("button", has_text="Assign to me").click()
+    page.wait_for_selector('[data-testid="apps-card-run"][data-armed="true"]', state="attached")
+    dock = page.locator('[data-testid="apps-dock"]').bounding_box()
+    page.mouse.move(dock["x"] + dock["width"] / 2, dock["y"] + dock["height"] / 2)
+    page.mouse.wheel(0, 650)
+    # Both buttons must actually receive hits at their top, middle and bottom, inside the dock.
+    cancel = page.wait_for_function("""() => {
+        const points = ['run', 'cancel'].map(id => {
+            const el = document.querySelector('[data-testid="apps-card-' + id + '"]')
+            if (!el) return null
+            const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
+            const hit = at => el.contains(document.elementFromPoint(x, at))
+            return hit(r.top + 4) && hit(y) && hit(r.bottom - 4) ? {x, y} : null
+        })
+        return points[0] && points[1]
+    }""", timeout=4000).json_value()
+    page.mouse.click(cancel["x"], cancel["y"])
+    page.wait_for_selector('[data-testid="apps-card"]', state="detached", timeout=4000)
+    size = page.viewport_size
+    check(f"decision_pointer_{size['width']}x{size['height']}",
+          count(origin, "POST", "/prepare") == 1 and count(origin, "POST", "/run") == 0)
+
+
 def main() -> None:
     from playwright.sync_api import sync_playwright
 
@@ -716,6 +744,16 @@ def main() -> None:
         df.wait_for_selector('.wk-table tbody tr', timeout=20_000)
         layout_checks(dp, df, 1440)
         desktop.close()
+
+        if BROWSER == "chromium":
+            for width, height in [(1440, 700), (1280, 800), (1440, 900), (1440, 982), (1440, 1080), (390, 844)]:
+                post_json(f"{origin}/__fixture/apps-reset", {})
+                pointer = browser.new_page(viewport={"width": width, "height": height})
+                pointer.on("pageerror", lambda e: errors.append(str(e)))
+                try:
+                    check_card_pointer(pointer, origin)
+                finally:
+                    pointer.close()
 
         check("page_errors", errors == [], errors=errors[:5])
         browser.close()

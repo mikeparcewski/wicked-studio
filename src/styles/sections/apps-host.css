@@ -77,6 +77,7 @@
 .wk-apps-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .wk-apps-chips .wk-apps-line--note { padding: 2px 0; border: 1px solid transparent; font-size: var(--text-xs); color: var(--ink-muted); }
 /* The card: drawn by the host from the resolved operation (§7.3). Every value is text. */
+.wk-apps-dock > .wk-apps-card { flex: 0 0 auto; }
 .wk-apps-card { border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-card); overflow: hidden; }
 .wk-apps-card-head { padding: var(--space-3) var(--space-4); background: var(--accent-wash); color: var(--ink-high); font-size: var(--text-lead); font-weight: var(--weight-strong); }
 .wk-apps-card-lock, .wk-apps-card-sample, .wk-apps-card-checks, .wk-apps-card-says, .wk-apps-card-note { margin: var(--space-2) var(--space-4) 0; color: var(--ink-muted); font-size: var(--text-caption); }
