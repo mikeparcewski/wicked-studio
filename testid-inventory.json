@@ -21428,6 +21428,12 @@
       ]
     },
     {
+      "testId": "run-chat-whose",
+      "files": [
+        "src/components/session/RunChatDrawer.tsx"
+      ]
+    },
+    {
       "testId": "run-codebase-zip",
       "files": [
         "src/components/session/CodebaseDownload.tsx"

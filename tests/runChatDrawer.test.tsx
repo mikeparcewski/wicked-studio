@@ -8,7 +8,7 @@ import { useHostChrome } from '../src/editors/hostApi.js';
 type Turn = Extract<DrawerEntry, { kind: 'turn' }>;
 const you = (key: string, text: string): Turn => ({ kind: 'turn', key, turnId: key, who: 'you', responder: { role: 'operator', cli: null, name: 'You' } as never, text, ok: true, pending: false, at: 1_700_000_000_000, citations: undefined });
 const reply = (key: string, turnId: string, text: string, over: Partial<Turn> = {}): Turn => ({ kind: 'turn', key, turnId, who: 'claude', responder: { role: 'seat', cli: 'claude', name: 'Claude Code' } as never, text, ok: true, pending: false, at: 1_700_000_001_000, citations: undefined, ...over });
-const draw = (entries: DrawerEntry[], earlier = false) => <RunChatDrawer title="Fix the banner" entries={entries} earlier={earlier} composer={<textarea aria-label="Box" />} />;
+const draw = (entries: DrawerEntry[], earlier = false) => <RunChatDrawer title="Fix the banner" whose="This job’s own conversation" entries={entries} earlier={earlier} composer={<textarea aria-label="Box" />} />;
 const heard = () => screen.getByTestId('run-chat-announce').textContent;
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); useHostChrome.setState({ full: null, chatOpen: false }); });

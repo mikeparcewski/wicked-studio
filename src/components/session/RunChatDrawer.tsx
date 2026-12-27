@@ -53,8 +53,10 @@ function useNewReply(entries: readonly DrawerEntry[]): string {
  * The chat beside a job's full-screen editor: the same frame, messages and box as the chat and an app's chat. The
  * caller owns what is in it and where a message goes.
  */
-export function RunChatDrawer({ title, entries, earlier, composer }: {
+export function RunChatDrawer({ title, whose, entries, earlier, composer }: {
   title: string;
+  /** Whose conversation this is, in a few words beside the title. Where a message goes is said under the box. */
+  whose: string;
   entries: readonly DrawerEntry[];
   /** Older messages are left out here; the job's page has them. */
   earlier: boolean;
@@ -74,9 +76,10 @@ export function RunChatDrawer({ title, entries, earlier, composer }: {
   return (
     <div data-testid="run-chat-drawer" className="wk-run-chat">
       <ChatConversation historyRef={history} historyLabel="Messages about this job" header={<>
-        <strong>{title}</strong>
-        {earlier && <p>The latest messages. Go back to the job for the earlier ones.</p>}
-        {waiting.length > 0 && <p><button type="button" className="wk-link" data-testid="run-chat-waiting" onClick={toWaiting}>
+        <strong title={title}>{title}</strong>
+        <p data-testid="run-chat-whose">{whose}</p>
+        {earlier && <p className="wk-run-chat-more">The latest messages. Go back to the job for the earlier ones.</p>}
+        {waiting.length > 0 && <p className="wk-run-chat-more"><button type="button" className="wk-link" data-testid="run-chat-waiting" onClick={toWaiting}>
           {waiting.length === 1 ? '1 proposal waits for your answer' : `${waiting.length} proposals wait for your answer`}
         </button></p>}
       </>} composer={<div className="wk-chatws-compose">{composer}</div>}>

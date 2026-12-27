@@ -2161,8 +2161,12 @@ button.wk-who-name:hover { text-decoration: underline; }
 .wk-run-chat > .wk-editor-conversation { grid-template-rows: auto minmax(0, 1fr) auto; }
 .wk-run-chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; container: run-chat / size; }
 /* Short: the box starts at one line (it still grows with the words) and the space around it closes up. */
-@container run-chat (max-height: 400px) {
-  .wk-run-chat .wk-editor-conversation > header { padding-block: 3px; }
+@container run-chat (max-height: 460px) {
+  /* Whose conversation it is stands beside the title, not under it. */
+  .wk-run-chat .wk-editor-conversation > header { padding-block: 3px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .wk-run-chat .wk-editor-conversation > header strong { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wk-run-chat .wk-editor-conversation > header p { margin: 0; }
+  .wk-run-chat .wk-editor-conversation > header .wk-run-chat-more { flex-basis: 100%; }
   .wk-run-chat .wk-editor-history { padding-block: 4px; }
   .wk-run-chat .wk-chatws-compose { padding: 4px 8px; }
   .wk-run-chat .wk-composer { gap: 3px; }

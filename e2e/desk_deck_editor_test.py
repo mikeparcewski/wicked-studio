@@ -352,7 +352,8 @@ with sync_playwright() as p:
     # The chat beside the editor is the shared one: its frame, one scroll area, the box in view, nothing cut off.
     FRAME = """() => { const d = document.querySelector('[data-testid="full-shell-drawer"]'), r = d.getBoundingClientRect();
       const box = d.querySelector('textarea').getBoundingClientRect(), body = d.querySelector('.wk-full-drawer-body');
-      return { shared: d.querySelectorAll('[data-studio-part="ArtifactConversation"]').length, body: body.scrollHeight - body.clientHeight,
+      const whose = d.querySelector('[data-testid="run-chat-whose"]'), at = whose.getBoundingClientRect();
+      return { whose: whose.innerText, whole: whose.scrollWidth <= whose.clientWidth && at.right <= r.right, shared: d.querySelectorAll('[data-studio-part="ArtifactConversation"]').length, body: body.scrollHeight - body.clientHeight,
                thread: d.querySelector('.wk-editor-history').clientHeight, side: body.scrollWidth - body.clientWidth, inView: box.bottom <= innerHeight && box.left >= r.left && box.right <= r.right,
                page: document.documentElement.scrollWidth <= innerWidth }; }"""
     page.wait_for_timeout(SETTLE_MS)
@@ -364,7 +365,7 @@ with sync_playwright() as p:
     page.screenshot(path=str(SHOTS / "desk-deck-editor-chat-phone.png"))
     page.set_viewport_size({"width": W, "height": H})
     page.wait_for_timeout(SETTLE_MS)
-    check("chat-is-the-shared-one", all(f["shared"] == 1 and f["body"] <= 1 and f["side"] <= 0 and f["inView"] and f["page"] and f["thread"] >= 90 for f in frames.values()), frames=frames)
+    check("chat-is-the-shared-one", all(f["whose"] == "This job’s own conversation" and f["whole"] and f["shared"] == 1 and f["body"] <= 1 and f["side"] <= 0 and f["inView"] and f["page"] and f["thread"] >= 90 for f in frames.values()), frames=frames)
     drawer.locator("textarea").first.fill("half a thought about slide 2")
     drawer.locator("textarea").first.press("Escape")
     check("escape-in-the-box-stays", drawer.is_visible() and drawer.locator("textarea").first.input_value() == "half a thought about slide 2")
