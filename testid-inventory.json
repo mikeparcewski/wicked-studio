@@ -29759,6 +29759,12 @@
       ]
     },
     {
+      "testId": "workflow-choice",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
       "testId": "workflow-create",
       "files": [
         "src/components/WorkflowViewer.tsx"
@@ -29766,6 +29772,12 @@
     },
     {
       "testId": "workflow-create-chat",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-details",
       "files": [
         "src/components/WorkflowViewer.tsx"
       ]
@@ -29801,7 +29813,25 @@
       ]
     },
     {
+      "testId": "workflow-library",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
       "testId": "workflow-review",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-tabs",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-use",
       "files": [
         "src/components/WorkflowViewer.tsx"
       ]

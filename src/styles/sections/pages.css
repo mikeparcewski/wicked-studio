@@ -157,10 +157,6 @@
 .wk-pg-set-control { min-width: 0; overflow-wrap: anywhere; }
 .wk-pg-set-control .wk-field { width: 100%; }
 .wk-pg-set-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.wk-pg-set-workflows { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: var(--space-4); align-items: start; }
-.wk-pg-set-workflows .wk-list-row { grid-template-columns: minmax(0, 1fr); }
-.wk-pg-set-workflows .wk-list-row-title { overflow-wrap: anywhere; }
-.wk-pg-set-workflows .wk-btn { white-space: normal; max-width: 100%; overflow-wrap: anywhere; text-align: start; }
 .wk-pg-set-helper { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .wk-pg-set-helper .wk-list-row-meta { overflow-wrap: anywhere; }
 .wk-pg-set-path { margin: 0; overflow-wrap: anywhere; }
@@ -179,7 +175,7 @@
 .wk-pg-set-preview > .wk-tag:first-child { background: var(--accent); color: var(--accent-fg); }
 .wk-pg-set-gate { background: var(--status-gate-dim); color: var(--status-gate); }
 @media (max-width: 767px) {
-  .wk-pg-set-row, .wk-pg-set-workflows, .wk-pg-set-helper { grid-template-columns: minmax(0, 1fr); }
+  .wk-pg-set-row, .wk-pg-set-helper { grid-template-columns: minmax(0, 1fr); }
   .wk-pg-set-heading { align-items: start; }
   .wk-pg-set-logo-row, .wk-pg-set-accent { grid-template-columns: minmax(0, 1fr); }
   .wk-pg-set-slider { gap: var(--space-2); }
@@ -297,6 +293,55 @@
 .wk-adv-warning { padding: var(--space-2) var(--space-3); border-left: 2px solid var(--border-subtle); }
 .wk-adv-warning--on { border-left-color: var(--status-warn); color: var(--ink-high); background: color-mix(in oklab, var(--status-warn) 10%, transparent); }
 .wk-adv-default { display: inline-block; margin-top: var(--space-1); font-size: var(--text-xs); background: none; border: 0; padding: 0; cursor: pointer; }
+
+/* Keep the searchable index bounded. The selected workflow, its checks and its
+   actions stay visible regardless of the number of commands on this daemon. */
+.wk-library {
+  display: grid; grid-template-columns: minmax(235px, 32%) minmax(0, 1fr);
+  gap: clamp(20px, 4vw, 56px); align-items: start; min-width: 0; margin-block-start: var(--space-3);
+}
+.wk-library-index { min-width: 0; }
+.wk-library-find { display: grid; gap: 6px; margin-bottom: 8px; }
+.wk-library-find .wk-field { width: 100%; min-width: 0; min-height: 36px; padding: 4px 12px; box-sizing: border-box; }
+.wk-library-filter, .wk-library-section, .wk-library-head, .wk-library-actions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
+}
+.wk-library-filter, .wk-library-command, .wk-library-empty { font-size: var(--text-sm); color: var(--ink-muted); }
+.wk-library-filter { min-height: 34px; padding-right: 6px; }
+.wk-library-filter .wk-menu { left: 0; right: auto; max-height: min(390px, 42dvh); overflow-y: auto; }
+.wk-library-rows { display: flex; flex-direction: column; gap: 3px; max-height: clamp(210px, 100dvh - 340px, 650px); overflow-y: auto; padding: 2px 6px 2px 2px; }
+.wk-library-item {
+  background: transparent; border: 0; display: flex; flex-direction: column; align-items: flex-start;
+  gap: 2px; font: inherit; color: var(--ink-body); border-radius: var(--radius-md); padding: 9px 12px;
+  font-size: var(--text-body); text-align: left; cursor: pointer; overflow-wrap: anywhere;
+}
+.wk-library-item span:last-child, .wk-library-eyebrow { font-size: var(--text-xs); color: var(--ink-muted); }
+.wk-library-item:hover { color: var(--ink-high); background: var(--surface-raised); }
+.wk-library-item[aria-pressed=true] {
+  background: color-mix(in oklab, var(--accent) 11%, var(--surface-card)); color: var(--ink-high);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.wk-library-item[aria-pressed=true] span:first-child { font-weight: var(--weight-semi); }
+.wk-library-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wk-library-detail { min-width: 0; overflow-wrap: anywhere; }
+.wk-library-head > div:first-child { flex: 1 1 210px; }
+.wk-library-head h2 { font-size: var(--text-title); font-weight: var(--weight-semi); color: var(--ink-high); margin: 3px 0; line-height: 1.25; }
+.wk-library-actions { justify-content: flex-start; }
+.wk-library-actions .wk-btn { min-height: 34px; font-size: var(--text-sm); }
+.wk-library-outcome { font-size: var(--text-body); line-height: 1.55; color: var(--ink-body); margin: 14px 0; }
+.wk-library-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 18px; padding: 16px 0; border-block: 1px solid var(--border); margin: 0; font-size: var(--text-sm); }
+.wk-library-facts dt { color: var(--ink-muted); }
+.wk-library-facts dd { color: var(--ink-body); margin: 0; }
+.wk-library-command { margin: 12px 0; }
+.wk-library-command code { color: var(--ink-high); }
+.wk-library-section { margin: 23px 0 8px; }
+.wk-library-empty { padding-block: 28px; }
+@media (max-width: 970px) {
+  .wk-library { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .wk-library-rows { max-height: min(25dvh, 175px); border-bottom: 1px solid var(--border); }
+  .wk-library-item { min-height: 44px; flex-direction: row; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 3px 8px; }
+  .wk-library-head > div:first-child { flex-basis: 155px; }
+}
 
 /* The two ways to create a workflow: what it means, then its button; the button goes under the words on a phone. */
 .wk-workflow-way { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding-block: var(--space-2); }
