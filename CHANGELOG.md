@@ -82,6 +82,10 @@ npm publish dates. Every version listed here exists on
 
 ### Fixed
 
+- The sign-in window offers a link only when it is a helper's whole sign-in page. Pi's link is no longer cut, and Pi's changelog is no longer offered as one. For Pi and OpenCode the window now says which entries to choose.
+
+- In a low window or on a phone, Run and Cancel on an app's confirmation card can be reached, and the More panel no longer cuts off the capture form's project picker and Send.
+
 - Learn no longer offers "Hold work to it" on a rule that names no kind of step; it says why and how to require a Test step instead. Before, the switch ended in an error.
 
 - "Add with chat" on the Memory page now asks which project a note is for before it is proposed, and the proposal and its approval say where the note applies. Before, every such note applied to every project.
