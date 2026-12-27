@@ -6,7 +6,8 @@
   4. A dropped file goes with the next message.
   5. A `/` command proposes a job; nothing runs until Start; the job then opens from its own address in this chat.
   6. Another helper takes the chat over; a refused change keeps the words.
-  7. End chat keeps the history.
+  7. End chat keeps the history. The Workflows page says what a workflow is and starts one as an unsent draft in the chat.
+     A chat's details offer each repository's two graphs with their state and value, as Understand does, and open them.
   8. A page's Ask is the same chat: it grows to the full screen and back, on the page's own address.
   9. A phone: no sideways scroll, the box and Send are reachable.
  10. A crew without what the chat needs: one plain sentence; the Desk and the jobs still open. A failed read is retried.
@@ -26,7 +27,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
+from uxfix_fixture import CHATWS_CATALOG, HIDE_GATE_TOASTS, REPO, TEAM_CATALOG, ensure_build, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4636"))
 SHOTS = REPO / "e2e" / "shots"
@@ -208,6 +209,160 @@ with sync_playwright() as p:
     page.goto(f"{origin}/chat/{chat}", wait_until="networkidle")
     page.wait_for_function("(id) => new URLSearchParams(location.search).get('conversation') === id", arg=chat, timeout=10000)
     no_earlier(page, "no-earlier-chat")
+
+    # 7b. The Workflows page says what a workflow is, and its first way to make one is an unsent draft in the chat.
+    set_fixture(origin, workflow_catalog=True, chat_workspace_caps={"chatWorkflows": ["workflow-author"]})
+    # From a project, by the sidebar, Build & settings and the palette: the page keeps the project.
+    def by_sidebar() -> None:
+        page.get_by_test_id("rail-sec-toggle-behaviors").click()
+        page.get_by_test_id("nav-workflows").click()
+
+    def by_build() -> None:
+        page.goto(f"{origin}/build?project=upload-endpoint", wait_until="networkidle")
+        page.get_by_test_id("build-link-workflows").click()
+
+    def by_palette() -> None:
+        page.keyboard.press("ControlOrMeta+k")
+        page.get_by_role("combobox").last.fill("Workflows")
+        page.get_by_role("option", name=re.compile("^Workflows")).first.click()
+
+    came = {}
+    for how, go in {"build": by_build, "palette": by_palette, "sidebar": by_sidebar}.items():
+        page.goto(f"{origin}/p/upload-endpoint", wait_until="networkidle")
+        go()
+        page.wait_for_function("() => location.pathname === '/workflows'", timeout=8000)
+        came[how] = query(page)
+    check("workflows-keep-the-project", all(q == {"project": "upload-endpoint"} for q in came.values()), came=came)
+    page.get_by_text("A workflow is a list of steps for work you repeat").wait_for(state="visible", timeout=10000)
+    page.get_by_role("button", name="Build by hand").wait_for(state="visible", timeout=8000)
+    # The library: the chat's tasks with what each makes, a search, the saved ones and every workflow's steps.
+    tabs = page.get_by_test_id("workflow-tabs").get_by_role("tab")
+    rows = page.get_by_test_id("workflow-choice")
+    rows.first.wait_for(state="visible", timeout=8000)
+    check("workflow-tabs", tabs.all_inner_texts() == ["In chat", "Saved", "All steps"] and tabs.first.get_attribute("aria-selected") == "true", tabs=tabs.all_inner_texts())
+    everything = rows.count()
+    shot(page, "workflows")
+    page.get_by_role("searchbox", name="Search workflows").fill("/bug")
+    check("workflow-search", 0 < rows.count() < everything and page.get_by_test_id("workflow-details").get_by_text("/bug").count() > 0, found=rows.all_inner_texts())
+    wrote = len(posts(origin))
+    page.get_by_test_id("workflow-use").click()
+    page.get_by_test_id(BOX).wait_for(state="visible", timeout=10000)
+    page.get_by_test_id("composer-chip").or_(page.locator("textarea", has_text="/bug")).first.wait_for(state="visible", timeout=10000)
+    kept = page.get_by_test_id("chatws-project-button").inner_text()
+    check("task-opens-unsent", len(posts(origin)) == wrote and query(page).get("workspace") == "chat" and "upload-endpoint" in kept, url=page.url, project=kept)
+    shot(page, "workflow-task")
+    page.go_back(wait_until="networkidle")
+    # Keys alone: to All steps, and its steps with Edit and Duplicate.
+    tabs.first.focus()
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    page.get_by_role("heading", name=re.compile("^Steps in ")).wait_for(state="visible", timeout=8000)
+    page.get_by_test_id("workflow-edit").get_by_role("button").click()
+    check("steps-keep-edit-and-duplicate", page.get_by_role("menuitem").all_inner_texts() == ["Edit", "Duplicate"], items=page.get_by_role("menuitem").all_inner_texts())
+    page.keyboard.press("Escape")
+    shot(page, "workflow-steps")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(300)
+    check("workflows-fit-a-phone", page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"))
+    shot(page, "workflows-phone")
+    page.set_viewport_size({"width": 1440, "height": 860})
+    wrote = len(posts(origin))
+    page.get_by_test_id("workflow-create-chat").click()
+    page.get_by_test_id(BOX).wait_for(state="visible", timeout=10000)
+    page.get_by_test_id("composer-chip").filter(has_text="Create a workflow").wait_for(state="visible", timeout=10000)
+    kept = page.get_by_test_id("chatws-project-button").inner_text()
+    check("workflow-draft-is-unsent", len(posts(origin)) == wrote and "upload-endpoint" in kept, posts=posts(origin)[wrote:], project=kept)
+
+    # A project-only workflow and one that replaces a workspace workflow of the same name.
+    # Keep the scoped replies on this page, separate from the other chat fixtures.
+    project_id = "upload-endpoint"
+    workspace_row = {"name": "weekly-brief", "scope": "global", "created_by": "api", "updated_at": 1,
+                     "steps": [{"id": "workspace-step", "catalog": "understand"}]}
+    project_row = dict(workspace_row, scope=f"project:{project_id}", steps=[{"id": "project-step", "catalog": "understand"}])
+    only_row = dict(project_row, name="release-notes")
+    scoped_reads, scoped_writes = [], []
+    scoped_routes = re.compile(r"/api/v1/(?:catalog|presets(?:/weekly-brief)?(?:\?.*)?|workflows/catalog\?v=2(?:&.*)?)$")
+
+    def scoped_workflows(route) -> None:
+        url = urllib.parse.urlparse(route.request.url)
+        here = urllib.parse.parse_qs(url.query).get("projectId") == [project_id]
+        served = [project_row, only_row] if here else [workspace_row]
+        if url.path == "/api/v1/catalog":
+            route.fulfill(json={"entries": TEAM_CATALOG})
+        elif url.path.endswith("/workflows/catalog"):
+            example = next(c for c in CHATWS_CATALOG["cards"] if c["category"] == "yours")
+            cards = [dict(example, source="saved", status="available", hidden=False, id=r["name"], title=r["name"],
+                          command=None, aliases=[], variant=None, launch={"kind": "run", "workflow": r["name"]}) for r in served]
+            route.fulfill(json=dict(CHATWS_CATALOG, cards=CHATWS_CATALOG["cards"] + cards))
+        elif route.request.method == "PUT":
+            scoped_writes.append(route.request.post_data_json)
+            route.fulfill(json={"preset": project_row})
+        else:
+            scoped_reads.append(here)
+            route.fulfill(json={"presets": served})
+
+    page.route(scoped_routes, scoped_workflows)
+    page.goto(f"{origin}/workflows?project={project_id}", wait_until="networkidle")
+    page.get_by_role("tab", name="Saved", exact=True).click()
+    page.get_by_role("button", name="Weekly brief", exact=True).click()
+    detail = page.get_by_test_id("workflow-details")
+    check("project-workflow-steps", page.get_by_role("button", name="Release notes", exact=True).count() == 1
+          and "Step 1: project step" in detail.inner_text() and "workspace step" not in detail.inner_text(), reads=scoped_reads)
+    page.get_by_test_id("workflow-edit").get_by_role("button").click()
+    page.get_by_role("menuitem", name="Edit", exact=True).click()
+    check("project-workflow-editor", page.get_by_label("Step name", exact=True).input_value() == "project-step")
+    page.get_by_role("button", name="Save preset", exact=True).click()
+    page.get_by_test_id("workflow-use").wait_for(state="visible", timeout=10000)
+    check("project-workflow-save", scoped_writes == [{"steps": project_row["steps"], "projectId": project_id}]
+          and scoped_reads.count(True) >= 2, reads=scoped_reads, writes=scoped_writes)
+    wrote = len(posts(origin))
+    page.get_by_test_id("workflow-use").click()
+    page.get_by_test_id("composer-chip").filter(has_text="Weekly brief").wait_for(state="visible", timeout=10000)
+    check("project-workflow-opens-unsent", len(posts(origin)) == wrote and query(page).get("project") == project_id
+          and project_id in page.get_by_test_id("chatws-project-button").inner_text(), url=page.url)
+    page.unroute(scoped_routes, scoped_workflows)
+
+    # From the workspace there is no project to keep.
+    page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
+    by_sidebar()
+    page.get_by_test_id("workflow-create-chat").click()
+    page.get_by_test_id("composer-chip").filter(has_text="Create a workflow").wait_for(state="visible", timeout=10000)
+    free = page.get_by_test_id("chatws-project-button").inner_text()
+    check("workspace-workflow-has-no-project", "upload-endpoint" not in free, project=free)
+    set_fixture(origin, workflow_catalog=False, chat_workspace_caps={})
+
+    # 7c. The repositories a chat reads: each graph says its state and value before it is opened.
+    set_fixture(origin, chat_scope=True, repo=True, repo_member=True, requirements={"studio-api": []}, requirements_header={"studio-api": {"graphBuild": {"generation": 2, "coverage": None, "behind": True}}},
+                graph_kinds={"studio-api": [{"kind": "File", "count": 2}, {"kind": "Function", "count": 5}]})
+    page.get_by_test_id("desk-rail-chat").click()
+    page.wait_for_function("() => new URLSearchParams(location.search).has('draft')")
+    page.get_by_test_id("chatws-project-button").click()
+    page.get_by_role("menuitemradio", name="upload-endpoint").first.click()
+    say(page, "Who calls the upload handler?")
+    page.get_by_text("Answer 1: Who calls the upload handler?").wait_for(state="visible", timeout=15000)
+    with page.expect_response(lambda r: "/governance/graph?" in r.url) as graph_read:
+        page.get_by_test_id("chat-scope-repos").locator("summary").click()
+    check("graphs-read-on-opening", graph_read.value.ok)
+    code, reqs = page.get_by_test_id("understand-graph-open"), page.get_by_test_id("understand-graph-req")
+    until("graph-values", lambda: "7 symbols" in code.inner_text() and "build 2" in reqs.inner_text() and "behind" in reqs.inner_text(),
+          code=code.inner_text, reqs=reqs.inner_text)
+    shot(page, "graphs")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(800)
+    if not code.is_visible():
+        page.get_by_role("button", name="Show chat intelligence").click()
+        if not code.is_visible():
+            page.get_by_test_id("chat-scope-repos").locator("summary").click()
+    code.wait_for(state="visible", timeout=8000)
+    check("graphs-fit-a-phone", page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"))
+    shot(page, "graphs-phone")
+    page.set_viewport_size({"width": 1440, "height": 860})
+    reqs.click()
+    opened_view = page.get_by_role("button", name="Domain", exact=True, pressed=True)
+    opened_view.wait_for(state="visible", timeout=8000)
+    page.keyboard.press("Escape")
+    opened_view.wait_for(state="detached", timeout=8000)
+    set_fixture(origin, chat_scope=False, repo=False, repo_member=False, requirements=None, requirements_header=None, graph_kinds=None)
 
     # 8. The same chat beside a page.
     page.goto(f"{origin}/repos", wait_until="networkidle")

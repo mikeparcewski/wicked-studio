@@ -35,10 +35,10 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const nav = vi.fn();
 
 describe('Learn: tabs and the personality', () => {
-  it('opens on Style; the tabs are Style, Rules, Personality, Brand', async () => {
+  it('opens on Style; the tabs are Style, Rules, Personality, Brand, Capture', async () => {
     d.on('GET /governance/rules', { rules: [] });
     render(<LearnHub navigate={nav} search="" />);
-    expect(screen.getAllByTestId('learn-tab').map((t) => t.textContent)).toEqual(['Style', 'Rules', 'Personality', 'Brand']);
+    expect(screen.getAllByTestId('learn-tab').map((t) => t.textContent)).toEqual(['Style', 'Rules', 'Personality', 'Brand', 'Capture']);
     expect(screen.getByTestId('learn-panel-style')).toBeTruthy();
     fireEvent.click(screen.getAllByTestId('learn-tab')[2]!);
     expect(nav).toHaveBeenLastCalledWith('/learn?tab=personality');

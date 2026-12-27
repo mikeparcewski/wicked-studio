@@ -1,9 +1,9 @@
 /* ── THE REPORT, ui-v2 (components/report/ReportPage.tsx; the `report` entry of the desk-pages mockup) ──
  * "Report could be more detailed as they usually are … needs more whitespace, easy to scan."
- *  - one centred column, about 960 px; 64 px between sections, so each reads on its own;
+ *  - one centred column, about 960 px; a rule and a heading start each section, so each reads on its own;
  *  - three sizes carry the page (34 title / 30 headline numbers / 15-17 reading text); 13 px is only for
  *    muted labels, meta lines and table heads;
- *  - one quiet uppercase label per section, then the thing itself; tiles are the only filled boxes;
+ *  - one heading per section, then the thing itself; the headline numbers are one ruled row, not boxes;
  *  - "Not tracked yet" is one dashed chip everywhere, never a number. */
 
 .wk-desk2-report { min-width: 0; }
@@ -24,7 +24,7 @@
   --rep-hover-strong: color-mix(in oklab, var(--ink-high) 14%, transparent);
 }
 .wk-rep { display: flex; justify-content: center; padding: var(--space-8, 32px) 0 var(--space-16, 64px); }
-.wk-rep-col { width: 100%; max-width: 960px; display: flex; flex-direction: column; gap: 64px; min-width: 0; }
+.wk-rep-col { width: 100%; max-width: 960px; display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
 
 .wk-rep-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-6, 24px); flex-wrap: wrap; }
 .wk-rep-hello { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -33,7 +33,7 @@
 .wk-rep-period { flex-shrink: 0; }
 
 /* The custom range: two dates and one line of what they mean (or why they can't be shown). */
-.wk-rep-custom { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 20px; margin-top: -40px; }
+.wk-rep-custom { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 20px; margin-top: -12px; }
 .wk-rep-date { display: flex; flex-direction: column; gap: 6px; font-size: var(--text-body); color: var(--ink-muted); }
 .wk-rep-date .wk-field { min-height: 40px; padding: 0 12px; font-size: var(--text-body); }
 .wk-rep-custom-note { flex: 1 1 280px; margin: 0; font-size: var(--text-body); line-height: 1.5; color: var(--ink-muted); }
@@ -42,16 +42,24 @@
 /* Sections: a quiet label (and its meta), then the thing. */
 .wk-rep-sec { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .wk-rep-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
-.wk-rep-label { margin: 0; font-size: var(--text-body); font-weight: var(--weight-strong);   color: var(--ink-muted); }
+.wk-rep-label { margin: 0; font-size: var(--text-lead); font-weight: var(--weight-strong); color: var(--ink-high); scroll-margin-block-start: var(--space-4); border-radius: var(--radius-sm); }
+.wk-rep-label:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
+/* Links to each section, under the headline numbers. */
+.wk-rep-jump { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5, 20px); }
+.wk-rep-jump .wk-rep-link { min-height: 24px; }
+.wk-rep-sec + .wk-rep-sec, .wk-rep-jump + .wk-rep-sec { border-block-start: 1px solid var(--border-subtle); padding-block-start: var(--space-6); }
 .wk-rep-meta { font-size: var(--text-body); color: var(--ink-muted); }
 .wk-rep-note { margin: 0; font-size: var(--text-body); line-height: 1.6; color: var(--ink-muted); }
 .wk-rep-quiet { margin: 0; font-size: var(--text-lead); line-height: 1.5; color: var(--ink-muted); }
 .wk-rep-quiet[data-tone="fail"] { color: var(--status-fail); }
 .wk-rep-dim { color: var(--ink-muted); }
 
-/* Headline numbers: four tiles, the one filled surface. */
-.wk-rep-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.wk-rep-tile { background: var(--surface-card); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* Headline numbers: one ruled row of four. */
+.wk-rep-tiles { list-style: none; margin: 0; padding: var(--space-5, 20px) 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--border-subtle); }
+.wk-rep-tile { padding: 0 var(--space-5, 20px); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wk-rep-tile + .wk-rep-tile { border-inline-start: 1px solid var(--border-subtle); }
+.wk-rep-tile:first-child { padding-inline-start: 0; }
+.wk-rep-tile:last-child { padding-inline-end: 0; }
 .wk-rep-tile-value { font-size: var(--text-title); line-height: 1.15; font-weight: var(--weight-strong); color: var(--ink-high); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; letter-spacing: var(--tracking-title);}
 .wk-rep-tile-label { font-size: var(--text-body); color: var(--ink-muted); }
 .wk-rep-change { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; font-size: var(--text-body); font-weight: var(--weight-strong); line-height: 1.4; }
@@ -150,19 +158,20 @@
 
 /* Mid widths: two tiles a row; quality two-and-one. */
 @media (max-width: 1100px) {
-  .wk-rep-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wk-rep-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--space-5, 20px); }
+  .wk-rep-tile:nth-child(odd) { padding-inline-start: 0; border-inline-start: none; }
+  .wk-rep-tile:nth-child(even) { padding-inline-end: 0; }
   .wk-rep-trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* A phone: the same column, stacked; tables scroll sideways inside their own box. */
 @media (max-width: 767px) {
   .wk-rep { padding: var(--space-4, 16px) 0 var(--space-10, 40px); }
-  .wk-rep-col { gap: 48px; }
+  .wk-rep-col { gap: var(--space-6); }
+  .wk-rep-jump .wk-rep-link { min-height: 44px; }
   .wk-rep-title { font-size: var(--text-title); letter-spacing: var(--tracking-title);}
   .wk-rep-head { align-items: flex-start; }
-  .wk-rep-custom { margin-top: -28px; }
-  .wk-rep-tiles { gap: 12px; }
-  .wk-rep-tile { padding: 18px; border-radius: 16px; }
+  .wk-rep-custom { margin-top: 0; }
   .wk-rep-tile-value { font-size: var(--text-title); letter-spacing: var(--tracking-title);}
   .wk-rep-trio, .wk-rep-pair { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .wk-rep-row { margin: 0 -12px; padding: 14px 12px; gap: 14px; }

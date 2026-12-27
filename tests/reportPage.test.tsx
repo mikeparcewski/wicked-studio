@@ -62,15 +62,43 @@ describe('Report page (ui-v2)', () => {
   it('leads with a title, one sentence and the period as the one control', () => {
     page(runs());
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Insights');
-    expect(screen.getByTestId('report-lede')).toHaveTextContent('Last 7 days: 3 jobs finished, 1 delivered, at least $4.00 spent.');
+    expect(screen.getByTestId('report-lede')).toHaveTextContent('Last 7 days: 3 jobs ended. 1 delivered, 1 done with nothing to ship, 1 failed. At least $4.00 spent.');
     expect(within(screen.getByTestId('report-period')).getAllByRole('radio').map((r) => r.textContent)).toEqual(['7 days', '30 days', 'Custom']);
     expect(screen.queryByTestId('desk-refine')).not.toBeInTheDocument();
+  });
+
+  it('reads in order: numbers, what they count, links to each section, then the sections', () => {
+    page(runs());
+    expect(screen.getByTestId('report-counted')).toHaveTextContent('Jobs count when they end');
+    const links = screen.getAllByTestId('report-jump-link');
+    expect(links.map((l) => l.textContent)).toEqual(['Job outcomes', 'Quality', 'Cost', 'By repository', 'By helper', 'Shipped']);
+    // Each link names its section's own heading, and they come in page order.
+    const headings = screen.getAllByRole('heading', { level: 2 }).filter((h) => links.some((l) => l.dataset['section'] === h.id));
+    expect(headings.map((h) => h.textContent)).toEqual(links.map((l) => l.textContent));
+    fireEvent.click(within(screen.getByTestId('report-jump')).getByRole('button', { name: 'Cost' }));
+    expect(screen.getByRole('heading', { name: 'Cost' })).toHaveFocus();
+  });
+
+  it('with little history says so instead of leaving bare zeros', () => {
+    page([]);
+    expect(screen.getByTestId('report-lede')).toHaveTextContent('Last 7 days: no job ended.');
+    expect(screen.getByTestId('report-history')).toHaveTextContent('This report fills in when your first job ends.');
+    cleanup();
+    page(runs().slice(3));
+    expect(screen.getByTestId('report-history')).toHaveTextContent('Your last job ended 10 days ago. Choose a period that includes it');
+    cleanup();
+    page(runs());
+    expect(screen.getByTestId('report-history')).toHaveTextContent('too few jobs to show a trend');
+    cleanup();
+    page(['a', 'b', 'c', 'd', 'e'].map((id) => job(id)));
+    expect(screen.queryByTestId('report-history')).toBeNull();
   });
 
   it('headline numbers each carry their change against the period before, with the colour of good or bad', () => {
     page(runs());
     expect(screen.getByTestId('report-tile-finished')).toHaveTextContent('3');
-    expect(screen.getByTestId('report-tile-finished-change')).toHaveAttribute('data-tone', 'good');
+    // More jobs is not better by itself: one of them failed.
+    expect(screen.getByTestId('report-tile-finished-change')).toHaveAttribute('data-tone', 'neutral');
     expect(screen.getByTestId('report-tile-finished-change')).toHaveTextContent('2 more than the 7 days before');
     // 8 of 10 checked steps: a count under 20, and no change claimed on so few.
     expect(screen.getByTestId('report-tile-firstpass').querySelector('.wk-rep-tile-value')).toHaveTextContent('8 of 10');
@@ -95,7 +123,7 @@ describe('Report page (ui-v2)', () => {
   it('every chart has a sentence and a data table behind it', () => {
     page(runs());
     const flow = screen.getByTestId('report-throughput-chart');
-    expect(flow).toHaveTextContent('3 jobs finished: 1 delivered, 1 done with nothing to ship, 1 failed.');
+    expect(flow).toHaveTextContent('3 jobs ended: 1 delivered, 1 done with nothing to ship, 1 failed.');
     fireEvent.click(screen.getByTestId('report-throughput-chart-table-toggle'));
     const table = within(flow).getByRole('table');
     expect(within(table).getByRole('columnheader', { name: 'Delivered' })).toBeInTheDocument();

@@ -70,7 +70,7 @@ import { useTeamFold } from '../../hooks/useTeamFold.js';
 import { AskLineView, AskTyping } from './AskThread.js';
 import { LaunchAssuranceNote } from './LaunchAssuranceNote.js';
 import { LeftOutNote } from './LeftOutNote.js';
-import { Skeleton, StateBanner, TechDetails } from '../ui/index.js';
+import { Skeleton, StateBanner } from '../ui/index.js';
 import { readErrorKind } from '../../api/errors.js';
 import { splitToolFailures } from '../../board/askThread.js';
 import { useRoster } from '../../hooks/useRoster.js';
@@ -80,6 +80,7 @@ import { phaseLabel } from '../gateVerdictModel.js';
 import { CREW, isHelperSeat, responderKey, turnResponder, type Responder } from '../../board/responder.js';
 import { isToolUnitGate } from '../../board/gateRowModel.js';
 import { TurnWho } from './TurnWho.js';
+import { RunChatDrawer, ToolFailures, type DrawerEntry } from './RunChatDrawer.js';
 import { PowerSwitchButton, RigorChipButton } from './PowerMode.js';
 import { LiveActivity } from './LiveActivity.js';
 import { usePower, usePowerLocal } from '../../hooks/usePower.js';
@@ -1320,24 +1321,20 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   const drawerEntries = drawerAll.filter((e, i) => i >= drawerAll.length - 12
     || (e.kind === 'artifact' && (e.entry.state === 'open' || e.entry.state === 'accepting')));
   const renderChat = (): React.ReactNode => (
-    <div data-testid="run-chat-drawer" className="wk-run-chat">
-      <div className="wk-run-chat-thread">
-        {drawerEntries.length === 0 && <p className="wk-session-grey">Nothing has been said in this run yet.</p>}
-        {drawerEntries.map((e) => e.kind === 'artifact'
-          ? <Fragment key={e.key}>{renderArtifactProposal(e)}</Fragment>
-          : (
-          <div key={e.key} data-testid="run-chat-turn" className="wk-run-chat-turn">
-            <TurnWho who={turnResponder(e.who, roster)} at={e.clock !== undefined ? e.clock : e.at} />
-            <p className="wk-session-text">{e.text}</p>
-          </div>
-        ))}
-      </div>
-      {/* The SAME composer key: the "about:" chip a plugin's selection puts on the run's composer, and a
-          typed character it forwards, land here while the drawer is the composer in view (DES §7.3). */}
-      {drawerBinding !== null
+    <RunChatDrawer title={title} whose={ref.kind === 'chat' ? 'The conversation this job came from' : 'This job’s own conversation'} earlier={drawerEntries.length < drawerAll.length}
+      entries={drawerEntries.map((e): DrawerEntry => {
+        if (e.kind === 'artifact') return { kind: 'card', key: e.key, waiting: e.entry.state === 'open' || e.entry.state === 'accepting', node: renderArtifactProposal(e) };
+        const at = e.clock !== undefined ? e.clock : e.at;
+        return { kind: 'turn', key: e.key, turnId: e.turnId, who: e.who, responder: turnResponder(e.who, roster), text: e.text, ok: e.ok,
+          pending: e.pending === true, at: at !== null && at > 0 ? at : undefined, citations: e.citations };
+      })}
+      // The SAME composer key: the "about:" chip a plugin's selection puts on the run's composer, and a
+      // typed character it forwards, land here while the drawer is the composer in view (DES §7.3).
+      composer={drawerBinding !== null
         ? <JobBoundComposer binding={drawerBinding} composerProps={composerProps} className="wk-run-chat-composer" />
-        : chatFoot(false) ?? <Composer {...composerProps} className="wk-run-chat-composer" />}
-    </div>
+        : chatFoot(false) ?? <Composer {...composerProps} className="wk-run-chat-composer"
+          // A job that has ended has no line of its own here: the box still says where a message goes.
+          footer={composerProps.footer ?? <p data-testid="session-composer-scope" role="note" className="wk-composer-hint">Send asks a separate question in the chat.</p>} />} />
   );
   const runHost = useRunHostValue(mine, renderChat);
 
@@ -1639,19 +1636,10 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
  */
 function HelperReply({ who, text, ok, citations }: { who: string; text: string; ok: boolean; citations: ChatCitations | undefined }): React.ReactElement {
   const split = useMemo(() => splitToolFailures(text), [text]);
-  const failed = split.failures.length > 0 ? (
-    <div data-testid="session-tool-failure" className="wk-session-tool-failures">
-      {/* One line per distinct fact (two identical refusals read once). */}
-      {[...new Set(split.failures.map((f) => `${who} couldn’t ${f.verb}: ${f.why}.`))].map((line) => (
-        <p key={line} className="wk-session-grey wk-session-tool-failure">{line}</p>
-      ))}
-      <TechDetails data-testid="session-tool-failure-detail" text={split.failures.map((f) => f.raw)} />
-    </div>
-  ) : null;
   return (
     <div className={`wk-session-text${ok ? '' : ' wk-session-grey'}`}>
       {split.text !== '' && <Markdown marks={citationMarks(citations)}>{split.text}</Markdown>}
-      {failed}
+      <ToolFailures who={who} failures={split.failures} />
       {/* The daemon's citation verdicts: one quiet count line; the flagged list opens under it (the
           marks on the text above stay where they sit). */}
       {citations !== undefined && citations.items.length > 0 && (

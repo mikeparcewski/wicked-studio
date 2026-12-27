@@ -81,6 +81,7 @@ describe('add a helper', () => {
     page();
     await openNew();
     expect(screen.getByTestId('agents-seat-shared')).toHaveTextContent('never count as independent reviewers');
+    expect(screen.queryByTestId('agents-about')).toBeNull();
     expect(screen.getByTestId('agents-seat-form')).toHaveTextContent('You can’t change a helper’s tool');
     expect(await screen.findByRole('button', { name: 'Model: Claude Code’s own default (Sonnet)' })).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('agents-seat-model-button'));
@@ -98,6 +99,7 @@ describe('add a helper', () => {
     expect(row).toHaveTextContent('Claude Code · opus · High effort');
     expect(screen.getByTestId('agents-seat-saved')).toHaveTextContent('turn on “Use Claude for reviews for new work”');
     expect(screen.getByTestId('agents-add')).toHaveFocus();
+    expect(screen.getByTestId('agents-about')).toBeInTheDocument();
   });
 
   it('offers effort and a model list only where the tool has them, and takes a typed model ID', async () => {
@@ -318,6 +320,41 @@ describe('change a helper', () => {
     page();
     await screen.findByTestId('agents-seat-edit');
     expect(screen.getAllByTestId('agents-seat-edit').map((b) => b.dataset['agent'])).toEqual([KEY]);
+  });
+});
+
+describe('connections', () => {
+  const show = async (): Promise<HTMLElement[]> => {
+    const about = await screen.findByTestId('agents-connections-about');
+    expect(about).toHaveTextContent('Signing out of a connection stops every helper that uses it.');
+    const details = screen.getByTestId('agents-connections-toggle').closest('details')!;
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    return screen.findAllByTestId('agents-connection');
+  };
+
+  it('lists each helper once, and apart from them each tool once with every helper that shares it', async () => {
+    const second = `claude#studio_${'1'.repeat(32)}`;
+    const out = tool('claude', 'Claude Code', signedOut);
+    getRoster.mockResolvedValue({ roster: [out, codex, named(defaults(), signedOut), { ...named(defaults({ name: 'Claude for docs' }), signedOut), key: second }] });
+    page();
+    const rows = await show();
+    expect(screen.getAllByTestId('agents-row').map((r) => r.dataset['agent'])).toEqual(['claude', 'codex', KEY, second]);
+    expect(screen.getByTestId('agents-connections-toggle')).toHaveTextContent('2 connections · 1 not signed in');
+    expect(rows.map((r) => r.dataset['agent'])).toEqual(['claude', 'codex']);
+    expect(rows[0]).toHaveTextContent('Used by Claude Code, Claude for reviews, and Claude for docs');
+    expect(within(rows[0]!).getByTestId('agents-connection-sign')).toHaveTextContent('Not signed in');
+    expect(rows[1]).toHaveTextContent('Used by one helper');
+    fireEvent.click(within(rows[0]!).getByTestId('agents-connection-open'));
+    expect(navigate).toHaveBeenCalledWith('/agents?fix=claude');
+  });
+
+  it('stays readable for a person who may not change helpers', async () => {
+    wire.whoami.mockResolvedValue({ actor: { id: 'x', kind: 'human', trust: 'observer' } });
+    page();
+    expect(await show()).toHaveLength(2);
+    expect(await screen.findByTestId('agents-manage-refused')).toBeInTheDocument();
+    expect(screen.queryByTestId('agents-add')).toBeNull();
   });
 });
 

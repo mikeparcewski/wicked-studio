@@ -13,16 +13,32 @@ export type Visit = { view: string; redirect?: boolean };
 export function privacySignal(): boolean {
   return navigator.doNotTrack === '1' || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
 }
+// With accounts on, the choice belongs to the person who made it: the next person to sign in here starts with it off.
+let person: string | null = null;
+export function setUsagePerson(id: string | null): void {
+  person = id;
+  window.dispatchEvent(new Event(CHANGED));
+}
+const choice = (): string => person === null ? 'on' : 'on:' + person;
+// Turned off here, although the browser could not save that.
+let held = false;
+/** Somebody turned counting on in this browser. Who, and whether they may, is still to be read. */
+export function turnedOnHere(): boolean {
+  try { return !held && !privacySignal() && (localStorage.getItem(PREFERENCE) ?? '').startsWith('on'); }
+  catch { return false; }
+}
 export function allowedHere(): boolean {
-  try { return !privacySignal() && localStorage.getItem(PREFERENCE) === 'on'; }
+  try { return !held && !privacySignal() && localStorage.getItem(PREFERENCE) === choice(); }
   catch { return false; }
 }
 export function setAllowed(enabled: boolean): boolean {
-  try {
-    localStorage.setItem(PREFERENCE, enabled ? 'on' : 'off');
-    window.dispatchEvent(new Event(CHANGED));
-    return true;
-  } catch { return false; }
+  let saved = true;
+  try { localStorage.setItem(PREFERENCE, enabled ? choice() : 'off'); }
+  catch { saved = false; }
+  // Off always takes effect. On needs a saved choice.
+  held = !enabled && !saved;
+  window.dispatchEvent(new Event(CHANGED));
+  return saved;
 }
 
 /** Only the browser performing the test marks it automated. No attempt to identify a person. */
@@ -42,7 +58,7 @@ export function usageAction(path: string, method?: string): string | null {
   if (/^\/chats\/[^/]+\/proposals\/[^/]+$/u.test(path)) return 'decide-proposal';
   if (/^\/chats\/[^/]+\/proposals$/u.test(path)) return 'propose-job';
   if (/^\/chats\/[^/]+\/messages$/u.test(path)) return 'message';
-  if (/^\/chats\/[^/]+\/seats$/u.test(path)) return 'change-seat';
+  if (/^\/chats\/[^/]+\/seats$/u.test(path)) return 'change-helper';
   if (/^\/chats\/[^/]+\/attachments$/u.test(path)) return 'attach';
   return null;
 }
@@ -138,7 +154,8 @@ export async function flushUsage(): Promise<void> {
 // Same-origin only. Firefox and WebKit lose Origin on a no-referrer POST.
 // strict-origin preserves the daemon's guard without exposing the page path,
 // query or fragment. No persisted queue or browser identifier.
-export function usageCollector(catalog: UsageCatalog, waitForSupport = false) {
+export function usageCollector(catalog: UsageCatalog, waitForSupport = false, refused?: () => void) {
+  let sending = new AbortController();
   let confirmed = !waitForSupport;
   const queue: StudioUsageEvent[] = [];
   let stopped = false;
@@ -155,12 +172,24 @@ export function usageCollector(catalog: UsageCatalog, waitForSupport = false) {
     while (queue.length) {
       const data: StudioUsageBatch = { traffic: trafficGroup(), events: queue.splice(0, 96) };
       const flight = fetch(ENDPOINT, { method: 'POST', body: JSON.stringify(data), mode: 'same-origin',
-        referrerPolicy: 'strict-origin', keepalive: true, headers: { 'Content-Type': 'application/json' } })
-        .then(() => {}, () => {}).finally(() => { flights.delete(flight); });
+        referrerPolicy: 'strict-origin', keepalive: true, signal: sending.signal, headers: { 'Content-Type': 'application/json' } })
+        .then((res) => { if (res.status === 401 || res.status === 403) { halt(); refused?.(); } }, () => {}).finally(() => { flights.delete(flight); });
       flights.add(flight);
     }
   };
   drain = flush;
+  // Turned off, or refused by crew: forget what waits, break off what is on its way and stop watching the page.
+  const halt = (): void => {
+    window.clearTimeout(timer);
+    timer = undefined;
+    queue.length = 0;
+    sending.abort();
+    sending = new AbortController();
+    stop?.();
+    stop = undefined;
+    current = null;
+  };
+  const changed = (): void => { if (!allowedHere()) halt(); };
   const send = (e: StudioUsageEvent): void => {
     if (stopped || !allowedHere()) return;
     // While health is pending keep a bounded, in-memory set of product
@@ -184,6 +213,8 @@ export function usageCollector(catalog: UsageCatalog, waitForSupport = false) {
   window.addEventListener('popstate', back, true);
   window.addEventListener('click', select, true);
   window.addEventListener('pagehide', flush);
+  window.addEventListener(CHANGED, changed);
+  window.addEventListener('storage', changed);
   document.addEventListener('visibilitychange', hide);
   return {
     confirm() {
@@ -220,6 +251,8 @@ export function usageCollector(catalog: UsageCatalog, waitForSupport = false) {
       window.removeEventListener('popstate', back, true);
       window.removeEventListener('click', select, true);
       window.removeEventListener('pagehide', flush);
+      window.removeEventListener(CHANGED, changed);
+      window.removeEventListener('storage', changed);
       document.removeEventListener('visibilitychange', hide);
       flush();
     },

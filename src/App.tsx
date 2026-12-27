@@ -90,6 +90,8 @@ import { jobDestination, useSessionTarget } from './hooks/useSessionTarget.js';
 import { formerPath } from './board/formerPaths.js';
 import { chatBookmarkTarget } from './board/bookmarks.js';
 import { useRuns } from './hooks/useRuns.js';
+import { useStudioUsage } from './usage/useStudioUsage.js';
+import { UsagePage } from './components/report/UsagePage.js';
 import { useAnnotationStore } from './store/annotations.js';
 import { useCampaignsStore } from './store/campaigns.js';
 import { useGateStore } from './store/gates.js';
@@ -363,6 +365,8 @@ export function App(): React.ReactElement {
     : crewState === 'checking' ? 'waiting'
     : setupHeld.current || crewState !== 'ready' ? 'desk'
     : setupPending ? 'waiting' : 'chat';
+  // Off until a person turns it on (Insights, Studio usage).
+  useStudioUsage(route, homeView, sessionTarget);
 
   // ── DES-FEEDBACK-002 §1.2 (slice G): shortcut registry + command palette ────
   // Cmd/Ctrl+K and Ctrl/Cmd+P open the palette (the unconditional, safe action
@@ -703,6 +707,7 @@ export function App(): React.ReactElement {
         />
       );
     }
+    if (panel === 'report' && homeQuery.get('tab') === 'usage') return <UsagePage navigate={navigate} />;
     if (panel === 'home' || panel === 'needs' || panel === 'jobs' || panel === 'report' || panel === 'understand') {
       const view = panel === 'jobs' ? 'runs' : panel === 'home' ? 'work' : panel === 'needs' ? 'inbox' : panel;
       // The Desk (S4) — the one shell since the classic skins retired (S18d): Home, Jobs, Report, Understand.
@@ -713,7 +718,7 @@ export function App(): React.ReactElement {
     if (panel === 'workflows') {
       return (
         <div className="flex-1 overflow-y-auto">
-          <WorkflowViewer />
+          <WorkflowViewer projectId={ambientProject} />
         </div>
       );
     }

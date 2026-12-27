@@ -110,7 +110,7 @@ const ITEM_ICON: Partial<Record<NavItem['id'], LucideIcon>> = {
   skills: BookOpen, sources: Database, mcp: Blocks, plugins: Puzzle, workflows: Route,
 };
 /** The pages that can start a job, or lead to one that can: their links keep the project on screen. */
-const KEEPS_PROJECT: ReadonlySet<string> = new Set(['mcp', 'plugins']);
+const KEEPS_PROJECT: ReadonlySet<string> = new Set(['mcp', 'plugins', 'workflows']);
 /** The chat's message box: where New in the phone drawer sends focus. */
 const CHAT_BOX = '.wk-chatws [data-testid="session-composer-input"]';
 

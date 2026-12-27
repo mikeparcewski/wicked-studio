@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SeatRecord, SeatRecordResponse, SessionView } from '../src/api/types.js';
 import {
-  agentReportRows, bucketEdges, changeOf, customProblem, DAY_MS, endedIn, endingOf, firstPassOf, isoDate, periodBuckets, periodOf, periodWords,
+  agentReportRows, bucketEdges, changeOf, customProblem, DAY_MS, endedIn, historyNote, endingOf, firstPassOf, isoDate, periodBuckets, periodOf, periodWords,
   previousOf, recordBetween, recordReads, repoRows, shippedRows, spendOfDeltas, spendPerBucket, stepOf, throughput, timeToPr,
   type Period,
 } from '../src/board/reportModel.js';
@@ -19,6 +19,15 @@ function rec(seats: SeatRecord[], truncated = false): SeatRecordResponse {
   return { days: 7, since: 0, until: NOW, runsRead: 1, truncated, seats };
 }
 const name = (c: string): string => c.toUpperCase();
+
+describe('historyNote', () => {
+  it('never counts a running or archived job as history, and offers no period the report can’t reach', () => {
+    expect(historyNote([job('a', { status: 'executing', ended_at: null }), job('b', { archived_at: 1 })], 0, NOW)).toContain('first job ends');
+    expect(historyNote([job('a', { ended_at: (NOW - 200 * DAY_MS) / 1000 })], 0, NOW)).toBe('Your last job ended 200 days ago.');
+    // Ended, with no end time: nothing true to say about when.
+    expect(historyNote([job('a', { ended_at: null })], 0, NOW)).toBeNull();
+  });
+});
 
 describe('report periods', () => {
   it('7 and 30 days end now; the period before has the same length', () => {

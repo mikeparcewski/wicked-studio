@@ -73,7 +73,7 @@ describe('Report (ui-v2): quality and honesty', () => {
     const runs = [ended('older', 2), ended('outside', 9), ended('newer', 1)];
     report(runs);
     expect(qualityMock).toHaveBeenLastCalledWith(['newer', 'older'], workFingerprint(runs));
-    expectQe('1 of 2', 'passed acceptance, of the finished jobs with a verdict');
+    expectQe('1 of 2', 'passed acceptance, of the ended jobs with a verdict');
     fireEvent.click(screen.getByTestId('report-period-30'));
     expect(qualityMock).toHaveBeenLastCalledWith(['newer', 'older', 'outside'], workFingerprint(runs));
   });
@@ -100,7 +100,7 @@ describe('Report (ui-v2): quality and honesty', () => {
   it('with no job finished it says so, never 0%', () => {
     qualityMock.mockReturnValue({ tally: { read: 0, recorded: 0, passed: 0 }, failed: 0, capped: false });
     report([]);
-    expectQe(null, 'No job finished in this period.');
+    expectQe(null, 'No job ended in this period.');
     expect(screen.getByTestId('report-qe')).not.toHaveTextContent('0%');
   });
 });
@@ -108,7 +108,7 @@ describe('Report (ui-v2): quality and honesty', () => {
 describe('Desk tabs', () => {
   it('gives Desk links roving focus, navigates by keyboard, and labels every selected panel', () => {
     const navigate = vi.fn();
-    const props = { runs: [], runsLoaded: true, needRows: [], now: NOW, navigate, projectId: 'p1', settings: <p>The project's settings</p> };
+    const props = { runs: [], runsLoaded: true, needRows: [], now: NOW, navigate, projectId: 'p1', overview: <p>The project's overview</p>, settings: <p>The project's settings</p> };
     const { rerender } = render(<DeskV2 {...props} search="?tab=report" />);
     const tabs = within(screen.getByTestId('desk-tabs')).getAllByRole('tab');
     expect(tabs.filter((t) => t.tabIndex === 0)).toEqual([screen.getByTestId('desk-tab-report')]);
@@ -120,10 +120,9 @@ describe('Desk tabs', () => {
     expect(navigate).toHaveBeenLastCalledWith(last.getAttribute('href'));
     fireEvent.keyDown(last, { key: 'ArrowRight' });
     expect(tabs[0]).toHaveFocus();
-    // The project's Work view is its own tab (the address with no `?tab=` is the project's home).
-    expect(navigate).toHaveBeenLastCalledWith('/projects/p1?tab=work');
+    // Overview is first, at the project's own address (no `?tab=`).
+    expect(navigate).toHaveBeenLastCalledWith('/projects/p1');
     for (const tab of DESK_TABS) {
-      if (tab.id === 'work') continue;
       rerender(<DeskV2 {...props} search={`?tab=${tab.id}`} />);
       const active = screen.getByTestId(`desk-tab-${tab.id}`);
       const panel = screen.getByRole('tabpanel', { name: tab.label });
@@ -138,15 +137,15 @@ describe('Desk views after the sidebar regroup (ui-v2, 2026-10-26): pages on the
 
   it('a project page shows every view as a tab, in the sidebar\'s names, with no More menu', () => {
     const navigate = vi.fn();
-    const { rerender } = render(<DeskV2 {...props(navigate)} projectId="p1" search="" />);
+    const { rerender } = render(<DeskV2 {...props(navigate)} projectId="p1" search="" overview={<p>The project's overview</p>} />);
     const names = (): (string | null)[] => within(screen.getByTestId('desk-tabs')).getAllByRole('tab').map((t) => t.textContent);
     // A page with no settings to show (work in no project) has no Settings tab.
-    expect(names()).toEqual(['Work', 'Jobs', 'Repositories', 'Insights', 'Understand', 'Steering', 'Memory', 'Helpers', 'Evaluate']);
+    expect(names()).toEqual(['Overview', 'Work', 'Jobs', 'Repositories', 'Insights', 'Understand', 'Steering', 'Memory', 'Helpers', 'Evaluate']);
     expect(screen.queryByTestId('desk-tabs-more')).toBeNull();
     fireEvent.click(screen.getByTestId('desk-tab-steer'));
     expect(navigate).toHaveBeenLastCalledWith('/projects/p1?tab=steer');
     // A project's page: Settings is the last tab (operator 2026-11-09).
-    rerender(<DeskV2 {...props(navigate)} projectId="p1" search="" settings={<p>The project's settings</p>} />);
+    rerender(<DeskV2 {...props(navigate)} projectId="p1" search="" overview={<p>The project's overview</p>} settings={<p>The project's settings</p>} />);
     expect(names()).toEqual(DESK_TABS.map((t) => t.label));
     expect(names().at(-1)).toBe('Settings');
   });

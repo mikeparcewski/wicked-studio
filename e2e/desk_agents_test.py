@@ -27,6 +27,7 @@ stay at zero (the page is read-only, but for the named helpers of step 9).
   9. NAMED HELPERS: "Add a helper" adds a second Claude Code with its own name, model and effort; a double name and a
      lost connection keep the entries, the retry adds it once; its Sign in opens Claude Code's dialog; a rename keeps
      its key; an observer gets no button; the form fits a phone. A helper on Codex takes its model from the open list, and
+     the connections, apart from the helpers, list each tool once with the helpers that share it;
      the chat then offers it by its name and model; the one on Claude Code, signed out, is not offered there.
 
 Captures: e2e/shots/desk-agents-*.png. Env: FEEDBACK_PORT (default 4391).
@@ -193,14 +194,16 @@ with sync_playwright() as p:
     page.wait_for_timeout(300)
     page.screenshot(path=str(SHOTS / "desk-agents-table.png"))
     rows = page.evaluate(ROWS)
-    # The glance numbers sit behind the page's closed "At a glance" disclosure: read their text.
+    # The glance numbers sit behind the page's closed "Readiness and safety checks" disclosure: read their text.
     summary = page.get_by_test_id("agents-tiles").text_content()
-    sentence = page.get_by_test_id("agents-sentence").inner_text()
+    sentence = page.get_by_test_id("agents-ready-count").inner_text()
+    about = page.get_by_test_id("agents-about").inner_text()
+    above = page.evaluate("() => document.querySelector('[data-testid=\"agents-about\"]').getBoundingClientRect().bottom <= document.querySelector('[data-testid=\"agents-list\"]').getBoundingClientRect().top")
     check("table", [r["key"] for r in rows] == ["claude", "codex", "pi", "copilot", "opencode"]
           and [r["ready"] for r in rows] == ["Not ready", "Ready, except repository jobs", "Ready", "Out of quota", "Not recommended"]
           and [r["status"] for r in rows][:3] == [None, "Ready, except repository jobs", "Ready"] and (rows[3]["status"] or "").startswith("Out of quota")
           and rows[4]["status"] == "Not recommended"
-          and [r["fix"] for r in rows] == ["Sign in", None, None, None, None] and sentence == "1 of 5 are ready to work."
+          and [r["fix"] for r in rows] == ["Sign in", None, None, None, None] and sentence == "1 of 5 are ready to work." and above and "A helper is who you pick" in about and "A connection is the AI tool behind it" in about
           and all(r["qe"] is None for r in rows) and "which helpers can run quality checks" in page.get_by_test_id("agents-foot").text_content() and "1 / 5" in summary and "1 more with limits · 1 held back for now · 1 not recommended · 1 signed out" in summary and "1 on a sandbox floor only, 1 on a repository boundary only" in summary and "plus 4 notes" in summary, rows=rows, summary=summary, sentence=sentence)
 
     # ── 3. the modals ────────────────────────────────────────────────────────────
@@ -429,6 +432,20 @@ with sync_playwright() as p:
     pn.wait_for_timeout(100)
     nh["focus_back"] = pn.evaluate(FOCUS)
     pn.screenshot(path=str(SHOTS / "desk-agents-seat-added.png"))
+    # Apart from the helpers, each tool is one connection, naming every helper that shares it.
+    pn.get_by_test_id("agents-connections-toggle").click()
+    con = pn.locator('[data-testid="agents-connection"]')
+    con.first.wait_for(state="visible", timeout=5000)
+    nh["connections"] = con.evaluate_all("els => els.map(e => e.dataset.agent)")
+    nh["shares"] = con.first.inner_text()
+    nh["about"] = pn.get_by_test_id("agents-connections-about").inner_text()
+    pn.get_by_test_id("agents-connections").scroll_into_view_if_needed()
+    pn.screenshot(path=str(SHOTS / "desk-agents-connections.png"), full_page=True)
+    pn.locator('[data-testid="agents-connection-open"][data-agent="claude"]').click()
+    pn.get_by_test_id("agents-modal").wait_for(state="visible", timeout=5000)
+    nh["connection_opens"] = pn.get_by_test_id("agents-modal").get_attribute("data-agent")
+    pn.keyboard.press("Escape")
+    pn.get_by_test_id("agents-modal").wait_for(state="detached", timeout=5000)
     named.scroll_into_view_if_needed()
     pn.screenshot(path=str(SHOTS / "desk-agents-seat-list.png"))
     named.get_by_test_id("agents-fix").click()
@@ -506,6 +523,8 @@ with sync_playwright() as p:
     phn.close()
     check("named-helpers", nh["focus_open"] == "agents-seat-name" and "never count as independent reviewers" in nh["shared"] and "signed out" in nh["not_ready"]
           and "already have a helper called Codex" in nh["double"] and "lost its connection" in nh["lost"] and nh["kept"] == ["Claude for reviews", "m-large", "High ▾"]
+          and nh["connections"] == ["claude", "codex", "pi", "copilot", "opencode", "agy"] and "Used by Claude Code and Claude for reviews" in nh["shares"]
+          and "Not signed in" in nh["shares"] and "Signing out of a connection stops every helper" in nh["about"] and nh["connection_opens"] == "claude"
           and nh["writes"] == ["POST"] and nh["early_writes"] == ["POST"] and seat_api["writes"] == ["POST", "PUT", "POST"] and "Claude for reviews" in nh["row"] and "m-large · High effort" in nh["row"] and "is added. It can’t work until you sign in to Claude Code." in nh["saved"] and all(nh["seen"])
           and nh["focus_back"] == "agents-add" and nh["signin"] == "claude" and "Second Claude" in nh["renamed"] and nh["focus_edit"] == "agents-seat-edit"
           and nh["once"] == "Antigravity can’t be added a second time yet." and nh["models"] == ["Codex’s own default (Small)", "Small", "Large", "Type a model ID…"]

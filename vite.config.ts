@@ -7,6 +7,7 @@ import { defineConfig, configDefaults, type Plugin } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 import { collectTestidScan, withCounts, type TestidInventory } from './scripts/testid-inventory.mjs';
+import { makeUsageCatalog } from './src/usage/catalog.js';
 
 // TH-13: ship the committed data-testid contract INSIDE the built dist, so consumers
 // (test generators, the model-free campaign runner) verify selectors against the bundle
@@ -29,6 +30,21 @@ function emitTestidInventory(): Plugin {
         source: `${JSON.stringify(withCounts(committed, scan), null, 2)}\n`,
       });
     },
+  };
+}
+
+// The closed list of names Studio usage may count (src/usage/catalog.ts), from one function for both readers: crew reads
+// `dist/usage-catalog.json` once at its start and refuses every name outside it (and the whole feature without it);
+// the page loads `virtual:wicked-usage-catalog`, a chunk of its own, only when usage is opened or switched on.
+function usageCatalog(): Plugin {
+  const id = 'virtual:wicked-usage-catalog';
+  const read = (): string => JSON.stringify(makeUsageCatalog(
+    JSON.parse(readFileSync(new URL('./testid-inventory.json', import.meta.url), 'utf8')) as TestidInventory));
+  return {
+    name: 'wicked-usage-catalog',
+    resolveId(source) { return source === id ? `\0${id}` : null; },
+    load(resolved) { return resolved === `\0${id}` ? `export default ${read()};` : null; },
+    generateBundle() { this.emitFile({ type: 'asset', fileName: 'usage-catalog.json', source: read() }); },
   };
 }
 
@@ -117,7 +133,7 @@ function runPluginsModule(): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), runPluginsModule(), emitTestidInventory(), emitFontLicences(), emitEditorBundles(), editorFrameSrc(loadEnv(mode, process.cwd(), '').VITE_API_HOST)],
+  plugins: [react(), runPluginsModule(), emitTestidInventory(), usageCatalog(), emitFontLicences(), emitEditorBundles(), editorFrameSrc(loadEnv(mode, process.cwd(), '').VITE_API_HOST)],
   server: { port: 4200, host: '127.0.0.1' },
   preview: { port: 4200 },
   test: {

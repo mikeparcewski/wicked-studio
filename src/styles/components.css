@@ -2153,11 +2153,28 @@ button.wk-who-name:hover { text-decoration: underline; }
 .wk-who--asking, .wk-who--made { margin-top: 6px; }
 .wk-run-gate-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .wk-run-gate-actions > .wk-run-gate-undo { flex-basis: 100%; max-width: 480px; }
-/* H3: the full-screen chat drawer's compact thread. */
-.wk-run-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.wk-run-chat-thread { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
-.wk-run-chat-turn .wk-session-text { margin: 2px 0 0; }
-.wk-run-chat-composer { flex-shrink: 0; margin: 8px 12px 12px; }
+/* H3: the full-screen chat drawer: the shared conversation fills it, so only its messages scroll. */
+.wk-full-drawer-body:has(> .wk-run-chat) { padding: 0; }
+/* It has its own heading (the job's title). */
+.wk-full-drawer:has(.wk-run-chat) > .wk-full-drawer-head { display: none; }
+/* Beside an open options sheet on a phone the drawer is short: the messages give way, never the box. */
+.wk-run-chat > .wk-editor-conversation { grid-template-rows: auto minmax(0, 1fr) auto; }
+.wk-run-chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; container: run-chat / size; }
+/* Short: the box starts at one line (it still grows with the words) and the space around it closes up. */
+@container run-chat (max-height: 460px) {
+  /* Whose conversation it is stands beside the title, not under it. */
+  .wk-run-chat .wk-editor-conversation > header { padding-block: 3px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .wk-run-chat .wk-editor-conversation > header strong { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wk-run-chat .wk-editor-conversation > header p { margin: 0; }
+  .wk-run-chat .wk-editor-conversation > header .wk-run-chat-more { flex-basis: 100%; }
+  .wk-run-chat .wk-editor-history { padding-block: 4px; }
+  .wk-run-chat .wk-chatws-compose { padding: 4px 8px; }
+  .wk-run-chat .wk-composer { gap: 3px; }
+  .wk-run-chat .wk-desk-composer { padding-block: 4px; }
+  .wk-run-chat .wk-desk-input:placeholder-shown { height: 36px !important; }
+  .wk-run-chat .wk-composer-foot { min-height: 0; }
+}
+.wk-run-chat-thread { display: flex; flex-direction: column; gap: 18px; }
 .wk-who--since { display: inline-flex; margin-right: 8px; vertical-align: baseline; }
 /* H3: a morphing recording's host verbs (RunArtifacts RecordingSlot). In the thread's short card they sit
    at its lower right, over the catch; beside the thread and full screen they follow the recording. */

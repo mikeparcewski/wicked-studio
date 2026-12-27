@@ -217,7 +217,7 @@ describe('the one calm line (Nerve Center, Report)', () => {
   });
 });
 
-describe('Schedules (Build & settings)', () => {
+describe('Schedules (Settings)', () => {
   const row = (over: Partial<WorkflowSchedule> = {}): WorkflowSchedule => ({
     id: 'review-recent-work', workflow: 'review-recent-work', everyHours: 48, enabled: true, projectIds: [], repoRef: null, problem: null,
     nextDueAt: '2026-10-29T05:00:00.000Z', lastRunId: null, lastRunAt: null, lastOutcome: null, lastNote: null, failures: 0,

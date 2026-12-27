@@ -141,6 +141,12 @@
       ]
     },
     {
+      "testId": "adv-learning-link",
+      "files": [
+        "src/components/AdvancedSettings.tsx"
+      ]
+    },
+    {
       "testId": "adv-network",
       "files": [
         "src/components/AdvancedSettings.tsx"
@@ -297,6 +303,12 @@
       ]
     },
     {
+      "testId": "agents-about",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
       "testId": "agents-add",
       "files": [
         "src/components/agents/AgentsPage.tsx"
@@ -348,6 +360,48 @@
       "testId": "agents-command",
       "files": [
         "src/components/agents/CommandLine.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connection",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connection-list",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connection-open",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connection-sign",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connections",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connections-about",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-connections-toggle",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
       ]
     },
     {
@@ -610,6 +664,12 @@
     },
     {
       "testId": "agents-ready",
+      "files": [
+        "src/components/agents/AgentsPage.tsx"
+      ]
+    },
+    {
+      "testId": "agents-ready-count",
       "files": [
         "src/components/agents/AgentsPage.tsx"
       ]
@@ -1088,147 +1148,126 @@
     {
       "testId": "app-chat",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-busy",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-change",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-code",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-empty",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-gate",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-job",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-kept",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-landed",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-lines",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-note",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-publish",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-putback",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-reason",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-refused",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-step",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-thread",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-turn",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-undo",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-unsupported",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-you",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
@@ -3447,6 +3486,12 @@
       ]
     },
     {
+      "testId": "build-link-schedules",
+      "files": [
+        "src/board/navModel.ts"
+      ]
+    },
+    {
       "testId": "build-link-settings",
       "files": [
         "src/board/navModel.ts"
@@ -4380,6 +4425,18 @@
       "testId": "chat-scope-query",
       "files": [
         "src/components/chat/ChatScopeChips.tsx"
+      ]
+    },
+    {
+      "testId": "chat-scope-repo",
+      "files": [
+        "src/components/graph/RepoGraphButtons.tsx"
+      ]
+    },
+    {
+      "testId": "chat-scope-repos",
+      "files": [
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
@@ -6465,6 +6522,12 @@
       "testId": "desk-outcomes-table",
       "files": [
         "src/components/charts/Chart.tsx"
+      ]
+    },
+    {
+      "testId": "desk-overview",
+      "files": [
+        "src/components/desk/DeskV2.tsx"
       ]
     },
     {
@@ -11716,6 +11779,18 @@
       "testId": "learn-cancel",
       "files": [
         "src/components/BrandLearn.tsx"
+      ]
+    },
+    {
+      "testId": "learn-capture",
+      "files": [
+        "src/components/AdvancedSettings.tsx"
+      ]
+    },
+    {
+      "testId": "learn-capture-settings",
+      "files": [
+        "src/components/AdvancedSettings.tsx"
       ]
     },
     {
@@ -17538,7 +17613,7 @@
     {
       "testId": "project-archived",
       "files": [
-        "src/components/desk/ProjectHome.tsx"
+        "src/components/desk/ProjectDesk.tsx"
       ]
     },
     {
@@ -17592,7 +17667,7 @@
     {
       "testId": "project-back",
       "files": [
-        "src/components/desk/ProjectHome.tsx"
+        "src/components/desk/ProjectDesk.tsx"
       ]
     },
     {
@@ -17646,8 +17721,7 @@
     {
       "testId": "project-desc",
       "files": [
-        "src/components/desk/ProjectDesk.tsx",
-        "src/components/desk/ProjectHome.tsx"
+        "src/components/desk/ProjectDesk.tsx"
       ]
     },
     {
@@ -17849,12 +17923,6 @@
       ]
     },
     {
-      "testId": "project-home-link",
-      "files": [
-        "src/components/desk/ProjectDesk.tsx"
-      ]
-    },
-    {
       "testId": "project-home-loading",
       "files": [
         "src/components/desk/ProjectHome.tsx"
@@ -17894,12 +17962,6 @@
       "testId": "project-meta",
       "files": [
         "src/components/desk/ProjectDesk.tsx"
-      ]
-    },
-    {
-      "testId": "project-more-info",
-      "files": [
-        "src/components/desk/ProjectHome.tsx"
       ]
     },
     {
@@ -18119,6 +18181,12 @@
       ]
     },
     {
+      "testId": "project-sentence",
+      "files": [
+        "src/components/desk/ProjectHome.tsx"
+      ]
+    },
+    {
       "testId": "project-settings",
       "files": [
         "src/components/desk/ProjectSettings.tsx"
@@ -18308,18 +18376,6 @@
       "testId": "project-unfiled-row",
       "files": [
         "src/components/desk/UnfiledLine.tsx"
-      ]
-    },
-    {
-      "testId": "project-view",
-      "files": [
-        "src/components/desk/ProjectHome.tsx"
-      ]
-    },
-    {
-      "testId": "project-views",
-      "files": [
-        "src/components/desk/ProjectHome.tsx"
       ]
     },
     {
@@ -20304,6 +20360,12 @@
       ]
     },
     {
+      "testId": "report-counted",
+      "files": [
+        "src/components/report/ReportPage.tsx"
+      ]
+    },
+    {
       "testId": "report-custom",
       "files": [
         "src/components/report/ReportPage.tsx"
@@ -20448,7 +20510,25 @@
       ]
     },
     {
+      "testId": "report-history",
+      "files": [
+        "src/components/report/ReportPage.tsx"
+      ]
+    },
+    {
       "testId": "report-insights-line",
+      "files": [
+        "src/components/report/ReportPage.tsx"
+      ]
+    },
+    {
+      "testId": "report-jump",
+      "files": [
+        "src/components/report/ReportPage.tsx"
+      ]
+    },
+    {
+      "testId": "report-jump-link",
       "files": [
         "src/components/report/ReportPage.tsx"
       ]
@@ -20601,6 +20681,12 @@
       "testId": "report-tile-ttp",
       "files": [
         "src/components/report/ReportPage.tsx"
+      ]
+    },
+    {
+      "testId": "report-usage-link",
+      "files": [
+        "src/components/report/UsageLink.tsx"
       ]
     },
     {
@@ -21402,15 +21488,33 @@
       ]
     },
     {
+      "testId": "run-chat-announce",
+      "files": [
+        "src/components/session/RunChatDrawer.tsx"
+      ]
+    },
+    {
       "testId": "run-chat-drawer",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
       "testId": "run-chat-turn",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
+      ]
+    },
+    {
+      "testId": "run-chat-waiting",
+      "files": [
+        "src/components/session/RunChatDrawer.tsx"
+      ]
+    },
+    {
+      "testId": "run-chat-whose",
+      "files": [
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
@@ -22456,6 +22560,18 @@
       "testId": "schedules-empty",
       "files": [
         "src/components/insights/SchedulesSection.tsx"
+      ]
+    },
+    {
+      "testId": "schedules-learn-link",
+      "files": [
+        "src/components/SettingsPage.tsx"
+      ]
+    },
+    {
+      "testId": "schedules-page-link",
+      "files": [
+        "src/components/SystemSettings.tsx"
       ]
     },
     {
@@ -24010,13 +24126,13 @@
     {
       "testId": "session-tool-failure",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
       "testId": "session-tool-failure-detail",
       "files": [
-        "src/components/session/SessionView.tsx"
+        "src/components/session/RunChatDrawer.tsx"
       ]
     },
     {
@@ -24095,6 +24211,12 @@
       "testId": "settings-path",
       "files": [
         "src/components/SystemSettings.tsx"
+      ]
+    },
+    {
+      "testId": "settings-schedules",
+      "files": [
+        "src/components/SettingsPage.tsx"
       ]
     },
     {
@@ -27249,6 +27371,12 @@
       ]
     },
     {
+      "testId": "studio-usage",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
       "testId": "style-add",
       "files": [
         "src/components/learn/StyleTab.tsx"
@@ -28482,13 +28610,13 @@
     {
       "testId": "understand-graph-flag",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
       "testId": "understand-graph-open",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
@@ -28500,13 +28628,13 @@
     {
       "testId": "understand-graph-req",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
       "testId": "understand-graph-value",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
@@ -28597,6 +28725,54 @@
       "testId": "understand-suggest",
       "files": [
         "src/components/desk/UnderstandPage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-back",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-kept",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-refresh",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-refused",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-state",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-switch",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-totals",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-unavailable",
+      "files": [
+        "src/components/report/UsagePage.tsx"
       ]
     },
     {
@@ -29756,6 +29932,30 @@
       ]
     },
     {
+      "testId": "workflow-choice",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-create",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-create-chat",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-details",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
       "testId": "workflow-draft",
       "files": [
         "src/components/WorkflowViewer.tsx"
@@ -29786,7 +29986,25 @@
       ]
     },
     {
+      "testId": "workflow-library",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
       "testId": "workflow-review",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-tabs",
+      "files": [
+        "src/components/WorkflowViewer.tsx"
+      ]
+    },
+    {
+      "testId": "workflow-use",
       "files": [
         "src/components/WorkflowViewer.tsx"
       ]

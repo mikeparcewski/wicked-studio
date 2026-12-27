@@ -8,12 +8,13 @@ import { makeView } from './factories.js';
 import { freshChat, takePendingSend, useChatFlow } from '../src/store/chatFlow.js';
 import { useSessionDrafts } from '../src/store/sessionDrafts.js';
 
-const { getProject, getRun, apiFetch, detach, listProjects, listMembers, updateProject } = vi.hoisted(() => ({ getProject: vi.fn(), getRun: vi.fn(), apiFetch: vi.fn(), detach: vi.fn(), updateProject: vi.fn(),
+const { getHealth, getProject, getRun, apiFetch, detach, listProjects, listMembers, updateProject } = vi.hoisted(() => ({ getHealth: vi.fn(() => Promise.reject(new Error('no health read here')) as Promise<unknown>), getProject: vi.fn(), getRun: vi.fn(), apiFetch: vi.fn(), detach: vi.fn(), updateProject: vi.fn(),
   listProjects: vi.fn(() => Promise.resolve({ projects: [] as unknown[] })), listMembers: vi.fn(() => Promise.resolve({ members: [] as unknown[] })) }));
 vi.mock('../src/api/client.js', () => ({
   apiBase: () => '/api/v1',
   apiFetch: (...args: unknown[]) => apiFetch(...args),
   api: {
+    getHealth: () => getHealth(),
     getProject: (...args: unknown[]) => getProject(...args),
     getRun: (...args: unknown[]) => getRun(...args),
     detachProjectMember: (...args: unknown[]) => detach(...args),
@@ -82,8 +83,8 @@ function allRows(): string[] {
   return [...active, ...finished].sort();
 }
 
-describe("a project's home (no ?tab=, the approved ui-v2-projects mockup)", () => {
-  it('the back link, the title and one sentence, the ask box, in progress (step x of y), the repositories and the week', async () => {
+describe("a project's Overview (the first tab, open with no ?tab=)", () => {
+  it('is the open first tab under the name, with one sentence, the ask box, in progress (step x of y), the repositories and the week', async () => {
     const navigate = vi.fn();
     const working = makeView({ id: 'member', problem: 'Improve cart', status: 'executing', repo_ref: 'repo', created_at: NOW / 1000 - 200 },
       [makeUnit({ ord: 0, status: 'done' }), makeUnit({ ord: 1, status: 'distributed' }), makeUnit({ ord: 2, status: 'pending' })]);
@@ -91,7 +92,11 @@ describe("a project's home (no ?tab=, the approved ui-v2-projects mockup)", () =
     render(<ProjectDesk {...props} runs={[done, working, runs[2]!]} navigate={navigate} />);
     await loaded();
     expect(screen.getByTestId('project-home')).toBeInTheDocument();
-    expect(screen.queryByTestId('desk-tabs')).toBeNull();
+    const tabs = within(screen.getByTestId('desk-tabs')).getAllByRole('tab');
+    expect(tabs[0]).toHaveTextContent(/^Overview$/);
+    expect(tabs.filter((t) => t.getAttribute('aria-selected') === 'true')).toEqual([tabs[0]]);
+    expect(within(screen.getByRole('tabpanel', { name: 'Overview' })).getByTestId('project-home')).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByTestId('project-back')).toHaveAttribute('href', '/projects');
     expect(screen.getByTestId('project-sentence')).toHaveTextContent('Nothing needs you. One job is running across one repository.');
     expect(screen.getByTestId('project-desc')).toHaveTextContent('Checkout work');
@@ -122,32 +127,43 @@ describe("a project's home (no ?tab=, the approved ui-v2-projects mockup)", () =
     expect(screen.getByTestId('project-week')).toHaveTextContent('This week: 1 job finished');
     fireEvent.click(screen.getByTestId('project-week-report'));
     expect(navigate).toHaveBeenLastCalledWith('/projects/p1?tab=report');
-    // Every tabbed view stays one link away, directly under the project's name and before everything else.
-    const views = screen.getByTestId('project-views');
+    // Every view stays one press away: the tabs beside Overview, before everything else.
     const follows = (a: HTMLElement, b: HTMLElement): boolean => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(follows(screen.getByTestId('project-title'), views)).toBe(true);
-    expect(follows(views, screen.getByTestId('project-ask'))).toBe(true);
-    expect(follows(views, screen.getByTestId('project-home-needs'))).toBe(true);
-    expect(screen.getAllByTestId('project-view').map((a) => a.getAttribute('href'))).toEqual([
+    expect(follows(screen.getByTestId('project-title'), tabs[0]!)).toBe(true);
+    expect(follows(tabs.at(-1)!, screen.getByTestId('project-ask'))).toBe(true);
+    expect(tabs.map((a) => a.getAttribute('href'))).toEqual(['/projects/p1',
       '/projects/p1?tab=work', '/projects/p1?tab=runs', '/projects/p1?tab=repositories', '/projects/p1?tab=report', '/projects/p1?tab=understand',
       '/projects/p1?tab=steer', '/projects/p1?tab=memory', '/projects/p1?tab=agents', '/projects/p1?tab=evaluate', '/projects/p1?tab=settings']);
   });
 
-  it('"More info" replaces the ⋯: a quiet link to the project page\'s first tab (operator 2026-11-09)', async () => {
+  it('Work is one press away, and nothing on the Overview renames or archives the project', async () => {
     const navigate = vi.fn();
     render(<ProjectDesk {...props} navigate={navigate} />);
     await loaded();
     expect(screen.queryByTestId('project-menu')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
-    const more = screen.getByTestId('project-more-info');
-    expect(more.tagName).toBe('A');
-    expect(more).toHaveTextContent(/^More info$/);
-    expect(more).toHaveAttribute('href', '/projects/p1?tab=work');
-    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('tab', { name: 'Work' }));
     expect(navigate).toHaveBeenCalledWith('/projects/p1?tab=work');
-    // No rename, archive or documents control on the home: Settings holds them, Work holds the documents.
+    // Settings holds rename and archive, Work holds the documents.
     expect(screen.queryByText(/Archive this project|Edit name and description|Rename/)).toBeNull();
     expect(screen.queryByTestId('project-archived')).toBeNull();
+  });
+
+  it('an address that names a tab opens that tab; one that names an unknown tab opens the Overview', async () => {
+    const view = render(<ProjectDesk {...props} search="?tab=work" />);
+    await loaded();
+    expect(screen.getByRole('tab', { name: 'Work' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByTestId('project-home')).toBeNull();
+    view.rerender(<ProjectDesk {...props} search="?tab=nope" />);
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('project-home')).toBeInTheDocument();
+  });
+
+  it('an old #requirements link to the bare project address opens Work, not the Overview', async () => {
+    window.history.replaceState(null, '', '/projects/p1#requirements');
+    const navigate = vi.fn();
+    render(<ProjectDesk {...props} navigate={navigate} />);
+    await loaded();
+    expect(navigate).toHaveBeenCalledWith('/projects/p1?tab=work#requirements', { replace: true });
   });
 
   it('an archived project\'s home shows its Archived tag, offers no new work, and links the restore to Settings', async () => {
@@ -208,18 +224,21 @@ describe("a project's home (no ?tab=, the approved ui-v2-projects mockup)", () =
 
   it('holds Needs you until crew first answers (no fold count flashing first)', async () => {
     useSystemStore.setState({ mode: 'unknown', healthAt: null, healthError: null });
+    getHealth.mockImplementationOnce(() => new Promise(() => undefined)); // crew's answer is still on its way
     render(<ProjectDesk {...props} />);
     await loaded();
     expect(screen.getByTestId('project-home-loading')).toBeInTheDocument();
     expect(screen.getByTestId('project-sentence')).toHaveTextContent('Reading this project’s jobs…');
   });
 
-  it('a tabbed view links back to the home', async () => {
+  it('a tabbed view goes back to the Overview by its tab, and to Projects by the back link', async () => {
     const navigate = vi.fn();
     render(<ProjectDesk {...props} navigate={navigate} search="?tab=runs" />);
     await loaded();
-    fireEvent.click(screen.getByTestId('project-home-link'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
     expect(navigate).toHaveBeenCalledWith('/projects/p1');
+    fireEvent.click(screen.getByTestId('project-back'));
+    expect(navigate).toHaveBeenLastCalledWith('/projects');
   });
 });
 
@@ -298,10 +317,10 @@ describe('the project Desk', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Not in a project' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
     expect(document.getElementById('requirements')).toBeNull();
-    // Nothing can edit work in no project (crew refuses the PATCH): no Settings tab, and its address shows Work.
+    // Nothing can edit work in no project (crew refuses the PATCH): no Settings tab, and its address shows the Overview.
     expect(screen.queryByTestId('desk-tab-settings')).toBeNull();
     view.rerender(<ProjectDesk {...props} projectId="default" search="?tab=settings" />);
-    expect(screen.getByTestId('desk')).toHaveAttribute('data-tab', 'work');
+    expect(screen.getByTestId('desk')).toHaveAttribute('data-tab', 'overview');
     expect(screen.queryByTestId('project-settings')).toBeNull();
     view.rerender(<ProjectDesk {...props} projectId="default" search="?tab=repositories" />);
     expect(screen.getByText(/Work not in a project has no repositories of its own/)).toBeInTheDocument();

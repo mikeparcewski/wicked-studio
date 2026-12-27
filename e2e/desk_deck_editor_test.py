@@ -26,9 +26,10 @@ audience, proposals); an audience rewrite is answered by a stand-in for crew's g
      the version with `expect_head`; the proposal waits, then (the run lands) compares slide by slide; Keep
      records the audience. A second change (Customers) is Dropped: the version it adapted is back (a fork
      with `expect_head`).
- 10. PRESENT: Present hides the editor's chrome and the chat drawer (studio#1661); → moves; Esc leaves present first, and the
+ 10. The chat beside the editor is the shared chat, wide and on a phone. PRESENT: Present hides the editor's chrome and the chat drawer (studio#1661); → moves; Esc leaves present first, and the
      drawer is back with the words typed in it.
- 11. 0 page errors, no horizontal scroll.
+ 11. WHERE A MESSAGE GOES from that chat: to the job where its step reads one ("Message the job"), else a separate question.
+ 12. A HELPER'S REPLY there reads as in the chat, wide and on a phone. 0 page errors, no horizontal scroll.
 
 Captures: e2e/shots/desk-deck-editor-*.png. Env: FEEDBACK_PORT (default 4389).
 """
@@ -348,7 +349,26 @@ with sync_playwright() as p:
     if drawer.count() == 0:
         page.get_by_test_id("full-shell-chat").click()
     drawer.wait_for(state="visible", timeout=8000)
+    # The chat beside the editor is the shared one: its frame, one scroll area, the box in view, nothing cut off.
+    FRAME = """() => { const d = document.querySelector('[data-testid="full-shell-drawer"]'), r = d.getBoundingClientRect();
+      const box = d.querySelector('textarea').getBoundingClientRect(), body = d.querySelector('.wk-full-drawer-body');
+      const whose = d.querySelector('[data-testid="run-chat-whose"]'), at = whose.getBoundingClientRect();
+      return { whose: whose.innerText, whole: whose.scrollWidth <= whose.clientWidth && at.right <= r.right, shared: d.querySelectorAll('[data-studio-part="ArtifactConversation"]').length, body: body.scrollHeight - body.clientHeight,
+               thread: d.querySelector('.wk-editor-history').clientHeight, side: body.scrollWidth - body.clientWidth, inView: box.bottom <= innerHeight && box.left >= r.left && box.right <= r.right,
+               page: document.documentElement.scrollWidth <= innerWidth }; }"""
+    page.wait_for_timeout(SETTLE_MS)
+    frames = {"wide": page.evaluate(FRAME)}
+    page.screenshot(path=str(SHOTS / "desk-deck-editor-chat.png"))
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(SETTLE_MS)
+    frames["phone"] = page.evaluate(FRAME)
+    page.screenshot(path=str(SHOTS / "desk-deck-editor-chat-phone.png"))
+    page.set_viewport_size({"width": W, "height": H})
+    page.wait_for_timeout(SETTLE_MS)
+    check("chat-is-the-shared-one", all(f["whose"] == "This job’s own conversation" and f["whole"] and f["shared"] == 1 and f["body"] <= 1 and f["side"] <= 0 and f["inView"] and f["page"] and f["thread"] >= 90 for f in frames.values()), frames=frames)
     drawer.locator("textarea").first.fill("half a thought about slide 2")
+    drawer.locator("textarea").first.press("Escape")
+    check("escape-in-the-box-stays", drawer.is_visible() and drawer.locator("textarea").first.input_value() == "half a thought about slide 2")
     plugin.locator('[data-testid="deck-present"]').click()
     page.wait_for_function("() => true")
     t0 = time.time()
@@ -371,6 +391,62 @@ with sync_playwright() as p:
     drawer.wait_for(state="visible", timeout=8000)
     kept = drawer.locator("textarea").first.input_value()
     check("present-hides-the-chat", drawer_gone and kept == "half a thought about slide 2", hidden=drawer_gone, draft=kept)
+
+    # ── 11. where a message from the drawer goes ───────────────────────────────────
+    def open_chat(address: str):
+        page.goto(f"{origin}{address}", wait_until="networkidle")
+        open_full()
+        if page.get_by_test_id("full-shell-drawer").count() == 0:
+            page.get_by_test_id("full-shell-chat").click()
+        page.get_by_test_id("run-chat-drawer").wait_for(state="visible", timeout=8000)
+        return page.get_by_test_id("run-chat-drawer")
+
+    def injected() -> list:
+        return get_json(f"{origin}/__fixture/inject-posts")["posts"]
+
+    def asked() -> list:
+        return get_json(f"{origin}/__fixture/chat-posts")["posts"]
+
+    APART = "Send asks a separate question"
+    # A step that reads a message at its next turn: the line under the box offers the job, and the words go to it alone.
+    set_fixture(origin, chat_workspace=True, project_dto=True, doc_bound_run={"pid": PID, "doc": DECK, "power": True}, reset_chat_posts=True)
+    chat = open_chat("/s/run%3Ar-doc-bound")
+    chat.get_by_text(APART).wait_for(state="visible", timeout=8000)
+    chat.get_by_role("button", name="Message the job").click()
+    page.get_by_test_id("sheet-message-input").fill("Use fewer words on slide 2")
+    page.get_by_test_id("sheet-message-send").click()
+    page.get_by_test_id("sheet-message-sent").wait_for(state="visible", timeout=8000)
+    page.screenshot(path=str(SHOTS / "desk-deck-editor-chat-job.png"))
+    check("a-message-reaches-the-job", injected() == [{"runId": "r-doc-bound", "body": {"message": "Use fewer words on slide 2", "target": "claude"}}]
+          and asked() == [], injected=injected(), asked=asked())
+    page.keyboard.press("Escape")
+
+    # A step that reads none: the job is not offered, and Send asks a separate question in the chat, once.
+    set_fixture(origin, doc_bound_run={"pid": PID, "doc": DECK})
+    chat = open_chat("/s/run%3Ar-doc-bound")
+    chat.get_by_text(APART).wait_for(state="visible", timeout=8000)
+    offered = chat.get_by_role("button", name="Message the job").count()
+    chat.get_by_test_id("session-composer-input").fill("Why this order?")
+    chat.get_by_test_id("session-composer-send").click()
+    page.get_by_text("Answer 1: Why this order?").wait_for(state="visible", timeout=15000)
+    sent = [p["body"].get("text") for p in asked() if p["path"].endswith("/messages")]
+    check("otherwise-a-separate-question", offered == 0 and sent == ["Why this order?"] and len(injected()) == 1, offered=offered, sent=sent, injected=injected())
+
+    # ── 12. a helper's reply, beside the editor of the job that conversation holds ──────
+    held = page.evaluate("() => new URLSearchParams(location.search).get('conversation')")
+    set_fixture(origin, doc_bound_run={"pid": PID, "doc": DECK, "chat": held})
+    chat = open_chat("/s/run%3Ar-doc-bound/a/r-doc-bound%3Anotes%2Flibrary-deck?size=full")
+    reply = chat.get_by_test_id("seat-bubble")
+    reply.get_by_text("Answer 1: Why this order?").wait_for(state="visible", timeout=8000)
+    page.wait_for_timeout(SETTLE_MS)
+    page.screenshot(path=str(SHOTS / "desk-deck-editor-chat-reply.png"))
+    named = reply.get_by_test_id("seat-name").inner_text()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(SETTLE_MS)
+    page.screenshot(path=str(SHOTS / "desk-deck-editor-chat-reply-phone.png"))
+    box = reply.bounding_box()
+    check("a-reply-reads-like-the-chat", "claude" in named.lower() and reply.is_visible() and box["x"] >= 0 and box["x"] + box["width"] <= 390
+          and chat.get_by_test_id("session-continue-chat").is_visible(), named=named, box=box)
 
     check("no-errors", not errors and not a10["hscroll"], errors=errors[:5])
     browser.close()

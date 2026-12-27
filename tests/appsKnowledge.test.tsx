@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppSpec } from '../src/api/types.js';
 import { readKnowledgeSummary, type KnowledgeSummary } from '../src/api/knowledgeSummary.js';
 import { BuildDashboardSheet, resetBuildRun } from '../src/components/report/BuildDashboardSheet.js';
-import { AppChat } from '../src/components/apps/AppChat.js';
 import { AppConversation } from '../src/components/apps/AppConversation.js';
 import { AppsPage } from '../src/components/apps/AppsPage.js';
 import { anyAppReadable, dataSourcesFor } from '../src/editors/apps/appSeeds.js';
@@ -15,7 +14,7 @@ import { SAMPLE_APPS } from '../src/editors/apps/samples.js';
 import { useProjectsStore } from '../src/store/projects.js';
 
 /** The chat's own thread, and the earlier one that is kept as a component. */
-const CHATS = [['AppConversation', AppConversation], ['AppChat', AppChat]] as const;
+const CHATS = [['AppConversation', AppConversation]] as const;
 
 /**
  * DES-KNOWLEDGE-DATA-001 §9.1 (operator 2026-11-04: "apps focus on the data sources, but not knowledge in the

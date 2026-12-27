@@ -124,10 +124,10 @@ with sync_playwright() as p:
     page.get_by_test_id("rail-group-view-unfiled").click()
     page.wait_for_function("() => window.location.pathname === '/projects/default'", timeout=5000)
     page.get_by_test_id("project-desk").wait_for(state="visible", timeout=8000)
-    # The address with no `?tab=` is the project's calm home; its Work view (the dashboard) is `?tab=work`.
+    # The address with no `?tab=` is the project's Overview tab; its Work tab is `?tab=work`.
     page.get_by_test_id("project-home").wait_for(state="visible", timeout=8000)
     home_title = page.get_by_test_id("project-title").inner_text()
-    page.locator('[data-testid="project-view"][data-tab="work"]').click()
+    page.get_by_test_id("desk-tab-work").click()
     page.wait_for_function("() => window.location.search === '?tab=work'", timeout=5000)
     page.get_by_test_id("desk-inbox").wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(500)

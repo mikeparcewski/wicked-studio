@@ -5,7 +5,7 @@ import { humanTitle } from '../components/runIdentity.js';
 import { everythingPath } from '../board/everythingModel.js';
 import { projectDetailPath, projectRequirementsPath, runEventsPath, runFilesPath, type Route } from '../hooks/useRoute.js';
 import { PAGE_NAMES } from '../board/pageNames.js';
-import { SETTINGS_THEME_PATH } from '../board/settingsTabs.js';
+import { SETTINGS_SCHEDULES_PATH, SETTINGS_THEME_PATH } from '../board/settingsTabs.js';
 
 /**
  * EVERY ROUTE IN ⌘K (the skin contract, DES-STUDIO-REBUILD-001 §10 / §14 Q2: "every route is
@@ -118,6 +118,7 @@ const DESTINATIONS: ReadonlyArray<{ shape: string; label: string; href: string }
   { shape: 'system', label: `${PAGE_NAMES.system} — helpers, notifications and the theme`, href: '/system' },
   // studio-settings-tabs: Theme is a tab of the Settings page (`/theme` only redirects there).
   { shape: 'system', label: `${PAGE_NAMES.theme} — light or dark, logo, site name`, href: SETTINGS_THEME_PATH },
+  { shape: 'system', label: `${PAGE_NAMES.schedules} — reviews and evaluations that start by themselves`, href: SETTINGS_SCHEDULES_PATH },
   { shape: 'editors-dev', label: 'Editor test page — try an editor plugin', href: '/editors/dev' },
 ];
 

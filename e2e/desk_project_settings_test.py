@@ -6,8 +6,9 @@ desk_project_settings_test.py: one project, created to restored, on its own page
 
   1. CREATE: the rail's New project → Create lands on the project's homepage, /projects/<id>, not a
      filtered Sessions list.
-  2. HOME: "More info" (a link, no ⋯) opens the first tab, ?tab=work; the header there keeps Open
-     repository at most (no Documents, no Edit / Archive), and the documents are on Work.
+  2. OVERVIEW is the first tab and the one open; Work beside it opens ?tab=work, Back and the Overview tab
+     return, and a reload stays; the header keeps Open repository at most (no Documents, no Edit /
+     Archive), and the documents are on Work. On a phone every tab is there and nothing goes sideways.
   3. NO EVERYTHING LENS: no anchor on the home or on any tab links /everything with project=; Running
      now and Failed open the project's Jobs tab with ?filter=.
   4. SETTINGS (the last tab): rename and describe → one PATCH {name, description}; the title follows.
@@ -85,13 +86,38 @@ with sync_playwright() as p:
     check("create-lands-on-home", address(page) == base and page.get_by_test_id("project-title").inner_text() == "Settings journey",
           landed=address(page))
 
-    # 2. More info, not a ⋯.
-    check("home-more-info", page.get_by_test_id("project-menu").count() == 0
-          and page.get_by_test_id("project-more-info").get_attribute("href") == f"{base}?tab=work"
-          and page.get_by_test_id("project-more-info").inner_text().strip() == "More info")
+    # 2. Overview is the first tab, open; the others are beside it.
+    strip = page.locator('[data-testid="desk-tabs"] [role="tab"]').evaluate_all(
+        "els => els.map((e) => ({ name: e.innerText.trim(), href: e.getAttribute('href'), open: e.getAttribute('aria-selected') === 'true' }))")
+    check("overview-first", strip[0] == {"name": "Overview", "href": base, "open": True}
+          and strip[1] == {"name": "Work", "href": f"{base}?tab=work", "open": False}
+          and [t["name"] for t in strip if t["open"]] == ["Overview"] and page.get_by_test_id("project-menu").count() == 0
+          and page.locator("h1").count() == 1, tabs=strip)
+    for look in ("wicked-light", "wicked-dark"):
+        page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", look)
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(SHOTS / f"desk-project-overview-{look}.png"))
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(300)
+        phone = page.evaluate("() => ({ over: document.documentElement.scrollWidth - document.documentElement.clientWidth, tabs: [...document.querySelectorAll('[data-testid=\"desk-tabs\"] [role=\"tab\"]')].map((t) => Math.round(t.getBoundingClientRect().height)) })")
+        page.screenshot(path=str(SHOTS / f"desk-project-overview-phone-{look}.png"))
+        page.set_viewport_size({"width": 1440, "height": 700})
+        check(f"overview-phone-{look}", phone["over"] <= 0 and len(phone["tabs"]) == len(strip) and min(phone["tabs"]) >= 44, **phone)
     lens_home = page.evaluate(LENS_LINKS)
-    page.get_by_test_id("project-more-info").click()
+    page.get_by_test_id("desk-tab-work").click()
     page.wait_for_function(f"() => location.pathname + location.search === {json.dumps(base + '?tab=work')}", timeout=5000)
+    page.get_by_test_id("desk-work").wait_for(state="visible", timeout=8000)
+    page.go_back()
+    page.get_by_test_id("project-home").wait_for(state="visible", timeout=8000)
+    back = address(page)
+    page.go_forward()
+    page.reload(wait_until="networkidle")
+    page.get_by_test_id("desk-work").wait_for(state="visible", timeout=8000)
+    check("work-back-reload", back == base and address(page) == f"{base}?tab=work", back=back, here=address(page))
+    page.get_by_test_id("desk-tab-overview").click()
+    page.get_by_test_id("project-home").wait_for(state="visible", timeout=8000)
+    check("overview-from-work", address(page) == base)
+    page.get_by_test_id("desk-tab-work").click()
     page.get_by_test_id("desk-work").wait_for(state="visible", timeout=8000)
     actions = page.get_by_test_id("project-actions").inner_text()
     check("header-trimmed", page.locator('[data-testid="project-actions"] [data-testid="project-documents"]').count() == 0
@@ -112,7 +138,7 @@ with sync_playwright() as p:
 
     # 4. Settings: rename and describe.
     page.goto(f"{origin}{base}", wait_until="networkidle")
-    page.locator('[data-testid="project-view"][data-tab="settings"]').click()
+    page.get_by_test_id("desk-tab-settings").click()
     page.get_by_test_id("project-settings").wait_for(state="visible", timeout=8000)
     tabs = page.locator('[data-testid="desk-tabs"] [role="tab"]').all_inner_texts()
     page.screenshot(path=str(SHOTS / "desk-project-settings-tab.png"))

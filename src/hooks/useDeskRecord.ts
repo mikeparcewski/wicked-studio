@@ -11,6 +11,7 @@ import { recordWindows, type RangeDays, type Step } from '../board/deskInsights.
  * older daemon ignores `?project=` and answers for every run) counts as failed: never the wrong total.
  *
  * `work` is the caller's fingerprint of finished work; when it moves, the record is read again.
+ * `enabled` false reads nothing (a page that shows none of it).
  */
 export interface DeskRecord {
   phase: 'loading' | 'done' | 'error';
@@ -38,10 +39,11 @@ export async function readAll(days: RangeDays, step: Step, project: string | nul
   return reads;
 }
 
-export function useDeskRecord(days: RangeDays, step: Step, project: string | null, work: string): DeskRecord {
+export function useDeskRecord(days: RangeDays, step: Step, project: string | null, work: string, enabled = true): DeskRecord {
   const key = `${days}\u0000${step}\u0000${project ?? ''}`;
   const [state, setState] = useState<{ key: string; rec: DeskRecord } | null>(null);
   useEffect(() => {
+    if (!enabled) return undefined;
     let live = true;
     void readAll(days, step, project, work).then((reads) => {
       if (!live) return;
@@ -49,7 +51,7 @@ export function useDeskRecord(days: RangeDays, step: Step, project: string | nul
       setState({ key, rec: { phase: window === null ? 'error' : 'done', reads, window, truncated: reads.some((r) => r?.truncated === true) } });
     });
     return () => { live = false; };
-  }, [days, step, project, work, key]);
+  }, [days, step, project, work, key, enabled]);
   return state !== null && state.key === key ? state.rec : { phase: 'loading', reads: [], window: null, truncated: false };
 }
 

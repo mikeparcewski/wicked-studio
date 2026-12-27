@@ -6,7 +6,6 @@ import type { SystemAttention } from '../../api/system.js';
 import { attentionRows } from '../../board/attention.js';
 import { needRunId } from '../../board/deskModel.js';
 import { repoNameOf } from '../../board/deskWords.js';
-import { PROJECTS_PATH } from '../../board/navModel.js';
 import type { NeedAction, NeedRow } from '../../board/needsYou.js';
 import type { RepoUse } from '../../board/projectModel.js';
 import { homeProgress, projectHomeSentence, weekWords } from '../../board/projectHome.js';
@@ -26,8 +25,8 @@ import { projectDetailPath, type Navigate } from '../../hooks/useRoute.js';
 import { seedNewChat } from '../../board/chatMoves.js';
 import { useNotificationStore } from '../../store/notifications.js';
 import { setRetryPrefill } from '../../store/retryPrefill.js';
-import { CalmHead, CalmLoading, CalmRow, CalmRows, CalmSection } from '../calm/Calm.js';
-import { DESK_TABS, deskTabPath } from './DeskV2.js';
+import { CalmLoading, CalmRow, CalmRows, CalmSection } from '../calm/Calm.js';
+import { deskTabPath } from './DeskV2.js';
 import { VoiceMicButton } from '../voice/VoiceMicButton.js';
 
 const NO_ITEMS: readonly SystemAttention[] = [];
@@ -79,14 +78,14 @@ function moveWord(a: NeedAction, kind: NeedRow['kind']): string {
 }
 
 /**
- * A PROJECT'S HOME (`/projects/:id` with no `?tab=`; the operator-approved mockup `ui-v2-projects`): the
- * calm page. "← Projects", the title and one sentence, an ask box that starts a job in this project
- * (the one New job flow, the words carried in), Needs you, In progress (step x of y), the repositories
- * with "Add a repository", and one line about the week that links to the project's report.
+ * A PROJECT'S OVERVIEW (`/projects/:id`, the first tab of the project's page and the one it opens on): one
+ * sentence on where the project stands, an ask box that continues in the chat in this project (the words carried in),
+ * Needs you, In progress (step x of y), the repositories with "Add a repository", and one line about the week that
+ * links to the project's report.
  *
- * The project's views (Work and documents, Jobs, Repositories, Report…, Settings) keep their tabs at
- * `?tab=`; "More info" by the title opens the first of them (operator 2026-11-09: it replaced the ⋯),
- * and the foot names each. The name, description, Archive and Restore are the Settings tab's.
+ * The page's header (ProjectDesk) has the way back to Projects, the name, the description and the Archived tag; the
+ * other views (Work, Jobs, Repositories… Settings) are the tabs beside this one. The name, description, Archive and
+ * Restore are the Settings tab's.
  */
 export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos, now, known, loading, navigate, isDefault }: {
   project: Project;
@@ -151,9 +150,6 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
   const reposTab = deskTabPath('repositories', undefined, base);
   const addRepo = registerRepoPath(projectId);
   const jobs = deskTabPath('runs', undefined, base);
-  // "More info": the project page's first tab. Work in no project has no Settings (nothing can edit it).
-  const moreInfo = deskTabPath(DESK_TABS[0]!.id, undefined, base);
-  const views = isDefault ? DESK_TABS.filter((t) => t.id !== 'settings') : DESK_TABS;
   // An archived project takes no new work (crew refuses a job, a chat or a repository into it): its home offers
   // none, only the way back (coord 2026-11-09: no composer, no add or attach, never disabled ones).
   const archived = !isDefault && project.status === 'archived';
@@ -164,23 +160,9 @@ export function ProjectHome({ project, projectId, runs, allRuns, needRows, repos
   };
 
   return (
-    <div className="wk-calm wk-pj-home" data-testid="project-home" data-project-id={projectId}>
+    <div className="wk-calm wk-calm--inset wk-pj-home" data-testid="project-home" data-project-id={projectId}>
       <div className="wk-calm-col wk-pj-home-col">
-        <div className="wk-pj-home-top">
-          <a href={PROJECTS_PATH} onClick={go(navigate, PROJECTS_PATH)} className="wk-link wk-pj-back" data-testid="project-back"><span aria-hidden>←</span> Projects</a>
-          <CalmHead title={isDefault ? 'Not in a project' : project.name} titleTestId="project-title" sentenceTestId="project-sentence" sentence={sentence}
-            {...(project.status === 'archived' ? { titleAside: <span className="wk-tag wk-pj-archived" data-testid="project-archived">Archived</span> } : {})}
-            action={<a href={moreInfo} onClick={go(navigate, moreInfo)} className="wk-link wk-pj-more-info" data-testid="project-more-info">More info</a>} />
-          {/* Every view of the project, directly under its name: reached without scrolling past the lists. */}
-          <nav aria-label="Everything in this project" className="wk-pj-views" data-testid="project-views">
-            <span className="wk-pj-views-label">Everything in this project:</span>
-            {views.map((t) => {
-              const path = deskTabPath(t.id, undefined, base);
-              return <a key={t.id} href={path} onClick={go(navigate, path)} className="wk-link" data-testid="project-view" data-tab={t.id}>{t.id === 'work' ? 'Work and documents' : t.label}</a>;
-            })}
-          </nav>
-          {project.description && !isDefault && <p className="wk-pj-home-desc" data-testid="project-desc" title={project.description}>{project.description}</p>}
-        </div>
+        <p className="wk-pj-home-desc" data-testid="project-sentence">{sentence}</p>
 
         {/* Work in no project is not a project: no ask box, one line that offers to file it. */}
         {isDefault

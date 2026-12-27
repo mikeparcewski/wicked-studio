@@ -2,23 +2,25 @@ import type { StudioUsageResponse } from './types.js';
 import type { UsageCatalog } from './catalog.js';
 
 const LABELS: Record<string, string> = {
-  'new-chat': 'New conversation', conversation: 'Conversation', 'run-detail': 'Standalone job',
-  'job-detail': 'Job detail', artifact: 'Saved output', session: 'Old conversation link',
+  'new-chat': 'New conversation', conversation: 'Conversation', 'run-detail': 'Job',
+  'conversation-detail': 'Place in a conversation', artifact: 'Saved output', session: 'Old conversation link',
   'run-insights': 'Run reviews', usage: 'Studio usage', 'old-desk': 'Old workspace tab',
   'old-settings': 'Old settings link', 'old-campaigns': 'Old campaign link', 'old-steering': 'Old steering link',
-  'old-helpers': 'Old helpers tab', 'mcp-inspect': 'MCP inspector', 'local-models': 'Local models',
+  'old-helpers': 'Old helpers tab', 'mcp-inspect': 'MCP inspector',
   'project.work': 'Project work', 'project.repositories': 'Project repositories',
   'project.memory': 'Project memory', 'project.settings': 'Project settings',
-  'project': 'Project overview', 'project.runs': 'Project jobs', 'project.report': 'Project insights',
-  'project.agents': 'Project seats', 'project.steer': 'Project steering', 'project.evaluate': 'Project evaluation',
+  'project.overview': 'Project overview', 'project.runs': 'Project jobs', 'project.report': 'Project insights',
+  'project.agents': 'Project helpers', 'project.understand': 'Project understanding', 'project.steer': 'Project steering', 'project.evaluate': 'Project evaluation',
   'everything': 'Everything · Sessions', 'everything.made': 'Everything · Made',
   'everything.handed': 'Everything · Handed over', 'everything.projects': 'Everything · Projects',
   'policies': 'Steering policies', 'proposals': 'Steering proposals',
   'start-conversation': 'Start conversation', 'create-project': 'Create project', 'index-repository': 'Index repository',
   'data-sources': 'Data sources', 'not-found': 'Page not found',
-  'mcp': 'MCP', 'add-repository': 'Add repository', 'propose-job': 'Propose job', 'start-job': 'Start job',
-  'decide-proposal': 'Proposal decision', 'change-seat': 'Change seat', gate: 'Gate decision',
-  'settings.general': 'Display & startup', 'settings.commits': 'Commits & checks', 'settings.theme': 'Theme',
+  SessionRail: 'Sidebar', CommandPalette: 'Search', DeskV2: 'Workspace pages', ChatWorkspace: 'Chat', UsagePage: 'Studio usage page', ReportPage: 'Insights page',
+  'mcp': 'MCP', watch: 'Nerve Center', needs: 'Needs you', evaluation: 'Evaluate', build: 'Build and settings', rules: 'Steering', workspace: 'Home', 'add-repository': 'Add repository', 'propose-job': 'Propose job', 'start-job': 'Start job',
+  'decide-proposal': 'Proposal decision', 'change-helper': 'Change helper', gate: 'Gate decision',
+  'settings.general': 'Settings', 'settings.theme': 'Theme settings', 'settings.advanced': 'Advanced settings', 'settings.local': 'Local models', 'settings.schedules': 'Schedules',
+  'learn.style': 'Learn · Style', 'learn.rules': 'Learn · Rules', 'learn.personality': 'Learn · Personality', 'learn.brand': 'Learn · Brand', 'learn.capture': 'Learn · Capture',
   'history': 'Back / forward', direct: 'Direct or reload', internal: 'Within Studio', redirect: 'Old link',
   'Attach': 'Attach a file', 'attach': 'Upload attachment', message: 'Send a message',
 };
@@ -72,7 +74,7 @@ export function usageTotals(report: StudioUsageResponse, catalog: UsageCatalog, 
     key, n: shown.get(key) ?? 0, used: used.get(key) ?? 0, onViews: byCount(onViews.get(key) ?? new Map()),
   })).sort((a, b) => b.used - a.used || sorted(a, b));
   const pages = [...new Set([...views.keys(), ...catalog.views.filter(k =>
-    !k.startsWith('old-') && !['session', 'steering', 'testing', 'campaigns', 'theme', 'build', 'health', 'product', 'understand', 'settings'].includes(k))])].map(key => ({
+    !k.startsWith('old-') && !['session', 'steering', 'testing', 'campaigns', 'theme', 'health', 'product', 'settings'].includes(k))])].map(key => ({
     key, n: views.get(key) ?? 0, via: byCount(entries.get(key) ?? new Map()), previous: byCount(previous.get(key) ?? new Map()),
   })).sort(sorted);
   const outcomes = [...new Set([...catalog.actions, ...accepted.keys(), ...failed.keys()])].map(key => ({

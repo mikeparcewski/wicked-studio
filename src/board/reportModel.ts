@@ -216,6 +216,21 @@ export function endedIn(runs: readonly SessionView[], p: Period, now: number): {
   return { jobs, undated };
 }
 
+/** Fewer jobs than this in a period and one job moves every number. */
+export const FEW_JOBS = 5;
+
+/** What to say when there is little to report: nothing has ended yet, nothing in this period, or only a few. */
+export function historyNote(runs: readonly SessionView[], inPeriod: number, now: number): string | null {
+  if (inPeriod >= FEW_JOBS) return null;
+  if (inPeriod > 0) return 'That is too few jobs to show a trend: one more job can change every number below.';
+  const ended = runs.filter((v) => v.session.archived_at == null && endingOf(v) !== null);
+  if (ended.length === 0) return 'This report fills in when your first job ends.';
+  const last = Math.max(0, ...ended.map((v) => endedAtMs(v) ?? 0));
+  if (last === 0) return null;
+  const days = Math.floor((now - last) / DAY_MS);
+  return `Your last job ended ${days <= 0 ? 'less than a day' : days === 1 ? '1 day' : `${days} days`} ago.${days < RECORD_REACH_DAYS ? ' Choose a period that includes it to see its numbers.' : ''}`;
+}
+
 /** Jobs finished per bucket, one series per ending (fixed order). */
 export function throughput(jobs: readonly SessionView[], buckets: readonly Bucket[]): { key: Ending; label: string; values: number[] }[] {
   const by = new Map<Ending, number[]>(ENDINGS.map((e) => [e, new Array<number>(buckets.length).fill(0)]));
