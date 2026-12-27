@@ -1088,147 +1088,126 @@
     {
       "testId": "app-chat",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-busy",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-change",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-code",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-empty",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-gate",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-job",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-kept",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-landed",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-lines",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-note",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-publish",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-putback",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-reason",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-refused",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-step",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-thread",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-turn",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-undo",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-unsupported",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
     {
       "testId": "app-chat-you",
       "files": [
-        "src/components/apps/AppChat.tsx",
         "src/components/apps/AppConversation.tsx"
       ]
     },
