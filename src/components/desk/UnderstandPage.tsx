@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Columns3, Database, ExternalLink, ListChecks, MessageSquarePlus, Network, PanelRight, Share2, X } from 'lucide-react';
+import { ArrowLeft, Columns3, Database, ExternalLink, ListChecks, MessageSquarePlus, PanelRight, X } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { apiStatus } from '../../api/errors.js';
 import type { RepoEntry, SessionView } from '../../api/types.js';
@@ -9,7 +9,6 @@ import { readAskSession } from '../../store/askSession.js';
 import { usePageChat } from '../../store/pageChat.js';
 import { askPage, PageChat } from '../chat/PageChat.js';
 import { answerLine, askedWithChats, forgetAsked, graphLinkRepos, questionMessage, readAsked, rememberAsked, suggestedQuestions, withoutGroundingLine, type AnswerLine, type AskedQuestion } from '../../board/understandModel.js';
-import { knowledgeMarks, type KnowMark } from '../../board/repoKnowledge.js';
 import type { ScopeChip } from '../../board/chatScopes.js';
 import { knowledgeOf, useRepoKnowledgeFor } from '../../store/repoKnowledge.js';
 import type { ChatHistoryEntry } from '../../api/chatHistory-wire.js';
@@ -20,13 +19,13 @@ import { useCapabilities } from '../../store/capabilities.js';
 import { PAGE_CHAT_SPECS } from '../../board/pageChat.js';
 import { fetchReposCached, getCachedRepos } from '../../store/repoCache.js';
 import { CoverageView } from '../CoverageView.js';
+import { RepoGraphButtons } from '../graph/RepoGraphButtons.js';
 import { RepoGraphModal } from '../RepoGraphModal.js';
 import { KnowledgeView } from './KnowledgeView.js';
 import { Skeleton } from '../ui/index.js';
 import { VoiceMicButton } from '../voice/VoiceMicButton.js';
 import { isTopModal, useLayerStore } from '../../store/layers.js';
 import { isShortcutsPaletteOpen } from '../../hooks/useGlobalShortcuts.js';
-import { useDisplayText } from '../../hooks/useHomePath.js';
 import { sharedChangeOf } from '../../api/shared-wire.js';
 import { useSharedRefresh } from '../../hooks/useSharedRefresh.js';
 import { useVoiceStore } from '../../store/voice.js';
@@ -524,8 +523,6 @@ function RepoGraphLinks({ repos, failed, scope, runs, now, navigate, sectionRef,
   const shown = useMemo(() => graphLinkRepos(repos ?? [], scope), [repos, scope]);
   const inScope = useMemo(() => (scope.length === 0 ? repos ?? [] : (repos ?? []).filter((r) => scope.includes(r.id))), [repos, scope]);
   const knowledge = useRepoKnowledgeFor(shown.map((r) => r.id));
-  // The marks' sentences can carry the engine's words (a code-graph finding names a path): `~/…` in the default layer.
-  const display = useDisplayText();
   const go = (path: string) => (e: React.MouseEvent): void => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault(); navigate(path);
@@ -540,26 +537,11 @@ function RepoGraphLinks({ repos, failed, scope, runs, now, navigate, sectionRef,
       ) : (
         <ul className="wk-uc-graphs" aria-label="Repositories">
           {shown.map((r) => {
-            const marks = knowledgeMarks(r, runs, knowledgeOf(knowledge, r.id), now);
-            const code = marks.find((m) => m.id === 'code')!;
-            const req = marks.find((m) => m.id === 'reqgraph')!;
             const page = `/repo-detail/${encodeURIComponent(r.id)}`;
-            const label = (m: typeof code): string => `${r.name}: ${display(m.title).replace(/\.$/, '')}. Open it`;
             return (
               <li key={r.id} className="wk-uc-graph" data-testid="understand-graph-repo" data-repo-id={r.id}>
                 <a href={page} className="wk-uc-graph-name" onClick={go(page)}>{r.name}</a>
-                <span className="wk-uc-graph-links">
-                  <button type="button" className="wk-uc-graphbtn" data-testid="understand-graph-open" data-tone={code.tone} title={display(code.title)} aria-label={label(code)} onClick={() => onOpen(r, 'code')}>
-                    <span className="wk-know-dot" aria-hidden /><Network size={14} aria-hidden />Code graph
-                    <span className="wk-uc-graphval" data-testid="understand-graph-value">{code.value}</span>
-                    {flagOf(code) !== null && <span className="wk-know-flag" data-testid="understand-graph-flag">{flagOf(code)}</span>}
-                  </button>
-                  <button type="button" className="wk-uc-graphbtn" data-testid="understand-graph-req" data-tone={req.tone} title={display(req.title)} aria-label={label(req)} onClick={() => onOpen(r, 'domain')}>
-                    <span className="wk-know-dot" aria-hidden /><Share2 size={14} aria-hidden />Requirements graph
-                    <span className="wk-uc-graphval" data-testid="understand-graph-value">{req.value}</span>
-                    {flagOf(req) !== null && <span className="wk-know-flag" data-testid="understand-graph-flag">{flagOf(req)}</span>}
-                  </button>
-                </span>
+                <RepoGraphButtons repo={r} runs={runs} read={knowledgeOf(knowledge, r.id)} now={now} onOpen={onOpen} />
               </li>
             );
           })}
@@ -571,13 +553,6 @@ function RepoGraphLinks({ repos, failed, scope, runs, now, navigate, sectionRef,
       {after}
     </section>
   );
-}
-
-/** The word that says what a mark's colour says (never the colour alone): its own flag, or "old" for an index older
- *  than a week (amber; Repositories says the age on the row's own line). */
-function flagOf(m: KnowMark): string | null {
-  if (m.flag !== undefined) return m.flag;
-  return m.id === 'code' && m.tone === 'warn' ? 'old' : null;
 }
 
 /** A chat's chosen repositories from its scope chips; null when it has none recorded or none chosen. */

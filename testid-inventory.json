@@ -4383,6 +4383,18 @@
       ]
     },
     {
+      "testId": "chat-scope-repo",
+      "files": [
+        "src/components/graph/RepoGraphButtons.tsx"
+      ]
+    },
+    {
+      "testId": "chat-scope-repos",
+      "files": [
+        "src/components/graph/RepoGraphButtons.tsx"
+      ]
+    },
+    {
       "testId": "chat-scope-result",
       "files": [
         "src/components/chat/ChatScopeChips.tsx"
@@ -28482,13 +28494,13 @@
     {
       "testId": "understand-graph-flag",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
       "testId": "understand-graph-open",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
@@ -28500,13 +28512,13 @@
     {
       "testId": "understand-graph-req",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
       "testId": "understand-graph-value",
       "files": [
-        "src/components/desk/UnderstandPage.tsx"
+        "src/components/graph/RepoGraphButtons.tsx"
       ]
     },
     {
