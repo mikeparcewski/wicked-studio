@@ -83,6 +83,26 @@ describe('ProposalsSection — a fixed-kind review queue', () => {
     expect(apiFetch).toHaveBeenCalledWith('/proposals?state=pending');
   });
 
+  it('shows where a memory applies before approval and while editing, including an explicit operator reach', async () => {
+    const user = userEvent.setup();
+    wire([
+      MEM,
+      proposal({ id: 'all', facets: {} }),
+      proposal({ id: 'repo', facets: { repo: 'billing' } }),
+      proposal({ id: 'operator', payload: { content: 'Keep headings short', reach: 'operator' } }),
+    ]);
+    render(<ProposalsSection kind="memory" heading="Memory proposals" editable />);
+    const cards = await screen.findAllByTestId('proposal-card');
+    const scope = (i: number) => within(cards[i]!).getByText(/Can be recalled after approval/);
+    expect(scope(0)).toHaveTextContent('Project wicked');
+    expect(scope(1)).toHaveTextContent('Every project');
+    expect(scope(2)).toHaveTextContent('Repository billing');
+    expect(scope(2)).not.toHaveTextContent('Every project');
+    expect(scope(3)).toHaveTextContent('Every project');
+    await user.click(within(cards[0]!).getByTestId('proposal-edit'));
+    expect(scope(0)).toHaveTextContent('Project wicked');
+  });
+
   it('shows the empty state when nothing of this kind is pending', async () => {
     wire([POL]); // only a policy proposal exists
     render(<ProposalsSection kind="memory" heading="Memory proposals" />);

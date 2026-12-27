@@ -6,6 +6,7 @@ import { PageChat, askPage, useAskableItems } from '../src/components/chat/PageC
 import { useCapabilities } from '../src/store/capabilities.js';
 import { resetCatalogV2 } from '../src/store/catalogV2.js';
 import { useLiveChatsStore } from '../src/store/liveChats.js';
+import { useProjectsStore } from '../src/store/projects.js';
 import { usePageChat } from '../src/store/pageChat.js';
 import { clearCachedRoster, setCachedRoster } from '../src/store/rosterCache.js';
 import { useSessionDrafts } from '../src/store/sessionDrafts.js';
@@ -19,7 +20,10 @@ import { CHAT_ROSTER, READY_CHAT_CAPS, stubChatCrew, type ChatCrew } from './fix
  */
 const original = useCapabilities.getState();
 let crew: ChatCrew;
-let filed: string[];
+let filed: { content: string; project?: string }[];
+const memoryProjects = ['Northwind', 'Quartz'].map((name) => ({
+  id: name.toLowerCase(), name, status: 'active' as const, description: null, created_at: 1, updated_at: 1, scope: 'project:' + name.toLowerCase(),
+}));
 let turn: number;
 
 beforeEach(() => {
@@ -31,10 +35,11 @@ beforeEach(() => {
   usePageChat.setState({ open: {}, focus: {}, seed: {}, gen: {} });
   useCapabilities.setState({ loaded: true, askPath: false, ...READY_CHAT_CAPS, chatContext: true, chatAttachments: false, chatWorkflows: ['analyze'] });
   filed = [];
+  useProjectsStore.setState({ projects: memoryProjects, loading: false, error: null });
   turn = 0;
   crew = stubChatCrew({ answer: (path, init) => {
     if (init?.method !== 'POST') return null;
-    if (path === '/proposals') { filed.push((JSON.parse(String(init.body)) as { content: string }).content); return Response.json({ id: `p-${filed.length}` }); }
+    if (path === '/proposals') { filed.push(JSON.parse(String(init.body))); return Response.json({ id: `p-${filed.length}` }); }
     const chat = /^\/chats\/([^/]+)\/messages$/.exec(path)?.[1];
     if (chat === undefined) return null;
     // Crew keeps the person's message, and answers for each its own turn.
@@ -47,6 +52,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   resetCatalogV2();
+  useProjectsStore.setState({ projects: [], loading: false, error: null });
   useSessionDrafts.setState({ drafts: {} });
   useCapabilities.setState(original, true);
 });
@@ -162,9 +168,79 @@ describe('a page chat', () => {
     const keep = await screen.findByText('Which should helpers remember?', undefined, SOON);
     expect(screen.queryByText('What next?')).toBeNull();
     expect(filed).toEqual([]);
-    await user.click(within(keep.closest('[data-testid="ask-card"]') as HTMLElement).getByTestId('ask-confirm'));
-    await waitFor(() => expect(filed).toEqual(['Releases cut on Thursdays.', 'Hotfixes need a second reviewer.']));
-    expect(await screen.findByTestId('page-chat-record')).toHaveTextContent('filed 2 for your approval in Suggested');
+    const card = within(keep.closest('[data-testid="ask-card"]') as HTMLElement);
+    expect(card.getByTestId('ask-confirm')).toBeDisabled();
+    await user.click(card.getByRole('button', { name: /Recall it on/ }));
+    await user.click(card.getByRole('menuitemradio', { name: 'Project Quartz' }));
+    expect(card.getByTestId('ask-confirm')).toBeEnabled();
+    // A project disappearing must never widen a pending choice to every project.
+    act(() => useProjectsStore.setState({ projects: memoryProjects.slice(0, 1) }));
+    expect(card.getByTestId('ask-confirm')).toBeDisabled();
+    expect(filed).toEqual([]);
+    act(() => useProjectsStore.setState({ projects: memoryProjects }));
+    await user.click(card.getByRole('button', { name: /Recall it on/ }));
+    await user.click(card.getByRole('menuitemradio', { name: 'Project Northwind' }));
+    await user.click(card.getByTestId('ask-confirm'));
+    await waitFor(() => expect(filed).toEqual([
+      { content: 'Releases cut on Thursdays.', project: 'northwind' },
+      { content: 'Hotfixes need a second reviewer.', project: 'northwind' },
+    ]));
+    const record = await screen.findByTestId('page-chat-record');
+    expect(record).toHaveTextContent('Northwind');
+    expect(record).toHaveTextContent('Proposed');
+    expect(record).not.toHaveTextContent('You kept');
+  });
+
+  it('holds filing while projects are unavailable and distinguishes a project named Every project', async () => {
+    const user = userEvent.setup();
+    render(<PageChat kind="memory" runs={[]} navigate={() => undefined} variant="column" provider={{ knows: 'Knows Memory', data: () => [] }} />);
+    act(() => askPage('memory', { text: 'A convention.', send: true }));
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    answer('Remember: Keep sample data separate.');
+    const card = within(await screen.findByTestId('page-chat-next', undefined, SOON));
+    const confirm = card.getByRole('button', { name: 'Propose for review' });
+    const originalLoad = useProjectsStore.getState().load;
+    const reload = vi.fn().mockResolvedValue(undefined);
+    try {
+      act(() => useProjectsStore.setState({ error: 'Not reachable', load: reload }));
+      expect(confirm).toBeDisabled();
+      await user.click(card.getByRole('button', { name: 'Retry loading projects' }));
+      expect(reload).toHaveBeenCalledOnce();
+      act(() => useProjectsStore.setState({ error: null, loading: true }));
+      expect(confirm).toBeDisabled();
+      expect(filed).toEqual([]);
+      act(() => useProjectsStore.setState({ loading: false, projects: [
+        { ...memoryProjects[0]!, name: 'Every project' }, { ...memoryProjects[1]!, status: 'archived' },
+      ] }));
+      await user.click(card.getByRole('button', { name: /Recall it on/ }));
+      expect(card.getAllByRole('menuitemradio')).toHaveLength(2);
+      await user.click(card.getByRole('menuitemradio', { name: 'Project Every project' }));
+      await user.click(confirm);
+      await waitFor(() => expect(filed).toEqual([{ content: 'Keep sample data separate.', project: 'northwind' }]));
+    } finally {
+      act(() => useProjectsStore.setState({ load: originalLoad }));
+    }
+  });
+
+  it('Memory only files a broader note after an explicit choice, and resets for a new answer', async () => {
+    const user = userEvent.setup();
+    render(<PageChat kind="memory" runs={[]} navigate={() => undefined} variant="column" provider={{ knows: 'Knows Memory', data: () => [] }} />);
+    act(() => askPage('memory', { text: 'Prefer short headings.', send: true }));
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    answer('Remember: Use short headings.');
+    const next = await screen.findByTestId('page-chat-next', undefined, SOON);
+    await user.click(within(next).getByRole('button', { name: /Recall it on/ }));
+    await user.click(within(next).getByRole('menuitemradio', { name: 'Every project' }));
+    expect(filed).toEqual([]);
+    await user.click(within(next).getByTestId('ask-confirm'));
+    expect(await screen.findByTestId('page-chat-record')).toHaveTextContent('Every project');
+    expect(filed).toEqual([{ content: 'Use short headings.' }]);
+    act(() => askPage('memory', { text: 'A project note.', send: true }));
+    await waitFor(() => expect(sends()).toHaveLength(2));
+    answer('Remember: Payroll uses checklists.');
+    await screen.findByText('Which should helpers remember?', undefined, SOON);
+    expect(within(screen.getByTestId('page-chat-next')).getByTestId('ask-confirm')).toBeDisabled();
+    expect(filed).toHaveLength(1);
   });
 
   it('Understand runs the analyze workflow on the repositories it was given', async () => {

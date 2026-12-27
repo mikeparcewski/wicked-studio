@@ -56,6 +56,11 @@
 
 /* What next: the guided ask after an answer. */
 .wk-pagechat-next { margin-top: 2px; }
+/* The question sits at the bottom of the thread, just above the composer. */
+.wk-pagechat-next .wk-menu-wrap { display: flex; margin-top: 10px; }
+.wk-pagechat-next .wk-menu-wrap > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.wk-pagechat-next .wk-menu { inset: auto auto calc(100% + 4px) 0; min-width: 0; width: 100%; max-height: min(146px, 22dvh); }
+.wk-pagechat-next .wk-menu-item { flex-shrink: 0; }
 .wk-pagechat-record { margin-top: 2px; }
 .wk-pagechat-headacts { display: inline-flex; align-items: center; gap: 2px; }
 

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { MessageCircle, MessageSquarePlus, X } from 'lucide-react';
 import type { AskAnswer } from '../../api/ask.js';
 import { api } from '../../api/client.js';
+import { useProjectsStore } from '../../store/projects.js';
+import { OverflowMenu } from '../ui/OverflowMenu.js';
 import { fileProposal } from '../../api/proposals.js';
 import type { SessionView } from '../../api/types.js';
 import { recordLine } from '../../board/askModel.js';
@@ -182,7 +184,7 @@ export function PageAskButton({ kind, testId = 'page-ask' }: { kind: PageChatKin
 }
 
 /** What the tail of the thread holds: nothing, the guided ask, or the line it collapsed into. */
-type Tail = { kind: 'none' } | { kind: 'ask'; ask: Ask } | { kind: 'record'; line: string };
+type Tail = { kind: 'none' } | { kind: 'ask'; ask: Ask; recallOn?: string } | { kind: 'record'; line: string };
 
 export function PageChat({ kind, runs, navigate, variant, chips, onClose, provider: own }: {
   kind: PageChatKind;
@@ -323,16 +325,26 @@ export function PageChat({ kind, runs, navigate, variant, chips, onClose, provid
   }, [navigate, providerOf]);
 
   const [keeping, setKeeping] = useState(false);
-  const keep = useCallback((ask: Ask, answer: AskAnswer) => {
+  // Attach the choice to this answer only. A missing or archived project never means every project.
+  const projects = useProjectsStore((s) => kind === 'memory' ? s.projects : null);
+  const loadingProjects = useProjectsStore((s) => kind === 'memory' && s.loading);
+  const projectsFailed = useProjectsStore((s) => kind === 'memory' && s.error !== null);
+  const targets = tail.kind === 'ask' && tail.ask.kind === 'pick' && projects && !loadingProjects && !projectsFailed
+    ? [...projects.filter((p) => p.status === 'active' && p.id !== 'default' && p.id !== '')
+      .map((p) => ({ id: p.id, name: 'Project ' + p.name })), { id: '', name: 'Every project' }]
+    : [];
+  const target = tail.kind === 'ask' ? targets.find((p) => p.id === tail.recallOn) : undefined;
+  const keep = useCallback((ask: Ask, answer: AskAnswer, scope: { id: string; name: string }) => {
     const picked = (ask.options ?? []).filter((o) => (answer.options ?? []).includes(o.id)).map((o) => o.token);
     const epoch = pageChatEpoch(kind);
     setKeeping(true);
-    void Promise.allSettled(picked.map((content) => fileProposal({ content }))).then((res) => {
+    void Promise.allSettled(picked.map((content) => fileProposal({ content, ...(scope.id === '' ? {} : { project: scope.id }) }))).then((res) => {
       setKeeping(false);
       if (epoch !== pageChatEpoch(kind)) return;
       const ok = res.filter((r) => r.status === 'fulfilled').length;
       const failed = res.length - ok;
-      setTail({ kind: 'record', line: `${recordLine(ask, answer)} · filed ${ok} for your approval in Suggested${failed > 0 ? `; ${failed} could not be filed` : ''}` });
+      const line = `${recordLine(ask, answer)} · ${scope.name} · ${ok} in Memory → Proposed${failed > 0 ? ` · ${failed} could not be filed` : ''}`;
+      setTail((current) => current.kind === 'ask' && current.ask === ask ? { kind: 'record', line } : current);
     });
   }, [kind]);
 
@@ -341,8 +353,21 @@ export function PageChat({ kind, runs, navigate, variant, chips, onClose, provid
   ) : (
     <div className="wk-pagechat-next" data-testid="page-chat-next">
       <AskCard ask={tail.ask} header busy={keeping}
+        {...(tail.ask.kind === 'pick' && { pickRequirement: {
+          ready: target !== undefined, confirmLabel: 'Propose for review',
+          control: projectsFailed ? (
+            <button type="button" className="wk-btn wk-btn--secondary" onClick={() => void useProjectsStore.getState().load()}>Retry loading projects</button>
+          ) : loadingProjects ? <p role="status">Loading projects…</p> : (
+            <OverflowMenu label={`Recall it on ${target?.name ?? 'a project'}`} text={target?.name ?? 'Choose a project'} tone="secondary"
+              items={targets.map((p) => ({
+                id: 'scope-' + p.id, label: p.name, checked: target?.id === p.id,
+                disabled: keeping ? 'Filing…' : null,
+                onSelect: () => setTail((current) => current === tail ? { ...tail, recallOn: p.id } : current),
+              }))} />
+          ),
+        } })}
         onAnswer={(a) => {
-          if (tail.ask.kind === 'pick') { keep(tail.ask, a); return; }
+          if (tail.ask.kind === 'pick') { if (target && !keeping) keep(tail.ask, a, target); return; }
           const opt = (tail.ask.options ?? []).find((o) => o.id === a.option);
           if (opt !== undefined) move(opt.token as NextMove, tail.ask, a);
         }} />

@@ -45,6 +45,7 @@ export interface AskCardProps {
   onAnswer: (answer: AskAnswer) => void;
   /** A live review can own picks as its list of options changes between polls. */
   picks?: { ids: string[]; onChange: (ids: string[]) => void };
+  pickRequirement?: { control: React.ReactNode; ready: boolean; confirmLabel: string };
   busy?: boolean;
   compact?: boolean;
   /** Draw the who / question header (a host that draws its own question, a gate row, passes false). */
@@ -384,7 +385,7 @@ function ChooseBody({ ask, onAnswer, busy = false, compact = false, start, reaso
 }
 
 /** Pick several: checkbox chips, a count with the bounds, Select all, the primary. */
-function PickBody({ ask, onAnswer, picks, busy = false, footnote, aside, testIds }: AskCardProps): React.ReactElement {
+function PickBody({ ask, onAnswer, picks, pickRequirement, busy = false, footnote, aside, testIds }: AskCardProps): React.ReactElement {
   const showText = useDisplayText();
   const options = ask.options ?? [];
   const [local, setLocal] = useState<string[]>(() => initialPicks(ask));
@@ -438,12 +439,13 @@ function PickBody({ ask, onAnswer, picks, busy = false, footnote, aside, testIds
           {showText(options.filter((o) => o.disabled !== undefined).map((o) => `${o.label}: ${o.disabled}`).join(' · '))}
         </p>
       )}
+      {pickRequirement?.control}
       <div className="wk-ask-go">
-        <button type="button" data-testid={tid(testIds, 'confirm', /* testid */ 'ask-confirm')} disabled={busy || !ok}
+        <button type="button" data-testid={tid(testIds, 'confirm', /* testid */ 'ask-confirm')} disabled={busy || !ok || pickRequirement?.ready === false}
           data-none={n === 0 ? 'true' : undefined}
           onClick={() => onAnswer({ askId: ask.id, options: options.filter((o) => picked.includes(o.id)).map((o) => o.id) })}
           className={`wk-gate2-btn ${n === 0 ? 'wk-gate2-btn--secondary' : 'wk-gate2-btn--primary'}`}>
-          {busy ? 'Sending…' : words}
+          {busy ? 'Sending…' : pickRequirement?.confirmLabel ?? words}
         </button>
         {usable.length > 1 && usable.length <= max && (
           <button type="button" data-testid="ask-select-all" disabled={busy} onClick={() => setPicked(usable.map((o) => o.id))} className="wk-btn wk-btn--quiet wk-btn--sm">Select all</button>

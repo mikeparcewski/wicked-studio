@@ -203,13 +203,13 @@ export function rememberAsk(lines: readonly string[], n: number): Ask {
     host: 'chat',
     from: { kind: 'studio', id: 'pagechat:memory', label: 'Studio' },
     prompt: 'Which should helpers remember?',
-    detail: 'Each one you pick is filed as a proposal; it is kept once you approve it in Suggested.',
+    detail: 'Choose where the notes apply. Approve them in Memory → Proposed.',
     kind: 'pick',
     options,
     multi: { min: 1, max: options.length },
     default: options.map((o) => o.id),
     answeredBy: 'person',
-    record: 'You kept: {labels}',
+    record: 'You selected: {labels}',
   };
 }
 

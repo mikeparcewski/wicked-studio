@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useProjectsStore } from '../store/projects.js';
 import {
   memoryPayload,
   policyPayload,
@@ -11,6 +12,14 @@ import { knowledgeKind, knowledgePayload } from '../api/knowledgeShapes.js';
 import { KindChip, severityWord } from './ProposalChips.js';
 import { StateBanner, EmptyState, Skeleton, TechDetails } from './ui/index.js';
 import { sessionPath } from '../board/sessionModel.js';
+
+/** An operator approval removes both project and repository restrictions. */
+export function memoryReach(p: Proposal, projects: readonly { id: string; name: string }[]): string {
+  if ((p.payload as { reach?: unknown } | null)?.reach === 'operator') return 'Every project';
+  const { project, repo } = p.facets;
+  const where = project ? `Project ${projects.find((x) => x.id === project)?.name ?? project}` : '';
+  return [where, repo ? `Repository ${repo}` : ''].filter(Boolean).join(' · ') || 'Every project';
+}
 
 const cap = (w: string): string => (w === '' ? w : w.charAt(0).toUpperCase() + w.slice(1));
 
@@ -73,6 +82,7 @@ function ProposalCard({ words, onWords, proposal, deciding, onApprove, onApprove
   const steeringType = kind === 'policy' ? policySteeringType(proposal) : null;
   const severity = policyPayload(proposal).severity;
   const tier = kind === 'memory' ? memoryPayload(proposal).tier : null;
+  const recall = useProjectsStore((s) => kind === 'memory' ? memoryReach(proposal, s.projects) : null);
   // A worker's proposal carries the engine-stamped `run_agent` (crew's own learnings say `crew`); older ones `agent`.
   const agent = proposal.provenance['run_agent'] ?? proposal.provenance.agent ?? proposal.provenance.helper;
   // A data shape crew's profiler filed when the person profiled a source: no run and no agent behind it (a worker's
@@ -101,6 +111,7 @@ function ProposalCard({ words, onWords, proposal, deciding, onApprove, onApprove
         </label>
       )}
       {/* studio#689 row 79: what approving does, said once, in plain words. */}
+      {recall !== null && <p className="wk-gk-muted">Can be recalled after approval · <strong>{recall}</strong></p>}
       {kind === 'knowledge' && (
         <p data-testid="proposal-knowledge-effect" className="wk-gk-muted">
           {knowledgeKind(proposal) === 'shape'

@@ -68,9 +68,9 @@ describe('page chats (DES-LEARN §6.2)', () => {
     expect(rememberLines(Array.from({ length: 20 }, (_, i) => `Remember: fact ${i}`).join('\n'))).toHaveLength(12);
   });
 
-  it('Memory\'s keep step is a pick-several with every line picked, recorded as kept', () => {
+  it('Memory\'s keep step is a pick-several with every line picked, recorded as selected', () => {
     const ask = rememberAsk(['one', 'two'], 4);
-    expect(ask).toMatchObject({ kind: 'pick', default: ['m0', 'm1'], multi: { min: 1, max: 2 }, record: 'You kept: {labels}' });
+    expect(ask).toMatchObject({ kind: 'pick', default: ['m0', 'm1'], multi: { min: 1, max: 2 }, record: 'You selected: {labels}' });
     expect(ask.options!.map((o) => o.token)).toEqual(['one', 'two']);
     expect(pageChatRules('memory')).toContain('Remember: ');
     expect(pageChatRules('report')).not.toContain('Remember');
