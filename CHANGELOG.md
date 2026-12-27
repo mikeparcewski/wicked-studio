@@ -80,6 +80,8 @@ npm publish dates. Every version listed here exists on
 
 ### Fixed
 
+- Learn no longer offers "Hold work to it" on a rule that names no kind of step; it says why and how to require a Test step instead. Before, the switch ended in an error.
+
 - "Add with chat" on the Memory page now asks which project a note is for before it is proposed, and the proposal and its approval say where the note applies. Before, every such note applied to every project.
 
 - Approve all and Reject all now answer ordinary approvals only. A delivery, a plan, a team pause, an escalation or a request studio does not recognize keeps its own row, is not in the button's number and is never sent with the group. If a question in the group is replaced while you look at it, it goes to its own review; once a job's question has been answered, its next ordinary question joins the group again. A reason you wrote for one request is no longer offered for the one that replaces it, and Mark done takes the job off the list at once. (Refs #1662)
