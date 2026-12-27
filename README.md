@@ -21,6 +21,8 @@ You can also use a [Crew client](https://github.com/mikeparcewski/wicked-crew)
 or [edit HTML in your own build](https://github.com/mikeparcewski/wicked-interactive/blob/3edcca5a439970517925109ecd39d660a76fbffd/src/index.js#L4).
 To use Studio itself you need a compatible Crew service.
 
+Reading the npm package? Open the [Studio 0.25.0 guide index](https://github.com/mikeparcewski/wicked-studio/blob/v0.25.0/README.md) for the guides and examples linked below.
+
 [Get started](#get-started) · [Projects and jobs](docs/using-studio.md) · [Apps and editors](docs/apps-and-editors.md) · [What’s tested](docs/whats-tested.md) · [Architecture](docs/architecture.md)
 
 ## Get started
@@ -31,8 +33,8 @@ and sign in when asked. All you need on your computer is a browser. See
 
 **Setting up your own service?** On the Mac that will run Crew, follow the
 [installation guide](https://github.com/mikeparcewski/wicked-installer/blob/main/docs/INSTALL.md)
-to prepare the host. Run the installer and choose **Quick Start** for code or
-**Creative Suite** to include the Interactive document service.
+to prepare the host. Run the installer and select **Choose a bundle**. Pick
+**Quick Start** for code or **Creative Suite** to include the Interactive document service.
 
 ```sh
 npx wicked-installer

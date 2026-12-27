@@ -133,10 +133,11 @@ for documents. It can start the bridge on the host using a local executable
 or `npx`. Check that the service can resolve the package and use the project’s
 document directory. Have two available helpers for writing and checking.
 
-1. In the project chat, ask for a release brief. On the proposal, verify the
-   title, project, source material and helpers. Choose **Change something** to
-   revise the request, **Not now** to put it aside or **Make it** to start.
-   Check the visibility notice before including conversation details.
+1. In the project chat, ask for a release brief. Check the project, source
+   material and helpers on the proposal. Select an editable detail to change
+   it. Choose **Create draft** to start or **Not now** to decline. If the card
+   offers **Make it**, use that to start or **Change something** to revise
+   the request. Check the visibility notice before including conversation details.
 2. To choose a format directly, open `/everything?tab=made` on your Studio
    service and choose **New document**. Select the project, brief, name and
    sources. Choose **Web page**, **Document**, **Slides** or **Brochure (print)**,
