@@ -13,6 +13,7 @@ The operator's path, through the real buttons, on the fixture's capable crew (`c
      and Import sends exactly the marked ones; Past runs → Analyze this run sends the run's analysis
      into the page's chat at once and ends in a guided choice with Draft rules first.
   5. A 390 px phone: the chat is a bottom sheet with its composer on screen.
+  6. Insights → Studio usage: off, on, off again, and a read-only account (desk_usage_steps.py).
 It is Studio's one chat in each of them: no other chat window is ever drawn. 0 page errors.
 
 Captures: e2e/shots/desk-page-chat-*.png. Env: FEEDBACK_PORT (default 4611).
@@ -22,6 +23,7 @@ import os
 import sys
 import urllib.request
 
+from desk_usage_steps import usage_steps
 from uxfix_fixture import HIDE_GATE_TOASTS, REPO, ensure_build, set_fixture, start_server
 
 PORT = int(os.environ.get("FEEDBACK_PORT", "4611"))
@@ -285,6 +287,10 @@ with sync_playwright() as pw:
           sheet=sheet, input=inp)
     page.screenshot(path=str(SHOTS / "desk-page-chat-phone.png"))
     ctx.close()
+
+    # ── 6. Studio usage, from a clean state: the fixture as it starts, browser contexts of its own ──
+    set_fixture(origin, sessions=False, run_chat_id=False, chat_workspace=False, chat_workspace_caps={}, reset_chat_posts=True, eval_plan=False)
+    usage_steps(browser, origin, dist, check)
     browser.close()
 
 check("no-page-errors", not errors, errors=errors[:5])

@@ -20604,6 +20604,12 @@
       ]
     },
     {
+      "testId": "report-usage-link",
+      "files": [
+        "src/components/report/UsageLink.tsx"
+      ]
+    },
+    {
       "testId": "repos-add",
       "files": [
         "src/components/RepositoriesPanel.tsx"
@@ -27249,6 +27255,12 @@
       ]
     },
     {
+      "testId": "studio-usage",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
       "testId": "style-add",
       "files": [
         "src/components/learn/StyleTab.tsx"
@@ -28597,6 +28609,54 @@
       "testId": "understand-suggest",
       "files": [
         "src/components/desk/UnderstandPage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-back",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-kept",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-refresh",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-refused",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-state",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-switch",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-totals",
+      "files": [
+        "src/components/report/UsagePage.tsx"
+      ]
+    },
+    {
+      "testId": "usage-unavailable",
+      "files": [
+        "src/components/report/UsagePage.tsx"
       ]
     },
     {

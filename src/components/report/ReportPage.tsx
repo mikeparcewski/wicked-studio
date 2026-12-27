@@ -1,5 +1,6 @@
 import { PAGE_NAMES } from '../../board/pageNames.js';
 import { InsightsLine } from '../insights/InsightsLine.js';
+import { UsageLink } from './UsageLink.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, Minus, Plus } from 'lucide-react';
 import type { SessionView } from '../../api/types.js';
@@ -141,6 +142,7 @@ export function ReportPage({ runs, runsShown, now, navigate, projectId, agentNam
             <div className="wk-pagetitle"><h1 className="wk-rep-title">{PAGE_NAMES.report}</h1><PageAskButton kind="report" testId="report-ask" /></div>
             <p className="wk-rep-lede" data-testid="report-lede">{lede}</p>
             <InsightsLine navigate={navigate} testId="report-insights-line" />
+            {projectId === undefined && <UsageLink navigate={navigate} />}
           </div>
           <div className="wk-rep-period">
             {buildOn && (
