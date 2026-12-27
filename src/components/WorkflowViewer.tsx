@@ -1,10 +1,12 @@
-import { AUTHOR_COMMAND, AUTHOR_ID, type WorkflowDraft } from '../board/workflowDraft.js';
+import { AUTHOR_COMMAND, AUTHOR_ID, AUTHOR_TASK, type WorkflowDraft } from '../board/workflowDraft.js';
 import { Modal } from './Modal.js';
 import { savedCommand } from '../board/slashCatalog.js';
 import { seedNewChat } from '../board/chatMoves.js';
-import { readCatalogV2 } from '../store/catalogV2.js';
+import { INFRA_ID, INFRA_TASK } from '../board/runtimeSetup.js';
+import { chatLibrary, filterLibrary, stepLibrary, type WorkflowTab } from '../board/workflowLibrary.js';
+import { readCatalogV2, useCatalogV2 } from '../store/catalogV2.js';
 import { chatWorkspaceReady, useCapabilities } from '../store/capabilities.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import type { GateSpec, PhaseDef, PhaseExecutor, PresetStep, WorkflowDef } from '../api/types.js';
 import { setCachedWorkflows } from '../store/workflowCache.js';
@@ -16,6 +18,7 @@ import { StateBanner, Skeleton, EmptyState } from './ui/StateBanner.js';
 import { TechDetails } from './ui/TechDetails.js';
 import { StatLine } from './ui/StatLine.js';
 import { OverflowMenu } from './ui/OverflowMenu.js';
+import { Tabs } from './ui/Tabs.js';
 import { Switch } from './ui/Switch.js';
 import { Segmented } from './ui/Segmented.js';
 import { FilePick } from './ui/FilePick.js';
@@ -745,7 +748,14 @@ export function WorkflowViewer({ projectId = null }: {
   /** The project the person is in: a workflow created in chat starts there. */
   projectId?: string | null;
 } = {}): React.ReactElement {
+  // The chat's own list of tasks: only a crew that serves the chat has one. Any other shows the steps alone.
+  const canBrowse = useCapabilities(chatWorkspaceReady);
   const canAuthor = useCapabilities((s) => chatWorkspaceReady(s) && s.chatWorkflows.includes(AUTHOR_ID));
+  const canPlan = useCapabilities((s) => chatWorkspaceReady(s) && s.chatWorkflows.includes(INFRA_ID));
+  const chat = useCatalogV2(projectId, canBrowse, canBrowse);
+  const [scope, setScope] = useState<WorkflowTab>('chat');
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
   const capsLoaded = useCapabilities((s) => s.loaded);
   const [workflows, setWorkflows] = useState<WorkflowDef[]>([]);
   /** The saved presets by name (`GET /presets`): Edit opens a preset from its OWN steps. */
@@ -830,14 +840,37 @@ export function WorkflowViewer({ projectId = null }: {
     setBuilding(false);
     // The composer's `/` menu and the launch preview cache presets: they read the store again.
     invalidatePresets();
+    switchTab('saved');
+    if (canBrowse) void readCatalogV2(projectId);
     void load(name);
   }
 
-  const current = workflows.find((w) => w.id === selected) ?? null;
+  const tab = canBrowse ? scope : 'steps';
+  const rows = useMemo(() => (tab === 'chat'
+    ? chat.state === 'ready' ? [...chatLibrary(chat.view, workflows), ...(canAuthor ? [AUTHOR_TASK] : []), ...(canPlan ? [INFRA_TASK] : [])] : []
+    : stepLibrary(workflows, presets, tab === 'saved')), [tab, chat, workflows, presets, canAuthor, canPlan]);
+  const groups = [...new Set(rows.map((row) => row.group))];
+  const group = groups.includes(category) ? category : '';
+  const matches = filterLibrary(rows, query, group);
+  const pick = matches.find((row) => row.key === selected) ?? matches[0] ?? null;
+  const current = pick?.definition ?? null;
+  const isSaved = current !== null && presets.has(current.id) && !builtinNames.has(current.id) && presets.get(current.id)?.system !== true;
+  // What opens this one in the chat: a task's own command, or a saved workflow's name.
+  const start = pick?.command ?? (canBrowse && isSaved ? savedCommand(current.id) : null);
+  function switchTab(next: WorkflowTab): void {
+    setScope(next);
+    setQuery('');
+    setCategory('');
+    setSelected(null);
+  }
+  const refresh = (): void => {
+    void load();
+    if (canBrowse) void readCatalogV2(projectId);
+  };
 
   return (
     <PageFrame title="Workflows" intro="A workflow is a list of steps for work you repeat: what to do, in which order, and where to ask you."
-      actions={!building ? <button type="button" className="wk-btn wk-btn--secondary" onClick={() => void load()}>Refresh</button> : undefined}>
+      actions={!building ? <button type="button" className="wk-btn wk-btn--secondary" onClick={refresh}>Refresh</button> : undefined}>
       {!building && error && <StateBanner kind={readErrorKind(errorSource ?? error)} what="workflows" error={error} onRetry={() => void load()} retrying={loading} />}
       {!building && <section className="wk-card" data-testid="workflow-create" aria-labelledby="workflow-create-title">
         <SectionTitle id="workflow-create-title">Create a workflow</SectionTitle>
@@ -862,32 +895,96 @@ export function WorkflowViewer({ projectId = null }: {
           <div className="wk-list-row-meta"><TechDetails text={w.reason} /></div>
         </div>)}
       </section>}
-      {!loading && !building && error === null && workflows.length === 0 && <EmptyState title="No workflows yet." body="Create the first one above." />}
-      <div className={building ? 'wk-pg-set-stack' : 'wk-pg-set-workflows'}>
-        {!building && !loading && <section className="wk-card">
-          <SectionTitle>Available workflows</SectionTitle>
-          {workflows.map((w) => <div className="wk-list-row" key={w.id}>
-            <div className="wk-list-row-title"><button type="button" className="wk-chip" aria-pressed={w.id === selected} onClick={() => setSelected(w.id)}>{workflowLabel(w.id)}</button></div>
-            <div className="wk-list-row-meta">{error === null && <StatLine items={[{ label: w.phases.length === 1 ? 'step' : 'steps', value: w.phases.length }]} />}</div>
-          </div>)}
-        </section>}
-        <div className="min-w-0">
-          {building ? <WorkflowBuilder {...(editTarget !== undefined ? { initial: editTarget } : {})} builtinNames={builtinNames} initialEntries={catalogRef.current} onSaved={onSaved} onCancel={() => setBuilding(false)} />
-            : !loading && current ? <section className="wk-pg-set-stack">
-              <div className="wk-pg-set-heading">
-                <SectionTitle>Steps in {workflowLabel(current.id)}</SectionTitle>
-                {error === null && <StatLine items={[{ label: current.phases.length === 1 ? 'step' : 'steps', value: current.phases.length }]} />}
-                <div className="wk-list-row-actions" data-testid="workflow-edit">
-                  <OverflowMenu label={`More actions for ${workflowLabel(current.id)}`} items={[
-                    { id: 'edit', label: 'Edit', onSelect: () => openBuilder(current, builtinNames.has(current.id) ? `${current.id}-copy` : undefined) },
-                    { id: 'duplicate', label: 'Duplicate', onSelect: () => openBuilder(current, `${current.id}-copy`) },
-                  ]} />
-                </div>
+      {building && <WorkflowBuilder {...(editTarget !== undefined ? { initial: editTarget } : {})} builtinNames={builtinNames} initialEntries={catalogRef.current} onSaved={onSaved} onCancel={() => setBuilding(false)} />}
+      {!building && !loading && <>
+        {canBrowse && <Tabs idBase="workflow-library" data-testid="workflow-tabs" aria-label="Workflows"
+          tabs={[{ id: 'chat', label: 'In chat' }, { id: 'saved', label: 'Saved' }, { id: 'steps', label: 'All steps' }]}
+          active={tab} onChange={(id) => switchTab(id as WorkflowTab)} />}
+        <div {...(canBrowse ? { id: 'workflow-library-panel', role: 'tabpanel', 'aria-labelledby': `workflow-library-tab-${tab}` } : {})}>
+          {canBrowse && <p className="wk-field-note">{tab === 'chat' ? 'Tasks you can start in the chat, with what each one produces and how it is checked.'
+            : tab === 'saved' ? 'Workflows you saved. Edit one, or copy it to try something different.'
+              : 'Every workflow and its steps, including the ones Studio runs in the background.'}</p>}
+          {tab === 'chat' && chat.state === 'loading' ? <Skeleton rows={4} />
+            : tab === 'chat' && chat.state === 'error' ? (
+              <div className="wk-library-empty" role="alert">
+                <p>Couldn’t load the tasks you can start in the chat. All steps still shows every workflow.</p>
+                <button type="button" className="wk-btn wk-btn--secondary" onClick={refresh}>Try again</button>
               </div>
-              {current.phases.map((p, i) => <PhaseCard key={p.id} phase={p} index={i} />)}
-            </section> : null}
+            ) : rows.length === 0 ? (
+              // A list that could not be read is not an empty one: the banner above says so.
+              error === null && <div className="wk-library-empty">
+                <EmptyState title={tab === 'saved' ? 'No saved workflows yet.' : tab === 'chat' ? 'No tasks to start in the chat.' : 'No workflows yet.'}
+                  body={tab === 'chat' ? 'All steps shows every workflow.' : 'Create the first one above.'} />
+                {tab === 'saved' && <button type="button" className="wk-link" onClick={() => switchTab('steps')}>Find a workflow to copy</button>}
+              </div>
+            ) : (
+              <div className="wk-library" data-testid="workflow-library">
+                <section className="wk-library-index" aria-label="Find a workflow">
+                  <div className="wk-library-find">
+                    <input type="search" className="wk-field" aria-label="Search workflows" autoComplete="off" value={query}
+                      placeholder={tab === 'chat' ? 'Search tasks or commands' : 'Search workflows'}
+                      onChange={(e) => { setQuery(e.target.value); setSelected(null); }} />
+                    <div className="wk-library-filter">
+                      {groups.length > 1 && <OverflowMenu label="Filter workflows" text={group || 'All categories'}
+                        items={['', ...groups].map((g) => ({
+                          id: g || 'any', label: g || 'All categories', checked: group === g,
+                          onSelect: () => { setCategory(g); setSelected(null); },
+                        }))} />}
+                      <span role="status">{matches.length} {matches.length === 1 ? 'result' : 'results'}</span>
+                    </div>
+                  </div>
+                  <div className="wk-library-rows">
+                    {matches.map((item) => (
+                      <button type="button" className="wk-library-item" key={item.key} data-testid="workflow-choice"
+                        aria-pressed={item === pick} onClick={() => setSelected(item.key)}>
+                        <span>{item.title}</span>
+                        <span aria-hidden>{item.command || item.summary}</span>
+                      </button>
+                    ))}
+                    {matches.length === 0 && <button className="wk-link" type="button" onClick={() => switchTab(tab)}>Clear the search</button>}
+                  </div>
+                </section>
+                {pick === null ? <p className="wk-library-empty">Nothing matches. Try another name or category.</p> : (
+                  <section className="wk-library-detail" aria-label="Workflow details" key={pick.key} data-testid="workflow-details">
+                    <div className="wk-library-head">
+                      <div>
+                        <span className="wk-library-eyebrow">{pick.group}</span>
+                        <h2>{pick.title}</h2>
+                      </div>
+                      <div className="wk-library-actions">
+                        {start !== null && <button type="button" data-testid="workflow-use" className="wk-btn wk-btn--primary" onClick={() => seedNewChat(projectId, start + ' ')}>Open in chat</button>}
+                        {current !== null && <div className="wk-list-row-actions" data-testid="workflow-edit">
+                          <OverflowMenu label={`More actions for ${workflowLabel(current.id)}`} items={[
+                            { id: 'edit', label: 'Edit', onSelect: () => openBuilder(current, builtinNames.has(current.id) ? `${current.id}-copy` : undefined) },
+                            { id: 'duplicate', label: 'Duplicate', onSelect: () => openBuilder(current, `${current.id}-copy`) },
+                          ]} />
+                        </div>}
+                      </div>
+                    </div>
+                    {pick.command !== null && <>
+                      <p className="wk-library-outcome">{pick.outcome}</p>
+                      <dl className="wk-library-facts">
+                        {pick.needs.length > 0 && <><dt>You give</dt><dd>{pick.needs.join(' · ')}</dd></>}
+                        {pick.changes !== '' && <><dt>Can change</dt><dd>{pick.changes}</dd></>}
+                        {pick.checks.length > 0 && <><dt>Checked by</dt><dd>{pick.checks.join(' · ')}</dd></>}
+                      </dl>
+                    </>}
+                    {start !== null && <p className="wk-library-command">Opens a new chat with <code>{start}</code> ready. Nothing is sent.</p>}
+                    {current !== null && <>
+                      <div className="wk-library-section">
+                        <SectionTitle>Steps in {workflowLabel(current.id)}</SectionTitle>
+                        {error === null && <StatLine items={[{ label: current.phases.length === 1 ? 'step' : 'steps', value: current.phases.length }]} />}
+                      </div>
+                      <div className="wk-pg-set-stack">
+                        {current.phases.map((p, i) => <PhaseCard key={p.id} phase={p} index={i} />)}
+                      </div>
+                    </>}
+                  </section>
+                )}
+              </div>
+            )}
         </div>
-      </div>
+      </>}
     </PageFrame>
   );
 }

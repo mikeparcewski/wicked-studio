@@ -6,7 +6,7 @@ import type { Navigate } from '../hooks/useRoute.js';
 import { CalmHead, CalmPage, CalmRow, CalmRows } from './calm/Calm.js';
 
 /** The pages that can start a job in the project in view, or lead to one that can. */
-const KEEPS_PROJECT: ReadonlySet<string> = new Set(['mcp', 'plugins']);
+const KEEPS_PROJECT: ReadonlySet<string> = new Set(['mcp', 'plugins', 'workflows']);
 
 /**
  * BUILD & SETTINGS (`/build`, the ui-v2 nav regroup): the rail's one foot entry opens this list of the

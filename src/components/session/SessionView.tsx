@@ -1321,7 +1321,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   const drawerEntries = drawerAll.filter((e, i) => i >= drawerAll.length - 12
     || (e.kind === 'artifact' && (e.entry.state === 'open' || e.entry.state === 'accepting')));
   const renderChat = (): React.ReactNode => (
-    <RunChatDrawer title={title} earlier={drawerEntries.length < drawerAll.length}
+    <RunChatDrawer title={title} whose={ref.kind === 'chat' ? 'The conversation this job came from' : 'This job’s own conversation'} earlier={drawerEntries.length < drawerAll.length}
       entries={drawerEntries.map((e): DrawerEntry => {
         if (e.kind === 'artifact') return { kind: 'card', key: e.key, waiting: e.entry.state === 'open' || e.entry.state === 'accepting', node: renderArtifactProposal(e) };
         const at = e.clock !== undefined ? e.clock : e.at;
@@ -1332,7 +1332,9 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
       // typed character it forwards, land here while the drawer is the composer in view (DES §7.3).
       composer={drawerBinding !== null
         ? <JobBoundComposer binding={drawerBinding} composerProps={composerProps} className="wk-run-chat-composer" />
-        : chatFoot(false) ?? <Composer {...composerProps} className="wk-run-chat-composer" />} />
+        : chatFoot(false) ?? <Composer {...composerProps} className="wk-run-chat-composer"
+          // A job that has ended has no line of its own here: the box still says where a message goes.
+          footer={composerProps.footer ?? <p data-testid="session-composer-scope" role="note" className="wk-composer-hint">Send asks a separate question in the chat.</p>} />} />
   );
   const runHost = useRunHostValue(mine, renderChat);
 

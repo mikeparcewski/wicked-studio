@@ -178,11 +178,14 @@ describe('the links to Plugins and the MCP inspector', () => {
     fireEvent.click(screen.getByTestId('rail-sec-toggle-behaviors'));
     expect(follow('nav-plugins', navigate)).toBe(`/plugins${q}`);
     fireEvent.click(screen.getByTestId('rail-sec-toggle-behaviors'));
+    expect(follow('nav-workflows', navigate)).toBe(`/workflows${q}`);
+    fireEvent.click(screen.getByTestId('rail-sec-toggle-behaviors'));
     expect(follow('nav-mcp', navigate)).toBe(`/mcp${q}`);
     cleanup();
 
     render(<BuildPage navigate={navigate} project={project} />);
     expect(follow('build-link-plugins', navigate)).toBe(`/plugins${q}`);
+    expect(follow('build-link-workflows', navigate)).toBe(`/workflows${q}`);
     expect(follow('build-link-mcp', navigate)).toBe(`/mcp${q}`);
     expect(follow('build-link-skills', navigate)).toBe('/skills');
     cleanup();
@@ -212,7 +215,7 @@ describe('the links to Plugins and the MCP inspector', () => {
     fireEvent.change(screen.getByTestId('palette-input'), { target: { value: 'go:' } });
     await waitFor(() => {
       const hrefs = screen.getAllByTestId('palette-row').map((r) => r.getAttribute('href'));
-      for (const path of ['/build', '/mcp', '/mcp/inspect', '/plugins']) expect(hrefs).toContain(`${path}${q}`);
+      for (const path of ['/build', '/mcp', '/mcp/inspect', '/plugins', '/workflows']) expect(hrefs).toContain(`${path}${q}`);
       expect(hrefs).toContain('/skills');
     });
   });
