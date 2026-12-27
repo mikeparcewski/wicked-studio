@@ -185,7 +185,7 @@ export function start(): void {
     if (view.reviews.length === 0) {
       const e = h('div', { class: 'empty', 'data-testid': 'insights-empty' });
       e.append(h('h1', {}, 'Run insights'));
-      e.append(h('p', { class: 'lede' }, view.running ? 'The first review is running now.' : 'No review has run yet. The first one runs on its schedule, or start it from Build & settings.'));
+      e.append(h('p', { class: 'lede' }, view.running ? 'The first review is running now.' : 'No review has run yet. The first one runs on its schedule, or start it in Settings, under Schedules.'));
       main.append(e);
       return;
     }
