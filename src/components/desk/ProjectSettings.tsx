@@ -4,6 +4,7 @@ import { PROJECT_NAME_MAX, projectNameProblem } from '../../board/projectName.js
 import type { Navigate } from '../../hooks/useRoute.js';
 import { learnPath } from '../learn/LearnHub.js';
 import { useProjectSave } from '../everything/ProjectsTab.js';
+import { ReviewMinimum } from '../GovernanceSwitches.js';
 import { TechDetails } from '../ui/TechDetails.js';
 
 /** What archiving does, from crew's own rules: an archived project refuses new runs, chats, repositories
@@ -132,6 +133,11 @@ export function ProjectSettings({ project, navigate, onSaved }: {
         <p className="wk-field-note">How agents talk to you in this project. It overrides your own personality while you work here.</p>
         <p><a href={personality} className="wk-link" data-testid="project-personality"
           onClick={(e) => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); navigate(personality); }}>Set this project’s personality</a></p>
+      </section>
+
+      <section className="wk-card wk-pg-proj-stack" data-testid="project-settings-review" aria-labelledby={`${ids}-review`}>
+        <h2 id={`${ids}-review`} className="wk-section-title">Review</h2>
+        <ReviewMinimum projectId={project.id} />
       </section>
 
       <section className="wk-card wk-pg-proj-stack wk-pj-danger" data-testid="project-danger-zone" aria-labelledby={`${ids}-danger`}>

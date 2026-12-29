@@ -144,7 +144,7 @@ with sync_playwright() as p:
         # ── 2. the final message in plain words ─────────────────────────────────────────────────
         d = open_session(page, "/s/run%3Ar-cn-bug", theme, '[data-testid="chat-final"]')
         page.screenshot(path=str(SHOTS / f"desk-chat-native-bug-{theme}.png"))
-        want = "Done. Tests pass (38), and codex reviewed and approved it. Pull request #12 is open."
+        want = "Done. Tests pass (38). codex finished a review step. Pull request #12 is open."
         check(f"{theme}-final-plain-words", d["finalText"] == want and "QE" not in (d["finalText"] or "")
               and d["chips"][:3] == ["Pull request #12 ↗", "Changes", "Evidence"] and d["youDecisions"] == ["Approved the plan"]
               and len(d["steps"]) == 4 and d["codeCopy"] >= 1, final=d["finalText"], chips=d["chips"], decisions=d["youDecisions"])

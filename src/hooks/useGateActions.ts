@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
 import { refreshGate } from '../board/gateActions.js';
+import { sharedChangeOf } from '../api/shared-wire.js';
 import type { GateAction } from '../board/gateContract.js';
 import type { OpenGate } from '../store/gates.js';
 import { useCapabilities } from '../store/capabilities.js';
+import { subscribeCoreEvents } from './eventTap.js';
 
 /**
  * Per run: what its newest list read began under — the gate's ord and the card's `refresh` key. Module-level, so a card
@@ -24,6 +26,9 @@ export function resetGateActionReadsForTest(): void {
  * QE acceptance that passed, a seat signed in) differs from the key its newest read began under — on a change while
  * mounted, on a mount after one, and when the key moved while a read was on its way (the newer read wins).
  * `undefined` = no list: the card keeps its own resolver.
+ *
+ * A rule of the organization that decides what a gate takes ("Require review by another agent", the approval before a
+ * delivery) changes no gate of its own: crew says it in a `rule` notice that names no rule, and the shown gate is read again.
  */
 export function useGateActions(runId: string, gate: OpenGate | undefined, refresh = ''): readonly GateAction[] | undefined {
   const served = useCapabilities((c) => c.gateActions);
@@ -49,5 +54,13 @@ export function useGateActions(runId: string, gate: OpenGate | undefined, refres
     readUnder.set(runId, { ord, refresh, live });
     void refreshGate(runId);
   }, [runId, ord, refresh, served, noList, live]);
+  const open = ord !== undefined && !noList;
+  useEffect(() => {
+    if (!served || !open) return;
+    return subscribeCoreEvents((e) => {
+      const change = sharedChangeOf(e);
+      if (change?.kind === 'rule' && change.id === undefined) void refreshGate(runId);
+    });
+  }, [runId, served, open]);
   return gate?.actions;
 }

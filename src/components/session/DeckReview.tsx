@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  closeDeckProposal, getDeckReview, HeadMovedError, interactiveDocUrl, openDeckProposal, postEvent, postFork, postSlideDecision,
-  putDeckAudience, type DeckReview as Review, type SlideDecisionKind,
+  closeDeckProposal, getDeckReview, getVersions, HeadMovedError, interactiveDocUrl, openDeckProposal, postEvent, postFork, postSlideDecision,
+  putDeckAudience, type DeckReview as Review, type SlideDecisionKind, type VersionEntry,
 } from '../../api/interactive.js';
 import { AUDIENCES, audienceLabel, deckOf, type AudiencePreset, type DeckSlide, type Length } from '../../board/deck.js';
 import { diffSummary, slideDiff, type SlideDiffRow, type WordPart } from '../../board/deckDiff.js';
 import { adaptItems, proposalRun, proposalView, reviewRows, reviewSummary, type ProposalRunLike, type ReviewRow } from '../../board/deckReview.js';
-import { runsFromPage, runsReadFailed, watchKnownRuns } from '../../board/hydrationScope.js';
+import { sideVersionWords } from '../../board/sideVersion.js';
+import { askVersion, docOf } from '../../store/versionAsk.js';
+import { plainGateQuestion } from '../../board/deskWords.js';
+import { knownRun, runsFromPage, runsReadFailed, watchKnownRuns } from '../../board/hydrationScope.js';
+import { sessionIdOf, sessionPath } from '../../board/sessionModel.js';
+import { useDisplayText } from '../../hooks/useHomePath.js';
+import { useOwnGateRead } from '../../hooks/useOwnGateRead.js';
+import { useCapabilities } from '../../store/capabilities.js';
+import { useGateStore } from '../../store/gates.js';
+import { goToPath } from '../QeRefusalWarning.js';
 import { FEEDBACK_EVENT } from '../../interactive/feedbackBatch.js';
 import { useConnectionStore } from '../../store/connection.js';
 
@@ -29,6 +38,19 @@ async function versionHtml(projectId: string, docId: string, version: number): P
   const res = await fetch(interactiveDocUrl(projectId, docId, version));
   if (!res.ok) throw new Error(`version ${version} could not be read (${res.status})`);
   return res.text();
+}
+
+/** The rewrite's job waits for a person: what it asks (`null` = not read yet), and where the question is answered. */
+function useRewriteQuestion(runId: string | null): { question: string | null; path: string } | null {
+  const view = useSyncExternalStore(watchKnownRuns, () => (runId === null ? undefined : knownRun(runId)));
+  const status = view?.session.status;
+  useOwnGateRead(runId, status);
+  const gate = useGateStore((s) => (runId === null ? undefined : s.gates[runId]));
+  const chatIds = useCapabilities((c) => c.runChatId);
+  const showText = useDisplayText();
+  if (view === undefined || status !== 'awaiting_human') return null;
+  const asked = gate === undefined ? '' : showText(plainGateQuestion(gate.prompt, gate.gateKind)).trim();
+  return { question: asked === '' ? null : /[.?!…]$/u.test(asked) ? asked : `${asked}.`, path: `${sessionPath(sessionIdOf(view, chatIds))}#gate` };
 }
 
 function Words({ parts, testid }: { parts: readonly WordPart[]; testid: string }): React.ReactElement {
@@ -99,15 +121,29 @@ export function DeckReview({ projectId, docId, head, onForked }: {
     return () => { cancelled = true; };
   }, [projectId, docId, head, asks]);
 
+  // The version list says whether the head is the rewrite, or the person's own change made while it runs, and whether the
+  // rewrite was saved beside that change. Unread, the head is taken for the rewrite, as before.
+  const [runs, setRuns] = useState<ProposalRunLike[]>([]);
+  const [list, setList] = useState<readonly VersionEntry[] | null>(null);
+  const opened = review !== null && review !== 'absent' ? review.proposal : null;
+  const proposed = opened !== null;
+  useEffect(() => {
+    if (!proposed) { setList(null); return undefined; }
+    let cancelled = false;
+    getVersions(projectId, docId).then((m) => { if (!cancelled) setList(m.versions); }, () => { /* not read */ });
+    return () => { cancelled = true; };
+  }, [proposed, projectId, docId, head, asks]);
+  const itsRun = proposalRun(runs, opened, projectId, docId);
+  const proposal = proposalView(opened, head, itsRun, list);
+  const asksYou = useRewriteQuestion(proposal.state === 'waiting' ? itsRun?.id ?? null : null);
   // A proposal waiting for its run: re-read now and then, so "ready" shows without a reload.
-  const waiting = review !== null && review !== 'absent' && review.proposal !== null && head <= review.proposal.base;
+  const waiting = proposal.state === 'waiting' || proposal.state === 'stopped';
   useEffect(() => {
     if (!waiting) return undefined;
     const t = setInterval(() => setAsks((n) => n + 1), 5_000);
     return () => clearInterval(t);
   }, [waiting]);
   // studio#771: while it waits, the runs are read too, so a run that ended without landing is said.
-  const [runs, setRuns] = useState<ProposalRunLike[]>([]);
   useEffect(() => {
     if (!waiting) return undefined;
     let cancelled = false;
@@ -120,6 +156,7 @@ export function DeckReview({ projectId, docId, head, onForked }: {
   // studio#1665: that list is old while the live connection is down or its last read failed.
   const listFailed = useSyncExternalStore(watchKnownRuns, runsReadFailed);
   const listOld = useConnectionStore((s) => s.status === 'disconnected') || listFailed;
+  const needsYou = listOld ? null : asksYou;
 
   // A compare is of one proposed version: when the head moves on, it is no longer what Keep would keep,
   // and a compare still being read for an older head is dropped when it arrives (codex r2).
@@ -128,7 +165,7 @@ export function DeckReview({ projectId, docId, head, onForked }: {
   useEffect(() => { setCompare((c) => (c !== null && c.proposed !== head ? null : c)); }, [head]);
 
   // The "Asked a helper" line is about the wait: once the proposal is ready it gives way. The proposal says how the run stands.
-  const ready = review !== null && review !== 'absent' && review.proposal !== null && head > review.proposal.base;
+  const ready = proposal.state === 'ready' || proposal.state === 'beside' || proposal.state === 'chosen';
   useEffect(() => { if (ready) setLine(null); }, [ready]);
 
   const reread = (): void => setAsks((n) => n + 1);
@@ -156,7 +193,6 @@ export function DeckReview({ projectId, docId, head, onForked }: {
   }
 
   const rows = reviewRows(slides, review);
-  const proposal = proposalView(review.proposal, head, proposalRun(runs, review.proposal, projectId, docId));
   const behind = loadedFor !== head;
   const locked = busy !== null || behind;
 
@@ -235,6 +271,13 @@ export function DeckReview({ projectId, docId, head, onForked }: {
   const drop = async (base: number): Promise<void> => {
     setBusy('dropping');
     try {
+      // The head is not the rewrite but the person's own change: it stays, only the proposal is closed.
+      if (head > base && proposal.state !== 'ready') {
+        await closeDeckProposal(projectId, docId, { outcome: 'dropped' });
+        setLine({ bad: false, text: `Dropped: version ${head} stays the deck.` });
+        reread();
+        return;
+      }
       // Restore the version it adapted — ALWAYS with `expect_head` (codex r1): a rewrite that lands between
       // the click and this fork is a refusal, never buried under a closed proposal.
       const r = await postFork(projectId, docId, base, undefined, head);
@@ -307,21 +350,31 @@ export function DeckReview({ projectId, docId, head, onForked }: {
 
       {proposal.state !== 'none' && (
         <div data-testid="deck-proposal" data-state={proposal.state} className="wk-deck-proposal">
-          {proposal.state === 'waiting'
+          {proposal.state === 'waiting' && needsYou !== null
+            ? <p role="status" data-testid="deck-proposal-needs-you">{needsYou.question === null ? 'This rewrite is waiting for you.' : `This rewrite is waiting for you: ${needsYou.question}`} It goes on only after your answer.</p>
+            : proposal.state === 'waiting'
             ? <p>Rewriting version {proposal.base} for {proposal.audience}{listOld
               ? '. The job list here is out of date, so it is not known if the rewrite is still running. '
               : ': a helper is working on it. '}It opens here when it lands.</p>
             : proposal.state === 'stopped'
               ? <p data-testid="deck-proposal-stopped">The rewrite for {proposal.audience} stopped: its run {proposal.how === 'ended' ? 'ended' : `was ${proposal.how}`} before a new version landed. Drop it, or try again.</p>
-              : <p>Proposed for {proposal.audience}: version {proposal.proposed} (from version {proposal.base}).</p>}
+              : proposal.state === 'chosen'
+                ? <p data-testid="deck-proposal-chosen">The rewrite for {proposal.audience} is the deck now, as version {proposal.as}.</p>
+              : proposal.state === 'beside'
+                ? <p data-testid="deck-proposal-beside">The rewrite for {proposal.audience} is finished. {sideVersionWords(proposal.made, list ?? [])}</p>
+                : <p>Proposed for {proposal.audience}: version {proposal.proposed} (from version {proposal.base}).</p>}
           <p className="wk-deck-form-row">
+            {proposal.state === 'waiting' && needsYou !== null && <><button type="button" data-testid="deck-proposal-answer" className="wk-btn wk-btn--primary wk-btn--sm" onClick={() => goToPath(needsYou.path)}>Go to the question</button>{' '}</>}
+            {proposal.state === 'beside' && <><button type="button" data-testid="deck-proposal-versions" className="wk-btn wk-btn--secondary wk-btn--sm" onClick={() => askVersion(docOf(projectId, docId), proposal.made.version)}>Open Versions</button>{' '}</>}
             {proposal.state === 'ready' && (
               <>
                 <button type="button" data-testid="deck-proposal-compare" className="wk-btn wk-btn--secondary wk-btn--sm" onClick={() => void (compare === null ? openCompare(proposal.base, proposal.proposed) : Promise.resolve(setCompare(null)))}>{compare === null ? 'Compare' : 'Hide the compare'}</button>{' '}
                 <button type="button" data-testid="deck-proposal-keep" className="wk-btn wk-btn--primary wk-btn--sm" disabled={locked} onClick={() => void keep(proposal.proposed)}>Keep it</button>{' '}
               </>
             )}
-            <button type="button" data-testid="deck-proposal-drop" className="wk-btn wk-btn--quiet wk-btn--sm" disabled={locked} onClick={() => void drop(proposal.base)}>Drop it</button>
+            {proposal.state === 'chosen'
+              ? <button type="button" data-testid="deck-proposal-keep" className="wk-btn wk-btn--primary wk-btn--sm" disabled={locked} onClick={() => void keep(proposal.as)}>Keep it</button>
+              : <button type="button" data-testid="deck-proposal-drop" className="wk-btn wk-btn--quiet wk-btn--sm" disabled={locked} onClick={() => void drop(proposal.base)}>{proposal.state === 'beside' ? 'Close' : 'Drop it'}</button>}
             {proposal.state === 'stopped' && (
               <>{' '}<button type="button" data-testid="deck-proposal-retry" className="wk-btn wk-btn--secondary wk-btn--sm" disabled={locked} onClick={() => void retry()}>Try again</button></>
             )}

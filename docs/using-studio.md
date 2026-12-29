@@ -206,6 +206,9 @@ attempt and revision. A later attempt can invalidate an earlier receipt.
 
 | On the record | How to use it |
 |---|---|
+| **Reviewed by another agent …** and **Review level: 7 of 10** | What happened, and beside it how much that review counts, from 0 to 10. It informs you and decides nothing. A job keeps the scale it started with. A reviewer who asked for changes, and an older record, have no number. |
+| **Review level not available** | This service is from before review levels. Read who took part instead. |
+| **A different helper took part in the checks** | Someone else checked it, but the record does not confirm that its review accepted the work. |
 | **Independently accepted** | Identify the builder, reviewer and judge where listed. Use different agent tools for independent review and check providers if your standard requires different providers. |
 | **Stand-in** | An eligible job can use a fresh session of the same tool for a required role. This is a weaker check. Sign in another helper if independence matters. **Use stand-ins for every job** changes the service setting. |
 | **Reduced assurance** or **Floor-only approval** | Read the checks that actually ran. The former relaxes review requirements. The latter can reflect automatic checks without a separate judge. |

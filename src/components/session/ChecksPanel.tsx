@@ -95,6 +95,8 @@ export function ChecksPanel({ projectId, docId, head, pointAt }: {
     );
   }
   const rows = checkRows(read.checks, head);
+  // "Reviewed" is said only when every reviewer came to a result on this version.
+  const couldNotRun = rows.some((r) => r.onVersion === null && r.state === 'inconclusive');
   const mine = asked !== null && asked.version === head ? asked : null;
   // PLAN G12 / A6: what crew measured on this version before it landed, and the writer's notes beside it.
   const floor = floorRow(read.floor);
@@ -109,7 +111,8 @@ export function ChecksPanel({ projectId, docId, head, pointAt }: {
           <span data-testid="artifact-checks-review-state" data-state={mine.state} role="status" className={mine.state === 'failed' ? 'wk-artifact-line--bad' : undefined}>
             {mine.state === 'sending' ? 'Asking…'
               : mine.state === 'asked' ? `Asked for version ${mine.version}: four reviewers read it in a review run. Their verdicts show here when it finishes.`
-              : mine.state === 'landed' ? (mine.already === true ? `Version ${mine.version} already has its four reviews.` : `Version ${mine.version} is reviewed.`)
+              : mine.state === 'landed' ? (couldNotRun ? `All four reviewers answered on version ${mine.version}; not every one could review it.`
+                : mine.already === true ? `Version ${mine.version} already has its four reviews.` : `Version ${mine.version} is reviewed.`)
               : mine.state === 'late' ? `Not every reviewer has a verdict on version ${mine.version} after 15 minutes. Read again to look later.`
               : `The review was not asked for: ${mine.why ?? 'no answer'}`}
           </span>

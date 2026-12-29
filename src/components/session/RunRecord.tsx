@@ -3,6 +3,7 @@ import { RunInventoryNote, inventoryProgress } from '../RunInventoryNote.js';
 import { useEffect, useMemo } from 'react';
 import type { CoreEvent, SessionView } from '../../api/types.js';
 import { endedAtMs, finishedAtMs } from '../../board/needsYou.js';
+import { coverageStage } from '../../hooks/useRunCoverage.js';
 import { useProvenanceStore } from '../../store/provenance.js';
 import { useRunEventStore } from '../../store/events.js';
 import { parseDenial, sandboxOwner, stepDenialAdvice, stepDenialHeadline, type StructuredDenial } from '../denialCopy.js';
@@ -13,10 +14,12 @@ import { TechDetails } from '../ui/TechDetails.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
 import { RunIntentAmendments } from '../RunIntentAmendments.js';
 import { WatchRunLines } from '../WatchLines.js';
+import { jobReview } from '../../board/reviewResult.js';
 import { everythingPath } from '../../board/everythingModel.js';
 import { engineFailureOf } from '../../board/engineFailure.js';
 import { consentDeclineOf } from '../../board/installOutcome.js';
 import { deliverySummary, handedOf } from '../../board/proposalCard.js';
+import { isOver } from '../../board/jobState.js';
 
 const EMPTY: readonly CoreEvent[] = [];
 
@@ -168,12 +171,12 @@ export function RunCheckersNote({ events }: { events: readonly CoreEvent[] }): R
   if (d === null) return null;
   // The independence disclosure keeps its meaning in plain words (narrator.narrateDistributionWarning).
   const line = /^evaluator ≠ creator not held/.test(d.reason)
-    ? 'The helper that did the work also reviewed it: no other helper was available.'
+    ? 'The helper that does the work was also chosen to check it: no other helper was available.'
     : /^evaluator ≠ creator held by seat instance only/.test(d.reason)
-      ? 'The review ran on a separate copy of the same helper that did the work.'
+      ? 'A separate copy of the helper that does the work was chosen to check it.'
       : /^evaluator ≠ creator/.test(d.reason)
-        ? 'This review may not be independent of the work.'
-        : 'Fewer helpers than planned reviewed this run.';
+        ? 'The helper chosen to check the work may be the one that does it.'
+        : 'Fewer helpers than planned were available to check this run.';
   return (
     <div data-testid="run-degraded" data-units={d.units} {...(d.ord !== null ? { 'data-ord': d.ord } : {})} className="wk-session-checkers">
       <p className="wk-session-grey">{line}</p>
@@ -206,7 +209,7 @@ export function RunRecordLines({ view, jumped, navigate, withStory = true }: {
 }): React.ReactElement {
   const runId = view.session.id;
   const events = useRunEventStore((s) => s.byRun[runId]) ?? EMPTY;
-  const isTerminal = ['completed', 'cancelled', 'failed'].includes(view.session.status);
+  const isTerminal = isOver(view.session);
   const endedMs = useMemo(() => (isTerminal ? (endedAtMs(view) ?? finishedAtMs(view)) : null), [isTerminal, view]);
   return (
     <>
@@ -215,7 +218,7 @@ export function RunRecordLines({ view, jumped, navigate, withStory = true }: {
       <RunCheckersNote events={events} />
       <RunPoolNote events={events} units={view.units} />
       <RunInventoryNote runId={view.session.id} progress={inventoryProgress(view.session.status, view.units)} />
-      <WatchRunLines runId={runId} jumped={jumped} onBack={() => window.history.back()} isTerminal={isTerminal} endedMs={endedMs} />
+      <WatchRunLines runId={runId} jumped={jumped} onBack={() => window.history.back()} isTerminal={isTerminal} endedMs={endedMs} stage={coverageStage(view)} review={jobReview(view, events)} />
     </>
   );
 }

@@ -17,6 +17,9 @@ import { readThemeTokens } from '../../editors/theme.js';
 import { artifactSizeOf, registerArtifact, setArtifactSize, useArtifactSizes } from '../../store/artifactSizes.js';
 import { useArtifactAddress } from '../session/ArtifactAddress.js';
 import { VersionLens } from '../session/ArtifactVersions.js';
+import { SideVersionNote } from '../session/SideVersionNote.js';
+import { openSideVersion } from '../../board/sideVersion.js';
+import { askVersion, docOf, takeAsk, useVersionAsk } from '../../store/versionAsk.js';
 import { clearAdvisoryNotes, setAdvisoryNotes, setOptionsOverFull, setPresenting, useAdvisoryNotes, useEditorChoices, useEditorFor, useEditorPicks, useOptionsOverFull, usePresenting, isPresenting } from '../../store/editors.js';
 import { consumeWalkthroughSeek, useWalkthroughSeek } from '../../store/walkthroughSeek.js';
 import '../../editors/adapters/index.js';
@@ -153,6 +156,9 @@ function CappedCard(props: PluginCardProps & { editor: EditorView }): React.Reac
     if (panel.group?.key === groupKey(props.editor.id, key)) panel.closeGroup();
   }, [routeKey, key, props.editor.id]);
   useEffect(() => { if (asked && !live) touchLive(key); }, [asked, live, key]);
+  // "Open Versions" from a chat wakes the resting card; its live one answers once its editor is ready.
+  const versionAsked = useVersionAsk((s) => (s.ask !== null && s.ask.n > s.taken && s.ask.doc === docOf(props.binding.projectId, props.binding.docId ?? '') ? s.ask.n : 0));
+  useEffect(() => { if (versionAsked > 0 && !live) touchLive(key); }, [versionAsked, live, key]);
   // One adapter per artifact for as long as its card is on the page, across resting and waking: the Options group
   // and a woken frame must share it, or a write's Undo loses the adapter's history (codex fu r2 P2).
   const bindingRef = useRef(props.binding);
@@ -554,6 +560,15 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
     if (address !== null && address.routeKey !== key && !fullRef.current) address.write(key, 'inline', 'pane');
   };
   pressOptionsRef.current = pressOptions;
+  // "Open Versions" (this card's own word about a side version, or a chat's): the options open on the Versions tab, and the
+  // list goes to the entry asked for.
+  const doc = binding.docId !== undefined && binding.docId !== '' ? docOf(binding.projectId, binding.docId) : null;
+  const versionAsk = useVersionAsk((s) => (s.ask?.doc === doc ? s.ask : null));
+  useEffect(() => {
+    if (versionAsk === null || adapter === null || !ready || !takeAsk(versionAsk.n)) return;
+    pressOptionsRef.current();
+    if (hostTabsFor(adapter).some((t) => t.id === 'versions')) useHostPanel.getState().setTab({ owner: 'host', id: 'versions' });
+  }, [versionAsk, adapter, ready]);
   const wasOpen = useRef(optionsOpen);
   useEffect(() => {
     const closed = wasOpen.current && !optionsOpen;
@@ -592,6 +607,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
   // A version a helper lands: this instance hears it, and so does the group's options instance.
   /** The head every instance was last told about (the card's own writes and host-chrome writes included). */
   const announced = useRef<number | null>(null);
+  const sideShown = useRef<number | null>(null);
   const busyRef = useRef(false);
   busyRef.current = busy;
   useEffect(() => {
@@ -603,6 +619,9 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
         // Announced by head, not only by a move this re-read saw: another read (an options frame's
         // artifact.versions) may have moved the shared adapter's head first (codex h2-r15 P2).
         const head = adapter.artifact().head;
+        // A side version adds an entry and leaves the head: the card says it on this re-read.
+        const beside = openSideVersion(adapter.versionList?.() ?? [], head)?.version ?? null;
+        if (beside !== sideShown.current) { sideShown.current = beside; bump((n) => n + 1); }
         if (moved === null && head === announced.current) return;
         announced.current = head;
         const kind = moved?.kind ?? 'generated';
@@ -948,6 +967,7 @@ function LiveCard({ binding, editor, adapter: adapterProp, src: srcProp, grants:
       {line?.kind === 'export' && line.out.ok && line.out.missing !== undefined && !presenting && (
         <ExportMissing missing={line.out.missing} again={line.again} />
       )}
+      {doc !== null && !presenting && adapter?.versionList !== undefined && <SideVersionNote list={adapter.versionList()} head={head} onOpen={(v) => askVersion(doc, v)} />}
       {!full && filesOnDisk.length > 0 && (
         <p data-testid="artifact-exports" className="wk-artifact-line">
           Exported version {head}:{' '}

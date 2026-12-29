@@ -7,11 +7,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceRoot } from '../src/components/voice/VoiceRoot.js';
+import { Modal } from '../src/components/Modal.js';
 import { normalizeSnapshot } from '../src/api/system.js';
-import type { MicFrame, MicSource } from '../src/voice/io.js';
+import { BrowserMic, type MicFrame, type MicSource } from '../src/voice/io.js';
 import { closeVoice, hear, holdToTalk, openVoice, resetVoice, resetVoiceDeps, setVoiceDeps } from '../src/voice/controller.js';
 import { resetDashStore, useDashStore } from '../src/voice/dashboardStore.js';
 import { useVoiceStore } from '../src/store/voice.js';
+import { useLayerStore } from '../src/store/layers.js';
 import { useGateStore } from '../src/store/gates.js';
 import { ApiError } from '../src/api/errors.js';
 
@@ -117,6 +119,61 @@ async function enterFull(): Promise<void> {
 }
 
 describe('voice mode', () => {
+  it('stops the granted track if setting up the audio graph fails', async () => {
+    const stop = vi.fn();
+    vi.stubGlobal('navigator', Object.create(navigator, { mediaDevices: { value: {
+      getUserMedia: async () => ({ getTracks: () => [{ stop }] }),
+    } } }));
+    vi.stubGlobal('AudioContext', class { constructor() { throw new Error('Audio unavailable'); } });
+    const browser = new BrowserMic();
+    setVoiceDeps({ mic: () => browser });
+    await enterFull();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(browser.live).toBe(false);
+    expect(useVoiceStore.getState()).toMatchObject({ micOn: false, micError: expect.stringContaining('Audio unavailable') });
+  });
+
+  it('releases a Space press over a text field but leaves normal typing alone', async () => {
+    await enterFull();
+    await speak('space bar');
+    const input = screen.getByTestId('voice-type-input');
+    fireEvent.keyDown(screen.getByTestId('voice-trans'), { key: ' ' });
+    expect(mic.recording).toBe(true);
+    input.focus();
+    await act(async () => { fireEvent.keyUp(input, { key: ' ' }); });
+    expect(mic.recording).toBe(false);
+    expect(useVoiceStore.getState().holding).toBe(false);
+    expect(fireEvent.keyDown(input, { key: ' ' })).toBe(true);
+    expect(mic.recording).toBe(false);
+  });
+
+  it('discards a held press when the window loses focus', async () => {
+    await enterFull();
+    await speak('space bar');
+    const transcribe = vi.fn(async () => '');
+    setVoiceDeps({ stt: { transcribe } });
+    fireEvent.keyDown(screen.getByTestId('voice-trans'), { key: ' ' });
+    expect(mic.recording).toBe(true);
+    fireEvent.blur(window);
+    expect(mic.recording).toBe(false);
+    expect(useVoiceStore.getState().holding).toBe(false);
+    fireEvent.keyUp(document.body, { key: ' ' });
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it('does not start a recording behind shortcut help', async () => {
+    await enterFull();
+    await speak('space bar');
+    useLayerStore.getState().setShortcutOverlayOpen(true);
+    try {
+      fireEvent.keyDown(screen.getByTestId('voice-trans'), { key: ' ' });
+      fireEvent.keyDown(screen.getByTestId('voice-hold'), { key: 'Enter' });
+      expect(mic.recording).toBe(false);
+    } finally {
+      useLayerStore.getState().setShortcutOverlayOpen(false);
+    }
+  });
+
   it.each(['resolve', 'reject'] as const)('stops a mic whose start finishes after voice closes (%s)', async (result) => {
     let release!: () => void;
     const starting = new Promise<void>((resolve, reject) => {
@@ -288,6 +345,65 @@ describe('voice mode', () => {
     expect(mic.stops).toBe(1);
     expect(ended).toBe(1);
     expect(mic.live).toBe(false);
+  });
+
+  it.each(['Streaming', 'Space bar'])('restores focus after choosing %s and releases the mic even if focus drops again', async (label) => {
+    await enterFull();
+    const card = within(screen.getByTestId('voice-ask-mode'));
+    fireEvent.click(within(card.getByRole('radiogroup')).getByText(label));
+    const confirm = card.getByTestId('ask-confirm');
+    confirm.focus();
+    fireEvent.click(confirm);
+    const transcript = screen.getByTestId('voice-trans');
+    expect(document.activeElement).toBe(transcript);
+    expect(mic.live).toBe(true);
+    transcript.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('voice-full')).toBeNull();
+    expect(useVoiceStore.getState()).toMatchObject({ phase: 'off', micOn: false });
+    expect(mic.live).toBe(false);
+    expect(mic.stops).toBe(1);
+    expect(ended).toBe(1);
+  });
+
+  it('respects a handled Escape, the widget picker and focus outside Voice', async () => {
+    await enterFull();
+    const input = screen.getByTestId('voice-type-input');
+    input.focus();
+    input.addEventListener('keydown', (e) => e.preventDefault(), { once: true });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('voice-widget-add'));
+    const close = screen.getByTestId('voice-picker-close');
+    close.focus();
+    close.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('voice-picker')).toBeNull();
+    expect(mic.live).toBe(true);
+    fireEvent.click(screen.getByTestId('voice-widget-add'));
+    fireEvent.keyDown(screen.getByTestId('voice-picker-close'), { key: 'Escape' });
+    expect(screen.queryByTestId('voice-picker')).toBeNull();
+    const outside = render(<button>Outside</button>).getByText('Outside');
+    outside.focus();
+    fireEvent.keyDown(outside, { key: 'Escape' });
+    expect(mic.live).toBe(true);
+    expect(mic.stops).toBe(0);
+  });
+
+  it('gives one Escape to the topmost modal only', async () => {
+    const older = vi.fn();
+    const newer = vi.fn();
+    render(<Modal title="Under Voice" onClose={older}>Older</Modal>);
+    await enterFull();
+    const top = render(<Modal title="Over Voice" onClose={newer}>Newer</Modal>);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(newer).toHaveBeenCalledTimes(1);
+    expect(mic.live).toBe(true);
+    top.unmount();
+    fireEvent.keyDown(screen.getByTestId('voice-trans'), { key: 'Escape' });
+    expect(mic.stops).toBe(1);
+    expect(older).not.toHaveBeenCalled();
   });
 
   it('a busy speech engine keeps the recording and asks again; nothing said is silently dropped (codex on #937)', async () => {
@@ -632,6 +748,7 @@ describe('voice says it is a beta', () => {
     expect(screen.getByTestId('voice-full').contains(document.activeElement)).toBe(true);
     await speak(mode);
     expect(useVoiceStore.getState().mode).not.toBeNull();
+    expect(screen.getByTestId('voice-full').contains(document.activeElement)).toBe(true);
     expectNote();
   });
 

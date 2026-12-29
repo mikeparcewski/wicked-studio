@@ -1,5 +1,6 @@
 import { useDisplayText } from '../../hooks/useHomePath.js';
 import { durableFloorOverrides } from '../../board/assuranceModel.js';
+import { reviewOf } from '../../board/reviewResult.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { CircleCheck, CircleX, FileText, Flag, GitCommitHorizontal, MessageCircle, Pencil, ShieldCheck, Terminal, TrendingDown, TrendingUp, Zap } from 'lucide-react';
 import { ApiError } from '../../api/errors.js';
@@ -11,6 +12,7 @@ import { clockTime } from '../../board/handover.js';
 import {
   PAUSE_CHOICES, RAISE_WORDS, changeReason, pauseCause, pauseReasonWords, changedBy, handoffRow, handoffWords, higherRigors, listWords, powerSwitch, rigorAt, rigorChip, settleHandoff,
   type ActivityRow, type PauseChoice, type PowerItem,
+  type ShownHandoffStep,
 } from '../../board/powerMode.js';
 import { seatResponder } from '../../board/responder.js';
 import { rememberPower } from '../../hooks/usePower.js';
@@ -21,14 +23,13 @@ import { TurnWho } from './TurnWho.js';
 import { AskCard, AskRecord } from '../ask/AskCard.js';
 import type { Ask } from '../../api/ask.js';
 import { ActivitySummaryLine } from './LiveActivity.js';
+import { isOver } from '../../board/jobState.js';
 
 /**
  * POWER MODE on the run page (program DES-POWER-MODE; mockup design/mockups/power-mode.html): the header's switch and
  * rigor chip, and the thread's intake card, orchestrator turns, activity rows, checkpoint and rigor markers, hand-off
  * card and the "this grew" dock. Every part draws only when the daemon runs power mode (`usePower` is null otherwise).
  */
-
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
 
 function errorWords(e: unknown): string {
   if (e instanceof ApiError && e.body !== null && typeof e.body === 'object') {
@@ -145,7 +146,7 @@ export function RigorChipButton({ view, power }: { view: SessionView; power: Pow
   const popId = useId();
   useDismiss(open, () => setOpen(false), wrap);
   if (chip === null) return null;
-  const live = !TERMINAL.has(view.session.status);
+  const live = !isOver(view.session);
   return (
     <span ref={wrap} className="pm-rigor-wrap">
       <button type="button" data-testid="rigor-chip" data-rigor={chip.rigor} data-raised={chip.raised ? 'true' : 'false'} title={chip.title}
@@ -273,7 +274,7 @@ function Mark({ testId, tone, icon, head, tail, at, extra = {} }: {
 }
 
 /** The hand-off as it ran: one row per step (checks, the distinct reviewer, QE, compliance), each with its status. */
-export function HandoffCard({ round, steps, rigor, overrides = [] }: { round: number; steps: readonly HandoffStep[]; rigor: Rigor | null; overrides?: ReturnType<typeof durableFloorOverrides> }): React.ReactElement {
+export function HandoffCard({ round, steps, rigor, overrides = [] }: { round: number; steps: readonly ShownHandoffStep[]; rigor: Rigor | null; overrides?: ReturnType<typeof durableFloorOverrides> }): React.ReactElement {
   const showText = useDisplayText();
   const roster = useRoster();
   const name = (cli: string): string => seatResponder(cli, roster).name;
@@ -299,7 +300,7 @@ export function HandoffCard({ round, steps, rigor, overrides = [] }: { round: nu
 export function PowerThread({ view, power, items, part }: { view: SessionView; power: PowerState; items: readonly PowerItem[]; part: 'intake' | 'build' | 'handoff' | 'rest' }): React.ReactElement | null {
   const roster = useRoster();
   const id = view.session.id;
-  const live = !TERMINAL.has(view.session.status);
+  const live = !isOver(view.session);
   // The build's items run up to the first hand-off card; the hand-off's from it on (each phase's report follows its own).
   const firstHandoff = items.findIndex((i) => i.kind === 'handoff');
   const shown = items.filter((it, idx) => (part === 'intake' ? it.kind === 'intake'
@@ -350,7 +351,8 @@ export function PowerThread({ view, power, items, part }: { view: SessionView; p
             // run nothing reads Running. The rigor is the one that applied when hand-off's checks ran.
             // An earlier round that a newer one replaced is over too.
             const lastRound = items.reduce((m, x) => (x.kind === 'handoff' ? Math.max(m, x.round) : m), 0);
-            const steps = settleHandoff(it.steps, (ord, kind) => unitForStep(view, ord, kind)?.status, !live || it.round < lastRound, view.session.status === 'completed');
+            const steps = settleHandoff(it.steps, (ord, kind) => stepResult(unitForStep(view, ord, kind)), !live || it.round < lastRound, view.session.status === 'completed')
+              .map((st) => { const said = st.status === 'finished' ? reviewOf(unitForStep(view, st.ord, st.step))?.line : undefined; return said === undefined ? st : { ...st, said }; });
             const checks = steps.find((st) => st.step === 'checks') ?? null;
             const applied = rigorAt(power, checks?.at ?? steps.find((st) => st.step !== 'rescore')?.at ?? it.at);
             return (
@@ -366,6 +368,11 @@ export function PowerThread({ view, power, items, part }: { view: SessionView; p
       })}
     </>
   );
+}
+
+/** A finished step's unit with crew's own answer about its review: `reviewed` only when that says a review accepted it. */
+function stepResult(u: SessionView['units'][number] | undefined): string | undefined {
+  return u?.status === 'done' && reviewOf(u)?.reviewed === true ? 'reviewed' : u?.status;
 }
 
 /** A hand-off step's unit: by ord, else by what the step is (review, security, QE). */

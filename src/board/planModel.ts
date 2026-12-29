@@ -21,6 +21,7 @@ import type {
   TeamPlanStep,
   TeamRow,
 } from '../api/teamPlan.js';
+import { isOver } from './jobState.js';
 
 /** The PA's read-only scope step (wicked-core X1): ord 1 of a scoped launch. */
 export const PA_SCOPE_STEP = 'pa-scope';
@@ -233,8 +234,6 @@ export type PlanEditAvailability =
   | { show: true; editable: true }
   | { show: true; editable: false; reason: string };
 
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
-
 /**
  * Whether the run page offers a mid-run plan edit. Only a planned run (a preset or a user plan,
  * per the daemon's `run_identity`) has a plan to edit, and only while it is live. While the run
@@ -244,7 +243,7 @@ const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
 export function planEditAvailability(session: { status: string; run_identity?: unknown }): PlanEditAvailability {
   const id = session.run_identity as { kind?: unknown } | undefined;
   const planned = typeof id === 'object' && id !== null && (id.kind === 'preset' || id.kind === 'user_plan');
-  if (!planned || TERMINAL.has(session.status)) return { show: false };
+  if (!planned || isOver(session)) return { show: false };
   if (session.status === 'awaiting_human') {
     return { show: true, editable: false, reason: 'The run is waiting at a gate: answer the gate first, then add phases.' };
   }

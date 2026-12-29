@@ -68,6 +68,16 @@ describe("N1 — delivery: 'pushed' reads as delivered, never stranded", () => {
     expect(getUnitOutput).not.toHaveBeenCalled();
   });
 
+  it('a delivery sent without a person’s approval says so in crew’s words, and only then', () => {
+    const v = pushedView();
+    const { unmount } = render(<RunDelivery view={v} />);
+    expect(screen.queryByTestId('run-delivery-no-approval')).toBeNull();
+    unmount();
+    (v.session as { sent_without_approval?: string }).sent_without_approval = "Sent without a person's approval, allowed by the organization's setting.";
+    render(<RunDelivery view={v} />);
+    expect(screen.getByTestId('run-delivery-no-approval').textContent).toBe("Sent without a person's approval, allowed by the organization's setting.");
+  });
+
   it('the derivation and the rollups count it as delivered work, not as needing review', () => {
     const v = pushedView();
     expect(deliveryOf(v)).toMatchObject({

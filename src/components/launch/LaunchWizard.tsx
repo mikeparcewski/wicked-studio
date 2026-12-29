@@ -2,12 +2,14 @@ import { JobVisibilityNotice } from '../JobVisibilityNotice.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { launchChatId } from './launchChatId.js';
 import { api, apiWire } from '../../api/client.js';
+import { noReviewerRefusal } from '../../api/errors.js';
 import { qeRefusalOf } from '../../board/qeRefusal.js';
 import { goToPath, QeRefusalWarning } from '../QeRefusalWarning.js';
 import type { RepoEntry } from '../../api/types.js';
 import { assuranceNoticeOf, gatePostureWord, launchLead, reducedRelaunchBody, workflowLaunchBody, type LaunchAssuranceNotice } from '../../board/launchModel.js';
 import type { LaunchBodyWithDeliver } from '../../api/types.js';
-import { postureFieldsOfBody, postureKey, powerToSend } from '../../board/launchPosture.js';
+import { autoDeliverSentence, postureFieldsOfBody, postureKey, powerToSend } from '../../board/launchPosture.js';
+import { useAutoDelivery } from '../../hooks/useAutoDelivery.js';
 import { usePosturePreview } from '../../hooks/usePosturePreview.js';
 import { qeAcceptanceSetting, workflowRequiresQe } from '../../board/assuranceModel.js';
 import { QeOffNote } from '../QeOffNote.js';
@@ -188,6 +190,9 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
   const [force, setForce] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The error is Crew's word on why no agent can check the job: shown as it is, not under technical details. */
+  const [noReviewer, setNoReviewer] = useState<string | null>(null);
+  const failed = (err: unknown): void => { setNoReviewer(noReviewerRefusal(err)); setError(err instanceof Error ? err.message : String(err)); };
   /** The launch was refused because its workflow requires QE acceptance (crew's `qe_acceptance_required`). */
   const [qeRefused, setQeRefused] = useState<{ key: string; detail: string | null; forced: boolean } | null>(null);
   const forcedRef = useRef(false);
@@ -354,6 +359,8 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
     workflowId: draft.workflowId ?? '', intent: '', seats: [], repoRef, projectId: draft.projectId, humanConfirm: undefined,
     deliver, autoDeliverGate: autoDeliver && deliverGateCap === true, reducedAssurance: false, skipQeReason: null, chatId: null,
   }));
+  // What "deliver on its own" really does here: the engine still asks about work no other agent reviewed.
+  const autoDelivery = useAutoDelivery(filedProject, deliver === 'pr' && deliverGateCap === true);
   const posture = usePosturePreview(postureFields, powerChoice, offerPower && draft.workflowId !== null);
   const crewPosture = posture.answer.status === 'ready' ? posture.answer.posture : null;
   const powerOn = offerPower && crewPosture?.power === true;
@@ -549,7 +556,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
         finish();
         navigate?.(sessionPath(`run:${out.runId}`));
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        failed(err);
       } finally {
         launchingRef.current = false;
         setLaunching(false);
@@ -585,7 +592,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
         setStandInError(null);
         if (choice !== null) { setStandIn(choice); setStandInSent(sentSeats); return; }
         setStandIn(null);
-        setError(err instanceof Error ? err.message : String(err));
+        failed(err);
       } finally {
         launchingRef.current = false;
         setLaunching(false);
@@ -658,7 +665,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
       setStandInError(null);
       if (choice !== null) { setStandIn(choice); setStandInSent(sentSeats); return; }
       setStandIn(null);
-      setError(err instanceof Error ? err.message : String(err));
+      failed(err);
       attemptRef.current += 1;
       setQeRefused(qeRefusalOf(err) === 'launch' ? { key: `launch:${attemptRef.current}`, detail: apiWire(err), forced: forcedRef.current } : null);
     } finally {
@@ -680,7 +687,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
       finish();
       navigate?.(sessionPath(`run:${runId}`));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      failed(err);
     } finally {
       launchingRef.current = false;
       setLaunching(false);
@@ -978,7 +985,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
                 >
                   <option value="before">{gatePostureWord('before', beforeOrd)}</option>
                   <option value="all">{gatePostureWord('all', beforeOrd)}</option>
-                  <option value="none">{gatePostureWord('none', beforeOrd, deliver === 'pr' && deliverGateCap === true)}</option>
+                  <option value="none">{gatePostureWord('none', beforeOrd, deliver === 'pr' && deliverGateCap === true && autoDelivery)}</option>
                 </select>
                 <span className="wk-field-note">When the job stops for your yes before it goes on.</span>
               </label>
@@ -986,7 +993,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
               {deliverVisible && (
                 <div className="wk-launch-wizard-field" data-testid="launch-wizard-deliver">
                   <Switch label="Deliver as a pull request when done" checked={draft.deliverOn} onChange={(v) => update({ deliverOn: v })} data-testid="launch-wizard-deliver-toggle" />
-                  <span className="wk-field-note">{draft.deliverOn ? (autoDeliver && deliverGateCap === true ? 'It pushes and opens the pull request without asking.' : 'It asks you once more before it pushes.') : 'The work stays on its branch; you can deliver it later from the session.'}</span>
+                  <span className="wk-field-note">{draft.deliverOn ? (autoDeliver && deliverGateCap === true ? `It pushes and opens the pull request. ${autoDeliverSentence(autoDelivery)}` : 'It asks you once more before it pushes.') : 'The work stays on its branch; you can deliver it later from the session.'}</span>
                 </div>
               )}
               {offerReduced && <ReducedAssuranceOptIn checked={draft.reduced} onChange={(v) => update({ reduced: v })} testId="launch-wizard-reduced" />}
@@ -1154,7 +1161,7 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
               {seats.length > 0 && !domainRun && <div><dt>Helpers</dt><dd>{seats.map(seatLabel).join(', ')}</dd></div>}
               {offerLead && <div data-testid="launch-wizard-review-lead"><dt>Lead helper</dt><dd>{lead === null ? 'Random (picked when it starts)' : seatLabel(leadable.find((s) => s.key === lead)!)}</dd></div>}
               {offerPower && <div data-testid="launch-wizard-review-power"><dt>Power mode</dt><dd>{powerOn ? `On: one orchestrator${powerAsksAtHandOff ? ', rigor at hand-off' : ''}` : powerNotice !== null ? `Off: phased (${powerNotice})` : 'Off: phased'}</dd></div>}
-              <div><dt>Ask me</dt><dd>{powerOn ? (powerAsksAtHandOff ? 'At hand-off' : 'Only where policy requires') : gatePostureWord(draft.confirmMode, beforeOrd, deliver === 'pr' && deliverGateCap === true)}</dd></div>
+              <div><dt>Ask me</dt><dd>{powerOn ? (powerAsksAtHandOff ? 'At hand-off' : 'Only where policy requires') : gatePostureWord(draft.confirmMode, beforeOrd, deliver === 'pr' && deliverGateCap === true && autoDelivery)}</dd></div>
               {deliverVisible && <div><dt>Delivery</dt><dd>{draft.deliverOn ? 'A pull request when done' : 'Stays on its branch'}</dd></div>}
               {offerReduced && draft.reduced && <div><dt>Checks</dt><dd>Reduced assurance (one helper builds and reviews)</dd></div>}
               {offerQe && !qeOff && draft.skipQe && <div><dt>QE acceptance</dt><dd>Skipped: {draft.skipQeReason.trim()}</dd></div>}
@@ -1185,8 +1192,17 @@ function WizardDialog({ draft, navigate, cardsStartInChat }: { draft: LaunchDraf
           )}
           {error !== null && qeRefused === null && (
             <div role="alert" data-testid="launch-wizard-error" className="wk-composer-note wk-composer-note--bad">
-              {launched !== null ? 'Couldn’t start it again. The first job is still running.' : 'Couldn’t launch this. Your choices are kept, so you can try again.'}
-              <TechDetails text={error} data-testid="launch-wizard-error-detail" />
+              {noReviewer !== null ? (
+                <>
+                  <p data-testid="launch-wizard-no-reviewer" style={{ margin: 0, whiteSpace: 'pre-line' }}>{noReviewer}</p>
+                  {launched !== null ? 'The first job is still running.' : 'Your choices are kept, so you can change the agents and try again.'}
+                </>
+              ) : (
+                <>
+                  {launched !== null ? 'Couldn’t start it again. The first job is still running.' : 'Couldn’t launch this. Your choices are kept, so you can try again.'}
+                  <TechDetails text={error} data-testid="launch-wizard-error-detail" />
+                </>
+              )}
             </div>
           )}
         </div>

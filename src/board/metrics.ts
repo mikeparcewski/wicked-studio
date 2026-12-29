@@ -1,6 +1,7 @@
 import { isAskTurnRun } from './askTurn.js';
-import type { CoreEvent, SessionStatus, SessionView } from '../api/types.js';
+import type { CoreEvent, SessionView } from '../api/types.js';
 import type { LoggedEvent } from '../store/runtime.js';
+import { isOver } from './jobState.js';
 
 /**
  * THE single derivation module for every displayed metric (DES-UX-001 §5.3,
@@ -48,8 +49,6 @@ export const WINDOW_24H_MS = 24 * 3_600_000;
 
 // ── Status buckets (shared by every selector below) ───────────────────────────
 
-const TERMINAL: ReadonlySet<SessionStatus> = new Set(['completed', 'cancelled', 'failed']);
-
 export type Outcome = 'run' | 'gate' | 'fail' | 'cancelled' | 'done';
 
 /**
@@ -93,7 +92,7 @@ export function runStats(runs: SessionView[]): RunStats {
     if (s === 'awaiting_human' && isAskTurnRun(v.session)) working += 1;
     else if (s === 'awaiting_human') gates += 1;
     else if (s === 'failed') failed += 1;
-    else if (!TERMINAL.has(s)) working += 1;
+    else if (!isOver(s)) working += 1;
   }
   return { working, gates, failed };
 }
@@ -306,7 +305,7 @@ export function ledeCounts(
   for (const v of runs) {
     if (v.session.archived_at != null) continue;
     const id = v.session.id;
-    if (!TERMINAL.has(v.session.status)) continue;
+    if (!isOver(v.session)) continue;
     // A run "finished while you were away" iff its LAST observed clock —
     // attach, arrival-stamped frames, or the failure tail — is in-window.
     const points = [

@@ -14,7 +14,7 @@ import { useMembershipStore } from '../store/membership.js';
 import { useProjectsStore } from '../store/projects.js';
 import { fetchReposCached, getCachedRepos } from '../store/repoCache.js';
 import { getCachedRoster, setCachedRoster } from '../store/rosterCache.js';
-import { chosenSeats, useComposerSeats } from '../store/composerSeats.js';
+import { chosenSeats, pressedForChat, pressesUsed, useComposerSeats } from '../store/composerSeats.js';
 import { useRoster } from '../hooks/useRoster.js';
 import {
   buildContextPack,
@@ -612,6 +612,8 @@ export function AskDock({ runs, pathname, onClose, navigate, sendText, onHandoff
     : cliPick !== null && clis.some((o) => o.key === cliPick && o.ok) ? cliPick : defaultCli;
   const cliRef = useRef(cli);
   cliRef.current = cli;
+  /** The helper the person picked for the chat about to open; the default and a resumed chat's are nobody's press. */
+  const leadPressed = useRef<string | null>(sendPrimary ?? null);
   const cliLabel = cli === null ? null : cliName(cli, roster);
   // crew-0183: a bare page chat shows its answering helper in the page's own line.
   const cliLabelRef = useRef(cliLabel);
@@ -856,12 +858,14 @@ export function AskDock({ runs, pathname, onClose, navigate, sendText, onHandoff
             // crew seeds the chat's repositories from the document's binding.
             const unfiledAsk = aboutSeed !== null && aboutSeed.projectId === null;
             const seedDocOn = aboutSeed !== null && chosen.some((c) => c.key === askAboutDocChip(aboutSeed).key);
-            const body: ChatOpenBody & { startedOn?: ChatStartedOn; workflow?: string; seedFromArtifact?: string } = { chatId: id, ...chipsOpenFields(chosen, unfiledAsk ? null : ambientProjectId(packInputs.current.pathname)), clis: seats };
+            const body: ChatOpenBody & { chosen?: string[]; startedOn?: ChatStartedOn; workflow?: string; seedFromArtifact?: string } = { chatId: id, ...chipsOpenFields(chosen, unfiledAsk ? null : ambientProjectId(packInputs.current.pathname)), clis: seats };
             if (workflow !== null) body.workflow = workflow;
             if (unfiledAsk && seedDocOn && useCapabilities.getState().chatContext) body.seedFromArtifact = aboutSeed.ref;
             // The page it started on, for past chats (`chatList` only: an older crew's strict schema refuses it).
             if (useCapabilities.getState().chatList) body.startedOn = { route: packInputs.current.pathname, label: packInputs.current.pageLabel };
             if (askPath) body.primary = pick;
+            const pressed = pressedForChat(seats, leadPressed.current);
+            if (useCapabilities.getState().chatChosenAgents && workflow === null && pressed.length > 0) body.chosen = pressed;
             // A refused open reads as the retired chat page's does (codex on #327): a pre-0.39.0 daemon's
             // "unknown field `scopeKind`" names the upgrade, never the raw wire.
             const { seats: warmed, scope, refused } = await api.openChat(body).catch((e: unknown) => {
@@ -882,6 +886,8 @@ export function AskDock({ runs, pathname, onClose, navigate, sendText, onHandoff
               // A headless send draws no drawer: the reasons ride the error to the page (codex r1).
               throw new Error(headless !== undefined && reasons.length > 0 ? `${NO_HELPER_AVAILABLE} ${reasons.join(' ')}` : NO_HELPER_AVAILABLE);
             }
+            leadPressed.current = null;
+            pressesUsed();
             // The open seated a helper: any stale open-failure reasons stand down.
             setStartFail(null);
             chatIdRef.current = id;
@@ -1036,7 +1042,7 @@ export function AskDock({ runs, pathname, onClose, navigate, sendText, onHandoff
       options={clis}
       value={cli}
       locked={locked}
-      onChange={(k) => { setCliPick(k); saveChatCli(k); }}
+      onChange={(k) => { setCliPick(k); leadPressed.current = k; saveChatCli(k); }}
       {...(navigate !== undefined ? { onSignIn: (path: string) => navigate(path) } : {})}
     />
   );

@@ -1,4 +1,5 @@
 import type { SessionView } from '../api/types.js';
+import { isOver } from './jobState.js';
 
 /**
  * HELD RUNS (studio#805): a run whose DTO still reads live (`executing`, `planning`, …) but that a
@@ -18,7 +19,8 @@ import type { SessionView } from '../api/types.js';
  * verdict is a pure function of the runs a surface renders and never outlives the hold behind a memo.
  */
 const HELD_KEY = 'studio_held';
-const NOT_LIVE: ReadonlySet<string> = new Set(['awaiting_human', 'completed', 'failed', 'cancelled']);
+/** At a gate, or over: it already says what it is. */
+const notLive = (s: SessionView['session']): boolean => s.status === 'awaiting_human' || isOver(s);
 
 /** True when this live run is marked held by a Needs-you row (App's mark, or a surface's useHeldMarked), or power mode paused it. */
 export function isHeldRun(session: SessionView['session']): boolean {
@@ -30,7 +32,7 @@ export function isHeldRun(session: SessionView['session']): boolean {
  * `executing` — the pause is not an engine gate. Only a power-mode crew sends `power`, so an older one never matches.
  */
 export function isPowerPaused(session: SessionView['session']): boolean {
-  if (NOT_LIVE.has(session.status)) return false;
+  if (notLive(session)) return false;
   const p = (session as unknown as { power?: { on?: unknown; pause?: unknown } | null }).power;
   // A pause holds only a run still in power mode (switching to phased answers it).
   return p !== null && typeof p === 'object' && p.on !== false && p.pause !== null && typeof p.pause === 'object';
@@ -41,7 +43,7 @@ export function markHeld(runs: SessionView[], held: ReadonlySet<string>): Sessio
   if (held.size === 0) return runs;
   let changed = false;
   const out = runs.map((v) => {
-    if (!held.has(v.session.id) || NOT_LIVE.has(v.session.status)) return v;
+    if (!held.has(v.session.id) || notLive(v.session)) return v;
     changed = true;
     return { ...v, session: { ...v.session, [HELD_KEY]: true } as SessionView['session'] };
   });

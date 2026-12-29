@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ChatInput } from '../src/components/ChatInput.js';
 import * as client from '../src/api/client.js';
+import * as governance from '../src/api/governanceSwitches.js';
 import type { LaunchBodyWithDeliver } from '../src/api/types.js';
 import { DEFAULT_COMPOSER_PREFS, useComposerPrefsStore } from '../src/store/composerPrefs.js';
 import { clearRetryPrefill, setRetryPrefill } from '../src/store/retryPrefill.js';
@@ -29,6 +30,7 @@ import { pickLaunchWorkflow } from './launchWorkflowPick.js';
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.spyOn(governance, 'readAutoDelivery').mockResolvedValue('asks_unless_reviewed');
   vi.spyOn(client.api, 'getRoster').mockResolvedValue({
     roster: [{ key: 'claude', display_name: 'claude', binary: 'claude', enabled_for_council: true }],
   });
@@ -102,7 +104,7 @@ describe('ChatInput delivery (#123)', () => {
 
   // F-E2E-030 — the deliver gate: the default posture promises the gate and sends no opt-out;
   // only the explicitly unattended "No gates" posture sends `deliverGate: 'auto'`, and it is
-  // named auto-deliver wherever the composer shows it.
+  // said in plain words wherever the composer shows it.
   it('the default posture keeps the deliver gate: the notice says so, the confirm line says so, the body sends no opt-out', async () => {
     const user = userEvent.setup();
     render(<ChatInput runId={null} runStatus={null} onLaunched={vi.fn()} />);
@@ -114,8 +116,8 @@ describe('ChatInput delivery (#123)', () => {
     expect(notice.textContent).not.toMatch(/auto-deliver/i);
     expect(screen.getByTestId('launch-confirm-deliver').textContent).toMatch(/after you approve the deliver gate/i);
     expect(screen.getByTestId('launch-confirm-deliver').dataset.deliverGate).toBe('human');
-    // The "No gates" option is labelled as the auto-deliver opt-out while this launch delivers.
-    expect(screen.getByRole('option', { name: /Never \(it delivers on its own\)/ })).toBeInTheDocument();
+    // The "No gates" option says what opting out does while this launch delivers.
+    expect(screen.getByRole('option', { name: /^Never, except before sending work no other agent has reviewed$/ })).toBeInTheDocument();
 
     await send(user, 'ship the archive control');
     await waitFor(() => expect(client.api.launchRun).toHaveBeenCalledTimes(1));
@@ -125,7 +127,7 @@ describe('ChatInput delivery (#123)', () => {
     expect(body.humanConfirm).toBe('before:1');
   });
 
-  it('"No gates" is the explicit opt-out: named auto-deliver before Send, and the body carries deliverGate: auto', async () => {
+  it('"No gates" is the explicit opt-out: what it does is said before Send, and the body carries deliverGate: auto', async () => {
     const user = userEvent.setup();
     render(<ChatInput runId={null} runStatus={null} onLaunched={vi.fn()} />);
     await bind(user, { workflow: 'feature', repo: 'studio-api' });
@@ -133,8 +135,7 @@ describe('ChatInput delivery (#123)', () => {
 
     const notice = screen.getByTestId('deliver-notice');
     await waitFor(() => expect(notice.dataset.deliverGate).toBe('auto'));
-    expect(notice.textContent).toMatch(/NO deliver gate/);
-    expect(notice.textContent).toMatch(/auto-deliver/i);
+    expect(notice.textContent).toMatch(/It asks you first, unless another agent has reviewed the work\./);
     expect(screen.getByTestId('launch-confirm-deliver').dataset.deliverGate).toBe('auto');
 
     await send(user, 'ship the archive control');
@@ -151,7 +152,7 @@ describe('ChatInput delivery (#123)', () => {
     await bind(user, { workflow: 'feature', repo: 'studio-api' });
     const notice = screen.getByTestId('deliver-notice');
     await waitFor(() => expect(notice.dataset.deliverGate).toBe('auto'));
-    expect(notice.textContent).toMatch(/auto-deliver/i);
+    expect(notice.textContent).toMatch(/It asks you first, unless another agent has reviewed the work\./);
 
     await send(user, 'ship it unattended');
     await waitFor(() => expect(client.api.launchRun).toHaveBeenCalledTimes(1));
@@ -176,7 +177,7 @@ describe('ChatInput delivery (#123)', () => {
     expect(screen.getByTestId('launch-confirm-deliver').dataset.deliverGate).toBe('unsupported');
     expect(screen.getByTestId('launch-confirm-deliver').textContent).toMatch(/no gate on this daemon/i);
     // The opt-out label is not offered — there is nothing to opt out of.
-    expect(screen.queryByRole('option', { name: /auto-deliver/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /^Never, except/ })).toBeNull();
     expect(screen.getByRole('option', { name: /^Never: run straight through$/ })).toBeInTheDocument();
 
     await user.selectOptions(screen.getByTestId('gate-posture'), 'none');
@@ -193,7 +194,7 @@ describe('ChatInput delivery (#123)', () => {
     await bind(user, { workflow: 'feature', repo: 'studio-api' });
     const notice = screen.getByTestId('deliver-notice');
     await waitFor(() => expect(notice.dataset.deliverGate).toBe('human'));
-    expect(screen.queryByRole('option', { name: /auto-deliver/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /^Never, except/ })).toBeNull();
     expect(screen.getByRole('option', { name: /^Never: run straight through$/ })).toBeInTheDocument();
     // Selecting it changes nothing: Ask gates every unit, the deliver gate included.
     await user.selectOptions(screen.getByTestId('gate-posture'), 'none');

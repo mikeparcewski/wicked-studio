@@ -4,6 +4,7 @@ import { useAskThreadStore } from '../store/askThread.js';
 import { hasNoGate } from '../store/gates.js';
 import { isAskTurnRun } from './askTurn.js';
 import { isDecisionPending } from './gateActions.js';
+import { isActive, isOver } from './jobState.js';
 
 /**
  * Which runs read their gate and their open question on a page load (G19 request volume: every refresh read
@@ -16,9 +17,6 @@ import { isDecisionPending } from './gateActions.js';
  * read is made, and every read it allows is the same read as before.
  */
 export const EAGER_RUNS = 8;
-
-/** Runs whose worker is live: it may hold an open question the list's status does not show. */
-const WORKER_LIVE: ReadonlySet<string> = new Set(['planning', 'distributing', 'executing']);
 
 const requested = new Set<string>();
 let known = new Map<string, SessionView>();
@@ -116,14 +114,14 @@ export function requestRuns(ids: readonly string[]): SessionView[] {
   for (const id of ids) {
     requested.add(id);
     const v = known.get(id);
-    if (v !== undefined && !['completed', 'cancelled', 'failed'].includes(v.session.status)) views.push(v);
+    if (v !== undefined && !isOver(v.session)) views.push(v);
   }
   return views;
 }
 
 /** The runs whose open question is read in a pass: worker-live runs, the eager waiting runs and the requested ones. */
 export function scopedElicitationRuns(runs: readonly SessionView[], eager: ReadonlySet<string>): SessionView[] {
-  return runs.filter((v) => WORKER_LIVE.has(v.session.status) || eager.has(v.session.id) || requested.has(v.session.id));
+  return runs.filter((v) => isActive(v.session.status) || eager.has(v.session.id) || requested.has(v.session.id));
 }
 
 /** Test seam. */

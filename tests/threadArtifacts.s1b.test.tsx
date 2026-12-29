@@ -66,6 +66,8 @@ describe('A4: a proposal card\'s slot', () => {
     expect(slots.get('c:a')!.older).toBe(true);
     expect(slots.get('c:retry:r1')!.older).toBe(false);
     expect(olderSlotLine(failed)).toBe('Not made: the run failed');
+    const refused = run('r2', { proposal_id: 'c:a', artifact_ref: '_unfiled/doc', landing_failed: { reason: 'the draft did not meet the document floor: claims: 2 cite-off — every number', at: 1 } });
+    expect(olderSlotLine(refused)).toBe('The job finished, but the draft was not saved: it didn’t pass the document check. 2 statements could not be confirmed in the sources they cite.');
     expect(olderSlotLine(run('r9'))).toBe('Shown below, with the newer attempt.');
   });
 });

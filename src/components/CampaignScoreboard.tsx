@@ -13,6 +13,7 @@ import { useCampaignsStore } from '../store/campaigns.js';
 import { deliveryOf, isPrUrl, resolveDelivery, DELIVERY_LABEL } from './delivery.js';
 import { humanTitle, STATUS_STYLE } from './runIdentity.js';
 import { EmptyState, Skeleton, StateBanner } from './ui/index.js';
+import { isOver } from '../board/jobState.js';
 
 /**
  * The campaign scoreboard (TH-14, extends wicked-studio#27) — READ-ONLY: one surface that
@@ -42,7 +43,7 @@ const TERMINAL_NODE: ReadonlySet<CampaignNodeStatus> = new Set([
 ]);
 
 const terminalRun = (s: string | null | undefined): boolean =>
-  s != null && ['completed', 'failed', 'cancelled'].includes(s);
+  s != null && isOver(s);
 
 /** The engine node statuses + the frame vocabulary, in the closest run-status tokens. */
 const NODE_STATUS_STYLE: Record<string, { label: string; color: string }> = {

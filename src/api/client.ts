@@ -425,19 +425,19 @@ export const api = {
   /**
    * Post-hoc delivery (crew#393): lift a COMPLETED run's stranded worktree into
    * a PR — the same hardened script the deliver phase runs, idempotent (a
-   * delivered run answers the same `prUrl` without re-running it). Takes no
-   * body. Failure is LOUD: 404 unknown run; 409 not-completed / repo-less /
+   * delivered run answers the same `prUrl` without re-running it). The only
+   * body is the `approvalId` of the question a person answers (store/deliveryHeld.ts). Failure is LOUD: 404 unknown run; 409 not-completed / repo-less /
    * worktree-gone / in-flight / the script's own refusal (the message carries
    * the script's own words); 500 no verifiable PR URL or spawn failure.
    */
-  deliverRun: (id: string) =>
-    apiFetch<DeliverRunResult>(`/runs/${encodeURIComponent(id)}/deliver`, { method: 'POST' }),
+  deliverRun: (id: string, approvalId?: string) =>
+    apiFetch<DeliverRunResult>(`/runs/${encodeURIComponent(id)}/deliver`, { method: 'POST', ...(approvalId === undefined ? {} : { body: JSON.stringify({ approvalId }) }) }),
 
   runPullRequest: (id: string) =>
     apiFetch<RunPullRequest>(`/runs/${encodeURIComponent(id)}/pr`),
 
-  redeliverRun: (id: string) =>
-    apiFetch<RedeliverRunResult>(`/runs/${encodeURIComponent(id)}/redeliver`, { method: 'POST' }),
+  redeliverRun: (id: string, approvalId?: string) =>
+    apiFetch<RedeliverRunResult>(`/runs/${encodeURIComponent(id)}/redeliver`, { method: 'POST', ...(approvalId === undefined ? {} : { body: JSON.stringify({ approvalId }) }) }),
 
   /**
    * The steering gate (§11.1). `{approve:true}` = approve; `{approve:true, amend}`
@@ -1180,6 +1180,13 @@ export const api = {
       // showed, or on an executing run the step it showed; crew answers 409 `gate_changed` when that is not the one now.
       // studio#1493 (api-types 0.231.0 `ReassignRequest.gateSeq`): on a gate, the opening the card showed.
       body: JSON.stringify({ ...(cli === undefined ? {} : { cli }), ...(note?.trim() ? { note: note.trim() } : {}), ...(ord === undefined ? {} : { ord }), ...(gateSeq === undefined ? {} : { gateSeq }) }),
+    }),
+
+  /** `POST /runs/:id/seats/return`: an agent that is out of this job for its silence may take later steps again. */
+  returnSeat: (id: string, cli: string) =>
+    apiFetch<{ status: string; cli: string; stillOut?: string }>(`/runs/${encodeURIComponent(id)}/seats/return`, {
+      method: 'POST',
+      body: JSON.stringify({ cli }),
     }),
 
   /**

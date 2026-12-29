@@ -37,7 +37,7 @@ export interface CheckRow {
   state: DocCheck['state'];
   stateWord: string;
   sentence: string;
-  /** "on version 3" when the verdict is about an older version than the one shown; else null. */
+  /** "on version 3" when the verdict is about another version than the one shown (an older one, or a side version); else null. */
   onVersion: string | null;
   /** Who reviewed, and whether that seat is independent of the authors — as recorded. */
   by: string;
@@ -62,7 +62,7 @@ export function checkRows(checks: readonly DocCheck[], head: number): CheckRow[]
     state: c.state,
     stateWord: STATE_WORD[c.state] ?? c.state,
     sentence: c.sentence,
-    onVersion: c.version < head ? `on version ${c.version}` : null,
+    onVersion: c.version !== head ? `on version ${c.version}` : null,
     by: byLine(c),
     independent: c.by.seat !== null && c.by.author_known && c.by.evaluator,
     findings: c.findings.map((f) => ({ wid: f.wid, where: f.wid === null ? 'the page as a whole' : anchorWords(f.wid, 'page'), severity: f.severity, sentence: f.sentence })),

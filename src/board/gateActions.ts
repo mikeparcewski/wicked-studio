@@ -14,7 +14,7 @@ import { recordShown } from '../store/gateDiffSeen.js';
 import { useMembershipStore } from '../store/membership.js';
 import {
   cancelDecision, decisionSent, describeDecision, dropOutdatedNotes, onDecisionTestReset, queueDecision, reportDecision, restoreNote, runOfKey,
-  type DeliverTarget,
+  type DeliverTarget, useUndoQueue,
 } from './undoQueue.js';
 
 /**
@@ -252,6 +252,11 @@ export function rememberWorkTitles(runs: readonly SessionView[]): void {
   }
 }
 
+/** Whether the run list has read this run: what kind of run it is (a job, a chat's answer) is known from then on. */
+export function runWasRead(runId: string): boolean {
+  return workTitles.has(runId);
+}
+
 /**
  * The gate in words, for the undo notice and the sent / not-sent reports (studio#443): what is
  * being answered, about which piece of work — "the plan for “Fix the double charge”", "the
@@ -411,6 +416,8 @@ export function commitGateDecision(
           // Refused: the words come back for the opening they were written for, unless a newer one is open by now.
           const open = useGateStore.getState().gates[runId];
           if (wordsFor === undefined || open === undefined || sameGateShown(wordsFor, open)) giveBack();
+          const reread = rereads.get(runId);
+          if (words !== null && wordsFor !== undefined && reread !== undefined) void keepWords(runId, words, wordsFor, reread);
           reportDecision('failed', `Not sent: ${label} — ${error}`, { keys: [gateKeyOf(runId)], qe: useGateActionStore.getState().byGate[runId]?.qeRefusal === true });
           reject(new Error(error));
         }
@@ -483,6 +490,7 @@ export function commitGateReassign(runId: string, cli: string, seatLabel: string
           const failed = failureOf(e);
           const why = failed.error;
           patch(runId, { busy: false, ...failed });
+          void showQuestionNow(runId, e, failed);
           reportDecision('failed', `Not moved: ${label} — ${why}`, { keys: [gateKeyOf(runId)], qe: failed.qeRefusal === true });
           reject(new Error(why));
         }
@@ -541,10 +549,45 @@ export async function sendGateDecision(runId: string, decision: GateDecisionWire
     if (isDeliveriesFrozen(e)) void useDeliveryFreezeStore.getState().load();
     const failed = failureOf(e);
     patch(runId, failed);
+    const reread = showQuestionNow(runId, e, failed);
+    if (reread !== null) {
+      rereads.set(runId, reread);
+      void reread.finally(() => { if (rereads.get(runId) === reread) rereads.delete(runId); });
+    }
     return failed.error;
   } finally {
     patch(runId, { busy: false });
   }
+}
+
+/**
+ * Crew refused an answer (any 409) while its question stays open: what the question takes may have changed since it was
+ * drawn (a rule switched on or off elsewhere), so it is read again and its present answers are drawn, with the reason kept
+ * beside them. The reason is told at once, never after the read. Nothing is sent again. A read that fails, or that brings
+ * the same question, leaves everything as it was. `null` = this failure is no such refusal: nothing is read.
+ */
+function showQuestionNow(runId: string, e: unknown, failed: Partial<GateActionState>): Promise<void> | null {
+  if (!(e instanceof ApiError) || e.status !== 409 || gateMovedCode(e) !== null) return null;
+  const ord = useGateStore.getState().gates[runId]?.ord;
+  return refreshGate(runId).then(() => {
+    // A question that reads as a new one starts clean: the reason is said there again, but never on another step's.
+    if (ord !== undefined && useGateStore.getState().gates[runId]?.ord === ord && useGateActionStore.getState().byGate[runId] === undefined) patch(runId, failed);
+  });
+}
+/** The read a refused answer started, for whoever holds the person's words. */
+const rereads = new Map<string, Promise<void>>();
+
+/** The words of a refused answer wait in the box. Where the question then reads differently, they are kept for the same
+ *  step's question as it is now, unless the box already took them (it holds them itself). */
+async function keepWords(runId: string, words: string, shown: OpenGate, reread: Promise<void>): Promise<void> {
+  let taken = false;
+  const off = useUndoQueue.subscribe((s) => {
+    if (s.restoredNotes[runId] !== words && sameGateShown(shown, useGateStore.getState().gates[runId])) taken = true;
+  });
+  await reread;
+  off();
+  const now = useGateStore.getState().gates[runId];
+  if (!taken && now !== undefined && now.ord === shown.ord && !sameGateShown(shown, now)) restoreNote(runId, words, [now]);
 }
 
 /** What a hand-over refused because QE acceptance hasn't passed says, wherever the failure is told

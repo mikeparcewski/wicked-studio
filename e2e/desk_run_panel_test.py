@@ -119,7 +119,7 @@ with sync_playwright() as p:
         check(f"{name}-default-open", d["open"] == want_open, open=d["open"], quiet=d["quiet"])
         if name == "done":
             check("done-changes", d["pr"] == "Pull request #12 ↗" and d["summaries"]["changes"] == "Pull request #12"
-                  and d["summaries"]["checks"] == "Passed", summaries=d["summaries"], pr=d["pr"])
+                  and d["summaries"]["checks"] == "Passed, no record of what was checked", summaries=d["summaries"], pr=d["pr"])
         if name == "failed":
             check("failed-says-why", d["story"], page=d)
         if name == "gate":

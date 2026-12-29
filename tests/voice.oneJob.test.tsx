@@ -12,6 +12,9 @@ import { closeVoice, hear, openVoice, pinJob, resetVoice, resetVoiceDeps, setRea
 import { resetDashStore, useDashStore } from '../src/voice/dashboardStore.js';
 import { useVoiceStore } from '../src/store/voice.js';
 import { useGateStore, type OpenGate } from '../src/store/gates.js';
+import { useRunEventStore } from '../src/store/events.js';
+import { noteRunsKnown, resetHydrationScopeForTest } from '../src/board/hydrationScope.js';
+import { LET_THROUGH, dispatches, makeMemberStep, makeUnit, makeView } from './factories.js';
 
 const cancelRun = vi.spyOn(api, 'cancelRun');
 let clock = 0;
@@ -104,6 +107,82 @@ afterEach(() => { resetVoice(); resetVoiceDeps(); cleanup(); setVoicePageFocus(n
 
 describe.each([['on', true], ['off', false]] as const)('one job at a time, read-aloud %s (studio#1658)', (_name, readAloud) => {
   beforeEach(async () => { await enter(); act(() => setReadAloud(readAloud)); spoken.length = 0; });
+
+  it('a job that waits for another agent is named without offering an approval nobody can give', async () => {
+    gates(gate(B)); await settle();
+    expect(aboutB().at(-1)).toContain('You can say approve, or send it back with a note.');
+    gates(); await settle();
+    gates(gate(B, { gateKind: 'review_required', receivedAt: 200 })); await settle();
+    expect(aboutB().at(-1)).toBe(`${TITLE_B} is waiting on you: This job needs a review before it can go on. Decide what happens next.`);
+    await type('confirm');
+    expect(sent).toEqual([]);
+    expect(st().lines.at(-1)!.text).toMatch(/nothing was sent.*answer it on its page, or stop it\.$/);
+  });
+
+  // The jobs as crew lists them (`GET /runs`): its own record of the review, and what it is worth now.
+  const listed = (now: 'counts' | 'outdated' | 'unknown', before: ReturnType<typeof makeUnit>[] = []) => act(() => noteRunsKnown([{ ...makeView({ id: B, status: 'awaiting_human' }, [
+    ...before,
+    { ...makeUnit({ id: `${B}:review`, session_id: B, ord: 1, role: 'evaluator', status: 'done' }), review: { words: 'x', reviewed: now === 'counts', independent: now === 'counts', checked: true, attempt: 1 },
+      assurance: { reviews: [{ role: 'evaluator', outcome: 'pass', accepted: true, method: 'other_agent', seat: 'beta' }] } } as never]),
+    review: { words: 'x', reviewed: now === 'counts', independent: now === 'counts', checked: now === 'counts' ? true : now === 'outdated' ? false : null } } as never]));
+  afterEach(() => resetHydrationScopeForTest());
+
+  it.each([
+    ['outdated', 'This work has changed since its review. '], ['unknown', 'It isn’t known if the last review still counts. '], ['counts', ''],
+  ] as const)('a delivery whose review is %s: said when it is read out, and again before “confirm”', async (now, first) => {
+    listed(now);
+    gates(gate(B, { gateKind: 'deliver', prompt: 'Approve delivery before unit 2 runs.' })); await settle();
+    expect(aboutB().at(-1)).toBe(`${TITLE_B} is waiting on you: ${first}Approve the hand-over You can say approve, or send it back with a note.`);
+    await type('approve it');
+    // The card keeps its words; the page beside it already shows the warning.
+    expect(st().lines.find((l) => l.id === st().openAsk)!.ask!.ask).toMatchObject({ prompt: 'Heard “approve it”: Approve and deliver?', from: { label: `Deliver · heard by voice · “${TITLE_B}”` } });
+    if (readAloud) expect(spoken.at(-1)).toBe(`“${TITLE_B}”: ${first}Approve and deliver? Say confirm, or not that.`);
+    expect(sent).toEqual([]);
+    await type('confirm');
+    expect(sent).toEqual([['gate', B, true]]);
+  });
+
+  it('the reviewer has just run again, and the job list is from before: nothing is said of the old review', async () => {
+    listed('outdated');
+    act(() => useRunEventStore.setState({ byRun: { [B]: [{ type: 'unitDispatched', session: B, ord: 1, attempt: 2 } as never] } }));
+    gates(gate(B, { gateKind: 'deliver', prompt: 'Approve delivery before unit 2 runs.' })); await settle();
+    expect(aboutB().at(-1)).toBe(`${TITLE_B} is waiting on you: Approve the hand-over You can say approve, or send it back with a note.`);
+    spoken.length = 0;
+    await type('approve it');
+    expect(spoken.join(' ')).not.toMatch(/review/);
+    act(() => useRunEventStore.setState({ byRun: {} }));
+  });
+
+  it.each(['the lead', 'a council'] as const)('%s let another agent\'s step count: the lead\'s check does not silence the warning, a real restart does', async (by) => {
+    listed('outdated', [makeMemberStep(B, 0, LET_THROUGH[by])]);
+    const deliver = { gateKind: 'deliver', prompt: 'Approve delivery before unit 2 runs.' } as const;
+    act(() => useRunEventStore.setState({ byRun: { [B]: dispatches(B, 0, [0, 1]) } }));
+    gates(gate(B, deliver)); await settle();
+    expect(aboutB().at(-1)).toBe(`${TITLE_B} is waiting on you: This work has changed since its review. Approve the hand-over You can say approve, or send it back with a note.`);
+    gates(); await settle();
+    act(() => useRunEventStore.setState({ byRun: { [B]: dispatches(B, 0, [0, 1, 2]) } }));
+    gates(gate(B, { ...deliver, receivedAt: 200 })); await settle();
+    expect(aboutB().at(-1)).toBe(`${TITLE_B} is waiting on you: Approve the hand-over You can say approve, or send it back with a note.`);
+    act(() => useRunEventStore.setState({ byRun: {} }));
+  });
+
+  it('a delivery blocked for a missing review keeps its own words, and offers no approval', async () => {
+    listed('outdated');
+    gates(gate(B, { gateKind: 'review_required', deliveryHeld: 'review_required', prompt: 'REVIEW_REQUIRED: step 2 needs an independent review by another agent for this version.' })); await settle();
+    expect(aboutB().at(-1)).toBe(`${TITLE_B} is waiting on you: This job needs a review by another agent before it can go on. Decide what happens next.`);
+  });
+
+  it('nothing is said of a review at another question, or when the delivery is sent back', async () => {
+    listed('outdated');
+    gates(gate(B)); await settle();
+    expect(aboutB().at(-1)).not.toMatch(/review/);
+    gates(); await settle();
+    gates(gate(B, { gateKind: 'deliver', receivedAt: 300, prompt: 'Approve delivery before unit 2 runs.' })); await settle();
+    spoken.length = 0;
+    await type('send it back with a note add a test');
+    if (readAloud) expect(spoken.at(-1)).toMatch(/Send it back/);
+    expect(spoken.join(' ')).not.toMatch(/review/);
+  });
 
   it.each([['approve it', true], ['reject it', false]] as const)('A’s “%s” card is open when B arrives: B is not named, “confirm” goes to A, then B is offered', async (words, approve) => {
     gates(gate(A)); await settle();

@@ -132,6 +132,18 @@ describe('the refine card', () => {
     await waitFor(() => expect(screen.getByTestId('artifact-proposal-outcome').textContent).toBe('v4 made · kept your 2 edits'), { timeout: 5000 });
   });
 
+  it('a result saved beside a newer version: the card says so and its button opens the document on that version', async () => {
+    const result = { runId: RUN, artifactRef: 'mikes/coverage-deck', adopted: false, stub: false };
+    const decided = entry(proposal(), { state: 'decided', decision: 'go', result, accepted: proposal(), acceptingAt: 2, acceptedEdits: { allow: [TITLE.id] } });
+    versions = [{ version: 3, parent: 2, run_id: 'r-0' }, { version: 4, parent: 3, run_id: null }, { version: 5, parent: 3, kind: 'generated', run_id: RUN, beside: 4 }] as never;
+    render(<ArtifactProposalCard chatId="chat-r" entry={decided} seatName="Claude Code" stub={false} onChanged={() => {}} run={{ session: { id: RUN, status: 'completed', landing_failed: { reason: 'the document moved', at: 1 } }, units: [] } as never} />);
+    await waitFor(() => expect(text('artifact-proposal-outcome')).toContain('Saved as version 5, beside your version 4.'));
+    expect(text('artifact-proposal-outcome')).not.toMatch(/v5 made|kept your|Not changed/);
+    fireEvent.click(screen.getByTestId('artifact-proposal-versions'));
+    expect(window.location.search).toContain('v=5');
+    window.history.replaceState(null, '', '/');
+  });
+
   it('a re-resolution clears every release, also of an edit whose id survived; Go again never resends allow', async () => {
     const moved = proposal({ target: { ref: 'mikes/coverage-deck', title: 'Coverage deck', base: 4 } });
     decideAnswer = () => new Response(JSON.stringify({ code: 'proposal_reresolved', error: 'changed (now v4)', view: { proposal: moved, state: 'open' } }), { status: 409, headers: { 'content-type': 'application/json' } });

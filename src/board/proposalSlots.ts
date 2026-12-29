@@ -1,3 +1,4 @@
+import { documentCheckWords } from './documentCheckWords.js';
 import type { SessionView } from '../api/types.js';
 
 /**
@@ -61,6 +62,6 @@ export function proposalSlots(proposals: readonly SlotProposal[], runs: readonly
 export function olderSlotLine(run: SessionView): string {
   const failed = (run.session as { landing_failed?: { reason?: unknown } }).landing_failed;
   const why = typeof failed?.reason === 'string' ? failed.reason.trim() : '';
-  if (why !== '') return `Not made: ${why}`;
+  if (why !== '') return documentCheckWords(why) ?? `Not made: ${why}`;
   return 'Shown below, with the newer attempt.';
 }

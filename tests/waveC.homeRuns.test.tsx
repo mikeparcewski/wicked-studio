@@ -235,7 +235,7 @@ describe('idea 11 — a finished run carries its next use', () => {
 const THAWED = { frozen: false, since: null, by: null, reason: null };
 const FROZEN = { frozen: true, since: '2026-09-27T12:00:00.000Z', by: 'local', reason: 'incident 42' };
 const FROZEN_BODY = {
-  error: 'Deliveries are frozen by local since 2026-09-27T12:00:00.000Z (incident 42): nothing is pushed while the freeze is on. The gate stays open — unfreeze deliveries, then approve again.',
+  error: 'Deliveries are frozen by local since 2026-09-27T12:00:00.000Z (incident 42), so nothing was sent. While deliveries are frozen, Wicked holds all its own deliveries, automatic ones too. It does not stop a push that is already under way, or a step of your own workflow that pushes with its own command. An open gate stays open: unfreeze deliveries, then approve or deliver again.',
   code: 'deliveries_frozen',
 };
 
@@ -254,7 +254,7 @@ describe('idea 15 — freeze deliveries', () => {
     render(<DeliveryFreezeSwitch />);
     await userEvent.click(screen.getByTestId('delivery-freeze-open'));
     expect(freezePut).not.toHaveBeenCalled();
-    expect(screen.getByTestId('delivery-freeze-consequence')).toHaveTextContent(/no run pushes a branch or opens a PR until you unfreeze/);
+    expect(screen.getByTestId('delivery-freeze-consequence')).toHaveTextContent(/It does not stop a push that is already under way/);
     await userEvent.type(screen.getByTestId('delivery-freeze-reason'), 'incident 42');
     await userEvent.click(screen.getByTestId('delivery-freeze-confirm-btn'));
     expect(freezePut).toHaveBeenCalledWith({ frozen: true, reason: 'incident 42' });
@@ -267,7 +267,7 @@ describe('idea 15 — freeze deliveries', () => {
     confirmGate.mockRejectedValueOnce(new ApiError(409, FROZEN_BODY.error, FROZEN_BODY));
     const refused = await sendGateDecision('r-deliver', { approve: true, ord: 5 });
     expect(refused).toMatch(/Deliveries are frozen by local/);
-    expect(refused).toMatch(/unfreeze deliveries, then approve again/);
+    expect(refused).toMatch(/unfreeze deliveries, then approve or deliver again/);
     // The refusal re-reads the switch, so the banner shows even when someone else froze it.
     await waitFor(() => expect(useDeliveryFreezeStore.getState().state).toEqual(FROZEN));
     expect(useGateActionStore.getState().byGate['r-deliver']?.answered ?? null).toBeNull();

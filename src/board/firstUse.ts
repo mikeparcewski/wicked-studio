@@ -44,9 +44,12 @@ export interface SetupChecks {
 /**
  * studio#1363: crew's skills state (`GET /diagnostics` `skills`) as step 2 and the Skills page say it. `publishing`: crew
  * publishes at boot, so there is nothing to do; `install`: wicked-garden is missing (`skills.fallback`) or too old
- * (`skills.garden`), with crew's install command; `published`: done; `todo`: anything else that still needs a publish.
+ * (`skills.garden`), with crew's install command. A blocked Python setup can require uv or a working sync;
+ * an older crew records it only when it starts, so a blocked Publish does not change it and the words name no moment but
+ * that record. `publish-blocked`: crew names a cause Studio has no words for.
+ * `published` means a current snapshot. Use `todo` for other outstanding work.
  */
-export type SkillsStage = 'published' | 'publishing' | 'install' | 'todo';
+export type SkillsStage = 'published' | 'publishing' | 'install' | 'install-uv' | 'download-uv' | 'sync-uv' | 'publish-blocked' | 'todo';
 export interface SkillsReading {
   stage: SkillsStage;
   /** `install` only: crew's own command from its finding (`npx wicked-installer install wicked-garden`). */
@@ -70,11 +73,28 @@ export function skillsReading(skills: unknown): SkillsReading | null {
   const garden = findings.find((f) => f['kind'] === 'skills.fallback' || f['kind'] === 'skills.garden' && f['severity'] === 'error');
   const command = garden !== undefined && typeof garden['message'] === 'string' ? GARDEN_COMMAND_RE.exec(garden['message'])?.[0] ?? null : null;
   if (garden !== undefined && command !== null) return { stage: 'install', command, garden: garden['kind'] === 'skills.fallback' ? 'missing' : 'old' };
+  if (state === 'blocked') {
+    // Both diagnoses have the same Crew finding kind. Only recognize explicit signals.
+    // Never copy raw diagnostic text, paths or commands into the setup prompt.
+    const causes = findings.filter((f) => f['kind'] === 'skills.blocked' && f['severity'] === 'error').map((f) => f['message']);
+    if (causes.some((m) => typeof m === 'string' && /\buv sync failed\b/i.test(m))) {
+      // A newer crew tells a failed download apart; an older one says only that the sync failed.
+      const download = causes.some((m) => typeof m === 'string' && /\bcould not be downloaded\b/i.test(m));
+      return { stage: download ? 'download-uv' : 'sync-uv', command: null, garden: null };
+    }
+    if (causes.some((m) => typeof m === 'string' && /\binstall uv\b/i.test(m))) {
+      return { stage: 'install-uv', command: null, garden: null };
+    }
+    if (causes.some((m) => typeof m === 'string')) return { stage: 'publish-blocked', command: null, garden: null };
+  }
   if (state === 'published' && o['current'] !== null && o['current'] !== undefined && !findings.some((f) => f['severity'] === 'error')) {
     return { stage: 'published', command: null, garden: null };
   }
   return { stage: 'todo', command: null, garden: null };
 }
+
+const RECORDED = 'When Crew last recorded the state of its skills';
+const TRY_PUBLISH = 'You can try Publish first: its result shows the current reason.';
 
 /** Step 2's and the Skills page's words for one reading (one source, so the two never disagree). */
 export function skillsWords(r: SkillsReading): string {
@@ -84,6 +104,10 @@ export function skillsWords(r: SkillsReading): string {
     case 'install': return r.garden === 'missing'
       ? 'Not done. The skills package (wicked-garden) isn’t installed. Install it with this command, then on the Skills page choose Refresh baseline, then Publish.'
       : 'Not done. The skills package (wicked-garden) is older than studio needs. Update it with this command, then on the Skills page choose Refresh baseline, then Publish.';
+    case 'install-uv': return 'Crew reported uv was missing. Install uv on the computer running Crew if needed, then restart Crew. Choose Publish to check again.';
+    case 'download-uv': return `Not done. ${RECORDED}, uv couldn’t download the Python tools for skills. Check the internet connection of the computer running Crew, then restart Crew. ${TRY_PUBLISH}`;
+    case 'sync-uv': return `Not done. ${RECORDED}, uv couldn’t set up the Python tools for skills. Check the Crew log for the uv sync error, fix it, then restart Crew. ${TRY_PUBLISH}`;
+    case 'publish-blocked': return `Not done. ${RECORDED}, something in the skills stopped them from being published. Choose Publish to see what it is.`;
     case 'todo': return 'Not done. Publish skills before starting work.';
   }
 }

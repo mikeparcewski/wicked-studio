@@ -1,5 +1,6 @@
 import type { BaseSkillPosture, BaseSkillRefusedResponse, LaunchBodyWithDeliver, RosterSeat } from '../api/types.js';
 import { ApiError } from '../api/errors.js';
+import type { AutoDelivery } from '../api/governanceSwitches.js';
 import { chatAdmissionOf } from './chatOpen.js';
 import { seatLabel } from './seatNames.js';
 import { healthText } from './rowHeadline.js';
@@ -135,10 +136,12 @@ export function launchNeedsRepo(codeShaped: boolean, noRepoAttached: boolean): b
  * composer's launch strip and the /runs/new form so the two read as one product. The control is
  * labelled "Ask me", so each option finishes that sentence.
  */
-export function gatePostureWord(mode: 'before' | 'all' | 'none', beforeOrd: number, autoDeliver = false): string {
+export function gatePostureWord(mode: 'before' | 'all' | 'none', beforeOrd: number, autoDeliver: AutoDelivery | false = false): string {
   if (mode === 'before') return beforeOrd === 1 ? 'Before the first step' : `Before step ${beforeOrd}`;
   if (mode === 'all') return 'Before every step';
-  return autoDeliver ? 'Never (it delivers on its own)' : 'Never: run straight through';
+  if (autoDeliver === false) return 'Never: run straight through';
+  if (autoDeliver === 'asks_unless_reviewed') return 'Never, except before sending work no other agent has reviewed';
+  return autoDeliver === 'switched_off' || autoDeliver === 'never_asks' ? 'Never (it delivers on its own)' : 'Never';
 }
 
 /** The status line's gate words, in the same vocabulary as the options ("asks you before the first step"). */

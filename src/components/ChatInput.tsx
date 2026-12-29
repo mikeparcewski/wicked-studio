@@ -5,6 +5,7 @@ import { setVoicePageFocus } from '../voice/controller.js';
 import { commitGateDecision } from '../board/gateActions.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, apiWire } from '../api/client.js';
+import { noReviewerRefusal } from '../api/errors.js';
 import { qeRefusalOf } from '../board/qeRefusal.js';
 import { QeRefusalWarning } from './QeRefusalWarning.js';
 import { StandInChoice } from './StandInChoice.js';
@@ -52,10 +53,12 @@ import { useTrackerLinksSupported } from '../api/trackers.js';
 import { PhasePicker } from './PhasePicker.js';
 import { isPlanGateNow, usePlanGate } from '../store/planGates.js';
 import { DELIVER_STEP } from '../board/planModel.js';
-import { launchPosture, postureFieldsOfBody, postureKey } from '../board/launchPosture.js';
+import { autoDeliverSentence, autoDeliverWords, launchPosture, postureFieldsOfBody, postureKey } from '../board/launchPosture.js';
+import { useAutoDelivery } from '../hooks/useAutoDelivery.js';
 import { usePosturePreview } from '../hooks/usePosturePreview.js';
 import { Switch } from './ui/Switch.js';
 import { AGENTS_PATH, agentFixPath } from '../hooks/useRoute.js';
+import { isActive } from '../board/jobState.js';
 
 interface Props {
   /** If set, we're in "run selected" mode — steer if gated, inject if executing, placeholder otherwise. */
@@ -97,7 +100,6 @@ interface Props {
   lockedProjectId?: string | null;
 }
 
-const INJECT_STATUSES = new Set(['executing', 'distributing', 'planning']);
 /** The repo picker's placeholder value while several repos are attached and none is the target. */
 const SEVERAL_REPOS = '__several__';
 
@@ -574,6 +576,9 @@ export function ChatInput({ runId, runStatus, onLaunched, embedded, workflowOver
   const posturePreview = usePosturePreview(previewFields, powerChoice, healthSettled);
   const { shown, payload } = launchPosture({ ...postureInput, previewAnswer: posturePreview.answer });
 
+  // What "deliver on its own" really does here: the engine still asks about work no other agent reviewed.
+  const autoDelivery = useAutoDelivery(postureInput.projectId ?? null, healthSettled && daemonDeliverGate === true && shown.delivers);
+
   function loadProjects(): void {
     if (projectsRequested.current) return;
     projectsRequested.current = true;
@@ -1004,7 +1009,7 @@ export function ChatInput({ runId, runStatus, onLaunched, embedded, workflowOver
         qeAttempt.current += 1;
         setQeRefusal({ key: `launch:${qeAttempt.current}`, detail: apiWire(err), forced: body.forceQeAcceptance === true });
       }
-      else setError(err instanceof Error ? err.message : String(err));
+      else setError(noReviewerRefusal(err) ?? (err instanceof Error ? err.message : String(err)));
     } finally {
       setSubmitting(false);
       setPendingRunId(null);
@@ -1228,7 +1233,7 @@ export function ChatInput({ runId, runStatus, onLaunched, embedded, workflowOver
     }
 
     // Executing statuses — inject a message into the active worker(s).
-    if (runStatus && INJECT_STATUSES.has(runStatus)) {
+    if (runStatus && isActive(runStatus)) {
       const canInject = injectText.trim().length > 0 && !injecting;
       const normalizedTarget = injectTarget?.trim() || 'all';
       const isTargeted = normalizedTarget !== 'all';
@@ -1440,14 +1445,14 @@ export function ChatInput({ runId, runStatus, onLaunched, embedded, workflowOver
             // off its registered git URL, its registered name otherwise.
             state: 'on',
             // F-E2E-030: say WHEN the push happens — after the deliver gate the operator
-            // approves, or, under an explicitly unattended posture, with no gate at all —
-            // named "auto-deliver", never implied.
+            // approves, or, under an explicitly unattended posture, as crew's own approval
+            // switch has it: it still asks about work no other agent reviewed.
             text:
               answered === null && daemonDeliverGate === false
                 ? `When this finishes it ${what} — this daemon delivers WITHOUT a deliver gate (upgrade crew to 0.7.33+ to confirm the push first).${merging}`
                 // Crew's answer decides the gate; without one use the form's posture.
                 : (answered !== null ? answered.autoDeliver : formPosture.shown.deliverGateWord === 'auto')
-                    ? `When this finishes it ${what} — with NO deliver gate: this posture is auto-deliver.${merging}`
+                    ? `When this finishes it ${what}. ${autoDeliverSentence(autoDelivery)}${merging}`
                     : `When this finishes it pauses at the deliver gate; approve it and the run ${what}.${merging}`,
           };
         }
@@ -1715,10 +1720,10 @@ export function ChatInput({ runId, runStatus, onLaunched, embedded, workflowOver
           onChange={(e) => setConfirmMode(e.target.value as ConfirmMode)}
         >
           {/* The same plain words as the composer's launch strip (operator 2026-10-10). F-E2E-030: when
-              this launch delivers, "Never" is also the auto-deliver opt-out — the option says so. */}
+              this launch delivers, "Never" also opts out of the deliver gate — the option says what that does. */}
           <option value="before">{gatePostureWord('before', beforeOrd)}</option>
           <option value="all">{gatePostureWord('all', beforeOrd)}</option>
-          <option value="none">{gatePostureWord('none', beforeOrd, deliverNotice?.state === 'on' && mode !== 'ask' && daemonDeliverGate === true)}</option>
+          <option value="none">{gatePostureWord('none', beforeOrd, deliverNotice?.state === 'on' && mode !== 'ask' && daemonDeliverGate === true && autoDelivery)}</option>
         </select>
         )}
         {/* studio#1150: crew runs this launch in power mode (no step gates); off runs it phased, keeping the select's gate. */}
@@ -2044,7 +2049,7 @@ export function ChatInput({ runId, runStatus, onLaunched, embedded, workflowOver
                 {shown.deliverGateWord === 'unsupported'
                   ? 'no gate on this daemon (upgrade crew to 0.7.33+)'
                   : shown.deliverGateWord === 'auto'
-                    ? 'auto — no gate before the push'
+                    ? autoDeliverWords(autoDelivery)
                     : 'after you approve the deliver gate'}
               </span>
             </>
@@ -2295,7 +2300,7 @@ export function ChatInput({ runId, runStatus, onLaunched, embedded, workflowOver
       {error && (
         <p
           className="text-xs px-1"
-          style={{ color: 'var(--status-fail)' }}
+          style={{ color: 'var(--status-fail)', whiteSpace: 'pre-line' }}
           data-testid="launch-error"
         >
           {error}

@@ -265,6 +265,39 @@ with sync_playwright() as p:
         results[control] = (listening, while_held - before, len(wavs) - before)
     check("push-to-talk", results == {"space": (True, 0, 1), "button": (True, 0, 1)}, results=results)
     ctx.close()
+
+    # Keep the actual Chromium audio tracks. Closing the overlay alone must not count as releasing the mic.
+    for choice, label in (("stream", "● Streaming"), ("space", "Hold Space to talk")):
+        ctx, page = new_page(browser, 1440, 900, "dark")
+        open_voice(page)
+        page.evaluate("""() => {
+            const media = navigator.mediaDevices;
+            const capture = media.getUserMedia.bind(media);
+            window.voiceTracks = [];
+            media.getUserMedia = async constraints => {
+                const stream = await capture(constraints);
+                window.voiceTracks.push(...stream.getAudioTracks());
+                return stream;
+            };
+        }""")
+        tap_yes(page)
+        mode = page.get_by_test_id("voice-ask-mode")
+        mode.locator(f'[data-ask-option="{choice}"]').click()
+        mode.get_by_test_id("ask-confirm").click()
+        page.wait_for_function("label => document.querySelector('[data-testid=voice-mode]')?.textContent === label",
+                               arg=label, timeout=10000)
+        check(f"{choice}-focus", page.evaluate("""() =>
+            document.querySelector('[data-testid=voice-full]').contains(document.activeElement)"""))
+        if choice == "stream":
+            page.get_by_test_id("voice-mode").click()  # a non-focusable label
+            check("stream-body-focus", page.evaluate("() => document.activeElement === document.body"))
+        check(f"{choice}-mic-live", page.evaluate("""() =>
+            window.voiceTracks.length > 0 && window.voiceTracks.every(t => t.readyState === 'live')"""))
+        page.keyboard.press("Escape")
+        page.get_by_test_id("voice-full").wait_for(state="detached", timeout=3000)
+        check(f"{choice}-mic-ended", page.evaluate("""() =>
+            window.voiceTracks.length > 0 && window.voiceTracks.every(t => t.readyState === 'ended')"""))
+        ctx.close()
     wavs.clear()
 
     # ── the behaviour, at 1440x900 dark ─────────────────────────────────────────────────────────────

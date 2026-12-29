@@ -173,7 +173,12 @@ function phrase(kind: ActivityKind, rows: readonly LiveRow[], running: boolean):
       const last = rows[n - 1]!;
       if (last.running) return 'Running the tests';
       const failed = rows.filter((r) => r.ok === false).length;
-      return n === 1 ? `Ran the tests: ${failed > 0 ? 'failed' : 'passed'}` : `Ran the tests ${n} times: ${failed > 0 ? `${failed} failed` : 'all passed'}`;
+      const open = rows.filter((r) => r.ok === null).length;
+      if (n === 1) return `Ran the tests: ${failed > 0 ? 'failed' : open > 0 ? 'result not recorded' : 'passed'}`;
+      if (open === n) return `Ran the tests ${n} times: results not recorded`;
+      const passed = n - failed - open;
+      const said = [...(failed > 0 ? [`${failed} failed`] : []), ...(open > 0 && passed > 0 ? [`${passed} passed`] : []), ...(open > 0 ? [`${open} without a recorded result`] : [])];
+      return `Ran the tests ${n} times: ${said.length > 0 ? said.join(', ') : 'all passed'}`;
     }
     case 'run': return `${running ? 'Running' : 'Ran'} ${plural(n, 'command')}`;
     case 'commit': return plural(n, 'commit');

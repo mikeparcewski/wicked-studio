@@ -1,0 +1,50 @@
+[
+ {
+  "id": "sample-edit-1",
+  "workflow_id": "interactive-edit",
+  "status": "executing",
+  "project_id": "sample-project",
+  "document_id": "sample-deck",
+  "problem": "Fulfil 3 structural edit(s) on the wicked-interactive document \"sample-deck\" (editing version 2). Read the handoff file at /tmp/example/sample-deck/edit-2.json. The user asked (shortened here; the handoff file holds every instruction whole): Rewrite this slide for executives: lead with the decision and the numbers, one idea per slide, no implementation detail. Keep what the slide is for and its place in the deck. Keep about the same length. Rewrite its speaker notes (the hidden notes aside) for the same audience. Keep every data-wid and data-slide-id exactly as they are.; Rewrite this slide…"
+ },
+ {
+  "id": "sample-edit-2",
+  "workflow_id": "interactive-edit",
+  "status": "executing",
+  "project_id": "sample-project",
+  "document_id": "sample-deck",
+  "problem": "Fulfil 3 structural edit(s) on the wicked-interactive document \"sample-deck\" (editing version 4). Read the handoff file at /tmp/example/sample-deck/edit-4.json. The user asked (shortened here; the handoff file holds every instruction whole): Rewrite this slide for executives: lead with the decision and the numbers, one idea per slide, no implementation detail. Keep what the slide is for and its place in the deck. Keep about the same length. Rewrite its speaker notes (the hidden notes aside) for the same audience. Keep every data-wid and data-slide-id exactly as they are.; Rewrite this slide…"
+ },
+ {
+  "id": "sample-edit-3",
+  "workflow_id": "interactive-edit",
+  "status": "executing",
+  "project_id": "sample-project",
+  "document_id": "sample-deck",
+  "problem": "Fulfil 3 structural edit(s) on the wicked-interactive document \"sample-deck\" (editing version 6). Read the handoff file at /tmp/example/sample-deck/edit-6.json. The user asked (shortened here; the handoff file holds every instruction whole): Rewrite this slide for executives: lead with the decision and the numbers, one idea per slide, no implementation detail. Keep what the slide is for and its place in the deck. Keep about the same length. Rewrite its speaker notes (the hidden notes aside) for the same audience. Keep every data-wid and data-slide-id exactly as they are.; Rewrite this slide…"
+ },
+ {
+  "id": "sample-edit-4",
+  "workflow_id": "interactive-edit",
+  "status": "awaiting_human",
+  "project_id": "sample-project",
+  "document_id": "sample-deck",
+  "problem": "Fulfil 3 structural edit(s) on the wicked-interactive document \"sample-deck\" (editing version 8). Read the handoff file at /tmp/example/sample-deck/edit-8.json. The user asked (shortened here; the handoff file holds every instruction whole): Rewrite this slide for executives: lead with the decision and the numbers, one idea per slide, no implementation detail. Keep what the slide is for and its place in the deck. Keep about the same length. Rewrite its speaker notes (the hidden notes aside) for the same audience. Keep every data-wid and data-slide-id exactly as they are.; Rewrite this slide…"
+ },
+ {
+  "id": "sample-edit-5",
+  "workflow_id": "interactive-edit",
+  "status": "executing",
+  "project_id": "sample-project",
+  "document_id": "sample-deck",
+  "problem": "Fulfil 3 structural edit(s) on the wicked-interactive document \"sample-deck\" (editing version 10). Read the handoff file at /tmp/example/sample-deck/edit-10.json. The user asked (shortened here; the handoff file holds every instruction whole): Rewrite this slide for executives: lead with the decision and the numbers, one idea per slide, no implementation detail. Keep what the slide is for and its place in the deck. Keep about the same length. Rewrite its speaker notes (the hidden notes aside) for the same audience. Keep every data-wid and data-slide-id exactly as they are.; Rewrite this slide…"
+ },
+ {
+  "id": "sample-edit-6",
+  "workflow_id": "interactive-edit",
+  "status": "awaiting_human",
+  "project_id": "sample-project",
+  "document_id": "sample-letter",
+  "problem": "Fulfil 1 structural edit(s) on the wicked-interactive document \"sample-letter\" (editing version 2). Read the handoff file at /tmp/example/sample-letter/edit-2.json. The user asked: Change the sample heading to Spring."
+ }
+]

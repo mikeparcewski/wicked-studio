@@ -6,6 +6,7 @@ import { strandedCard } from '../../board/proposalCard.js';
 import { DELIVER_HASH } from '../../board/needsYou.js';
 import { deliverUnit } from '../delivery.js';
 import { DeliverLift } from '../DeliverLift.js';
+import { DeliveryHold } from '../DeliveryHold.js';
 import { deliverLift } from '../deliverLiftModel.js';
 import { useDisplayPath, useDisplayText } from '../../hooks/useHomePath.js';
 import { useRunEvents } from '../../hooks/useRunEvents.js';
@@ -44,7 +45,8 @@ export function StrandedCard({ view }: { view: SessionView }): React.ReactElemen
   const showText = useDisplayText();
   const runId = view.session.id;
   const press = usePostHocDeliverStore((s) => s.byRun[runId]);
-  const card = strandedCard(view, press);
+  const held = press?.phase === 'error' ? press.held : undefined;
+  const card = strandedCard(view, held === undefined ? press : undefined);
   const [left, setLeft] = useState<boolean>(() => readLeft(runId));
   const goRef = useRef<HTMLButtonElement | null>(null);
   const showPath = useDisplayPath();
@@ -101,6 +103,7 @@ export function StrandedCard({ view }: { view: SessionView }): React.ReactElemen
           <TechDetails summary="Where it is" text={workdir} />
         </div>
       )}
+      {held !== undefined && <DeliveryHold held={held} onApprove={(a) => usePostHocDeliverStore.getState().deliver(runId, a)} />}
       {card.error !== null && card.error.qe === true && (
         <QeRefusalWarning kind="delivery" refusalKey={runId} detail={card.error.detail} testId="session-stranded-qe-refused" />
       )}

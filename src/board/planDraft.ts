@@ -1,6 +1,7 @@
 import type { LaunchPlan } from '../api/teamPlan.js';
 import { stepLabelOf } from './chainModel.js';
 import { DELIVER_STEP, PA_SCOPE_STEP, planFromSelection, type PlanGateView } from './planModel.js';
+import { isOver } from './jobState.js';
 
 /**
  * PLAN DRAFTS (DES-STUDIO-REBUILD-001 §5.7, slice S7): every plan edit a `/` command makes is a
@@ -67,14 +68,12 @@ export interface DraftRunState {
   gatePending: boolean;
 }
 
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
-
 /**
  * Where a `/` command lands for a session: its newest run that is still going. Before any run
  * (the Desk, or a session that only talked) there is no chain to add to, and the reason says so.
  */
 export function draftTarget(runs: readonly DraftRunState[]): DraftTarget {
-  const live = [...runs].reverse().find((r) => !TERMINAL.has(r.status));
+  const live = [...runs].reverse().find((r) => !isOver(r.status));
   if (live === undefined) {
     return { kind: 'none', reason: runs.length === 0 ? 'Nothing has started here yet: say what to do, and the steps come with it.' : 'This work has finished: a new step needs new work.' };
   }

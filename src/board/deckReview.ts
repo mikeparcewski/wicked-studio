@@ -1,3 +1,5 @@
+import { isOver } from './jobState.js';
+import { besideOf, type SideEntry } from './sideVersion.js';
 import type { DeckProposal, DeckReview, SlideReview } from '../api/interactive.js';
 import { adaptInstruction, audienceLabel, type AudiencePreset, type DeckSlide, type Length } from './deck.js';
 
@@ -52,43 +54,93 @@ export type ProposalView =
   | { state: 'none' }
   | { state: 'waiting'; base: number; audience: string }
   | { state: 'stopped'; base: number; audience: string; how: 'cancelled' | 'failed' | 'ended' }
-  | { state: 'ready'; base: number; proposed: number; audience: string };
+  | { state: 'ready'; base: number; proposed: number; audience: string }
+  /** The rewrite met a newer version and stands beside it: that version stays the deck. */
+  | { state: 'beside'; base: number; made: SideEntry; audience: string }
+  /** It stood beside, and was made the deck since, as version `as` (by whom is not on record): only recording it as kept is left. */
+  | { state: 'chosen'; base: number; as: number; audience: string };
 
 /** The fields of a run the proposal's run is found by (a `GET /runs` session). */
 export interface ProposalRunLike { id: string; workflow_id?: string | null; status: string; project_id?: string | null; created_at?: number; ended_at?: number; problem?: string }
 
-/** The run is launched AFTER the proposal opens (DeckReview opens it, then posts the batch), on the same daemon's
- *  clock: one second covers `created_at`'s whole-second rounding, and nothing earlier is this proposal's run. */
+/** Where a run's start is known: it is launched AFTER the proposal opens (DeckReview opens it, then posts the batch), on the
+ *  same daemon's clock: one second covers `created_at`'s whole-second rounding. */
 const RUN_SLACK_S = 1;
 
+/** The document and the RESERVED number of an edit run, as crew writes them first in its problem (`editProblem`). */
+const EDIT_MARK = /document "([^"]+)" \(editing version (\d+)\)/;
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
 /**
- * studio#771: the run a proposal waits for. Crew names an edit run's document and the version it edits in its
- * problem (`… document "<doc>" (editing version <n>) …`, crew `editProblem`), so the run is bound by both — never
- * a nearby run of another document or another proposal (codex rp-r1). Of those created since the proposal opened
- * (to the second), and not ended before it, the newest; `null` when none is listed (the proposal keeps waiting).
+ * studio#771: the run a proposal waits for. Nothing stored names it, so it is bound by what crew writes into the run:
+ *  - its document, and that what it was asked is this proposal's rewrite (the audience's own words): any other edit of the
+ *    deck is another job;
+ *  - the number the document service RESERVED for the batch. That is no version of the deck and never the base: it lies
+ *    above every version there was, so above the base. A dropped proposal leaves a newer version behind, and the next
+ *    proposal adapts that one: an earlier proposal's number is then below this base;
+ *  - only "Try again" adapts the same base twice, and only after the earlier run ended: a run that had ended when this
+ *    proposal opened, or that ended at a time nobody recorded, is not this one's.
+ * Crew records no start for an edit run today (`created_at` is absent); where one comes, a run from before does not count.
+ * Of what is left the newest number; `null` when none is listed (the proposal keeps waiting).
  */
 export function proposalRun(runs: readonly ProposalRunLike[], p: DeckProposal | null, projectId: string, docId: string): ProposalRunLike | null {
   if (p === null) return null;
   const at = Date.parse(p.at) / 1000;
   if (!Number.isFinite(at)) return null;
-  // The one structured marker, whole (codex rp-r4): the document and the version together, as crew writes them.
-  const marker = `document "${docId}" (editing version ${p.base})`;
-  const mine = runs.filter((r) => r.workflow_id === 'interactive-edit' && r.project_id === projectId
-    && typeof r.created_at === 'number' && r.created_at >= at - RUN_SLACK_S
-    // A run that had already ended when this proposal opened belongs to an earlier attempt (codex rp-r2: a
-    // quick Try again on the same document and version).
-    && !(typeof r.ended_at === 'number' && r.ended_at < at)
-    && typeof r.problem === 'string' && r.problem.includes(marker));
-  return [...mine].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0] ?? null;
+  const asked = flat(adaptInstruction({ preset: p.preset, label: p.label }, 'keep').split(' Keep what the slide is for')[0]!);
+  let found: { run: ProposalRunLike; number: number } | null = null;
+  for (const run of runs) {
+    if (run.workflow_id !== 'interactive-edit' || (run.project_id ?? 'default') !== projectId || typeof run.problem !== 'string') continue;
+    const mark = EDIT_MARK.exec(run.problem);
+    const number = Number(mark?.[2]);
+    if (mark === null || mark[1] !== docId || !(number > p.base) || !flat(run.problem).includes(`: ${asked} Keep what the slide is for`)) continue;
+    if (typeof run.created_at === 'number' && run.created_at < at - RUN_SLACK_S) continue;
+    if (typeof run.ended_at === 'number' ? run.ended_at < at : isOver(run.status)) continue;
+    if (found === null || number > found.number) found = { run, number };
+  }
+  return found?.run ?? null;
+}
+/** How long a finished rewrite may take to become a version before it is called stopped. */
+const SAVING_S = 20;
+
+/** Whether everything from the base to the head was made by hand: then the head is the person's own change, not the proposal. */
+function onlyByHand(list: readonly SideEntry[], base: number, head: number): boolean {
+  let v = list.find((x) => x.version === head);
+  for (let steps = 0; v !== undefined && v.version > base && steps <= list.length; steps += 1) {
+    if (v.run_id !== null) return false;
+    if (v.parent === base) return true;
+    v = list.find((x) => x.version === v!.parent);
+  }
+  return false;
 }
 
-export function proposalView(p: DeckProposal | null, head: number, run: ProposalRunLike | null = null): ProposalView {
+/** The version a person made of side version `side` (a fork of it), where the head is that version or was made from it;
+ *  `null` when nobody did, or when it was undone since: then it stands beside again. */
+function madeCurrent(list: readonly SideEntry[], side: number, head: number): number | null {
+  let v = list.find((x) => x.version === head);
+  for (let steps = 0; v !== undefined && steps <= list.length; steps += 1) {
+    if (v.kind === 'fork' && v.parent === side) return v.version;
+    v = list.find((x) => x.version === v!.parent);
+  }
+  return null;
+}
+
+/** `list`: the deck's versions, when read. Without it the head is taken for the proposal, as before. */
+export function proposalView(p: DeckProposal | null, head: number, run: ProposalRunLike | null = null, list: ReadonlyArray<SideEntry & { created_at?: string }> | null = null, now: number = Date.now()): ProposalView {
   if (p === null) return { state: 'none' };
   const audience = audienceLabel({ preset: p.preset, label: p.label });
-  if (head > p.base) return { state: 'ready', base: p.base, proposed: head, audience };
+  const at = Date.parse(p.at);
+  const side = (list ?? []).filter((v) => besideOf(v) !== null && v.parent === p.base && (run === null ? !(Date.parse(v.created_at ?? '') < at) : v.run_id === run.id)).at(-1);
+  if (side !== undefined) {
+    const as = madeCurrent(list ?? [], side.version, head);
+    return as !== null ? { state: 'chosen', base: p.base, as, audience } : { state: 'beside', base: p.base, made: side, audience };
+  }
+  if (head > p.base && !(list !== null && onlyByHand(list, p.base, head))) return { state: 'ready', base: p.base, proposed: head, audience };
   // The run behind it ended and no version landed: nothing will — say so, never "a helper is working".
-  if (run !== null && (run.status === 'cancelled' || run.status === 'failed' || run.status === 'completed')) {
-    return { state: 'stopped', base: p.base, audience, how: run.status === 'completed' ? 'ended' : run.status };
+  // A run that has just finished is still being saved: only when no version came of it for a while did it end without one.
+  const saving = run?.status === 'completed' && typeof run.ended_at === 'number' && now / 1000 - run.ended_at < SAVING_S;
+  if (run !== null && isOver(run.status) && !saving) {
+    return { state: 'stopped', base: p.base, audience, how: run.status === 'completed' ? 'ended' : run.status as 'cancelled' | 'failed' };
   }
   return { state: 'waiting', base: p.base, audience };
 }

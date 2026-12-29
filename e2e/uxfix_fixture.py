@@ -2469,6 +2469,28 @@ GATE_MOVE_RUN["units"] = [
 ]
 GATE_MOVE_RUN["session"]["unit_ix"] = 1
 GATE_MOVE_RUN["session"]["clis"] = ["claude", "codex"]
+
+
+def _review_answer(fact: str, words: str, explanation: str, *, checked: bool, level=None, verdict=None, tone="neutral", attempt=None) -> dict:
+    """Crew's answer on who reviewed a step or a job, in the shape it sends (core/review-levels.ts `rateReview`, table 1).
+    Crew sets `review` on every step and on the job: this, or None where there is nothing to review."""
+    return {"fact": fact, "reviewed": False, "independent": False, "checked": checked, "level": level, "scale": {"min": 0, "max": 10},
+            "words": words, "rating": None if level is None else f"Review level: {level} of 10", "explanation": explanation,
+            "verdict": None if verdict is None else {"words": verdict}, "tone": tone, "required": None, "judge": None,
+            "attempt": attempt, "decidedIn": attempt if fact == "asked_for_changes" else None, "policy": {"version": 1}}
+
+
+def _asked_for_changes(attempt) -> dict:
+    return _review_answer("asked_for_changes", "Codex asked for changes", "A reviewer read this work and did not accept it.",
+                          checked=True, verdict="Review did not pass", tone="warn", attempt=attempt)
+
+
+# The critique step's reviewer (codex) said FAIL on its first attempt; the build step has no review of its own; no agent runs the delivery.
+GATE_MOVE_RUN["units"][0]["review"] = _review_answer("no_review", "No review on record", "No finished review of this work is on record.",
+                                                     checked=False, level=0, attempt=0)
+GATE_MOVE_RUN["units"][1]["review"] = _asked_for_changes(0)
+GATE_MOVE_RUN["units"][2]["review"] = None
+GATE_MOVE_RUN["review"] = _asked_for_changes(None)
 GATE_MOVE_EVENTS = [
     {"type": "sessionStarted", "session": "r-review", "problem": "fix the buggy reader",
      "workflowId": "wf-w2", "cliCount": 2, "governed": True, "entityMode": "shared",
@@ -10223,9 +10245,9 @@ class W2Handler(SimpleHTTPRequestHandler):
                 # Idea 15: crew's refusal for an approve of a deliver gate while frozen (crew#694).
                 why = f" ({freeze_now['reason']})" if freeze_now.get("reason") else ""
                 return self._json(409, {
-                    "error": f"Deliveries are frozen by {freeze_now['by']} since {freeze_now['since']}{why}: "
-                             "nothing is pushed while the freeze is on. The gate stays open — unfreeze "
-                             "deliveries, then approve again.",
+                    "error": f"Deliveries are frozen by {freeze_now['by']} since {freeze_now['since']}{why}, so nothing was sent. "
+                             "While deliveries are frozen, Wicked holds all its own deliveries, automatic ones too. It does not stop a push that is already under way, or a step of your own workflow that pushes with its own command. "
+                             "An open gate stays open: unfreeze deliveries, then approve or deliver again.",
                     "code": "deliveries_frozen"})
             if moved:
                 # T9: crew's real 409 for a decision that outlived its gate (routes.ts, api-types 0.44.0).

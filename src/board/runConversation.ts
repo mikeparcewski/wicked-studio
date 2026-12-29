@@ -1,4 +1,5 @@
 import { closingAnswer } from './answerContext.js';
+import { NO_REVIEW_LEVEL, reviewLine, reviewOf, type Review } from './reviewResult.js';
 import type { CoreEvent, SessionView } from '../api/types.js';
 import { liveExecutingOrd } from '../api/run-state.js';
 import { deliveryOf, hasDeliveredRef, prNumberOf } from '../components/delivery.js';
@@ -153,11 +154,17 @@ export function heldAnswerSteps(view: SessionView): Array<StepMessage & { review
   }));
 }
 
-export type ClaimState = 'checked' | 'one' | 'limited' | 'held' | 'checking';
+/** Where an answer stands. `recorded` / `older` / `unreviewed`: the service's own review line says it (`unreviewed`: a review
+ *  step ran and no finished review accepted the answer; `older`: the same, but the record names a different helper whose check
+ *  was approved, so the answer is still offered for the next job, as before). The others are Studio's: what it can still not say, and why. */
+export type ClaimState = 'recorded' | 'older' | 'unreviewed' | 'limited' | 'held' | 'checking';
 export interface AnswerCheck {
   held: boolean;
   review?: StepMessage;
+  /** An older record's own fact: a different helper answered as evaluator on this attempt. Never a result. */
   independent: boolean;
+  /** Who reviewed the answer, as the service says it (`reviewResult.ts`). */
+  result: Review;
   authorAttempt?: number;
   reviewAttempt?: number;
 }
@@ -177,51 +184,54 @@ export function answerCheck(view: SessionView, steps: readonly (StepMessage & { 
     receipt.ran?.includes('distinct_evaluator') && receipt.roles?.some(role =>
       role.role === 'evaluator' && role.filled === 'real' && role.state === 'answered' &&
       role.ord === reviewer.ord && role.seat === reviewer.assigned_cli && role.standIn == null && role.attempt === receipt.attempt));
-  return { held: view.session.status === 'awaiting_human', independent, ...(review ? { review } : {}),
+  return { held: view.session.status === 'awaiting_human', independent, result: reviewOf(view), ...(review ? { review } : {}),
     ...(authorAttempt !== undefined ? { authorAttempt } : {}),
     ...(receipt ? { reviewAttempt: receipt.attempt } : {}) };
 }
 
-export const confidenceLabel: Record<ClaimState, string> = {
-  checked: 'Independently checked', one: 'Single answer', limited: 'Limited evidence',
-  held: 'Review unresolved', checking: 'Checking the record…',
-};
+const confidenceLabel = { limited: 'Limited evidence', held: 'Review unresolved', checking: 'Checking the record…' } as const;
+/** The answer's one line: Studio's own while it can say no more, else the service's review line. */
+export function answerWords(state: ClaimState, result: Review, hasReview = true): string {
+  if (state === 'limited' || state === 'held' || state === 'checking') return confidenceLabel[state];
+  return `${hasReview ? '' : 'Single answer · '}${reviewLine(result) ?? NO_REVIEW_LEVEL}`;
+}
 
 export function missingEvidence(text: string): boolean {
   return /\b(?:unverified|unconfirmed|not (?:yet )?(?:verified|confirmed|visible|provided|known|available)|(?:cannot|can['’]t|could not|couldn['’]t|unable to) (?:see|locate|find|confirm|verify|determine|access|calculate|give (?:a |the )?final)|(?:missing|no) (?:opening|starting) (?:balance|stock|count)|(?:opening|starting) (?:balance|stock|count) (?:is )?missing)\b/iu.test(text);
 }
 
-function recordedPass(text: string | null): boolean {
-  if (!text) return false;
-  const verdicts = text.match(/^[ \t]*VERDICT:[^\r\n]*$/gimu);
-  return verdicts?.length === 1 && /^VERDICT:[ \t]*PASS$/iu.test(verdicts[0]!.trim()) &&
-    !/^(?: {4}|\t)/u.test(verdicts[0]!) && !/^\s*(?:~~~|\x60{3})/mu.test(text);
-}
-
 export function claimState(
-  check: AnswerCheck, verdictText: string | null | undefined, answer: string,
+  check: AnswerCheck, reading: boolean, answer: string,
   captured?: { answer: number | undefined; review: number | undefined },
 ): ClaimState {
   if (check.held || check.review?.state === 'rejected') return 'held';
   // A passing process review cannot replace missing source data.
   if (missingEvidence(answer)) return 'limited';
-  if (!check.review) return 'one';
-  if (verdictText === undefined) return 'checking';
+  if (!check.review) return 'recorded';
+  if (reading) return 'checking';
   // A retried unit can still serve bytes from an earlier attempt.
   if (captured?.answer === undefined || captured.review === undefined ||
     captured.answer !== check.authorAttempt || captured.review !== check.reviewAttempt) return 'limited';
-  return check.independent && recordedPass(verdictText) ? 'checked' : 'limited';
+  if (check.result?.reviewed === true) return 'recorded';
+  // The older fields speak only where the service has no newer word: it sends none at all (an older service), or it says that
+  // a check is on record without a result. "Not known", "does not count" and a "no" are its word.
+  const older = check.result === undefined || (check.result?.checked === true && check.result.verdict === null);
+  return check.independent && older ? 'older' : 'unreviewed';
 }
 
-export function confidenceNotes(state: ClaimState, hasReview: boolean): string {
+export function confidenceNotes(state: ClaimState, check: AnswerCheck): string {
+  const hasReview = check.review !== undefined;
+  const said = check.result?.explanation ?? '';
   switch (state) {
-    case 'checked': return 'The job records a separate evaluator and a passing verdict for this answer. Open the review for its scope and any caveats.';
+    case 'recorded': case 'older': case 'unreviewed': return !hasReview
+      ? `One helper produced this answer. ${said !== '' ? said : 'No separate review of it is recorded.'}`
+      : [said, check.independent ? 'The job records a separate evaluator for this answer.' : '',
+        state !== 'unreviewed' ? 'Open the review for its scope and any caveats.' : 'Check the source and reviewer’s notes before using this result.'].filter((x) => x !== '').join(' ');
     case 'held': return 'The reviewer did not accept this answer. The job is waiting for a decision. Check the disputed point before relying on the result.';
     case 'limited': return hasReview
       ? 'The answer has a qualification or the review record is incomplete. Check the source and reviewer’s notes before using this result.'
       : 'The reply identifies a gap in its evidence. No separate review is recorded.';
     case 'checking': return 'Reading the saved review for this answer.';
-    case 'one': return 'One helper produced this answer. No separate review of it is recorded.';
   }
 }
 
@@ -309,7 +319,8 @@ export interface EvaluatorFace {
 /**
  * An evaluator's (review, security, QE) report as a bubble's face (operator 2026-10-29: "a wall of engine text"): its
  * first failing item and one verdict line from its own `ITEM n: PASS` lines and `VERDICT:`. The rest stays behind
- * "Show all" / "What it did". Null when the report has neither a verdict nor items (it is read as any step's words).
+ * "Show all" / "What it did". It is the report's own text, shown as such: what the review DECIDED is the service's to say
+ * (`reviewResult.ts`). Null when the report has neither a verdict nor items (it is read as any step's words).
  */
 export function evaluatorFace(raw: string, label: string): EvaluatorFace | null {
   const text = raw.replace(ANSI, '').replace(/\r\n?/g, '\n');
@@ -366,7 +377,7 @@ export function reviewConclusion(raw: string): string | null {
   return lead;
 }
 
-/** A step output's own verdict header ("VERDICT: PASS") — said by the message in words, not shouted. */
+/** A step output's own verdict header ("VERDICT: PASS") — quoted by the message as the report's own words; it decides nothing. */
 const VERDICT = /^\s*VERDICT:\s*(PASS|FAIL|NOT PASS)\s*$/im;
 
 export interface ConciseOutput {
@@ -585,8 +596,12 @@ export interface FinalChecks {
   tests: number | null;
   /** Nothing at all checked the finished run (the coverage read, studio#770). */
   nothing: boolean;
-  /** The seats whose review step finished (an accepted review), in run order. */
+  /** The other agents whose finished review accepted the job, as the service confirms it, in run order. */
   reviewers: readonly string[];
+  /** The other seats whose review step finished: who took part, not what they found. */
+  tookPart?: readonly string[];
+  /** Who reviewed the job, as the service says it (`reviewResult.ts`); absent: an older service, and nothing is said. */
+  review?: Review;
   /** rig 0.15.8: the operator overrode a failed floor on the way here — the sentence that says so
    *  (`overriddenLine`), said instead of "The checks passed"; absent/null when nothing was overridden. */
   overridden?: string | null;
@@ -605,20 +620,19 @@ export function testCountOf(...texts: ReadonlyArray<string | null | undefined>):
 }
 
 /**
- * The seats whose review step finished AND said it passed (its output's `VERDICT: PASS`), from the run's units. A
- * review that finished with no verdict read, or with a failing one, approved nothing (codex r1 #3: an ungated review
- * can finish while its report says FAIL).
+ * The seats whose review step finished, once each: `approved` where the service confirms another agent's accepting review of
+ * the step AND of the job (never what a report says of itself, codex r1 #3), `tookPart` for every other one.
  */
-export function approvingReviewers(view: SessionView, isReview: (u: SessionView['units'][number]) => boolean,
-  verdictOf: (ord: number) => 'pass' | 'fail' | null): string[] {
-  const out: string[] = [];
+export function finishedReviewers(view: SessionView, isReview: (u: SessionView['units'][number]) => boolean,
+  reviewAt: (ord: number) => Review, job: Review): { approved: string[]; tookPart: string[] } {
+  const approved: string[] = [];
+  const tookPart: string[] = [];
   for (const u of [...view.units].sort((a, b) => a.ord - b.ord)) {
-    const cli = u.assigned_cli;
-    if (u.status !== 'done' || !isReview(u) || typeof cli !== 'string' || cli === '') continue;
-    if (verdictOf(u.ord) !== 'pass') continue;
-    if (!out.includes(cli)) out.push(cli);
+    if (u.status !== 'done' || !isReview(u) || typeof u.assigned_cli !== 'string' || u.assigned_cli === '') continue;
+    const into = job?.independent === true && reviewAt(u.ord)?.independent === true ? approved : tookPart;
+    if (!into.includes(u.assigned_cli)) into.push(u.assigned_cli);
   }
-  return out;
+  return { approved, tookPart: tookPart.filter((c) => !approved.includes(c)) };
 }
 
 function andList(items: readonly string[]): string {
@@ -650,7 +664,10 @@ export function finalWords(view: SessionView, steps: { done: number; total: numb
   if (tested !== null && reviewed !== null) sentences.push(`${tested}, and ${reviewed} reviewed and approved it.`);
   else if (tested !== null) sentences.push(`${tested}.`);
   else if (reviewed !== null) sentences.push(`Reviewed and approved by ${reviewed}.`);
-  else if (checks.nothing) sentences.push('Nothing checked this work.');
+  else if (checks.nothing && (checks.review == null || checks.review.checked === false) && !checks.tookPart?.length) sentences.push('Nothing checked this work.');
+  // Who only took part is said as that; the level and its words are the service's.
+  if (checks.tookPart !== undefined && checks.tookPart.length > 0) sentences.push(`${andList(checks.tookPart)} finished a review step.`);
+  if (checks.review != null && (s === 'completed' || checks.review.reviewed)) sentences.push(`${checks.review.line}.`);
   // A delivery that needed your approval of a failed floor leads with where it went, then what you approved.
   const leadPr = s === 'completed' && pr !== null && overridden !== null && d.state !== 'stranded' && d.state !== 'failed';
   if (s === 'completed') {

@@ -25,6 +25,7 @@ import {
   type SkillAnalyzeResult,
   type SkillGuardResult,
   type SkillMutationResult,
+  type SkillPublishResult,
   type SkillRefreshResult,
   type SkillRow,
   type SkillsCatalog,
@@ -35,6 +36,7 @@ import { StatLine } from './ui/StatLine.js';
 import { StateBanner, EmptyState, Skeleton } from './ui/StateBanner.js';
 import { TechDetails } from './ui/TechDetails.js';
 import { relTime } from '../board/relTime.js';
+import { healthText } from '../board/rowHeadline.js';
 import { skillsReading, skillsWords } from '../board/firstUse.js';
 import { commandDisplay } from '../board/agentsModel.js';
 import { Command } from './agents/CommandLine.js';
@@ -93,6 +95,19 @@ type LoadState =
   | { kind: 'unavailable'; message: string; errorKind: ReturnType<typeof readErrorKind> }
   | { kind: 'failed'; message: string; errorKind: ReturnType<typeof readErrorKind> };
 
+type SkillsNote = { message: string; detail: string };
+
+function publicationNote(snapshot: NonNullable<SkillPublishResult['snapshot']>, unchanged: boolean): SkillsNote {
+  const info = `${snapshot.gen} is current (${snapshot.skills} skills, ${snapshot.contentHash.slice(0, 12)})`;
+  return unchanged
+    ? { message: 'These skills are already published.', detail: `Unchanged — generation ${snapshot.gen} is still current (${snapshot.skills} skills, ${snapshot.contentHash.slice(0, 12)}); nothing was re-published.` }
+    : { message: 'Skills published. New work will use this version.', detail: `Published — snapshot generation ${info}; workers spawn with it from now on.` };
+}
+
+function pendingNote(detail: string): SkillsNote {
+  return { message: 'Changes saved. Select Publish to share them with your helpers.', detail };
+}
+
 type PageVerb = 'refresh' | 'analyze' | 'publish';
 
 const PAGE_VERB_LABEL: Record<PageVerb, string> = {
@@ -121,7 +136,7 @@ export function SkillsPage({ navigate, search = '' }: {
   /** The last page-level envelope worth reading (a toggle's warnings, a publish's findings). */
   const [pageResult, setPageResult] = useState<{ verb: string; result: SkillGuardResult } | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<SkillsNote | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   // `?new=1` (Add a skill beside the sidebar's Skills) opens the form once; the address drops it.
   useEffect(() => {
@@ -140,6 +155,8 @@ export function SkillsPage({ navigate, search = '' }: {
   const [inFlight, setInFlight] = useState(0);
   /** The revision every mutation is conditioned on — a ref so chained writes read the latest. */
   const revisionRef = useRef<number | null>(null);
+  // Analyze can supply a revision for recovery without ever loading rows that could go stale.
+  const catalogLoaded = useRef(false);
   /** `GET /diagnostics` → `skills`: what the engine is being handed. `null` until read, or when
    *  this daemon's diagnostics predate the seam / could not be read (never blocks the page). */
   const [engine, setEngine] = useState<DiagnosticsSkills | null>(null);
@@ -203,6 +220,7 @@ export function SkillsPage({ navigate, search = '' }: {
     try {
       const c = await getSkillsCatalog();
       revisionRef.current = c.revision;
+      catalogLoaded.current = true;
       setCatalog(c);
       setStale(null);
       setState({ kind: 'loaded' });
@@ -212,7 +230,7 @@ export function SkillsPage({ navigate, search = '' }: {
       return c;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      if (revisionRef.current !== null) {
+      if (catalogLoaded.current) {
         // A re-read after a successful load: keep the rows readable, mark them stale, freeze writes.
         setStale(isSkillsUnsupported(e) ? 'the daemon no longer serves the skills catalog' : message);
       } else if (isSkillsUnsupported(e)) {
@@ -342,7 +360,7 @@ export function SkillsPage({ navigate, search = '' }: {
     setNote(null);
     try {
       let result: SkillAnalyzeResult | null;
-      let applied: string | null = null;
+      let applied: SkillsNote | null = null;
       if (verb === 'analyze') {
         result = await analyzeSkills();
       } else if (verb === 'publish') {
@@ -352,9 +370,7 @@ export function SkillsPage({ navigate, search = '' }: {
         if (r !== null && r.snapshot !== null) {
           // `unchanged: true` (api-types 0.38.0, crew#547): nothing was re-published — `snapshot` IS the
           // current generation, so the copy says so instead of announcing a "new" generation.
-          applied = r.unchanged === true
-            ? `Unchanged — generation ${r.snapshot.gen} is still current (${r.snapshot.skills} skills, ${r.snapshot.contentHash.slice(0, 12)}); nothing was re-published.`
-            : `Published — snapshot generation ${r.snapshot.gen} is current (${r.snapshot.skills} skills, ${r.snapshot.contentHash.slice(0, 12)}); workers spawn with it from now on.`;
+          applied = publicationNote(r.snapshot, r.unchanged === true);
           // The engine line is re-read here explicitly (F-RC1-017 / crew#547 item 3, DES-L6 PR-L6-4a):
           // the catalog re-read below refreshes it too on success, but a failed re-read after an applied
           // publish used to leave the line on the previous generation until a page reload.
@@ -364,7 +380,7 @@ export function SkillsPage({ navigate, search = '' }: {
         const r = await run((rev) => refreshSkillsBaseline(rev));
         result = r;
         if (r !== null && r.verdict !== 'blocked') {
-          applied = `Baseline refreshed — ${r.plugin_version} (${r.baseline.slice(0, 12)}): ${r.taken.length} taken · ${r.kept.length} kept · ${r.added.length} added · ${r.removed.length} removed · ${r.conflicts.length} ${r.conflicts.length === 1 ? 'conflict' : 'conflicts'}. Your edits were kept; conflicts are flagged.`;
+          applied = pendingNote(`Baseline refreshed — ${r.plugin_version} (${r.baseline.slice(0, 12)}): ${r.taken.length} taken · ${r.kept.length} kept · ${r.added.length} added · ${r.removed.length} removed · ${r.conflicts.length} ${r.conflicts.length === 1 ? 'conflict' : 'conflicts'}. Your edits were kept; conflicts are flagged.`);
         }
       }
       if (result === null) return;
@@ -444,7 +460,7 @@ export function SkillsPage({ navigate, search = '' }: {
         // A written snapshot is what `current` now points at — the catalog should answer 200.
         const next = await load();
         if (next !== null) {
-          setNote(`Published — snapshot generation ${r.snapshot.gen} is current (${r.snapshot.skills} skills, ${r.snapshot.contentHash.slice(0, 12)}); workers spawn with it from now on.`);
+          setNote(publicationNote(r.snapshot, r.unchanged === true));
           setPageResult(r.findings.length > 0 ? { verb: 'Publish', result: r } : null);
           setRecovery({ busy: null, staged: null, result: null, error: null });
         } else {
@@ -475,7 +491,7 @@ export function SkillsPage({ navigate, search = '' }: {
    *  "No skill named … in this catalog" over a skill the daemon DID write (review round 3). */
   const onAdded = (name: string, result: SkillMutationResult): void => {
     setAddOpen(false);
-    setNote(`Added ${name} — publish to hand it to workers.`);
+    setNote(pendingNote(`Added ${name} — publish to hand it to workers.`));
     setPageResult(result.findings.length > 0 ? { verb: `Add ${name}`, result } : null);
     void load().then((next) => {
       if (next !== null) navigate(skillsPath(name));
@@ -496,7 +512,7 @@ export function SkillsPage({ navigate, search = '' }: {
       {verbBusy === verb ? `${PAGE_VERB_LABEL[verb]}…` : PAGE_VERB_LABEL[verb]}
     </button>
   );
-  const error = recovery.error ?? pageError ?? stale ?? (state.kind === 'failed' || state.kind === 'unavailable' ? state.message : null);
+  const error = pageError ?? stale ?? (state.kind === 'failed' ? state.message : null);
   /** studio#1363: crew publishes at boot and says so; while it does, the page re-reads it (every few seconds) and, once it
    *  is done, the catalog too, so "Publishing now" never outlives the publish. */
   const publishingNow = engine?.state === 'publishing';
@@ -513,10 +529,30 @@ export function SkillsPage({ navigate, search = '' }: {
   /** studio#1363: crew's skills state, said in the same words as setup step 2 when it is not the catalog's to tell
    *  (publishing at boot, or wicked-garden missing or too old, with crew's install command). */
   const reading = skillsReading(engine);
-  const engineSays = reading !== null && (reading.stage === 'publishing' || reading.stage === 'install') ? reading : null;
-  const engineLine = engineSays === null ? null : (
+  const engineSays = reading !== null && reading.stage !== 'published' && reading.stage !== 'todo' ? reading : null;
+  // A 503 has one recovery card. A newer failed action takes precedence over startup diagnostics.
+  const unavailable = state.kind === 'unavailable' ? (
+    <StateBanner data-testid={recovery.error === null ? 'skills-unavailable' : 'skills-recovery-error'}
+      kind={state.errorKind} what="skills" error={state.message}
+      said={recovery.error !== null ? 'Couldn’t restore skills. Review the details before trying again.'
+        : engineSays !== null ? `Skills catalog unavailable. ${skillsWords(engineSays)}`
+        : engine !== null ? 'The skills catalog is unavailable. Refresh the baseline, then publish.' : null}
+      onRetry={() => { setRecovery((r) => ({ ...r, error: null })); void load(); }}>
+      {engine === null ? <p data-testid="skills-recovery-no-diagnostics">Service details are unavailable. You can still try restoring skills.</p>
+        : <span hidden data-testid="skills-recovery-state" data-state={engine.state}>
+          {engine.findings.map((f, i) => <span key={i} data-testid="skills-recovery-finding" data-kind={f.kind} data-severity={f.severity} />)}
+        </span>}
+      {/* Without an engine reading or action error StateBanner already discloses the 503. */}
+      {(engine !== null || recovery.error !== null) && <TechDetails text={[
+        ...(recovery.error === null ? [] : [healthText(recovery.error)]), healthText(state.message),
+        ...(engine === null ? [] : [`engine: ${engine.state} — ${SKILLS_ENGINE_STATE_COPY[engine.state]} · input ${engine.engineInput ?? 'unset'}`,
+          ...engine.findings.map((f) => `${f.kind} · ${f.severity} · ${f.message}`)]),
+      ]} />}
+    </StateBanner>
+  ) : null;
+  const engineLine = engineSays === null || (unavailable !== null && recovery.error !== null) ? null : (
     <div data-testid="skills-engine-status" data-stage={engineSays.stage}>
-      <p>{skillsWords(engineSays)}</p>
+      {unavailable ?? <p>{skillsWords(engineSays)}</p>}
       {engineSays.command !== null && <Command c={{ line: engineSays.command, display: commandDisplay(engineSays.command), label: 'skills install' }} />}
     </div>
   );
@@ -535,8 +571,8 @@ export function SkillsPage({ navigate, search = '' }: {
           {state.kind === 'loaded' && <div data-testid="skills-refresh" data-disabled={frozen}><OverflowMenu label="More actions for skills" items={[{id:'refresh-baseline',label:'Refresh baseline',disabled:disabledReason,onSelect:() => void pageVerb('refresh')}]} /></div>}
           {disabledReason !== null && <p className="wk-field-note">{disabledReason}</p>}
         </div>}>
-        {error !== null && <StateBanner data-testid={recovery.error !== null ? 'skills-recovery-error' : pageError !== null ? 'skills-page-error' : stale !== null ? 'skills-stale' : state.kind === 'unavailable' ? 'skills-unavailable' : 'skills-error'}
-          kind={stale !== null ? 'stale' : state.kind === 'failed' || state.kind === 'unavailable' ? state.errorKind : readErrorKind(error)} what="skills" error={error} onRetry={() => { setPageError(null); void load(); }} />}
+        {error !== null && <StateBanner data-testid={pageError !== null ? 'skills-page-error' : stale !== null ? 'skills-stale' : 'skills-error'}
+          kind={stale !== null ? 'stale' : state.kind === 'failed' ? state.errorKind : readErrorKind(error)} what="skills" error={error} onRetry={() => { setPageError(null); void load(); }} />}
         {catalog !== null && <div className="wk-pg-skills-status">
           {engineLine ?? <p title={published?.at}>{unpublished > 0 || unpublishedSupportFiles.length > 0 ? 'Changes ready to publish' : current === null ? 'Ready to publish' : drift?.state === 'behind' ? 'Update available' : drift?.state === 'unknown' ? 'Update status unavailable' : 'Up to date'}{published !== null && ` · published ${relTime(Date.parse(published.at))}`}</p>}
           {/* One disclosure for every internal fact (UI-CONTRACT §4.3); the hidden spans keep the
@@ -558,12 +594,8 @@ export function SkillsPage({ navigate, search = '' }: {
         ) : state.kind === 'unavailable' ? (
           <section data-testid="skills-recovery" className="wk-card">
             <SectionTitle>Restore skills</SectionTitle>
-            {engineLine ?? <p>Refresh the installed skills, then publish to make them available again.</p>}
-            {engine === null ? <p data-testid="skills-recovery-no-diagnostics">Service details are unavailable. You can still try restoring skills.</p> : <>
-              <div data-testid="skills-recovery-state" data-state={engine.state}><TechDetails text={`engine: ${engine.state} — ${SKILLS_ENGINE_STATE_COPY[engine.state]} · input ${engine.engineInput ?? 'unset'}`} /></div>
-              {engine.findings.map((f,i) => <div key={i} data-testid="skills-recovery-finding" data-kind={f.kind} data-severity={f.severity}><TechDetails text={`${f.kind} · ${f.severity} · ${f.message}`} /></div>)}
-            </>}
-            {recovery.staged !== null && <div data-testid="skills-recovery-staged"><p>Skills refreshed — publish to activate.</p><TechDetails text={`garden ${recovery.staged.plugin_version} staged · ${recovery.staged.baseline.slice(0,12)} · ${recovery.staged.conflicts.length} conflicts`} /></div>}
+            {engineLine ?? unavailable}
+            {recovery.staged !== null && <div data-testid="skills-recovery-staged"><p>Skills refreshed — publish to activate.</p><TechDetails summary="Refresh details" text={`garden ${recovery.staged.plugin_version} staged · ${recovery.staged.baseline.slice(0,12)} · ${recovery.staged.conflicts.length} conflicts`} /></div>}
             <div className="flex flex-wrap gap-2">
               <button type="button" data-testid="skills-recover-refresh" disabled={recovery.busy !== null} onClick={() => void recover('refresh')} className="wk-btn wk-btn--secondary">{recovery.busy === 'refresh' ? 'Refreshing…' : 'Refresh baseline'}</button>
               <button type="button" data-testid="skills-recover-publish" disabled={recovery.busy !== null} onClick={() => void recover('publish')} className="wk-btn wk-btn--primary">{recovery.busy === 'publish' ? 'Publishing…' : 'Publish'}</button>
@@ -575,8 +607,8 @@ export function SkillsPage({ navigate, search = '' }: {
           {(drift?.state === 'behind' || unpublishedSupportFiles.length > 0) && <section data-testid="skills-behind" data-drift={drift?.state ?? 'unknown'} data-unpublished-support={unpublishedSupportFiles.length} className="wk-card">
             <SectionTitle>Updates for your helpers</SectionTitle>
             <p>{drift?.state === 'behind' ? 'Refresh the installed skills, then publish to share the update with your helpers.' : 'Publish to share the updated support files with your helpers.'}</p>
-            {drift?.state === 'behind' && <TechDetails data-testid="skills-behind-detail" text={`installed ${drift.installed.source.plugin_version} · ${drift.installed.source.kind} · ${drift.installed.source.path} · ${drift.installed.baseline ?? ''} · baseline ${baseline?.plugin_version ?? 'unknown'}`} />}
-            {unpublishedSupportFiles.length > 0 && <TechDetails data-testid="skills-behind-support" text={`${unpublishedSupportFiles.length} unpublished support files: ${unpublishedSupportFiles.map(f => f.path).join(', ')}`} />}
+            {drift?.state === 'behind' && <TechDetails data-testid="skills-behind-detail" summary="Installed skills" text={`installed ${drift.installed.source.plugin_version} · ${drift.installed.source.kind} · ${drift.installed.source.path} · ${drift.installed.baseline ?? ''} · baseline ${baseline?.plugin_version ?? 'unknown'}`} />}
+            {unpublishedSupportFiles.length > 0 && <TechDetails data-testid="skills-behind-support" summary="Unpublished support files" text={`${unpublishedSupportFiles.length} unpublished support files: ${unpublishedSupportFiles.map(f => f.path).join(', ')}`} />}
             <div className="flex flex-wrap gap-2">{verbButton('refresh','skills-behind-refresh','Refresh the installed skills',drift?.state === 'behind')}{verbButton('publish','skills-behind-publish','Share updates with your helpers',drift?.state !== 'behind')}</div>
             {disabledReason !== null && <p className="wk-field-note">{disabledReason}</p>}
           </section>}
@@ -590,7 +622,7 @@ export function SkillsPage({ navigate, search = '' }: {
             { label: 'portable', value: counts.portable },
           ]} /></div>}
           {stale !== null && <button data-testid="skills-stale-retry" type="button" className="wk-btn wk-btn--secondary" onClick={() => void load()}>Reload catalog</button>}
-          {note !== null && <div data-testid="skills-note"><p>Changes saved — publish to share them with your helpers.</p><TechDetails text={note} /></div>}
+          {note !== null && <div data-testid="skills-note"><p>{note.message}</p><TechDetails text={note.detail} /></div>}
           {pageResult !== null && <SkillFindings verb={pageResult.verb} result={pageResult.result} testId="skills-page-findings" />}
           {linkedMissing && <p data-testid="skills-deep-link-missing">No skill named {linked} in this catalog — showing every skill.</p>}
           <SkillsGrid rows={rows} facets={facets} onFacets={setFacets} selectedName={selected?.name ?? null} busyName={busyName} frozen={frozen} countsKnown={statsKnown} onSelect={selectSkill} onToggle={onRowToggle} {...(usageMap !== undefined && usage !== undefined && !isUsageUnavailable(usage) ? { usage: usageMap, sinceGen: usage.sinceGen } : {})} />

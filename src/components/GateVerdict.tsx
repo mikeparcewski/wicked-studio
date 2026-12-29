@@ -2,6 +2,8 @@ import { CopyButton } from './CopyButton.js';
 import { useDisplayText } from '../hooks/useHomePath.js';
 import { TechDetails } from './ui/index.js';
 import { cliLabel } from '../board/seatNames.js';
+import type { Review } from '../board/reviewResult.js';
+import { ReviewLine } from './ReviewLine.js';
 import {
   checkOutcome,
   checkTails,
@@ -41,7 +43,7 @@ import {
  *
  * Own testids (`gate-verdict-*`): the run page's `verdict-detail` card keeps its selector.
  */
-export function GateVerdict({ view, phase }: { view: GateVerdictView; phase: string }): React.ReactElement {
+export function GateVerdict({ view, phase, review }: { view: GateVerdictView; phase: string; review?: Review }): React.ReactElement {
   const showText = useDisplayText();
   const { outcome } = view;
   const word = outcome === 'fail' ? 'DENIED' : outcome === 'pass' ? 'PASS' : 'UNGATED';
@@ -53,12 +55,14 @@ export function GateVerdict({ view, phase }: { view: GateVerdictView; phase: str
   // verdict names no creator seat, so the helper is said as that (coord r2: never the step as if it were the helper).
   const headline = outcome === 'fail' && view.denial?.source === 'seat_refused' ? 'The helper’s own sandbox blocked its writes'
     : outcome === 'fail' ? `${step} was stopped by a check`
-    : noChecks ? (outcome === 'pass' ? `Gate passed for ${step}. No repository checks ran.` : `No repository checks ran for ${step}, and no independent review ran`)
+    : noChecks ? (outcome === 'pass' ? `${step} went through its gate. No repository checks ran.` : `No repository checks ran for ${step}, and no independent review ran`)
     : outcome === 'ungated' && view.hasDeterministicFloor
       ? `Repository checks ran for ${step} — no independent review ran`
       : outcome === 'ungated' && view.evaluatorPolicies.length > 0 ? `${step} passed its automatic checks — no independent review ran`
       : outcome === 'ungated' ? `No checks were set for ${step} — it passed by default, nothing was verified`
-        : `Checks passed for ${step}`;
+        : view.hasDeterministicFloor ? `Checks passed for ${step}` : `${step} went through its gate. No repository checks ran.`;
+  // Green is for checks the engine ran, or for a finished review: never for "the gate let it through".
+  const good = outcome === 'pass' && ((view.hasDeterministicFloor && view.deterministicPass && !noChecks) || review?.reviewed === true);
 
   return (
     <div
@@ -68,9 +72,10 @@ export function GateVerdict({ view, phase }: { view: GateVerdictView; phase: str
       {...(view.attempt !== null ? { 'data-phase-attempt': view.attempt } : {})}
       {...(view.denial !== null && view.denial.source !== null ? { 'data-denial-source': view.denial.source } : {})}
       // wk-verdict: a wash with a status rule on the left; only the heading takes the tone.
-      className={`wk-session-verdict wk-verdict wk-verdict--${outcome}`}
+      className={`wk-session-verdict wk-verdict wk-verdict--${outcome === 'pass' && !good ? 'ungated' : outcome}`}
     >
       <p className="wk-verdict-head">{headline.charAt(0).toUpperCase() + headline.slice(1)}</p>
+      {review !== null && <p className="wk-assurance"><ReviewLine review={review} full /></p>}
       <details className="wk-tech-details">
         <summary className="wk-tech-details-summary">Technical details</summary>
         <div className="wk-session-verdict-details" data-tech="on">

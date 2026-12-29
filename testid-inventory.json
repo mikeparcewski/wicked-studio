@@ -1266,6 +1266,12 @@
       ]
     },
     {
+      "testId": "app-chat-waiting",
+      "files": [
+        "src/components/apps/AppConversation.tsx"
+      ]
+    },
+    {
       "testId": "app-chat-you",
       "files": [
         "src/components/apps/AppConversation.tsx"
@@ -1682,6 +1688,12 @@
     },
     {
       "testId": "apps-dock-rules-hold",
+      "files": [
+        "src/components/editorHost/AppHostView.tsx"
+      ]
+    },
+    {
+      "testId": "apps-dock-turn-waiting",
       "files": [
         "src/components/editorHost/AppHostView.tsx"
       ]
@@ -2601,6 +2613,18 @@
       ]
     },
     {
+      "testId": "artifact-proposal-standin",
+      "files": [
+        "src/components/chat/ArtifactProposalCard.tsx"
+      ]
+    },
+    {
+      "testId": "artifact-proposal-standin-allowed",
+      "files": [
+        "src/components/chat/ArtifactProposalCard.tsx"
+      ]
+    },
+    {
       "testId": "artifact-proposal-stops",
       "files": [
         "src/components/chat/ArtifactProposalCard.tsx"
@@ -2679,6 +2703,12 @@
       ]
     },
     {
+      "testId": "artifact-proposal-versions",
+      "files": [
+        "src/components/chat/ArtifactProposalCard.tsx"
+      ]
+    },
+    {
       "testId": "artifact-proposal-what",
       "files": [
         "src/components/chat/ArtifactProposalCard.tsx"
@@ -2704,6 +2734,12 @@
     },
     {
       "testId": "artifact-version-age",
+      "files": [
+        "src/components/session/ArtifactVersions.tsx"
+      ]
+    },
+    {
+      "testId": "artifact-version-beside",
       "files": [
         "src/components/session/ArtifactVersions.tsx"
       ]
@@ -5525,6 +5561,24 @@
       ]
     },
     {
+      "testId": "deck-proposal-answer",
+      "files": [
+        "src/components/session/DeckReview.tsx"
+      ]
+    },
+    {
+      "testId": "deck-proposal-beside",
+      "files": [
+        "src/components/session/DeckReview.tsx"
+      ]
+    },
+    {
+      "testId": "deck-proposal-chosen",
+      "files": [
+        "src/components/session/DeckReview.tsx"
+      ]
+    },
+    {
       "testId": "deck-proposal-compare",
       "files": [
         "src/components/session/DeckReview.tsx"
@@ -5543,6 +5597,12 @@
       ]
     },
     {
+      "testId": "deck-proposal-needs-you",
+      "files": [
+        "src/components/session/DeckReview.tsx"
+      ]
+    },
+    {
       "testId": "deck-proposal-retry",
       "files": [
         "src/components/session/DeckReview.tsx"
@@ -5550,6 +5610,12 @@
     },
     {
       "testId": "deck-proposal-stopped",
+      "files": [
+        "src/components/session/DeckReview.tsx"
+      ]
+    },
+    {
+      "testId": "deck-proposal-versions",
       "files": [
         "src/components/session/DeckReview.tsx"
       ]
@@ -5834,6 +5900,36 @@
       "testId": "delivery-freeze-reason",
       "files": [
         "src/components/DeliveryFreezeSwitch.tsx"
+      ]
+    },
+    {
+      "testId": "delivery-hold",
+      "files": [
+        "src/components/DeliveryHold.tsx"
+      ]
+    },
+    {
+      "testId": "delivery-hold-approve",
+      "files": [
+        "src/components/DeliveryHold.tsx"
+      ]
+    },
+    {
+      "testId": "delivery-hold-gone",
+      "files": [
+        "src/components/DeliveryHold.tsx"
+      ]
+    },
+    {
+      "testId": "delivery-hold-history",
+      "files": [
+        "src/components/DeliveryHold.tsx"
+      ]
+    },
+    {
+      "testId": "delivery-hold-what",
+      "files": [
+        "src/components/DeliveryHold.tsx"
       ]
     },
     {
@@ -9220,6 +9316,12 @@
       ]
     },
     {
+      "testId": "governance-switches",
+      "files": [
+        "src/components/GovernanceSwitches.tsx"
+      ]
+    },
+    {
       "testId": "governance-unenforced-unit",
       "files": [
         "src/components/GovernanceAudit.tsx"
@@ -10498,6 +10600,12 @@
       ]
     },
     {
+      "testId": "job-passage-standin",
+      "files": [
+        "src/components/session/JobPassage.tsx"
+      ]
+    },
+    {
       "testId": "job-passage-starting",
       "files": [
         "src/components/session/JobPassage.tsx"
@@ -11507,6 +11615,12 @@
     },
     {
       "testId": "launch-wizard-next",
+      "files": [
+        "src/components/launch/LaunchWizard.tsx"
+      ]
+    },
+    {
+      "testId": "launch-wizard-no-reviewer",
       "files": [
         "src/components/launch/LaunchWizard.tsx"
       ]
@@ -18235,6 +18349,12 @@
       ]
     },
     {
+      "testId": "project-settings-review",
+      "files": [
+        "src/components/desk/ProjectSettings.tsx"
+      ]
+    },
+    {
       "testId": "project-settings-save",
       "files": [
         "src/components/desk/ProjectSettings.tsx"
@@ -21056,6 +21176,12 @@
       ]
     },
     {
+      "testId": "review-minimum-limit",
+      "files": [
+        "src/components/GovernanceSwitches.tsx"
+      ]
+    },
+    {
       "testId": "rework-badge",
       "files": [
         "src/components/DecisionsLedger.tsx"
@@ -21488,6 +21614,12 @@
       ]
     },
     {
+      "testId": "run-campaign-project-note",
+      "files": [
+        "src/components/session/RunHowItWent.tsx"
+      ]
+    },
+    {
       "testId": "run-chat-announce",
       "files": [
         "src/components/session/RunChatDrawer.tsx"
@@ -21604,6 +21736,12 @@
     },
     {
       "testId": "run-delivery-link",
+      "files": [
+        "src/components/RunDelivery.tsx"
+      ]
+    },
+    {
+      "testId": "run-delivery-no-approval",
       "files": [
         "src/components/RunDelivery.tsx"
       ]
@@ -22024,6 +22162,24 @@
       "testId": "run-ribbon-line",
       "files": [
         "src/components/session/RunTab.tsx"
+      ]
+    },
+    {
+      "testId": "run-signals",
+      "files": [
+        "src/components/session/RunHowItWent.tsx"
+      ]
+    },
+    {
+      "testId": "run-signals-lines",
+      "files": [
+        "src/components/session/RunHowItWent.tsx"
+      ]
+    },
+    {
+      "testId": "run-signals-missing",
+      "files": [
+        "src/components/session/RunHowItWent.tsx"
       ]
     },
     {
@@ -22812,6 +22968,12 @@
     },
     {
       "testId": "session-failed-resume-error-detail",
+      "files": [
+        "src/components/session/RunConversation.tsx"
+      ]
+    },
+    {
+      "testId": "session-failed-resume-note",
       "files": [
         "src/components/session/RunConversation.tsx"
       ]
@@ -23821,7 +23983,19 @@
       ]
     },
     {
+      "testId": "session-proposal-relaunch-review",
+      "files": [
+        "src/components/session/ProposalCard.tsx"
+      ]
+    },
+    {
       "testId": "session-proposal-relaunch-skip-qe",
+      "files": [
+        "src/components/session/ProposalCard.tsx"
+      ]
+    },
+    {
+      "testId": "session-proposal-review-lapsed",
       "files": [
         "src/components/session/ProposalCard.tsx"
       ]
@@ -24663,6 +24837,18 @@
       ]
     },
     {
+      "testId": "side-version",
+      "files": [
+        "src/components/session/SideVersionNote.tsx"
+      ]
+    },
+    {
+      "testId": "side-version-open",
+      "files": [
+        "src/components/session/SideVersionNote.tsx"
+      ]
+    },
+    {
       "testId": "signin-warning",
       "files": [
         "src/components/ChatInput.tsx"
@@ -24672,6 +24858,12 @@
       "testId": "signin-warning-fix",
       "files": [
         "src/components/ChatInput.tsx"
+      ]
+    },
+    {
+      "testId": "silent-seats",
+      "files": [
+        "src/components/session/SilentSeatNote.tsx"
       ]
     },
     {
@@ -24688,6 +24880,12 @@
     },
     {
       "testId": "silent-step-move",
+      "files": [
+        "src/components/session/SilentStepCard.tsx"
+      ]
+    },
+    {
+      "testId": "silent-step-move-to",
       "files": [
         "src/components/session/SilentStepCard.tsx"
       ]
@@ -30078,6 +30276,12 @@
       ]
     },
     {
+      "pattern": "*-again",
+      "files": [
+        "src/components/GovernanceSwitches.tsx"
+      ]
+    },
+    {
       "pattern": "*-args",
       "files": [
         "src/components/sources/TestCall.tsx"
@@ -30218,6 +30422,12 @@
       ]
     },
     {
+      "pattern": "*-done",
+      "files": [
+        "src/components/GovernanceSwitches.tsx"
+      ]
+    },
+    {
       "pattern": "*-draft",
       "files": [
         "src/components/sources/AskData.tsx"
@@ -30248,7 +30458,8 @@
     {
       "pattern": "*-every",
       "files": [
-        "src/components/sources/AgentAccess.tsx"
+        "src/components/sources/AgentAccess.tsx",
+        "src/hooks/useDocumentStandIn.tsx"
       ]
     },
     {
@@ -30608,6 +30819,13 @@
       ]
     },
     {
+      "pattern": "*-said",
+      "files": [
+        "src/components/GovernanceSwitches.tsx",
+        "src/hooks/useDocumentStandIn.tsx"
+      ]
+    },
+    {
       "pattern": "*-saved",
       "files": [
         "src/components/sources/SecretField.tsx"
@@ -30713,6 +30931,12 @@
       ]
     },
     {
+      "pattern": "*-status",
+      "files": [
+        "src/hooks/useDocumentStandIn.tsx"
+      ]
+    },
+    {
       "pattern": "*-structure-only",
       "files": [
         "src/components/sources/AgentAccess.tsx",
@@ -30741,6 +30965,7 @@
     {
       "pattern": "*-switch",
       "files": [
+        "src/components/GovernanceSwitches.tsx",
         "src/components/sources/AllowWritesSwitch.tsx"
       ]
     },
@@ -30754,6 +30979,12 @@
       "pattern": "*-target",
       "files": [
         "src/components/sources/TestCall.tsx"
+      ]
+    },
+    {
+      "pattern": "*-text",
+      "files": [
+        "src/hooks/useDocumentStandIn.tsx"
       ]
     },
     {
@@ -31304,6 +31535,12 @@
       ]
     },
     {
+      "pattern": "silent-seat-*",
+      "files": [
+        "src/components/session/SilentSeatNote.tsx"
+      ]
+    },
+    {
       "pattern": "skills-tab-*",
       "files": [
         "src/components/SkillDrawer.tsx"
@@ -31429,6 +31666,12 @@
       "expression": "menuTestId",
       "files": [
         "src/components/calm/Calm.tsx"
+      ]
+    },
+    {
+      "expression": "name",
+      "files": [
+        "src/components/GovernanceSwitches.tsx"
       ]
     },
     {

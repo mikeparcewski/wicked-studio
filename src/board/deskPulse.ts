@@ -4,6 +4,7 @@ import { jobTitle, jobTitleFull } from './deskWords.js';
 import { relTime } from './relTime.js';
 import { statusWord, type StatusTone } from './statusWords.js';
 import { waitsOnYou } from './attention.js';
+import { isActive, isOver } from './jobState.js';
 
 /**
  * THE DESK'S NUMBERS AND SENTENCES (DES-frontdoor concept A + B's opening sentence; operator ruling
@@ -39,9 +40,7 @@ export interface Pulse {
 }
 
 const live = (v: SessionView): boolean => v.session.archived_at == null;
-/** Working: the engine is planning, handing out or running a step. */
-const WORKING = new Set<string>(['planning', 'distributing', 'executing']);
-const isWorking = (v: SessionView): boolean => WORKING.has(v.session.status);
+const isWorking = (v: SessionView): boolean => isActive(v.session.status);
 
 export function pulse(runs: readonly SessionView[], days: WindowDays, now: number): Pulse {
   const all = runs.filter(live);
@@ -165,7 +164,7 @@ export function stepMarks(v: SessionView): StepMark[] {
     if (u.status === 'rejected') return 'fail';
     if (u.ord === v.session.unit_ix) {
       if (waitsOnYou(v.session)) return 'gate';
-      if (WORKING.has(status)) return 'run';
+      if (isActive(status)) return 'run';
       if (status === 'failed') return 'fail';
       if (status === 'cancelled') return 'stopped';
     }
@@ -261,7 +260,7 @@ export function stories(
       .filter((x): x is string => x !== null).join(' · ');
     const base = { runId: s.id, title: jobTitle(s), fullTitle: jobTitleFull(s), detail };
     const ended = typeof s.ended_at === 'number' ? s.ended_at * 1000 : null;
-    if (ended !== null && (s.status === 'completed' || s.status === 'failed' || s.status === 'cancelled')) {
+    if (ended !== null && isOver(s)) {
       const verb = s.status === 'completed' ? 'finished' : s.status === 'failed' ? 'failed' : 'was cancelled';
       const tone: StatusTone = s.status === 'completed' ? 'ok' : s.status === 'failed' ? 'fail' : 'quiet';
       out.push({ ...base, key: `end:${s.id}`, verb, tone, at: ended, count: 1 });

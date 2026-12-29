@@ -15,7 +15,8 @@ import { openChat, openChatFlow, useChatFlow } from './chatFlow.js';
 import { addAboutChip } from './composerChips.js';
 import { defaultSelection } from '../board/chatOpen.js';
 import { userSeats } from '../board/seatNames.js';
-import { chosenSeats, NO_SEAT_PICKED, useComposerSeats } from './composerSeats.js';
+import { chosenSeats, NO_SEAT_PICKED, pressedForChat, pressesUsed, useComposerSeats } from './composerSeats.js';
+import { useCapabilities } from './capabilities.js';
 import { newWorkPool } from './newWorkSeats.js';
 import { getCachedRoster, setCachedRoster } from './rosterCache.js';
 
@@ -223,7 +224,9 @@ export async function postJob(p: JobPost): Promise<{ chatId: string; proposal: C
     const body = JSON.stringify(['seed', fields, scope, clis]);
     const seedReq = requestFor(p.pickKey, body);
     mine = seedReq;
-    const res = await api.openChat({ seed: fields, clis, requestId: seedReq.requestId, ...scope }).catch((e: unknown) => {
+    const pressed = pressedForChat(clis, p.lead ?? null);
+    const chosenField = useCapabilities.getState().chatChosenAgents && pressed.length > 0 ? { chosen: pressed } : {};
+    const res = await api.openChat({ seed: fields, clis, ...chosenField, requestId: seedReq.requestId, ...scope }).catch((e: unknown) => {
       // studio#1282: crew answers 410 `chat_gone` when the chat this request opened was deleted since. That request id
       // is spent (every retry would get 410 again): it is dropped, so the next try is a new request and a new chat.
       if (isChatGone(e)) {
@@ -241,6 +244,8 @@ export async function postJob(p: JobPost): Promise<{ chatId: string; proposal: C
     // same request, so crew answers that chat and completes its proposal (§4.6).
     if (res.proposal === undefined && res.seedRefused !== undefined) throw new Error(res.seedRefused.error);
     out = { chatId: res.chatId, proposal: res.proposal ?? null };
+    // This chat has them now; the next one starts with none pressed. A failed or refused open keeps them for its retry.
+    pressesUsed();
     // The chat and its job stand; only its filing in the project failed: said on that chat (codex r2).
     if (typeof res.projectAttachError === 'string' && res.projectAttachError !== '') {
       addStartNote(chatComposerKey(res.chatId), `This chat was not filed in the project (${res.projectAttachError}). Its job is here; file the chat from its menu.`);

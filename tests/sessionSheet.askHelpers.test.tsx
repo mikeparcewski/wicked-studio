@@ -67,7 +67,7 @@ describe('the Helpers tab of an ask session', () => {
     path = { runId: RUN, pa: 'claude', selection: 'chosen', reviewer: null, helpers: ['claude'], stepId: 'answer-1' };
     render(<ObjectSheet runs={[VIEW]} navigate={() => {}} needCount={0} />);
     await waitFor(() => expect(screen.queryAllByTestId('sheet-helper-role').length).toBe(2));
-    expect(texts()[0]).toBe('Claude primary helper · your pick · also answered a question the primary helper asked');
+    expect(texts()[0]).toBe('Claude primary helper · set before the start · also answered a question the primary helper asked');
     expect(texts()[1]).toBe('No reviewer attached.');
     expect(screen.queryByTestId('sheet-helper-signin')).toBeNull();
     cleanup();

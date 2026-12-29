@@ -216,12 +216,13 @@ describe('a gate decision that outlived its gate', () => {
     expect(useGateStore.getState().gates['r1']).toBeUndefined();
   });
 
-  it('any other 409 is reported as before, with no re-read', async () => {
+  it('any other 409 is reported as before; the question is read again beside it, and nothing is sent again', async () => {
     openGate(3);
     confirmGate.mockRejectedValueOnce(new ApiError(409, 'Run is not awaiting a human gate'));
     const error = await sendGateDecision('r1', { approve: true, ord: 3 });
     expect(error).toMatch(/not awaiting a human gate/);
-    expect(getGate).not.toHaveBeenCalled();
+    expect(getGate).toHaveBeenCalledTimes(1);
+    expect(confirmGate).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -236,7 +237,7 @@ describe('a refused targeted re-run (wicked-core#1392)', () => {
     expect(refusal.status).toBe(409);
     expect((refusal.body as { code: string }).code).toBe('targeted_refused');
     expect(confirmGate).toHaveBeenCalledTimes(1);
-    expect(getGate).not.toHaveBeenCalled();
+    expect(getGate).toHaveBeenCalledTimes(1);
     expect(useGateStore.getState().gates['r1']).toMatchObject({ ord: 1 });
     expect(useGateActionStore.getState().byGate['r1']).toMatchObject({ busy: false, answered: null });
   });

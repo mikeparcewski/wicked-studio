@@ -2,7 +2,7 @@ import { chatWorkspaceReady, useCapabilities } from '../../store/capabilities.js
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppDetail, SessionView } from '../../api/types.js';
 import { conversationPath, runChatIdOf } from '../../board/sessionModel.js';
-import { busyText, changeLine, componentWords, decideAppTurn, endedLine, hasTurnLog, readCheckedAppDraft, readConversationApps, seatWord, sendTurn, suggestionsFor, turnsOf, type AppTurnRecord, type CheckedAppDraft } from '../../editors/apps/appTurns.js';
+import { answeredInChat, builtByWords, busyText, changeLine, componentWords, decideAppTurn, endedLine, hasTurnLog, readCheckedAppDraft, readConversationApps, seatWord, sendTurn, suggestionsFor, turnsOf, type AppTurnRecord, type CheckedAppDraft } from '../../editors/apps/appTurns.js';
 import { TurnRules } from './TurnRules.js';
 import { addAboutChip, chipsOf, removeAboutChip, useComposerChips } from '../../store/composerChips.js';
 import type { ComposerSuggestion } from '../session/Composer.js';
@@ -22,6 +22,7 @@ import { useTurnRulesHold } from '../../editors/apps/turnHold.js';
 import { RigorRunPanel } from '../chat/RigorRunPanel.js';
 import { agentFixPath, runEventsPath } from '../../hooks/useRoute.js';
 import { useNewestInView } from '../../hooks/useNewestInView.js';
+import { isOver } from '../../board/jobState.js';
 
 /**
  * THE APP'S CHAT (DES-APPS-001 §6.1-§6.2, §9.2; operator 2026-11-04: "I should be driving the changes mostly via chat"):
@@ -69,7 +70,7 @@ export function AppRunQuestions({ view, navigate }: { view: SessionView; navigat
   const gate = useGateStore((s) => s.gates[view.session.id]);
   // After a reload the shared read covers the first eight waiting jobs only (studio#1663), so this page reads its own.
   useOwnGateRead(view.session.id, view.session.status);
-  if (['completed', 'failed', 'cancelled'].includes(view.session.status)) return null;
+  if (isOver(view.session)) return null;
   return <><GateRow view={view} gate={gate} navigate={navigate} /><RunQuestions view={view} /></>;
 }
 
@@ -124,14 +125,16 @@ function TurnReply({ t, view, detail, onUndo, onSent, navigate, now, latestLande
     const busy = busyText(view, hold.held);
     // The held step shows as the step waiting on you, never as failed.
     const heldOrd = gate !== undefined && hold.heldNow ? gate.ord : null;
-    // Answered here: only a rules hold this gate's recorded trail shows (so the row carries Re-check and Confirm or skip).
-    // Every other gate an app turn can park on is a refusal crew stops (the turn cannot land through it), or one this
-    // chat does not know. The job remains accessible alongside the recorded status.
-    const answerable = hold.held;
+    // Answered here: a rules hold this gate's recorded trail shows (so the row carries Re-check and Confirm or skip), and
+    // a refused review or a judge that could not run, which crew names on the turn (crew#2277). Any other question is
+    // answered on the job, linked below. An older crew names nothing: it stops a refused run itself.
+    const waiting = hold.held ? undefined : t.waiting;
+    const answerable = hold.held || answeredInChat(waiting);
     const steps = view?.session.workflow_id === 'apps-turn-solo' ? ['build', 'check'] as const : ['build', 'check', 'review'] as const;
     return (
       <div className="wk-appchat-reply wk-appchat-reply--busy" data-testid="app-chat-busy" data-step={busy.step ?? ''} aria-live="polite">
         <p className="wk-appchat-busyline"><span className="wk-appchat-pulse" aria-hidden="true" />{busy.line}</p>
+        {waiting !== undefined && <p className="wk-appchat-why" data-testid="app-chat-waiting">{waiting.reason}</p>}
         <ol className="wk-appchat-steps" aria-label="Steps">
           {steps.map((s) => {
             const u = view?.units.find((x) => x.id === `${t.runId}:${s}`) ?? null;
@@ -148,7 +151,7 @@ function TurnReply({ t, view, detail, onUndo, onSent, navigate, now, latestLande
         {view !== null && gate !== undefined && answerable && !framed && (
           <div className="wk-appchat-gate" data-testid="app-chat-gate"><GateRow view={view} gate={gate} navigate={navigate} /></div>
         )}
-        <p className="wk-appchat-meta">The app is read-only until this lands. Preview still works. · {job}</p>
+        <p className="wk-appchat-meta">{waiting !== undefined ? 'The app is read-only until you answer or stop the job.' : 'The app is read-only until this lands.'} Preview still works. · {job}</p>
       </div>
     );
   }
@@ -183,7 +186,7 @@ function TurnReply({ t, view, detail, onUndo, onSent, navigate, now, latestLande
           </div>
         )}
         <p className="wk-appchat-meta">
-          {t.builder !== null && <>Built by {seatWord(t.builder)} · </>}{t.endedAt !== null && <>{ago(t.endedAt, now)} · </>}{job}
+          {builtByWords(t) !== null && <>{builtByWords(t)} · </>}{t.endedAt !== null && <>{ago(t.endedAt, now)} · </>}{job}
           {undoable && <> · <button type="button" className="wk-btn wk-btn--link" data-testid="app-chat-undo" onClick={onUndo}>Undo</button></>}
         </p>
       </div>
@@ -397,7 +400,7 @@ export function AppConversation({ slug, visible = true, detail, runs, framed, na
           {publishRunId !== null && !runs.some((v) => v.session.id === publishRunId) && <p className="wk-appchat-meta">Starting the publish run… <AppJob view={null} runId={publishRunId} navigate={navigate} /></p>}
           {ready && !framed && closedWhy === null && detail !== null && (
             <RigorRunPanel key={slug} runId={`app:${slug}`}
-              running={busy || publishes.some((v) => !['completed', 'failed', 'cancelled'].includes(v.session.status))}
+              running={busy || publishes.some((v) => !isOver(v.session))}
               {...(detail.published ? { publishedVersion: detail.published.version } : {})} />
           )}
         </div>

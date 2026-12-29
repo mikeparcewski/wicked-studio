@@ -108,6 +108,11 @@ describe('teamRosterOf', () => {
 
   it('a chosen lead says so; no rows reads as nothing', () => {
     expect(teamRosterOf([row('path.started', { cli: 'codex', selection: 'chosen' })]).lead?.selection).toBe('chosen');
+    // Who set it is not on record: the line never says that the person did.
+    const said = (selection?: string) => { cleanup(); render(<TeamRosterView team={teamRosterOf([row('path.started', { cli: 'codex', ...(selection !== undefined ? { selection } : {}) })])} roster={null} />); return screen.getByTestId('run-tab-team-lead').textContent; };
+    expect(said('chosen')).toMatch(/\(set before the start\)$/);
+    expect(said('random')).toMatch(/\(picked at random\)$/);
+    expect(said()).not.toMatch(/set|random|you/);
     expect(teamRosterOf([])).toEqual({ lead: null, watch: null, members: [], steps: [] });
   });
 });

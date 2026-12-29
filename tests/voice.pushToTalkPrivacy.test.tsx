@@ -5,11 +5,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceRoot } from '../src/components/voice/VoiceRoot.js';
-import type { MicFrame, MicSource } from '../src/voice/io.js';
-import { hear, openVoice, resetVoice, resetVoiceDeps, setVoiceDeps } from '../src/voice/controller.js';
+import { BrowserMic, type MicFrame, type MicSource } from '../src/voice/io.js';
+import { chunksToWav } from '../src/voice/wav.js';
+import { chooseMode, hear, holdToTalk, openVoice, resetVoice, resetVoiceDeps, setVoiceDeps } from '../src/voice/controller.js';
 import { resetDashStore } from '../src/voice/dashboardStore.js';
 import { useVoiceStore } from '../src/store/voice.js';
-import { useGateStore } from '../src/store/gates.js';
+import { beginGateRead, useGateStore } from '../src/store/gates.js';
 import { ApiError } from '../src/api/errors.js';
 
 /** The frame tags each recording handed out holds (jsdom's Blob has no text()). */
@@ -314,4 +315,122 @@ describe('push-to-talk keeps nothing unless Space is held (studio#1400)', () => 
     expect(sent.length).toBe(1);
     expect(new Set(sent[0])).toEqual(new Set(['held']));
   });
+});
+
+// studio#1601: feed the real browser callback and compare the WAVs, without requesting a device.
+async function streamingMic() {
+  type Block = { inputBuffer: { getChannelData: () => Float32Array } };
+  const proc = { connect() {}, disconnect() {}, onaudioprocess: null as null | ((block: Block) => void) };
+  vi.stubGlobal('navigator', Object.create(navigator, { mediaDevices: { value: {
+    getUserMedia: async () => ({ getTracks: () => [] }),
+  } } }));
+  vi.stubGlobal('AudioContext', class {
+    sampleRate = 48_000;
+    createMediaStreamSource() { return { connect() {} }; }
+    createAnalyser() { return { frequencyBinCount: 128, disconnect() {}, getByteFrequencyData() {} }; }
+    createScriptProcessor(size: number) { expect(size).toBe(2048); return proc; }
+    async close() {}
+  });
+  const browser = new BrowserMic();
+  const wavs: Blob[] = [];
+  setVoiceDeps({ mic: () => browser, stt: { transcribe: async (wav) => { wavs.push(wav); return ''; } } });
+  await enterFull();
+  await tapMode('Streaming');
+  const block = (level: number) => new Float32Array(2048).fill(level);
+  const frames = (...levels: number[]) => act(async () => {
+    for (const level of levels) {
+      clock += 2048 / 48;
+      proc.onaudioprocess!({ inputBuffer: { getChannelData: () => block(level) } });
+    }
+  });
+  const bytes = (b: Blob) => new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(b);
+  });
+  async function expectAudio(wav: Blob, ...levels: number[]) {
+    const expected = chunksToWav(levels.map(block), 48_000);
+    expect(wav.size).toBe(expected.size);
+    expect(new Uint8Array(await bytes(wav))).toEqual(new Uint8Array(await bytes(expected)));
+  }
+  return { browser, frames, wavs, expectAudio };
+}
+
+it('Streaming keeps the first loud block through the trigger once in both partial and final WAVs', async () => {
+  const { browser, frames, wavs, expectAudio } = await streamingMic();
+  await frames(0.8, 0, 0.1, 0.2, 0.3); // an aborted click, then less than 120 ms
+  expect(browser.peek()).toBeNull();
+  expect(wavs).toHaveLength(0);
+  await frames(0.4, 0.5);
+  await expectAudio(browser.peek()!, 0.1, 0.2, 0.3, 0.4, 0.5);
+  await frames(0);
+  clock += 900;
+  await frames(0);
+  expect(wavs).toHaveLength(1);
+  await expectAudio(wavs[0]!, 0.1, 0.2, 0.3, 0.4, 0.5, 0, 0);
+  await frames(0.6, 0.6, 0.6, 0.6);
+  await expectAudio(browser.peek()!, 0.6, 0.6, 0.6, 0.6);
+});
+
+it.each(['identical', 'sequence', 'choices'])('Streaming onset during a gate refresh: %s', async (change) => {
+  const { browser, frames, wavs, expectAudio } = await streamingMic();
+  const read = () => act(() => {
+    const ticket = beginGateRead('onset');
+    expect(useGateStore.getState().applyGateRead(ticket, {
+      runId: 'onset', ord: 2, prompt: 'Review this step?', lifecycle: 'open', receivedAt: 1,
+      gateSeq: 7, actionsRead: true, choices: ['approve', 'reject'],
+    })).toBe(true);
+  });
+  read();
+  const before = useGateStore.getState().gates;
+  await frames(0.1, 0.2);
+  if (change === 'identical') {
+    read();
+    expect(useGateStore.getState().gates).not.toBe(before);
+    expect(useGateStore.getState().gates).toEqual(before);
+  } else {
+    // Hold even the sighting time constant so only this answer-relevant field changes.
+    const delta = change === 'sequence' ? { gateSeq: 8 } : { choices: ['approve', 'revise'] };
+    act(() => { useGateStore.setState({ gates: { onset: { ...before.onset!, ...delta } } }); });
+  }
+  await frames(0.3, 0.4);
+  if (change === 'identical') await expectAudio(browser.peek()!, 0.1, 0.2, 0.3, 0.4);
+  else expect(browser.peek()).toBeNull();
+  expect(wavs).toHaveLength(0);
+});
+
+it('Streaming drops a pending word across a new question or read-aloud, and never primes Hold', async () => {
+  const { browser, frames, wavs, expectAudio } = await streamingMic();
+  await frames(0.8, 0.8);
+  const before = useVoiceStore.getState().openAsk;
+  act(() => { useVoiceStore.setState({ openAsk: 123456 }); });
+  await frames(0.8, 0.8, 0.8, 0.8);
+  expect(browser.peek()).toBeNull();
+  act(() => { useVoiceStore.setState({ openAsk: before }); });
+  await frames(0, 0.6, 0.6);
+  act(() => {
+    useVoiceStore.setState({ speaking: 'it' });
+    useVoiceStore.setState({ speaking: 'idle' });
+  });
+  await frames(0.7, 0.7);
+  expect(browser.peek()).toBeNull();
+  act(() => { useVoiceStore.setState({ speaking: 'it' }); });
+  await frames(0.9, 0.9, 0.9, 0.9);
+  act(() => { useVoiceStore.setState({ speaking: 'idle' }); });
+  await frames(0.2, 0.2, 0.2, 0.2);
+  await expectAudio(browser.peek()!, 0.2, 0.2, 0.2, 0.2);
+  await frames(0);
+  clock += 900;
+  await frames(0);
+  expect(wavs).toHaveLength(1);
+  await frames(0.8, 0.8); // unconfirmed onset at mode change
+  await act(async () => { chooseMode('space'); });
+  await frames(0.8, 0.8, 0.8, 0.8);
+  expect(wavs).toHaveLength(1);
+  act(() => holdToTalk(true));
+  await frames(0.3);
+  await act(async () => { holdToTalk(false); });
+  expect(wavs).toHaveLength(2);
+  await expectAudio(wavs[1]!, 0.3);
 });

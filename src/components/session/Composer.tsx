@@ -52,6 +52,7 @@ import { VoiceMicButton } from '../voice/VoiceMicButton.js';
 import { Switch } from '../ui/Switch.js';
 import { offersRestApi, REST_API_HINT, REST_API_LABEL, withRestApi } from '../../board/mcpRest.js';
 import { useRestPicks } from '../../store/mcpRestPicks.js';
+import { isOver } from '../../board/jobState.js';
 
 let cmdSeq = 0;
 /** Each composer's typed-command draft key, kept as long as its draft (the module's life, as `sessionDrafts`): a retry
@@ -103,7 +104,6 @@ export interface ComposerSend {
   artifact?: { ref: string; anchors: string[]; composerKey: string; /** Only on screen beside the box; the person did not pick it. */ beside?: true };
 }
 
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
 
 function plannedRun(v: SessionView): boolean {
   const id = (v.session as unknown as { run_identity?: { kind?: unknown } }).run_identity;
@@ -115,7 +115,7 @@ function plannedRun(v: SessionView): boolean {
  * with its open gate's kind. One `usePlanGate` read, for that run only.
  */
 function useDraftTarget(runs: readonly SessionView[]): { target: DraftTarget; gateKey: string | null; title: string } {
-  const live = [...runs].reverse().find((v) => !TERMINAL.has(v.session.status)) ?? null;
+  const live = [...runs].reverse().find((v) => !isOver(v.session)) ?? null;
   const liveId = live?.session.id ?? null;
   const waiting = live?.session.status === 'awaiting_human';
   const planGate = usePlanGate(liveId, waiting);
@@ -456,7 +456,7 @@ export function Composer({
   );
   // B-P7: a running job whose steps are all crew's / estate's own tools needs no helper, so the
   // no-helper line is noise under its composer — an index + annotate run fine with nobody signed in.
-  const liveRun = useMemo(() => [...runs].reverse().find((v) => !TERMINAL.has(v.session.status)) ?? null, [runs]);
+  const liveRun = useMemo(() => [...runs].reverse().find((v) => !isOver(v.session)) ?? null, [runs]);
   const jobHelperFree = useMemo(() => {
     if (liveRun === null) return false;
     const assigned = liveRun.units.map((u) => u.assigned_cli).filter((c): c is string => typeof c === 'string' && c !== '');

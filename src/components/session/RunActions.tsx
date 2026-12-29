@@ -7,6 +7,7 @@ import { retryPrefillOf } from '../../board/needsYou.js';
 import { setRetryPrefill } from '../../store/retryPrefill.js';
 import { Modal } from '../Modal.js';
 import { OutboundDraft } from '../OutboundDraft.js';
+import { canRetry, isOver } from '../../board/jobState.js';
 
 /**
  * S16a-1d: the run page header's actions, homed under the session (DESIGN-interaction rule 9):
@@ -18,17 +19,15 @@ import { OutboundDraft } from '../OutboundDraft.js';
  * The mode pill is not carried: a mid-run change of pace is a message in the session composer.
  */
 
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
-
 /** Why a session action does not apply now, or null when it does. */
 export function retryBlocked(v: SessionView | undefined): string | null {
   if (v === undefined) return 'Nothing in it is on this daemon.';
-  return v.session.status === 'failed' || v.session.status === 'cancelled' ? null : v.session.status === 'completed' ? 'It finished; nothing to retry.' : 'It is still running.';
+  return canRetry(v.session) ? null : v.session.status === 'completed' ? 'It finished; nothing to retry.' : 'It is still running.';
 }
 
 export function archiveBlocked(v: SessionView | undefined): string | null {
   if (v === undefined) return 'Nothing in it is on this daemon.';
-  if (!TERMINAL.has(v.session.status)) return 'It is still running.';
+  if (!isOver(v.session)) return 'It is still running.';
   return v.session.archived_at == null ? null : 'It is already archived.';
 }
 

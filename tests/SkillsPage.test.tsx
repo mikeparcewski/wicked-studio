@@ -1448,6 +1448,7 @@ describe('SkillsPage — the page verbs: Add, Refresh baseline, Analyze, Publish
     await waitFor(() => expect(screen.queryByTestId('skills-files-modal')).toBeNull());
     expect(posts).toEqual([{ name: 'wicked-garden-new-skill', files: { 'SKILL.md': 'new' }, expectedRevision: REV_1 }]);
     expect(await screen.findByTestId('skills-note')).toHaveTextContent('Added wicked-garden-new-skill');
+    expect(screen.getByTestId('skills-note').querySelector('p')).toHaveTextContent('Select Publish to share');
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/skills?skill=wicked-garden-new-skill'));
     expect((await screen.findByTestId('skills-drawer')).dataset.skill).toBe('wicked-garden-new-skill');
     expect(screen.getByTestId('skills-kpis')).toHaveTextContent('5 skills');
@@ -1484,6 +1485,7 @@ describe('SkillsPage — the page verbs: Add, Refresh baseline, Analyze, Publish
     expect(within(findings).getByTestId('skills-finding').dataset.kind).toBe('refresh-conflict');
     expect(bodies).toEqual([{ expectedRevision: REV_1 }]);
     expect(await screen.findByTestId('skills-note')).toHaveTextContent('Baseline refreshed — 12.33.0 (cccccccccccc): 2 taken · 2 kept · 0 added · 0 removed · 1 conflict. Your edits were kept; conflicts are flagged.');
+    expect(screen.getByTestId('skills-note').querySelector('p')).toHaveTextContent('Select Publish to share');
     expect(screen.getByTestId('skills-root')).toHaveTextContent('baseline 12.33.0');
     expect(calls('GET', '/skills')).toBe(2);
   });
@@ -1528,6 +1530,7 @@ describe('SkillsPage — the page verbs: Add, Refresh baseline, Analyze, Publish
     expect(findings).toHaveTextContent('Publish clear — no findings.');
     expect(bodies).toEqual([{ expectedRevision: REV_1 }]);
     expect(await screen.findByTestId('skills-note')).toHaveTextContent('Published — snapshot generation 4 is current (4 skills, nnnnnnnnnnnn); workers spawn with it from now on.');
+    expect(screen.getByTestId('skills-note').querySelector('p')).toHaveTextContent('Skills published. New work will use this version.');
     await waitFor(() => expect(screen.getByTestId('skills-snapshot').dataset.generation).toBe('4'));
     expect(calls('GET', '/skills')).toBe(2);
   });
@@ -1547,6 +1550,7 @@ describe('SkillsPage — the page verbs: Add, Refresh baseline, Analyze, Publish
     const findings = await screen.findByTestId('skills-page-findings');
     expect(findings.dataset.verdict).toBe('clear');
     expect(await screen.findByTestId('skills-note')).toHaveTextContent('Unchanged — generation 3 is still current (4 skills, nnnnnnnnnnnn); nothing was re-published.');
+    expect(screen.getByTestId('skills-note').querySelector('p')).toHaveTextContent('These skills are already published.');
     expect(screen.getByTestId('skills-note')).not.toHaveTextContent('Published —');
     // the engine line was re-read after the publish (the explicit loadEngine + the catalog re-read's own)
     await waitFor(() => expect(calls('GET', '/diagnostics')).toBeGreaterThanOrEqual(2));
@@ -1734,6 +1738,7 @@ describe('SkillsPage — review round 2: a draft survives a skill switch, a moda
       { name: 'wicked-garden-new-skill', files: { 'SKILL.md': 'new' }, expectedRevision: REV_2 },
     ]);
     expect(await screen.findByTestId('skills-note')).toHaveTextContent('Added wicked-garden-new-skill');
+    expect(screen.getByTestId('skills-note').querySelector('p')).toHaveTextContent('Select Publish to share');
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/skills?skill=wicked-garden-new-skill'));
     expect((await screen.findByTestId('skills-drawer')).dataset.skill).toBe('wicked-garden-new-skill');
   });

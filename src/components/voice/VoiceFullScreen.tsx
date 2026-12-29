@@ -3,7 +3,9 @@ import { InlineUndo } from '../InlineUndo.js';
 import { Mic, Volume2, VolumeX } from 'lucide-react';
 import { AskCard, AskRecord } from '../ask/AskCard.js';
 import { useDialogFocus } from '../steer/useDialogFocus.js';
-import { answerAsk, closeVoice, holdToTalk, setReadAloud } from '../../voice/controller.js';
+import { isShortcutsPaletteOpen } from '../../hooks/useGlobalShortcuts.js';
+import { isTopModal, useLayerStore } from '../../store/layers.js';
+import { answerAsk, cancelHeldTurn, closeVoice, holdToTalk, setReadAloud } from '../../voice/controller.js';
 import { DASH_POLL_MS, loadDashboard, readDashboardData, useDashStore } from '../../voice/dashboardStore.js';
 import { dashboardWidgets, sides } from '../../voice/widgets.js';
 import { useShallow } from 'zustand/react/shallow';
@@ -32,6 +34,9 @@ export function VoiceFullScreen(): React.ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   const trans = useRef<HTMLDivElement>(null);
   const previousLines = useRef(new Map<number, string>());
+  const spaceHeld = useRef(false);
+  const layer = useRef<number | null>(null);
+  const ownsKeys = (): boolean => isTopModal(layer.current) && !useLayerStore.getState().shortcutOverlayOpen && !isShortcutsPaletteOpen();
   // Everything but the waveform's bars and who is speaking (those move ~20 times a second; LiveWave reads them).
   const v = useVoiceStore(useShallow(withoutWave));
   const { layout, widgets, loaded } = useDashStore();
@@ -40,8 +45,62 @@ export function VoiceFullScreen(): React.ReactElement {
 
   useEffect(() => {
     // Confirming the listening mode removes the focused button from the transcript.
-    if (v.mode === 'space' && document.activeElement === document.body) trans.current?.focus({ preventScroll: true });
-  }, [v.mode]);
+    if (v.mode !== null && !picking && document.activeElement === document.body) trans.current?.focus({ preventScroll: true });
+  }, [v.mode, picking]);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    const { pushModal, popModal } = useLayerStore.getState();
+    const id = pushModal();
+    layer.current = id;
+    // An answered card or a click on a label can leave focus on the body. Listen in
+    // bubble phase so an Ask field or widget picker gets the first chance at Escape.
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || !ownsKeys()) return;
+      const child = dialog.querySelector('[aria-modal="true"]');
+      if (child) {
+        if (e.target === document.body && document.activeElement === document.body && child.classList.contains('wk-voice-sheet')) {
+          e.preventDefault();
+          e.stopPropagation();
+          setPicking(false);
+        }
+        return;
+      }
+      if (e.target === document.body) {
+        if (document.activeElement !== document.body) return;
+      } else if (!(e.target instanceof Node) || !dialog.contains(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeVoice();
+    };
+    document.body.addEventListener('keydown', onKey);
+    return () => { document.body.removeEventListener('keydown', onKey); popModal(id); layer.current = null; };
+  }, []);
+
+  useEffect(() => {
+    // The key can come up over a text field or outside the dialog. Only finish a press we started.
+    const release = (e: KeyboardEvent): void => {
+      if (e.key !== ' ' || !spaceHeld.current) return;
+      spaceHeld.current = false;
+      e.preventDefault();
+      holdToTalk(false);
+    };
+    const cancel = (): void => {
+      if (spaceHeld.current) cancelHeldTurn();
+      spaceHeld.current = false;
+    };
+    const onVisibility = (): void => { if (document.hidden) cancel(); };
+    window.addEventListener('keyup', release, true);
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('keyup', release, true);
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', onVisibility);
+      cancel();
+    };
+  }, []);
 
   useEffect(() => {
     if (!useDashStore.getState().loaded) void loadDashboard().then(() => readDashboardData());
@@ -92,10 +151,13 @@ export function VoiceFullScreen(): React.ReactElement {
       data-testid="voice-full"
       data-preview={v.preview !== null ? 'true' : undefined}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && !picking) { e.preventDefault(); e.stopPropagation(); closeVoice(); return; }
-        if (e.key === ' ' && v.mode === 'space' && !typing(e.target) && !picking) { e.preventDefault(); if (!e.repeat) holdToTalk(true); }
+        if (e.key !== ' ' || v.mode !== 'space' || typing(e.target) || picking || e.defaultPrevented || !ownsKeys()) return;
+        e.preventDefault();
+        if (!e.repeat && !v.holding) {
+          holdToTalk(true);
+          spaceHeld.current = useVoiceStore.getState().holding;
+        }
       }}
-      onKeyUp={(e) => { if (e.key === ' ' && v.mode === 'space' && !typing(e.target)) { e.preventDefault(); holdToTalk(false); } }}
     >
       <aside className="wk-voice-side" data-side="left" aria-label="System, left">
         {left.map((w) => <Widget key={w.id} w={w} />)}
@@ -143,7 +205,7 @@ export function VoiceFullScreen(): React.ReactElement {
               }}
               onPointerUp={() => holdToTalk(false)}
               onLostPointerCapture={() => holdToTalk(false)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); holdToTalk(!v.holding); } }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat && !picking && ownsKeys()) { e.preventDefault(); holdToTalk(!v.holding); } }}
             >
               <Mic size={14} aria-hidden /> {v.holding ? 'Release to send' : 'Hold to talk'}
             </button>

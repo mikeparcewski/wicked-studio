@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { create } from 'zustand';
 import type { EditorView } from '../api/editors.js';
+import type { VersionEntry } from '../api/interactive.js';
 import type { HostAdapter, HostUi, McpHostBridge } from './host.js';
 import type { VersionKind } from './model.js';
 import type { AnchorRef, PermissionId } from './protocol.js';
@@ -81,6 +82,8 @@ export interface SurfaceAdapter extends HostAdapter {
   parts?(): Promise<readonly ArtifactPart[]>;
   /** Re-read the head; a moved head is posted to every instance as `artifact.changed`. Polled at idle (5 s). */
   refresh?(): Promise<{ head: number; kind: VersionKind } | null>;
+  /** The version list as last read (needs `versions`), for the card's word about a side version. */
+  versionList?(): readonly VersionEntry[];
   /** Make an export file of `version` (needs `export`): the host draws the working line and the Download link. */
   /** `allowRemote`: the person asked for the export again with the artifact's remote content. */
   exportFile?(format: string, version: number, opts?: { allowRemote?: boolean }): Promise<ExportOutcome>;

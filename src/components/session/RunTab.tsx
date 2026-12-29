@@ -1,4 +1,5 @@
 import { useDisplayText } from '../../hooks/useHomePath.js';
+import { healthText } from '../../board/rowHeadline.js';
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SessionView } from '../../api/types.js';
 import type { Navigate } from '../../hooks/useRoute.js';
@@ -8,7 +9,7 @@ import { deriveRunCost } from '../runIdentity.js';
 import { workflowLabel } from '../../board/workflowNames.js';
 import { chatStatusWord, statusWord } from '../../board/statusWords.js';
 import { useInstallOutcome } from './outcomeReads.js';
-import { seatKeyName } from '../../board/seatNames.js';
+import { seatKeyName, standInBase } from '../../board/seatNames.js';
 import { seatedStandIns, standInUse, standInUseWords } from '../../board/standIn.js';
 import { headlinePool, ORPHANED_LINE, orphanedOf } from '../../board/sessionModel.js';
 import { finishedDeliveryArm, proposalKindOf } from '../../board/proposalCard.js';
@@ -19,6 +20,8 @@ import { turnStart } from '../../board/liveTurn.js';
 import { replyInFlight, whileReplying } from '../../board/askReply.js';
 import { useAskThreadStore } from '../../store/askThread.js';
 import { useRunAcceptance } from '../../hooks/useRunAcceptance.js';
+import { useRunAcceptanceStore } from '../../store/runAcceptance.js';
+import { FAILED_UNREAD, stepFailed, uncheckedLine, uncheckedWord, unsatisfiedChecks } from '../../board/checksWord.js';
 import { useRunEvents } from '../../hooks/useRunEvents.js';
 import { overriddenFloorsOf, overriddenLine, toolCheckOverrideLines } from '../../board/failingChecks.js';
 import { isAnswerRun, stepWord } from '../../board/runConversation.js';
@@ -28,6 +31,8 @@ import { useRunChain } from './ChainLine.js';
 import { RulesChecked, RunAssuranceLabel } from './AssuranceReceipt.js';
 import { CodebaseDownload, DeliverCredentialsNotice } from './CodebaseDownload.js';
 import { AssuranceReceipt, DeliveryAssuranceLines } from './AssuranceReceipt.js';
+import { jobReview } from '../../board/reviewResult.js';
+import { RunHowItWent } from './RunHowItWent.js';
 import { consentDeclineWord, RunRecordLines, RunStory, useConsentDecline } from './RunRecord.js';
 import { useProvenanceStore } from '../../store/provenance.js';
 import { RecoveryRow } from './RunConversation.js';
@@ -77,9 +82,10 @@ import { useMembershipStore } from '../../store/membership.js';
 import { useProjectsStore } from '../../store/projects.js';
 import { InlineUndo } from '../InlineUndo.js';
 import { OverflowMenu } from '../ui/OverflowMenu.js';
+import { isOver, waitsOnYou } from '../../board/jobState.js';
 
 function isTerminal(view: SessionView): boolean {
-  return ['completed', 'cancelled', 'failed'].includes(view.session.status);
+  return isOver(view.session);
 }
 
 /** Nothing to stop: the run ended, or it is an answered ask parked at its turn (`ask_turn`), as the header says (e2e-1105). */
@@ -104,6 +110,12 @@ function assignedClis(view: SessionView): string[] {
   // A program's path (crew's tool step runs a binary) is not an agent, and its path is never shown as a name.
   return [...new Set(view.units.map((unit) => unit.assigned_cli)
     .filter((cli): cli is string => typeof cli === 'string' && cli.trim() !== '' && !isCommandPath(cli)))];
+}
+
+/** How many helpers worked: a helper checking its own work in a second session (`claude~1`) is the same one. A second
+ *  sign-in or a named profile the person set up (`claude#2`) is one of its own. */
+export function helperCount(clis: readonly string[]): number {
+  return new Set(clis.map((cli) => standInBase(cli) ?? cli)).size;
 }
 
 function agentsWord(n: number): string {
@@ -192,8 +204,10 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
   const fold = { kind, open, quiet };
   // The panel's Checks line is on screen with the panel, also while its section is closed.
   const acceptance = useRunAcceptance(view, chain, gate, true, panelShown);
+  // `null` in the store = the read failed; not asked yet is `undefined`.
+  const readFailed = useRunAcceptanceStore((s) => s.byRun[id] === null);
   // The whole log (not only while executing): a finished run's delivery receipt reads it too.
-  const { events } = useRunEvents(id);
+  const { events, log: logRead } = useRunEvents(id);
   const action = useGateActionStore((s) => s.byGate[id] ?? IDLE_GATE_ACTION);
   // G20 (C24): Progress and the passage's replies read ONE answer state (`answerState`): queued while an answer waits out its
   // Undo, sending while it goes, else the plan's own wait.
@@ -224,6 +238,9 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
   const prUrl = delivery.url ?? (delivery.state === 'delivered' && readUrl !== null && isPrUrl(readUrl) ? readUrl : null);
   const recorded = deliveryAssuranceOf(view);
   const runReceipt = deliveryReceiptOf(view, events ?? null, recorded);
+  const verdict = passedWord(runReceipt, logRead);
+  const acceptanceWord = coverage?.unavailable ? verdict.replace(/^Passed\b/, 'Acceptance passed') : verdict;
+  const jobMark = jobReview(view, events);
   const receipt = view.session.status === 'completed' ? runReceipt : null;
   // (DES-RULE-CHECK-001) The run's rule verdicts whenever any gate carried them: a completed run says them on its
   // delivery receipt; any other run says them under Checks ("So far, …" while it is still going).
@@ -264,15 +281,26 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
   const ledgerRead = ledgerNotice && !rejected && view.session.status === 'completed' &&
     acceptance?.runId === view.session.id && acceptance?.gate?.required === true &&
     acceptance.gate.satisfied === false && qeVerdict === null && satisfied === false;
-  // The quiet label also needs that nobody overrode a check: an override keeps the label it had ("Not passed").
+  // The quiet label also needs that nobody overrode a check: an override reads "Overridden by you".
   const separateLedger = ledgerRead && overridden === null && toolOverrides.length === 0;
   const summaryLine = ledgerNotice && !ledgerRead ? null : recordedSummary;
   // crew's own reason for the empty read, kept verbatim. Only a string is drawn.
   const ledgerReason = ledgerRead && typeof acceptance?.gate?.reason === 'string' ? acceptance.gate.reason : null;
+  // "Not satisfied" is also crew's answer where nothing failed: only a recorded failure reads "Not passed" (checksWord.ts).
+  const overrode = overridden !== null || toolOverrides.length > 0;
+  const unsatisfied = rejected || earlierQeResult || satisfied !== false || acceptance === null ? null
+    : unsatisfiedChecks(view, acceptance, events, runReceipt);
+  // The finished job with its own ledger notice keeps crew's words for the line, and its own label.
+  const failedUnread = readFailed && !rejected && stepFailed(view, events ?? [], runReceipt);
+  const unchecked = rejected || ledgerRead || failedUnread ? null : readFailed ? (overrode ? null : 'unavailable') : unsatisfied === 'failed' ? null : unsatisfied;
+  // Under an override, a missing result is still said beside it; a pass there is QE acceptance's word only.
+  const acceptanceLeads = overridden === null || satisfied === false || failedUnread;
   const acceptanceLine = rejected ? [`Step ${waitingStep.ord} did not pass.`, satisfied === false ? summaryLine : null].filter(Boolean).join(' ')
+    : failedUnread ? FAILED_UNREAD
+    : unchecked !== null ? uncheckedLine(unchecked, { nothingYet: quiet.has('checks'), qePassed: qeVerdict === 'PASS' })
     : earlierQeResult ? `An earlier QE check recorded ${qeVerdict}. The current step is running.`
     : ongoingQePassed ? 'The recorded QE check passed.' : summaryLine;
-  const acceptancePassed = rejected ? false : satisfied;
+  const acceptancePassed = rejected || failedUnread ? false : satisfied === false && unsatisfied !== null && unsatisfied !== 'failed' ? null : satisfied;
   const prNumber = prUrl === null ? null : ((n) => (n === null ? null : String(n)))(prNumberOf(prUrl));
   const roster = useRoster();
   const stopping = useSheets((s) => s.stopping[id] !== undefined);
@@ -364,7 +392,7 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
       <div className="wk-run-glance-item">
         <span className="wk-run-glance-label">Progress</span>
         <span data-testid="run-tab-glance-progress" className="wk-run-glance-value">{proposalKindOf(id, gate, view.units) === 'plan' ? (planAnswer === 'queued' ? sentence(ANSWER_QUEUED) : planAnswer === 'sending' ? sentence(ANSWER_SENDING) : 'Waiting for your plan approval') : total === 0 ? 'No steps yet' : `Step ${Math.max(1, stepAt)} of ${total}${current !== undefined ? ` · ${current.label}` : ''}`}</span>
-        {total > 0 && <span aria-hidden className="wk-run-glance-bar" data-tone={session.status === 'awaiting_human' && !isAskTurnRun(session) ? 'waiting' : nothingToStop(view) ? 'done' : 'run'}><span style={{ width: `${Math.round((doneSteps / total) * 100)}%` }} /></span>}
+        {total > 0 && <span aria-hidden className="wk-run-glance-bar" data-tone={waitsOnYou(session) ? 'waiting' : nothingToStop(view) ? 'done' : 'run'}><span style={{ width: `${Math.round((doneSteps / total) * 100)}%` }} /></span>}
       </div>
       <div className="wk-run-glance-item">
         <span className="wk-run-glance-label">{readOnly ? 'Access' : 'Changes'}</span>
@@ -509,7 +537,7 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
             {prUrl !== null && <p className="wk-run-tab-line"><a data-testid="run-tab-pr" href={prUrl} target="_blank" rel="noreferrer">Pull request{prNumber !== null ? ` #${prNumber}` : ''} ↗</a></p>}
             {delivery.pushed !== undefined && <p data-testid="run-tab-branch" className="wk-run-tab-line">Branch <code>{delivery.pushed.branch}</code></p>}
             {delivery.reason !== null && delivery.state !== 'delivered' && <p data-testid="run-tab-delivery-reason" className="wk-run-tab-muted">{showText(delivery.reason)}</p>}
-            {receipt !== null && <AssuranceReceipt receipt={receipt} passed={recorded !== null && !recorded.verified ? null : true} testId="run-tab-assurance" units={view.units} />}
+            {receipt !== null && <AssuranceReceipt receipt={receipt} review={jobMark} passed={recorded !== null && !recorded.verified ? null : true} testId="run-tab-assurance" units={view.units} />}
             <DeliveryAssuranceLines recorded={recorded} testIdPrefix="run-tab" />
             {panelShown && <DeliverCredentialsNotice view={view} />}
           </div>
@@ -523,19 +551,21 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
       </Section>
     ),
     checks: (
-      <Section id="checks" {...fold} summary={earlierQeResult ? 'Earlier QE result' : separateLedger ? 'No QE verdict' : quiet.has('checks') ? 'Nothing checked yet' : acceptancePassed === false ? 'Not passed' : overridden !== null || toolOverrides.length > 0 ? 'Overridden by you' : acceptancePassed === true ? passedWord(runReceipt) : ''}>
+      <Section id="checks" {...fold} summary={earlierQeResult ? 'Earlier QE result' : separateLedger ? 'No QE verdict' : quiet.has('checks') ? 'Nothing checked yet' : acceptancePassed === false ? 'Not passed' : overridden !== null || toolOverrides.length > 0 ? 'Overridden by you' : unchecked !== null ? uncheckedWord(unchecked) : acceptancePassed === true ? [acceptanceWord, jobMark?.line].filter((x) => x !== undefined).join(' · ') : ''}>
         <div data-testid="run-tab-checks" className="wk-run-tab-block">
           <RunAssuranceLabel view={view} />
           {rulesRows.length > 0 && <RulesChecked rows={rulesRows} testId="run-tab-rules" soFar={!isTerminal(view)} />}
           {/* crew's acceptance line (WT-W3 `summary.line`; a bare string from an older read). An acceptance not passed leads;
-              a passed one under an override is QE acceptance's word only, so it goes behind Technical details. */}
-          {acceptanceLine !== null && (overridden === null || acceptancePassed === false) && <p data-testid="run-tab-acceptance" className="wk-run-tab-line">{showText(acceptanceLine)}</p>}
+              a passed one under an override is QE acceptance's word only, so it goes behind Technical details. With no
+              result, the plain sentence leads and crew's own line stays behind Technical details. */}
+          {acceptanceLine !== null && (acceptanceLeads || rejected) && <p data-testid="run-tab-acceptance" className="wk-run-tab-line">{showText(acceptanceLine)}</p>}
+          {unchecked !== null && summaryLine !== null && <TechDetails data-testid="run-tab-acceptance-detail" summary="What QE acceptance recorded" text={summaryLine} />}
           {ledgerReason !== null && <TechDetails summary="QE ledger details" text={ledgerReason} />}
           {overridden !== null && overridden.floors !== 0 && <p data-testid="run-tab-overridden" className="wk-run-tab-line wk-prop-accept--overridden">{overriddenLine(overridden)}</p>}
           {toolOverrides.map((line, i) => <p key={i} data-testid="run-tab-tool-check-overridden" className="wk-run-tab-line wk-prop-accept--overridden">{line}</p>)}
-          {acceptanceLine !== null && overridden !== null && acceptancePassed !== false && <TechDetails data-testid="run-tab-acceptance-detail" summary="What QE acceptance recorded" text={acceptanceLine} />}
-          {coverage !== null && <p data-testid="run-tab-coverage" className="wk-run-tab-line">{coverage.line}</p>}
-          {coverage !== null && coverage.reasons.length > 0 && <TechDetails data-testid="run-tab-coverage-why" text={coverage.reasons} />}
+          {acceptanceLine !== null && !acceptanceLeads && !rejected && <TechDetails data-testid="run-tab-acceptance-detail" summary="What QE acceptance recorded" text={acceptanceLine} />}
+          {coverage !== null && <p data-testid="run-tab-coverage" className="wk-run-tab-line">{healthText(coverage.line)}</p>}
+          {coverage !== null && coverage.reasons.length > 0 && <TechDetails data-testid="run-tab-coverage-why" summary="Coverage details" text={coverage.reasons.map(healthText)} />}
           {acceptanceLine === null && coverage === null && overridden === null && toolOverrides.length === 0 && rulesRows.length === 0 && <p className="wk-run-tab-muted">{quiet.has('checks') ? 'Nothing has been checked yet.' : 'No acceptance check recorded.'}</p>}
         </div>
         <Item section="checks" id="evidence">{() => <EvidenceTab runId={id} />}</Item>
@@ -544,7 +574,7 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
       </Section>
     ),
     agents: (
-      <Section id="agents" {...fold} summary={`${agentsWord(clis.length)}${spend !== null ? ` · ${spend}` : ''}`}>
+      <Section id="agents" {...fold} summary={`${agentsWord(helperCount(clis))}${spend !== null ? ` · ${spend}` : ''}`}>
         <div data-testid="run-tab-agents" className="wk-run-tab-block">
           <TeamRosterLines runId={id} roster={roster} />
           {clis.length === 0 ? <p className="wk-run-tab-muted">No helper has been assigned yet.</p> : (
@@ -556,7 +586,7 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
                     <button type="button" className="wk-run-tab-name" onClick={() => openSheet({ kind: 'helper', runId: id, cli })}>
                       {seatKeyName(cli, roster)}
                     </button>{' '}<span className="wk-run-tab-muted">{reviews ? 'reviews' : 'builds'}</span>
-                    {usedStandIns.has(cli) && standIns.get(cli)?.label != null && <span data-testid="run-tab-agent-standin" className="wk-run-tab-muted wk-run-tab-standin">{standIns.get(cli)!.label}</span>}
+                    {(usedStandIns.has(cli) || standIns.get(cli)?.silent === true) && standIns.get(cli)?.label != null && <span data-testid="run-tab-agent-standin" className="wk-run-tab-muted wk-run-tab-standin">{standIns.get(cli)!.label}</span>}
                   </li>
                 );
               })}
@@ -568,7 +598,7 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
               {[...standIns.values()].filter((s) => !clis.includes(s.key)).map((s) => (
                 <li key={s.key} data-testid="run-tab-agent" data-cli={s.key} className="wk-run-tab-agent">
                   <span className="wk-run-tab-name">{s.name}</span>{' '}<span className="wk-run-tab-muted">{s.role === 'judge' ? 'judges' : 'checks'}</span>
-                  {usedStandIns.has(s.key) && s.label !== null && <span data-testid="run-tab-agent-standin" className="wk-run-tab-muted wk-run-tab-standin">{s.label}</span>}
+                  {(usedStandIns.has(s.key) || s.silent === true) && s.label !== null && <span data-testid="run-tab-agent-standin" className="wk-run-tab-muted wk-run-tab-standin">{s.label}</span>}
                 </li>
               ))}
             </ul>
@@ -585,6 +615,7 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
         {panelShown && open('record') && (
           <div data-testid="run-tab-record" className="wk-run-tab-block">
             <RunRecordLines view={view} jumped={false} withStory={false} {...(navigate !== undefined ? { navigate } : {})} />
+            <RunHowItWent view={view} />
           </div>
         )}
         <Item section="record" id="activity">{() => <ActivityTail view={view} />}</Item>
@@ -728,7 +759,7 @@ function RunRibbonLine({ view }: { view: SessionView }): React.ReactElement {
   const spend = spendWords(view);
   return (
     <span data-testid="run-ribbon-line" className="wk-run-tab-ribbon">
-      {workflowLabel(view.session.workflow_id)} · {currentStep(view, chain)?.label ?? chatStatusWord([shown]).word} · {agentsWord(assignedClis(view).length)}{spend !== null && ` · ${spend}`}
+      {workflowLabel(view.session.workflow_id)} · {currentStep(view, chain)?.label ?? chatStatusWord([shown]).word} · {agentsWord(helperCount(assignedClis(view)))}{spend !== null && ` · ${spend}`}
     </span>
   );
 }

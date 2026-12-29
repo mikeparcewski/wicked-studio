@@ -1,5 +1,6 @@
 import type { SessionView } from '../api/types.js';
 import { sessionPath } from './sessionModel.js';
+import { isOver } from './jobState.js';
 
 /**
  * THE RUN PANEL (one right panel on the run page). The Details panel's Run tab (11 blocks) and the ⋯ session sheet
@@ -115,7 +116,7 @@ const DONE_UNIT = new Set(['done', 'rejected']);
 export function quietSections(view: SessionView | undefined): ReadonlySet<PanelSectionId> {
   const out = new Set<PanelSectionId>();
   if (view === undefined) return new Set(PANEL_SECTION_IDS.filter((s) => s !== 'now'));
-  const terminal = ['completed', 'failed', 'cancelled'].includes(view.session.status);
+  const terminal = isOver(view.session);
   const anyDone = view.units.some((u) => DONE_UNIT.has(u.status));
   const delivery = (view.session as unknown as { delivery?: unknown }).delivery;
   if (view.units.length === 0) out.add('plan');

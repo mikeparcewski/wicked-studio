@@ -44,6 +44,7 @@ import { RequirementsModal } from './RequirementsModal.js';
 import { captureLearningsBody, onPlainClick, reindexAsPrefill, startCaptureLearnings } from './repoActions.js';
 import { useStandInChoice } from '../hooks/useStandInChoice.js';
 import { standInChoiceOf } from '../board/standIn.js';
+import { isOver } from '../board/jobState.js';
 
 /** A click the browser keeps (a new tab or window): modified, or not the primary button. */
 const modified = (e: React.MouseEvent): boolean => e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
@@ -63,7 +64,6 @@ interface Props {
   liveRuns?: readonly SessionView[] | undefined;
 }
 
-const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 /** Jobs shown on Overview before "All jobs". */
 const OVERVIEW_JOBS = 5;
 /** Jobs shown on the Jobs tab before "Show all". */
@@ -252,7 +252,7 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
   // kept current while the first read is still pending too; a transition seen then is read once after that read lands.
   const inFlightRef = useRef<{ repoId: string; ids: Set<string>; pending: boolean }>({ repoId, ids: new Set(), pending: false });
   useEffect(() => {
-    const ids = new Set(rawRuns.filter((v) => !TERMINAL_STATUSES.has(v.session.status)).map((v) => v.session.id));
+    const ids = new Set(rawRuns.filter((v) => !isOver(v.session)).map((v) => v.session.id));
     const prev = inFlightRef.current;
     const sameRepo = prev.repoId === repoId;
     const pending = sameRepo && (prev.pending || [...prev.ids].some((id) => !ids.has(id)));
@@ -348,7 +348,7 @@ export function RepoDetailPage({ repoId, onSelectRun, navigate, onOpenGraph, sea
 
   const now = Date.now();
   // studio#1371: an answered ask waits at its turn gate (not terminal) but is not work going on: it is not "Working now".
-  const active = runs.filter(v => !TERMINAL_STATUSES.has(v.session.status) && !isHeldRun(v.session) && outcomeOf(v) !== 'Answered');
+  const active = runs.filter(v => !isOver(v.session) && !isHeldRun(v.session) && outcomeOf(v) !== 'Answered');
   const graphGap = repoGraphGap(repo);
   const onboard = repoOnboard(runs, repo.id);
   const capture = repoCapture(runs, repo.id);

@@ -111,6 +111,8 @@ describe('retrying a document', () => {
     ['interrupted by a restart', 'Studio restarted before the previous draft reached the editor.'],
     ['the run was stopped', 'The previous draft was stopped before it reached the editor.'],
     ['write refused', 'Studio couldn’t save the previous draft.'],
+    ['the draft did not meet the document floor: claims: 5 cite-off — every number, URL and product claim must be cited (data-source path:line), every mock visibly labelled, and no placeholder copy may ship',
+      'The job finished, but the draft was not saved: it didn’t pass the document check. 5 statements could not be confirmed in the sources they cite.'],
   ])('explains a previous save failure (%s) on the open retry', async (reason, summary) => {
     const original = `${CHAT}:t1`;
     const retry = jobProposal({ pid: `${CHAT}:retry:${RUN}`, turnId: null, lineage: original, revises: original } as never);
@@ -125,6 +127,30 @@ describe('retrying a document', () => {
     expect(notice).toHaveTextContent(reason);
     // Only a real save failure says "couldn't save"; a restart or a stop is said as what it was.
     if (reason !== 'write refused') expect(notice).not.toHaveTextContent('couldn’t save');
+  });
+});
+
+describe('a finished document job, right after it ends', () => {
+  const draft = (landing: { reason: string } | null) => makeView({
+    id: RUN, status: 'completed', workflow_id: 'interactive-draft', chat_id: CHAT, delivery: 'none', from_proposal: `${CHAT}:t1`,
+    created_at: (T0 + 5) / 1000, ...(landing !== null ? { landing_failed: { ...landing, at: T0 + 7 } } : {}),
+  } as never, [makeUnit({ id: `${RUN}:draft`, session_id: RUN, ord: 2, status: 'done' })]);
+
+  it('the document check refused the draft: the job finished, the document was not saved, and nothing says the job failed', async () => {
+    page([draft({ reason: 'the draft did not meet the document floor: claims: 1 cite-off — every number, URL and product claim must be cited (data-source path:line)' })]);
+    const said = await screen.findByTestId('job-passage-failed');
+    expect(said).toHaveTextContent('The job finished, but the draft was not saved: it didn’t pass the document check. 1 statement could not be confirmed in the source it cites.');
+    expect(said).not.toHaveTextContent(/Failed\.|couldn’t save|cite-off|data-source/);
+  });
+  it('a real failure to save still reads as a failure', async () => {
+    page([draft({ reason: 'write refused' })]);
+    expect(await screen.findByTestId('job-passage-failed')).toHaveTextContent('Failed.');
+  });
+  it('a draft that was saved says neither', async () => {
+    page([draft(null)]);
+    expect(await screen.findByTestId('job-passage-delivered')).toBeInTheDocument();
+    expect(screen.queryByTestId('job-passage-failed')).toBeNull();
+    expect(document.body).not.toHaveTextContent(/not saved|document check|couldn’t save/i);
   });
 });
 

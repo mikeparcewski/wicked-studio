@@ -28,14 +28,16 @@ export function isDeliveriesFrozen(e: unknown): boolean {
   return typeof body === 'object' && body !== null && (body as Record<string, unknown>)['code'] === 'deliveries_frozen';
 }
 
-/** What freezing does, said before the click. */
+/** What freezing does, said before the click. Crew asks the same freeze before every push of its own, a job that delivers
+ *  without asking included; a workflow step with its own push command never asks it. */
 export const FREEZE_CONSEQUENCE =
-  'Holds every deliver gate: no run pushes a branch or opens a PR until you unfreeze. '
+  'Holds every delivery Wicked makes itself, automatic ones too, until you unfreeze. '
+  + 'It does not stop a push that is already under way, or a step of your own workflow that pushes with its own command. '
   + 'Open gates stay open and nothing is cancelled. Recorded in the audit trail.';
 
 /** What unfreezing does, said before the click. */
 export const UNFREEZE_CONSEQUENCE =
-  'Deliver gates can be approved again. Nothing pushes by itself: each held run still waits for its approve.';
+  'Deliver gates can be approved again. Nothing that was held pushes by itself: each held run still waits for its approve.';
 
 /** The banner line while frozen: who, since when, why. */
 export function frozenBannerText(s: DeliveryFreezeState): string {

@@ -4,8 +4,8 @@ import { powerPhases, powerTimeline } from '../board/powerMode.js';
 import { useRunEvents } from './useRunEvents.js';
 import { usePower } from './usePower.js';
 import type { RunPhase } from '../store/runPluginView.js';
+import { isOver } from '../board/jobState.js';
 
-const TERMINAL = ['completed', 'cancelled', 'failed'];
 const NONE: readonly RunPhase[] = [];
 
 /**
@@ -19,6 +19,6 @@ export function useRunPhases(view: SessionView): readonly RunPhase[] {
     if (power === null) return NONE;
     const items = powerTimeline(runEvents, power);
     if (items.length === 0 || !(power.on || items.some((i) => i.kind === 'turn'))) return NONE;
-    return powerPhases(view.units, power, runEvents, TERMINAL.includes(view.session.status));
+    return powerPhases(view.units, power, runEvents, isOver(view.session.status));
   }, [power, runEvents, view.units, view.session.status]);
 }

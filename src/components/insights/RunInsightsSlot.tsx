@@ -12,6 +12,7 @@ import { useRoute } from '../../hooks/useRoute.js';
 import { InsightsDecide } from './InsightsDecide.js';
 import { composerOnScreen, forwardedEscape, forwardedKey, typedToComposer } from '../editorHost/composerBridge.js';
 import { focusBeside } from '../../editors/focus.js';
+import { isOver } from '../../board/jobState.js';
 
 /** Crew's insights read narrowed to ONE review run's own review (G2): what that run found, and nothing else. */
 export function insightsOfRun(r: InsightsResponse, runId: string): InsightsResponse {
@@ -80,7 +81,7 @@ function RunInsightsOf({ runId, runStatus, size, composerKey }: { runId: string;
         const data = insightsOfRun(all, runId);
         const review = data.reviews[0];
         if (review === undefined) {
-          setPhase({ kind: 'said', text: ['completed', 'failed', 'cancelled'].includes(runStatus) ? 'The review’s report is not recorded yet. It shows here once crew records it.' : 'The review is still running. Its report shows here when it ends.' });
+          setPhase({ kind: 'said', text: isOver(runStatus) ? 'The review’s report is not recorded yet. It shows here once crew records it.' : 'The review is still running. Its report shows here when it ends.' });
           again();
           return;
         }

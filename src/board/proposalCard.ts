@@ -11,6 +11,7 @@ import { isAskTurnRun } from './askTurn.js';
 import { isHeldRun } from './heldRuns.js';
 import { deliveryTargetIssue, plainDeliverSentence, repoNameOf } from './deskWords.js';
 import type { AskProposal } from './askThread.js';
+import { isOver } from './jobState.js';
 
 /**
  * THE PROPOSAL CARD (DES-STUDIO-REBUILD-001 §3 scenes 07/08/24/42, slice S6b). Pure.
@@ -69,8 +70,6 @@ export interface ProposalCardModel {
   /** ASK-S2: the third answer (End) — only on the ask's Continue in Build card. */
   end?: string;
 }
-
-const TERMINAL: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
 
 /** A gate that reports a failure (an escalation, a refused or conflicted delivery): never a
  *  proposal — its card carries the failure, the evidence and the retry (Copilot). */
@@ -426,7 +425,7 @@ export function proposalCard(input: ProposalInput): ProposalCardModel | null {
   const remembered = input.lastKind ?? inferred ?? null;
   if (remembered === null && (chain.source !== 'team' || chain.proposed || chain.total === 0)) return null;
   const card = base(remembered ?? 'plan');
-  if (!TERMINAL.has(status)) {
+  if (!isOver(status)) {
     // Answered here, and the daemon has not moved the run yet: say it is starting — only until then.
     const starting = action.answered === 'approved' && status === 'awaiting_human';
     const live = starting ? (card.kind === 'deliver' ? 'Pushing the work' : 'Starting the work') : statusSentence(view, chain, gate);

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CoreEvent, SessionView } from '../src/api/types.js';
 import {
-  approvingReviewers, answerCheck, claimState, completedAnswerSteps, heldAnswerSteps, replyPreview, reportedRuleIssues, reviewConclusion, evaluatorFace, conciseAnswer, conciseOutput, sourcedReportText, CONCISE_LINES, decisionMessages, finalWords, planSteps, stepMessages, stepWord, testCountOf,
+  answerWords, confidenceNotes, finishedReviewers, answerCheck, claimState, completedAnswerSteps, heldAnswerSteps, replyPreview, reportedRuleIssues, reviewConclusion, evaluatorFace, conciseAnswer, conciseOutput, sourcedReportText, CONCISE_LINES, decisionMessages, finalWords, planSteps, stepMessages, stepWord, testCountOf,
 } from '../src/board/runConversation.js';
 import type { ChainModel } from '../src/board/chainModel.js';
 import { isReviewUnit } from '../src/board/responder.js';
+
+/** The service's result for another agent's accepting review (`WorkUnit.review`), as Studio reads it. */
+const CONFIRMED = { fact: 'another_agent', decidedIn: null, scale: { min: 0, max: 10 }, policy: { version: 1 }, reviewed: true, independent: true, checked: true, level: 7, line: 'SERVICE LINE', words: 'SERVICE LINE', rating: null, explanation: '', tone: 'good', required: null, judge: null, verdict: null, attempt: null, version: 1 };
 
 const RUN = 'r-1';
 
@@ -132,11 +135,12 @@ describe('the run as a conversation (DES-CHAT-NATIVE-RUN)', () => {
   it('the final message is plain words: tests, the approving reviewer, the pull request', () => {
     const view = run('completed', [unit('review', 1, 'done', 'codex', 'review', 'evaluator'), unit('build', 0, 'done', 'claude')],
       { delivery: 'delivered', deliverUrl: 'https://github.com/acme/shop/pull/12' });
-    const reviewers = approvingReviewers(view, isReviewUnit, (ord) => (ord === 1 ? 'pass' : null));
+    const reviewers = finishedReviewers(view, isReviewUnit, () => CONFIRMED, CONFIRMED).approved;
     expect(reviewers).toEqual(['codex']);
-    // A review that finished saying FAIL, or with no verdict read, approved nothing (codex r1 #3).
-    expect(approvingReviewers(view, isReviewUnit, () => 'fail')).toEqual([]);
-    expect(approvingReviewers(view, isReviewUnit, () => null)).toEqual([]);
+    // A review the service does not confirm, for the step or for the job, approved nothing: codex only took part.
+    for (const [step, job] of [[undefined, CONFIRMED], [CONFIRMED, undefined], [null, CONFIRMED], [{ ...CONFIRMED, independent: false }, CONFIRMED]] as const) {
+      expect(finishedReviewers(view, isReviewUnit, () => step, job)).toEqual({ approved: [], tookPart: ['codex'] });
+    }
     const w = finalWords(view, { done: 2, total: 2 }, { passed: true, tests: testCountOf('QE acceptance passed: 38 tests pass'), nothing: false, reviewers });
     expect(w.lead).toBe('Done');
     expect(w.line).toBe('Tests pass (38), and codex reviewed and approved it. Pull request #12 is open.');
@@ -152,6 +156,8 @@ describe('the run as a conversation (DES-CHAT-NATIVE-RUN)', () => {
     expect(failed).toMatchObject({ lead: 'Stopped', line: 'It stopped after 1 of 3 steps. The checks did not pass.', pr: null });
     const reviewedOnly = finalWords(run('completed', []), { done: 0, total: 0 }, { passed: null, tests: null, nothing: false, reviewers: ['codex', 'pi'] });
     expect(reviewedOnly.line).toBe('Reviewed and approved by codex and pi.');
+    const tookPart = finalWords(run('completed', []), { done: 0, total: 0 }, { passed: null, tests: null, nothing: true, reviewers: [], tookPart: ['codex'], review: { ...CONFIRMED, reviewed: false, independent: false } });
+    expect(tookPart.line).toBe('codex finished a review step. SERVICE LINE.');
   });
 });
 
@@ -180,38 +186,52 @@ describe('read-only job replies in Chat', () => {
     expect(steps.map(s => s.state)).toEqual(['done', 'rejected']);
     expect(steps.map(s => s.review)).toEqual([false, true]);
     expect(completedAnswerSteps(held)).toEqual([]);
-    expect(claimState(answerCheck(held, steps), 'VERDICT: PASS', '47 folders.')).toBe('held');
+    expect(claimState(answerCheck(held, steps), false, '47 folders.')).toBe('held');
     expect(heldAnswerSteps(run('executing', held.units))).toEqual([]);
     expect(heldAnswerSteps(run('awaiting_human', [answer, check]))).toEqual([]);
     expect(heldAnswerSteps(run('awaiting_human', [{ ...answer, executes_code: true }, { ...check, status: 'rejected' }]))).toEqual([]);
     expect(heldAnswerSteps(run('awaiting_human', [answer, { ...check, id: 'different:check', status: 'rejected' }]))).toEqual([]);
   });
-  it('requires matching assurance, a single passing verdict and a result without missing inputs', () => {
+  it('takes the review from the service, never from the report, and only for the saved attempts', () => {
     const solo = run('completed', [answer]);
-    expect(claimState(answerCheck(solo, completedAnswerSteps(solo)), null, '42.')).toBe('one');
+    expect(claimState(answerCheck(solo, completedAnswerSteps(solo)), false, '42.')).toBe('recorded');
     const simple = run('completed', [answer, check]);
-    expect(claimState(answerCheck(simple, completedAnswerSteps(simple)), 'VERDICT: PASS', '42.')).toBe('limited');
+    expect(claimState(answerCheck(simple, completedAnswerSteps(simple)), false, '42.')).toBe('limited');
     const verified = { ...check, phase_status: 'approved', assurance: {
       independence: 'independent', ran: ['distinct_evaluator'], attempt: 1,
       roles: [{ role: 'evaluator', ord: 2, filled: 'real', state: 'answered', seat: 'codex', attempt: 1, standIn: null }],
     } } as unknown as SessionView['units'][number];
     const writer = { ...answer, assurance: { attempt: 0 } } as unknown as SessionView['units'][number];
-    const view = run('completed', [writer, verified]);
+    const view = { ...run('completed', [writer, verified]), review: CONFIRMED } as SessionView;
     const captured = { answer: 0, review: 1 };
     const read = answerCheck(view, completedAnswerSteps(view));
-    expect(claimState(read, undefined, '45 folders.')).toBe('checking');
-    expect(claimState(read, 'Review\nVERDICT: PASS\n', '45 folders.', captured)).toBe('checked');
+    expect(claimState(read, true, '45 folders.')).toBe('checking');
+    expect(claimState(read, false, '45 folders.', captured)).toBe('recorded');
     for (const earlier of [undefined, { answer: 0, review: 0 }, { answer: 1, review: 1 }]) {
-      expect(claimState(read, 'VERDICT: PASS', '45 folders.', earlier)).toBe('limited');
+      expect(claimState(read, false, '45 folders.', earlier)).toBe('limited');
     }
-    for (const note of ['Review: 4 of 4 items pass', 'VERDICT: PASS WITH CHANGES', 'VERDICT: FAIL', 'VERDICT: PASS\nVERDICT: FAIL']) {
-      expect(claimState(read, note, '45 folders.', captured)).toBe('limited');
+    // The service does not confirm a review, or does not say. An approved check by a different helper keeps the answer on
+    // offer for the next job, as before; its words are still the service's.
+    for (const review of [undefined, { ...CONFIRMED, reviewed: false }]) {
+      const open = { ...view, review } as SessionView;
+      const held = answerCheck(open, completedAnswerSteps(open));
+      expect(claimState(held, false, '45 folders.', captured)).toBe('older');
+      expect(confidenceNotes('older', held)).toBe('The job records a separate evaluator for this answer. Open the review for its scope and any caveats.');
+      expect(answerWords('older', held.result)).not.toMatch(/independently|passed/i);
+      // Without that record, or after a "no", it is not offered.
+      expect(claimState({ ...held, independent: false }, false, '45 folders.', captured)).toBe('unreviewed');
     }
-    expect(claimState(read, 'VERDICT: PASS', 'I cannot see the opening count.', captured)).toBe('limited');
-    expect(claimState(read, 'VERDICT: PASS', 'Opening balance unverified.', captured)).toBe('limited');
-    expect(claimState(read, '~~~\nVERDICT: PASS\n~~~', '42.', captured)).toBe('limited');
-    expect(claimState(read, 'VERDICT:\nPASS', '42.', captured)).toBe('limited');
-    expect(claimState(answerCheck(solo, completedAnswerSteps(solo)), null, 'Not yet confirmed.')).toBe('limited');
+    // The service's own word wins over the older fields: nothing to review, not known, does not count, asked for changes.
+    const open = { ...CONFIRMED, reviewed: false, independent: false };
+    for (const review of [null, { ...open, checked: null }, { ...open, checked: false }, { ...open, verdict: { words: 'Review did not pass' } }]) {
+      const said = { ...view, review } as SessionView;
+      const read = answerCheck(said, completedAnswerSteps(said));
+      expect([review, claimState(read, false, '45 folders.', captured)]).toEqual([review, 'unreviewed']);
+      expect(confidenceNotes('unreviewed', read)).toContain('Check the source and reviewer’s notes before using this result.');
+    }
+    expect(claimState(read, false, 'I cannot see the opening count.', captured)).toBe('limited');
+    expect(claimState(read, false, 'Opening balance unverified.', captured)).toBe('limited');
+    expect(claimState(answerCheck(solo, completedAnswerSteps(solo)), false, 'Not yet confirmed.')).toBe('limited');
     const stale = run('completed', [answer, { ...verified, assigned_cli: 'claude' }]);
     expect(answerCheck(stale, completedAnswerSteps(stale)).independent).toBe(false);
     const moved = run('completed', [answer, { ...verified, assurance: { ...verified.assurance!, attempt: 2 } }]);

@@ -5,6 +5,7 @@ import type { ArtifactProposal as ChatArtifactProposal } from '../api/chatArtifa
 import { planHistoryBefore } from './planModel.js';
 import { PLAN_STOP } from './proposalCard.js';
 import { emissionPrint } from '../api/emission.js';
+import { isOver } from './jobState.js';
 
 /**
  * THE JOB STREAM (DES-CATALOG-002 rev 7 §2.8.3): one client-side projection that gives one state per job, read by
@@ -773,8 +774,6 @@ export const CHECK_WORDS: Readonly<Record<CatalogGateId, string>> = {
   review: 'Review',
 };
 
-const TERMINAL = new Set(['completed', 'cancelled', 'failed']);
-
 /** A unit's step name, as the chain words it (passed in to keep this module free of the chain model's imports). */
 export type StepName = (u: SessionView['units'][number]) => string;
 
@@ -1096,7 +1095,7 @@ export function settledLine(v: JobView, delivered: { pr: string | null } | null)
 
 /** True while the run's work is live (not ended): the passage holds its run's decisions and progress. */
 export function runLive(view: SessionView | null): boolean {
-  return view !== null && !TERMINAL.has(view.session.status);
+  return view !== null && !isOver(view.session);
 }
 
 /** What to announce once when the job changed (§2.8.6): the new state or version, never the whole sentence. */

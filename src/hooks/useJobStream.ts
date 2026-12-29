@@ -20,6 +20,7 @@ import { useTeamFold } from './useTeamFold.js';
 import { useGateActions } from './useGateActions.js';
 import { useOwnGateRead } from './useOwnGateRead.js';
 import { useRunEvents } from './useRunEvents.js';
+import { isOver } from '../board/jobState.js';
 
 /**
  * The job stream's one hook (DES-CATALOG-002 rev 7 §2.8.3): a lineage plus its run's state from studio's existing
@@ -124,7 +125,7 @@ export function useJobView(lineage: JobLineage, runs: readonly SessionView[], no
   // studio#1485: or the engine's own log shows its plan gate answered and the step it stood before dispatched (the
   // team record may hold no decision for the engine's gate). Read only while that is the open question: a live run
   // the team record has not decided. A failed or pending read is not proof, so the card keeps saying "planning".
-  const live = run !== null && !['completed', 'cancelled', 'failed'].includes(run.session.status);
+  const live = run !== null && !isOver(run.session);
   const log = useRunEvents(runId ?? '', runId !== null && live && !decidedOnRecord).events;
   const planDecided = decidedOnRecord || (runId !== null && pastPlanOnLog(log));
   // The newest plan revision crew has opened a plan gate for, from the team record.

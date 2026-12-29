@@ -56,7 +56,7 @@ describe('studio#1088 — the sent rule-hold answer', () => {
     const outcome = commitGateDecision(RUN, { approve: true, action: 'retry_rules' });
     await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
     expect(await outcome).toBe('sent');
-    expect(useUndoQueue.getState().results.at(-1)?.text).toBe('Asked for the rule check again on “Fixes #1468”; the step does not run again.');
+    expect(useUndoQueue.getState().results.at(-1)?.text).toBe('Asked for the rule check again on “Fixes #1468”. For a document, its reviewer runs once more; otherwise the step does not run again. A delivery that worked is not repeated.');
   });
 
   it.each([

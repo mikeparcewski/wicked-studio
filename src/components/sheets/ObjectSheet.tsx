@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { plainGateQuestion } from '../../board/deskWords.js';
+import { SET_BEFORE_START } from '../../board/teamRoster.js';
 import { cliLabel, seatKeyName, seatLabel, standInBase } from '../../board/seatNames.js';
 import { api, downloadRunEvidence } from '../../api/client.js';
 import { ApiError } from '../../api/errors.js';
@@ -42,10 +43,7 @@ import { useRunEvents } from '../../hooks/useRunEvents.js';
 import { VerdictDetail } from '../VerdictDetail.js';
 import { SheetRunActions } from '../session/RunActions.js';
 import { isCommandPath } from '../../board/responder.js';
-
-/** A run can take a message only while a helper is working in it (crew's inject surface). */
-const MESSAGEABLE = new Set(['executing', 'distributing', 'planning']);
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
+import { isActive, isOver } from '../../board/jobState.js';
 
 const UNIT_WORD: Record<string, string> = {
   pending: 'not started', running: 'working', done: 'done', rejected: 'stopped', distributed: 'handed to a helper',
@@ -172,7 +170,7 @@ function StepSheet({ r, tab, runs, navigate }: { r: Extract<ObjectRef, { kind: '
   const events = useRunRawEvents(r.runId);
   const name = unit !== null ? stepName(unit) : `Step ${r.ord}`;
   const can = view === null ? "This run is not available from Studio's service."
-    : !MESSAGEABLE.has(view.session.status) ? 'It is not working right now, so it cannot read a message.' : null;
+    : !isActive(view.session.status) ? 'It is not working right now, so it cannot read a message.' : null;
   const [messaging, setMessaging] = useState(false);
   // "Message this step" (the thread's working line ⋯) opens the sheet with the box out.
   const compose = useSheets((s) => s.open?.compose);
@@ -255,7 +253,7 @@ function HelperSheet({ r, tab, runs, navigate }: { r: Extract<ObjectRef, { kind:
   const liveUnit = units.find((u) => u.ord === live) ?? null;
   const [typing, setTyping] = useState(false);
   const [messaging, setMessaging] = useState(false);
-  const can = view === null || !MESSAGEABLE.has(view.session.status) ? 'It is not working right now, so it cannot read a message.' : null;
+  const can = view === null || !isActive(view.session.status) ? 'It is not working right now, so it cannot read a message.' : null;
   return (
     <Sheet
       title={standInBase(r.cli) !== null ? seatKeyName(r.cli, roster) : seat?.display_name || r.cli}
@@ -396,7 +394,7 @@ export function RunSection({ id, view, runs, navigate }: { id: AccordionId; view
  *  surface on the page has hydrated it. */
 function FinishedVerdict({ view }: { view: SessionView }): React.ReactElement | null {
   const runId = view.session.id;
-  const terminal = ['completed', 'failed', 'cancelled'].includes(view.session.status);
+  const terminal = isOver(view.session);
   // The session's ONE run-event read (studio#558); no log yet → nothing, never a guessed verdict.
   const events = useRunEvents(runId, terminal).events;
   if (!terminal || events === null) return null;
@@ -486,7 +484,7 @@ export function HelpersList({ runs, sessionId = null, onSignIn, roster = null }:
     && roster.some((s) => s.key === path.pa && s.signed_in !== false)
     && roster.filter((s) => s.key !== path.pa).every((s) => s.signed_in === false);
   const roles: Array<{ cli: string | null; role: string; key: string; action?: 'signin'; runId?: string }> = path === null ? [] : [
-    { key: 'pa', cli: path.pa, runId: path.runId, role: path.pa === null ? 'primary helper (not picked yet)' : `primary helper · ${path.selection === 'chosen' ? 'your pick' : 'picked at random'}${helped.has(path.pa) ? alsoHelped : ''}` },
+    { key: 'pa', cli: path.pa, runId: path.runId, role: path.pa === null ? 'primary helper (not picked yet)' : `primary helper${path.selection === 'chosen' ? ` · ${SET_BEFORE_START}` : path.selection === 'random' ? ' · picked at random' : ''}${helped.has(path.pa) ? alsoHelped : ''}` },
     path.reviewer !== null
       ? { key: 'reviewer', cli: path.reviewer, runId: path.runId, role: `reviewer${helped.has(path.reviewer) ? alsoHelped : ''}` }
       : onlyPa
@@ -514,7 +512,7 @@ export function HelpersList({ runs, sessionId = null, onSignIn, roster = null }:
         return (
           <li key={`${v.session.id}:${cli}`} className="wk-sheet-line" data-object={objectAttr(ref)}>
             <button type="button" data-testid="sheet-helper-open" data-cli={cli} onClick={() => useSheets.setState({ open: { ref, tab: SHEET_TABS.helper[0]!.id } })} className="wk-btn wk-btn--secondary">{nameOf(cli)}</button>
-            {' '}— {working ? 'working' : TERMINAL.has(v.session.status) ? 'finished' : 'waiting'} on “{sheetTitle(v.session.problem ? sessionTitle([], [v]) : 'This session')}”
+            {' '}— {working ? 'working' : isOver(v.session) ? 'finished' : 'waiting'} on “{sheetTitle(v.session.problem ? sessionTitle([], [v]) : 'This session')}”
           </li>
         );
       })}
@@ -636,7 +634,7 @@ function DeskSheet({ tab, runs, navigate, needCount }: { tab: string; runs: Sess
       .catch((e: unknown) => { if (!cancelled) setDiag({ error: e instanceof Error ? e.message : String(e) }); });
     return () => { cancelled = true; };
   }, []);
-  const live = runs.filter((v) => !TERMINAL.has(v.session.status));
+  const live = runs.filter((v) => !isOver(v.session));
   // S18b: what this session observed in reported `cliUsage` dollars — said only once a frame reported one.
   const logs = useRuntimeStore((s) => s.logs);
   const spend = useMemo(() => observedSpend(logs), [logs]);
@@ -676,7 +674,7 @@ function DeskSheet({ tab, runs, navigate, needCount }: { tab: string; runs: Sess
       {tab === 'helpers' && <HelpersList runs={live} />}
       {tab === 'hold' && (
         <div data-testid="sheet-hold" className="wk-sheet-section">
-          <p className="wk-sheet-hint">Holds every hand-over: nothing is pushed until you let it go. It asks you first.</p>
+          <p className="wk-sheet-hint">Holds every delivery Wicked makes itself, automatic ones too, until you let it go. It does not stop a push already under way, or a step of your own workflow that pushes with its own command. It asks you first.</p>
           {/* studio#421 r3 (change 17): the two controls that change what studio does while you are
               away live on the Desk, not in the rail's navigation-only "Additional settings" menu.
               Successor of the retired rail `desk-rail-controls` group. */}

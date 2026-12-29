@@ -46,6 +46,7 @@ import { addAboutChip, chipsOf, clearAboutChips, useComposerChips } from '../../
 import { claimSessionSheet, openSheet, stopRun, useSheets } from '../../store/sheets.js';
 import { stepLabelOf } from '../../board/chainModel.js';
 import { OverflowMenu } from '../ui/OverflowMenu.js';
+import { isOver } from '../../board/jobState.js';
 
 /** The working step in the chain's own word (`walkthrough_review#2` → its step word: a repeat's `#n` is the unit
  *  key's, never the step's name). */
@@ -631,7 +632,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     const out = new Map<string, { at: number; who: string | null; question: string }>();
     if (!powerCap) return out;
     for (const v of mine) {
-      if (['completed', 'cancelled', 'failed'].includes(v.session.status)) continue;
+      if (isOver(v.session)) continue;
       const p = mergePower(powerOf(v.session), eventsByRun[v.session.id]);
       if (p?.pause != null) out.set(v.session.id, { at: p.pause.at, who: p.orchestrator.cli !== null ? seatResponder(p.orchestrator.cli, roster).name : null, question: pauseCause(p).question });
     }
@@ -1095,7 +1096,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   const stopKeys = useMemo(() => mine.map((v) => `stop:${v.session.id}`), [mine]);
   // Where a gate card, a power pause or a plan step WAS (it left: answered elsewhere, the pause cleared): its result.
   const gateKeys = useMemo(() => mine.flatMap((v) => [`gate:${v.session.id}`, `power:${v.session.id}`, `plan:${v.session.id}`]), [mine]);
-  const liveRuns = useMemo(() => mine.filter((v) => !['completed', 'cancelled', 'failed'].includes(v.session.status)
+  const liveRuns = useMemo(() => mine.filter((v) => !isOver(v.session)
     && !(v.session.status === 'awaiting_human' && isAskTurnRun(v.session))).map((v) => v.session.id), [mine]);
   const stopping = useSheets((s) => liveRuns.length > 0 && liveRuns.every((id) => s.stopping[id] !== undefined));
   const [confirmStop, setConfirmStop] = useState(false);
@@ -1201,7 +1202,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     const blocking = (id: string): boolean => (attention ?? []).some((a) => (a.runId === id || (a.blockedRunIds ?? []).includes(id)) && needTone(a) === 'fail');
     for (const v of mine) {
       const id = v.session.id;
-      if (['completed', 'cancelled', 'failed'].includes(v.session.status)) continue;
+      if (isOver(v.session)) continue;
       if (askBlockHidden && id === askRunId) continue;
       // A job's own decisions draw in its passage, not the dock (§2.8.1).
       if (jobRunIds.has(id)) continue;

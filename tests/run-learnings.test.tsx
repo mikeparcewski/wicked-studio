@@ -35,6 +35,10 @@ describe('the end card line', () => {
     expect(runLearningsWords(learnings({ proposed: 2, pending: 0, approved: 0, rejected: 2 }))).toBe('2 learnings proposed · all decided');
     expect(runLearningsWords(learnings({ proposed: 0, pending: 0, approved: 0 }))).toBeNull();
     expect(runLearningsWords(learnings({ proposed: 0, pending: 0, approved: 0, distilling: true }))).toBe('Distilling what this run learned…');
+    // Crew's own reason why nothing was taken over, or what it waits for, stands alone or after the counts.
+    const note = 'No learnings were taken from the distill job: its reviewer did not accept the report. The report is kept in that job.';
+    expect(runLearningsWords(learnings({ proposed: 0, pending: 0, approved: 0, distilling: true, note }))).toBe(note);
+    expect(runLearningsWords(learnings({ note }))).toBe(`3 learnings proposed · 2 waiting for you · ${note}`);
     expect(runLearningsWords(null)).toBeNull();
     expect(runLearningsPath('a b')).toBe('/memory?view=proposals&run=a%20b');
   });

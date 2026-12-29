@@ -10,7 +10,7 @@ Against the in-process fixture at 1440x700 on the Desk:
   1. NO-EVIDENCE LINE: r-pay-1's session (S16a-2d: the run page moved there) shows the one line, not individual reason bullets.
   2. REASONS CLOSED: the disclosure starts closed; ⋯ opens it; 8 entries visible.
   3. CHAIN SENTENCE: the session thread's RunBlock for r-pay-1 says "2 of 2 done · nothing checked".
-  4. LIVE-RUN BOUNDARY: b1's session still shows the live "N checks didn’t run on this run." line.
+  4. LIVE-RUN BOUNDARY: b1's session still shows provisional coverage.
   5. 0 page errors.
 
 Captures: e2e/shots/desk-no-evidence*.png.
@@ -51,18 +51,13 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 SHOTS.mkdir(parents=True, exist_ok=True)
 errors: list[str] = []
 
-# 8 not_checked entries served by the Playwright route for r-pay-1.
+# Crew repeats the zero-event reason for each check in the disclosure.
+NO_EVIDENCE = "this run recorded no governance evidence (it ran before the checks existed, or ungoverned)"
 R_PAY_1_COVERAGE = [
-    {"entry_id": "scope-drift", "state": "not_checked", "reason": "no declared scope"},
-    {"entry_id": "claim-vs-evidence", "state": "not_checked", "reason": "no evidence file"},
-    {"entry_id": "test-coverage", "state": "not_checked", "reason": "no test report"},
-    {"entry_id": "security-scan", "state": "not_checked", "reason": "no scan output"},
-    {"entry_id": "license-check", "state": "not_checked", "reason": "no license manifest"},
-    {"entry_id": "dependency-audit", "state": "not_checked", "reason": "no audit log"},
-    {"entry_id": "change-description", "state": "not_checked", "reason": "no description"},
-    {"entry_id": "deployment-target", "state": "not_checked", "reason": "no target declared"},
+    {"entry_id": entry_id, "state": "not_checked", "reason": NO_EVIDENCE}
+    for entry_id in ("scope-drift", "claim-vs-evidence", "test-coverage", "security-scan",
+                     "license-check", "dependency-audit", "change-description", "deployment-target")
 ]
-
 
 def route_watch(route, request) -> None:
     """Intercept GET /api/v1/watch: serve 8 not_checked for r-pay-1; fall through for everything else."""
@@ -73,7 +68,8 @@ def route_watch(route, request) -> None:
         route.fulfill(
             status=200,
             content_type="application/json",
-            body=json.dumps({"findings": [], "cleared": [], "coverage": R_PAY_1_COVERAGE}),
+            body=json.dumps({"findings": [], "cleared": [], "coverage": R_PAY_1_COVERAGE,
+                             "coverage_summary": {"state": "no_evidence", "reason": NO_EVIDENCE}}),
         )
     else:
         route.fallback()
@@ -147,7 +143,7 @@ with sync_playwright() as p:
     cov_b1 = page.get_by_test_id("watch-coverage").inner_text()
     check(
         "live-run-unchanged",
-        cov_b1 == "1 check didn’t run on this run.",
+        cov_b1 == "So far, Watch has evaluated 1 of 2 checks.",
         line=cov_b1,
     )
     page.screenshot(path=str(SHOTS / "desk-no-evidence-b1.png"))

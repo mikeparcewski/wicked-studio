@@ -10,6 +10,7 @@ import type { SessionView } from '../api/types.js';
 import type { TestSet } from '../api/wave6-wire.js';
 import { isPrUrl } from '../components/delivery.js';
 import { healthOf, type Health } from './windowStats.js';
+import { waitsOnYou } from './jobState.js';
 
 /**
  * The Campaigns landing's pure folds — everything the KPI band and the card grid derive from
@@ -281,7 +282,7 @@ export function soloTestRunIds(
 /** studio#216: a solo test run against the landing's filter chips — the card rules, on one run. */
 export function soloMatchesChip(v: SessionView, chip: CampaignChip): boolean {
   const st = v.session.status;
-  const waiting = st === 'awaiting_human' && !isAskTurnRun(v.session);
+  const waiting = waitsOnYou(v.session);
   const failing = st === 'failed';
   const running = !waiting && !failing && st !== 'completed' && st !== 'cancelled';
   if (chip === 'all') return true;
@@ -299,7 +300,7 @@ export function soloTotals(runs: readonly SessionView[]): Pick<CampaignTotals, '
     if (st === 'completed') { t.landed += 1; t.terminal += 1; }
     else if (st === 'failed') { t.failed += 1; t.terminal += 1; }
     else if (st === 'cancelled') t.cancelled += 1;
-    else if (st === 'awaiting_human' && !isAskTurnRun(v.session)) t.awaitingHuman += 1;
+    else if (waitsOnYou(v.session)) t.awaitingHuman += 1;
     else t.running += 1;
   }
   return t;
@@ -493,7 +494,7 @@ function withLiveJoin(
     .filter((v): v is SessionView => v !== undefined);
   return {
     ...m,
-    waiting: members.filter((v) => v.session.status === 'awaiting_human' && !isAskTurnRun(v.session)),
+    waiting: members.filter((v) => waitsOnYou(v.session)),
     inWindow: m.memberRunIds.some((id) => windowIds.has(id)),
     // Distinct, live-list order — `chat` is a system workflow, not a test's.
     workflowIds: [...new Set(members.map((v) => v.session.workflow_id).filter((w) => typeof w === 'string' && w !== '' && w !== 'chat'))],

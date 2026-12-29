@@ -21,6 +21,7 @@ import { useStandInChoice, type StandInRetry } from '../../hooks/useStandInChoic
 import { AskCard, AskRecord } from '../ask/AskCard.js';
 import { readFileText } from '../fileText.js';
 import { LearnTopics, startLearnTopic } from './LearnPage.js';
+import { isOver } from '../../board/jobState.js';
 
 /**
  * Style (DES-LEARN §3.1; mockup c): feed studio how you work. Team docs run the `steering-author` preset (rules,
@@ -33,7 +34,6 @@ import { LearnTopics, startLearnTopic } from './LearnPage.js';
  */
 
 const STYLE_KEY = 'studio.learn.style';
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
 
 interface StyleRecord { jobs: StyleJob[]; startedAt: number; decided?: { memories?: string; rules?: string } }
 
@@ -263,7 +263,7 @@ function StylePipeline({ record, launching, sourceCount, onLearn, onReset, launc
   const [busy, setBusy] = useState<'memories' | 'rules' | null>(null);
   const [fail, setFail] = useState<string | null>(null);
   const runList = jobs.map((j) => runs[j.runId]).filter((r): r is SessionView => r !== undefined);
-  const settled = (j: StyleJob): boolean => { const s = runs[j.runId]?.session.status; return s !== undefined && (TERMINAL.has(s) || (j.kind === 'rules' && s === 'awaiting_human')); };
+  const settled = (j: StyleJob): boolean => { const s = runs[j.runId]?.session.status; return s !== undefined && (isOver(s) || (j.kind === 'rules' && s === 'awaiting_human')); };
   const allSettled = jobs.length > 0 && jobs.every(settled);
 
   const poll = useCallback(async (): Promise<void> => {

@@ -3,6 +3,7 @@ import type { OpenGate } from '../store/gates.js';
 import { distinctLabels, planStepLabel, stepLabelOf, type ChainModel } from './chainModel.js';
 import { draftSteps, heldPoolsOf, type DraftStep, type GateDraft } from './planDraft.js';
 import { DELIVER_STEP, PA_SCOPE_STEP, type PlanGateView } from './planModel.js';
+import { isOver } from './jobState.js';
 
 /**
  * THE ORDERED PLAN EDITOR (DES-STUDIO-REBUILD-001 §5.7, §11 S10; §6 Q-R5: order only — no lanes, no
@@ -240,8 +241,6 @@ export function orderWords(steps: readonly { catalog: string; id?: string }[], w
   return steps.map((s) => (s.id !== undefined ? stepWord({ id: s.id, catalog: s.catalog }, words) : stepLabelOf(s.catalog))).join(' → ');
 }
 
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
-
 /** A preset or user plan (`run_identity`): only a planned run takes plan edits (S7's rule). */
 export function plannedRun(v: SessionView): boolean {
   const id = (v.session as unknown as { run_identity?: { kind?: unknown } }).run_identity;
@@ -260,5 +259,5 @@ export function takesPlanEdit(v: SessionView, gate: Pick<OpenGate, 'gateKind' | 
  *  still going. The chain's source does not decide it: when the team plan cannot be read the chain is
  *  the run's own units, and the chain line already says so. */
 export function hasPlanEditor(v: SessionView, chain: ChainModel | undefined, gate?: Pick<OpenGate, 'gateKind' | 'actions'>): boolean {
-  return chain !== undefined && takesPlanEdit(v, gate) && !TERMINAL.has(v.session.status);
+  return chain !== undefined && takesPlanEdit(v, gate) && !isOver(v.session);
 }

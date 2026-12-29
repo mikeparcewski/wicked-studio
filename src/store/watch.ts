@@ -1,7 +1,9 @@
 import { create } from 'zustand';
+import type { Review } from '../board/reviewResult.js';
 import { api } from '../api/client.js';
 import type { CoreEvent, SessionView } from '../api/types.js';
 import { ORPHANED_LINE, orphanedOf, sessionPath } from '../board/sessionModel.js';
+import { receiptOf } from '../board/assuranceModel.js';
 import { wireDelivery } from '../board/windowStats.js';
 import {
   WATCH_CLEARED, WATCH_RAISED, type WatchAnchor, type WatchFeedResponse, type WatchFinding, type WatchFindingCleared,
@@ -413,17 +415,42 @@ export function parseJump(search: string): { ord: number | null; attempt: number
   return { ord: n(o), attempt: n(a), at };
 }
 
+type Unchecked = Extract<NonNullable<WatchFeedResponse['coverage']>[number], { state: 'not_checked' }>;
+const unavailableLine = 'Watch coverage for this run is unavailable. This can happen after a restart.';
+
+// Older API types omit both markers. Prefer each explicit marker over its legacy prose.
+function historyUnavailable(row: Unchecked): boolean {
+  return ('history_unavailable' in row && row.history_unavailable === true)
+    || row.reason.includes('(eventLogGap)') || row.reason === 'the daemon was down';
+}
+
+function notApplicable(row: Unchecked): boolean {
+  return ('not_applicable' in row && row.not_applicable === true) || row.reason.startsWith('nothing to check: ');
+}
+
+function turnedOff(row: Unchecked): boolean {
+  return row.reason === 'turned off' || row.reason.startsWith('watching is off: ');
+}
+
+/** The terminal session can reach the UI ahead of Watch's two discovery observers. */
+export function pendingCoverage(rows: WatchFeedResponse['coverage']): boolean {
+  return rows?.some((row) => row.state === 'not_checked' && !historyUnavailable(row) && !notApplicable(row) && !turnedOff(row)
+    && (row.reason.endsWith(' yet') || row.reason === 'the run ended while this daemon was not watching it')) ?? false;
+}
+
 /** "Not checked on this run: scope (no declared scope)" — null when every entry checked. */
 export function coverageLine(coverage: WatchFeedResponse['coverage'], label: (entryId: string) => string = (e) => e): string | null {
-  const not = (coverage ?? []).filter((c): c is { entry_id: string; state: 'not_checked'; reason: string } => c.state === 'not_checked');
+  const not = (coverage ?? []).filter((c): c is Unchecked => c.state === 'not_checked');
+  if (not.some(historyUnavailable)) return unavailableLine;
   if (not.length === 0) return null;
   return `Not checked on this run: ${not.map((c) => `${label(c.entry_id)} (${c.reason})`).join(', ')}`;
 }
 
 export interface CoverageSummary {
   line: string;
-  /** studio#770: true only when nothing at all checked the finished run (no coverage entry, no independent
-   *  review) — what "· nothing checked" on the chain line means. */
+  /** A missing or unsettled read must not turn into a broad all-clear. */
+  unavailable?: true;
+  /** Only Crew's explicit no-evidence summary, without a contrary evaluation or independent review. */
   nothing: boolean;
   /** Non-empty → ⋯ disclosure; empty → no toggle. */
   reasons: string[];
@@ -438,36 +465,88 @@ function _ago(at: number, now: number): string {
   return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-/** S17c: for a terminal run with no checked coverage entry → one no-evidence line + reasons for ⋯.
- *  For a live run, or a terminal run with at least one checked entry → today's coverageLine result.
- *  For absent registry (undefined) → null. */
+// An empty Watch list alone says nothing about the engine's checks.
+// `null`: the log has a gap, a receipt that can't be read, or no receipt, so it proves no absence.
+function recordedFloorAndJudge(events: readonly CoreEvent[]): { floor: boolean; judge: boolean } | null {
+  let seen = false;
+  let floor = false;
+  let judge = false;
+  for (const event of events) {
+    const row = event as Record<string, unknown>;
+    if (row['type'] === 'eventLogGap') return null;
+    if (row['type'] !== 'gateEvaluated') continue;
+    const receipt = receiptOf(row['assurance']);
+    if (!receipt) return null;
+    const answered = (instrument: string): boolean => receipt.skipped.some((s) => s.instrument === instrument &&
+      ['stand_in', 'waived_by_operator', 'error'].includes(s.reason));
+    floor ||= receipt.ran.includes('repo_checks') || answered('repo_checks');
+    judge ||= Boolean(receipt.judge) || Boolean(receipt.operatorJudges?.length) ||
+      receipt.ran.some((id) => id === 'judge' || id === 'operator_judge') ||
+      Boolean(receipt.standIns?.some((role) => role.role === 'judge')) || answered('judge');
+    seen = true;
+  }
+  return seen ? { floor, judge } : null;
+}
+
+/** Watch counts observers that evaluated a criterion. Acceptance and review supply the verdicts. */
 export function coverageSummary(
-  coverage: WatchFeedResponse['coverage'] | undefined,
+  coverage: WatchFeedResponse['coverage'],
   isTerminal: boolean,
   endedMs: number | null,
   label: (entryId: string) => string = (e) => e,
   now = Date.now(),
-  /** studio#770: the seats that independently reviewed and accepted a step of this run (a distinct evaluator). */
+  /** studio#770: the seats that took part as reviewers of this run (a distinct evaluator). */
   reviewers: readonly string[] = [],
+  evidence?: WatchFeedResponse['coverage_summary'],
+  events?: readonly CoreEvent[] | null,
+  /** Who reviewed it, as the service says it (`reviewResult.ts`). */
+  review?: Review,
 ): CoverageSummary | null {
-  if (coverage === undefined) return null;
-  const notChecked = (coverage ?? []).filter(
-    (c): c is { entry_id: string; state: 'not_checked'; reason: string } => c.state === 'not_checked',
-  );
-  // The engine's reasons ("4 creator floors wait for it") are technical detail: the line says it in
-  // plain words and the reasons go behind Technical details (reel ch58, studio 0.7.8).
-  const reasons = notChecked.map((c) => `${label(c.entry_id)} (${c.reason})`);
-  const counted = (n: number): string => `${n} ${n === 1 ? 'check' : 'checks'} didn’t run on this run.`;
-  // A live run, or a finished run that DID record evidence: how many checks did not run.
-  if (!isTerminal || (coverage ?? []).some((c) => c.state === 'checked')) {
-    return notChecked.length === 0 ? null : { line: counted(notChecked.length), reasons, nothing: false };
+  if (coverage === undefined && evidence === undefined) return null;
+  const rows = coverage ?? [];
+  const not = rows.filter((c): c is Unchecked => c.state === 'not_checked');
+  const evaluated = rows.filter((c) => c.state === 'checked').length;
+  const reasons = not.map((c) => `${label(c.entry_id)} (${c.reason})`);
+  // studio#770: a review IS a check. Only the service's record says that it accepted the work; otherwise who took part.
+  const reviewed = isTerminal && review?.reviewed === true;
+  const reviewWords = reviewed ? `${review.line}. ` : isTerminal && reviewers.length > 0 ? `${reviewers.join(' and ')} took part as reviewer. ` : '';
+  const report = (message: string): CoverageSummary => ({ line: reviewWords + message, reasons, nothing: false });
+  const unknown = (message: string): CoverageSummary => ({ ...report(message), unavailable: true });
+  const count = (n: number): string => `${n} ${n === 1 ? 'check' : 'checks'}`;
+  const lost = not.filter(historyUnavailable).length;
+  if (lost > 0) {
+    if (evaluated === 0) return unknown(unavailableLine);
+    return unknown(`Watch evaluated ${count(evaluated)}. Coverage is unavailable for ${count(lost)}. See coverage details.`);
   }
-  // studio#770: an independent review on a distinct seat IS a check — say what ran and what didn't.
-  if (reviewers.length > 0) {
-    return { line: `Reviewed independently by ${reviewers.join(' and ')}; no floor or judge checked this run.`, reasons, nothing: false };
+  if (!isTerminal) {
+    return not.length === 0 ? null : report(`So far, Watch has evaluated ${evaluated} of ${count(rows.length)}.`);
   }
-  const ended = endedMs !== null ? `it ended ${_ago(endedMs, now)}` : 'it has ended';
-  return { line: `Nothing was checked on this run — ${ended}`, reasons, nothing: true };
+  if (pendingCoverage(rows)) return unknown('Final Watch coverage is unavailable. Reopen the job to check again.');
+  // Any check by an agent on record is a check: a judge, a refusal, an older record of who checked it.
+  if (evidence?.state === 'no_evidence' && evaluated === 0 && reviewers.length === 0 && (review == null || review.checked === false)) {
+    const ended = endedMs !== null ? `it ended ${_ago(endedMs, now)}` : 'it has ended';
+    return { line: `Nothing was checked on this run — ${ended}`, reasons, nothing: true };
+  }
+  if (rows.length === 0) return unknown('No Watch coverage was reported for this run.');
+  const lines = [`Watch evaluated ${count(evaluated)}.`];
+  const recorded = reviewWords !== '' && evaluated === 0 && events ? recordedFloorAndJudge(events) : null;
+  if (recorded !== null && !recorded.floor) {
+    if (review?.judge) lines.unshift('No repository check was recorded.');
+    else if (!recorded.judge) lines.unshift('No repository check or judge verdict was recorded.');
+  }
+  // Only use explicit engine reasons. An unknown reason never implies success or inapplicability.
+  const inapplicable = not.filter(notApplicable);
+  if (inapplicable.length === 1 && inapplicable[0]?.entry_id === 'deliver-audit'
+    && inapplicable[0].reason === 'nothing to check: no delivery on this run') {
+    lines.push('The delivery audit didn’t apply because nothing was delivered.');
+  } else if (inapplicable.length > 0) {
+    lines.push(`${count(inapplicable.length)} didn’t apply.`);
+  }
+  const skipped = not.filter((c) => !notApplicable(c) && turnedOff(c)).length;
+  if (skipped > 0) lines.push(`${count(skipped)} ${skipped === 1 ? 'was' : 'were'} turned off.`);
+  const other = not.length - inapplicable.length - skipped;
+  if (other > 0) lines.push(`${count(other)} ${other === 1 ? 'was' : 'were'} not evaluated.`);
+  return report(lines.join(' '));
 }
 
 // ── The store ─────────────────────────────────────────────────────────────────────────────

@@ -129,3 +129,19 @@ describe('studio#275: the discipline skill on the composer', () => {
     expect(screen.queryByTestId('launch-error')).toBeNull();
   });
 });
+
+describe('a job no agent can review (Crew 98)', () => {
+  it('says Crew\u2019s own text, with nothing in front; any other refusal reads as before', async () => {
+    health();
+    const why = "This work needs a review by another agent.\nCodex can't review here: it is signed out. Sign it in under Agents.";
+    const launch = vi.spyOn(client.api, 'launchRun').mockRejectedValue(new ApiError(409, why, { code: 'review_required', error: why }));
+    render(<ChatInput runId={null} runStatus={null} onLaunched={vi.fn()} />);
+    await typeAndSend();
+    expect((await screen.findByTestId('launch-error')).textContent).toBe(why);
+    cleanup();
+    launch.mockRejectedValue(new ApiError(409, 'other words', { code: 'something_else', error: 'other words' }));
+    render(<ChatInput runId={null} runStatus={null} onLaunched={vi.fn()} />);
+    await typeAndSend();
+    expect((await screen.findByTestId('launch-error')).textContent).toBe('the daemon refused this \u2014 other words');
+  });
+});

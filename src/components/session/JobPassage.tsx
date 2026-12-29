@@ -5,7 +5,11 @@ import { api } from '../../api/client.js';
 import type { ChatPlanOffer, ProposalRevisionEdits, ProposalToken, SessionView } from '../../api/types.js';
 import { ApiError } from '../../api/errors.js';
 import { rigorLabel, type RigorProfile } from '../../api/rigorPreview.js';
+import type { ArtifactProposal, ProposalEdits } from '../../api/chatArtifacts-wire.js';
 import { proposalRefusal } from '../../board/artifactProposal.js';
+import { documentCheckWords } from '../../board/documentCheckWords.js';
+import { documentStandInOf } from '../../board/documentStandIn.js';
+import { useDocumentStandIn } from '../../hooks/useDocumentStandIn.js';
 import { inputTokenChoices, type InputTokenChoice, type InputTokenUnavailable } from '../../board/jobInputs.js';
 import { commitGateDecision, gateKeyOf, type GateAnswer } from '../../board/gateActions.js';
 import { gateInstance, listedGateAnswer } from '../../board/gateContract.js';
@@ -38,6 +42,7 @@ import { failureWhy } from '../../board/failureWhy.js';
 import { focusSessionComposer, useJobBinding } from '../../store/jobBinding.js';
 import { openSheet, stopRun } from '../../store/sheets.js';
 import { RunAssuranceLabel } from './AssuranceReceipt.js';
+import { earlierInputWords } from '../../board/answerContext.js';
 import { GateRow } from './GateRow.js';
 import { isDemoRun } from '../../api/demo.js';
 import { DemoScriptActions } from '../editorPorts/RecordingGateActions.js';
@@ -72,6 +77,7 @@ import { RequirementsModal } from '../RequirementsModal.js';
 import { DomainScopeCard, domainScopeSeat } from '../launch/DomainScopeCard.js';
 import { useDomainScope } from '../../hooks/useDomainScope.js';
 import { domainScopeHeld } from '../../board/domainModel.js';
+import { isOver } from '../../board/jobState.js';
 
 /**
  * WICKED'S PASSAGE (DES-CATALOG-002 rev 7 §2.8.1, the v4 "Ink" direction, mockup new-job-v5): the job, inline in the
@@ -112,6 +118,9 @@ const TOKEN_KIND: Readonly<Record<ProposalToken['kind'] | 'documents' | 'sources
   card: 'kind of job', option: 'kind of job', repo: 'repository', project: 'project', seats: 'who works on it',
   depth: 'how deep', checks: 'what checks it', detail: 'detail', documents: 'documents', sources: 'sources',
 };
+
+/** A new document has no edits of the person's own to release. */
+const NO_EDITS: ReadonlySet<string> = new Set();
 
 export function JobPassage({ chatId, revisionText, lineage, runs, sessionId, inline = false, settled = false, endSourceChat = false, navigate, rigorProfile, pendingJob, say, onChanged }: {
   chatId: string;
@@ -356,19 +365,29 @@ export function JobPassage({ chatId, revisionText, lineage, runs, sessionId, inl
   const planEditOpen = planInstance !== null && editingPlan === planInstance;
   const planOnCard = planEditOpen || planDraft !== null;
   const mayEditPlan = planInstance !== null && run !== null && takesPlanEdit(run, gate) && inputs.pending === null && !inputs.answering;
-  const shownReplies = (planOnCard ? [] : v.replies).map((r) => {
+  // A document one helper both writes and checks: crew refused its Start and asks the person, for this job only.
+  const standIn = useDocumentStandIn({
+    // A job's own card is drawn here too; the question reads the kind and is only ever about a document.
+    chatId, shown: head.proposal as ArtifactProposal, open: v.phase === 'proposed' && !v.tokensHeld, letChange: NO_EDITS, withText: true, box: passageRef,
+    startSelector: '[data-reply="start"]', testId: 'job-passage-standin',
+    send: (edits) => Promise.resolve(decide('go', false, edits)),
+    onMoved: () => onChanged(),
+  });
+  const shownReplies = (planOnCard || standIn.asking ? [] : v.replies).map((r) => {
     if (r.id !== 'start') return r;
     if (r.enabled && startHeld !== null) return { ...r, enabled: false, held: startHeld };
     return helperMode ? { ...r, target: `${r.target}:helpers:${selectedReviewers.join(',')}` } : r;
   });
 
   // ── the routes ────────────────────────────────────────────────────────────────────────────────────────────────────
-  const decide = (decision: 'go' | 'not_now', reduced = false): void => {
+  /** `allowed`: the person's OK that the same helper checks this document, with the words they were shown. */
+  const decide = (decision: 'go' | 'not_now', reduced = false, allowed: ProposalEdits | null = null): Promise<void> | void => {
     // studio#1473: no Go (Start, or its reduced-assurance retry) while a domain job's scope is not ready.
     if (decision === 'go' && startHeld !== null && v.phase !== 'interrupted') return;
     setError(null);
     setGoRefusal(null);
     setReducedRetry(null);
+    if (allowed === null) standIn.clear();
     // F43: a refusal of Go again is said where the passage says "Interrupted", in crew's words — never under a line that
     // still promises Go again resumes the job.
     const fromInterrupted = v.phase === 'interrupted';
@@ -393,10 +412,17 @@ export function JobPassage({ chatId, revisionText, lineage, runs, sessionId, inl
               : null;
         if (why !== null) { setError(why); return; }
       }
-      return api.decideChatProposal(chatId, pid, { decision, ...(power !== undefined ? { power } : {}), ...(reduced ? { reducedAssurance: true } : {}), ...(decision === 'go' && pressed.reviewers !== null ? { helperGateSeats: pressed.reviewers } : {}), ...(decision === 'go' && pressed.rigor !== undefined ? { rigorProfile: pressed.rigor } : {}) })
+      return api.decideChatProposal(chatId, pid, { decision, ...(power !== undefined ? { power } : {}), ...(reduced ? { reducedAssurance: true } : {}), ...(allowed !== null ? { edits: allowed, standIns: true as const } : {}), ...(decision === 'go' && pressed.reviewers !== null ? { helperGateSeats: pressed.reviewers } : {}), ...(decision === 'go' && pressed.rigor !== undefined ? { rigorProfile: pressed.rigor } : {}) })
         .then(() => onChanged())
         .catch((e: unknown) => {
           const r = proposalRefusal(e);
+          const mayAllow = decision === 'go' ? documentStandInOf(e) : null;
+          if (mayAllow !== null) {
+            // Asked once the card on screen is the one crew sent back.
+            standIn.ask(mayAllow);
+            onChanged();
+            return;
+          }
           // studio#1239: crew's typed launch refusal names its way on; a job's Go in reduced assurance is offered for it.
           if (decision === 'go' && pressed.reviewers === null && !reduced && e instanceof ApiError && reducedRetryOffered(e.body)) setReducedRetry(refusedTarget);
           // Only crew's own refusal (a 4xx) establishes that nothing started; a gateway or server failure (5xx) leaves the
@@ -413,7 +439,7 @@ export function JobPassage({ chatId, revisionText, lineage, runs, sessionId, inl
           onChanged();
         });
     };
-    (checked ? jobStartPower(pressed.offer, pressed.review, () => startNow.current.review) : Promise.resolve(undefined))
+    return (checked ? jobStartPower(pressed.offer, pressed.review, () => startNow.current.review) : Promise.resolve(undefined))
       // Checked at the press and refused: nothing was sent.
       .then(send, (e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => local.setDeciding(lineage.lineage, false));
@@ -774,13 +800,14 @@ export function JobPassage({ chatId, revisionText, lineage, runs, sessionId, inl
             // a save error, so "couldn't save" would claim a failure the record does not show.
             : previousLandingFailure.reason === 'the run was stopped'
               ? 'The previous draft was stopped before it reached the editor.'
-              : 'Studio couldn’t save the previous draft.'}</p>
+              // Refused by crew's document check: the save itself worked.
+              : documentCheckWords(previousLandingFailure.reason) ?? 'Studio couldn’t save the previous draft.'}</p>
           <TechDetails text={[previousLandingFailure.reason]} />
         </div>
       )}
       {inline && preStart && additions.length > 0 && <div className="wk-pass-aside">
         <strong>Included in the brief</strong>
-        {additions.map((line, i) => <div key={i}>{line}</div>)}
+        {additions.map((line, i) => <div key={i}>{earlierInputWords(line)}</div>)}
       </div>}
       {decidingWords && <fieldset className="wk-pass-words" disabled={v.tokensHeld || local.deciding[lineage.lineage] === true || v.phase === 'revising' || v.phase === 'swapPending'}>
         <legend>Your last edit wasn’t fully applied</legend>
@@ -1062,7 +1089,9 @@ export function JobPassage({ chatId, revisionText, lineage, runs, sessionId, inl
       {v.phase === 'failed' && run !== null && (
         <>
           <p data-testid="job-passage-failed" className="wk-pass-sub">
-            Failed. {failureWhy(run, (runEvents ?? []) as unknown as Record<string, unknown>[], unitStepName).plain} {deliverySummary(run) ?? ''}{' '}
+            {/* Refused by the document check: the job itself finished, so it is not called failed. */}
+            {documentCheckWords(run.session.landing_failed?.reason ?? '')
+              ?? <>Failed. {failureWhy(run, (runEvents ?? []) as unknown as Record<string, unknown>[], unitStepName).plain} {deliverySummary(run) ?? ''}</>}{' '}
             <button type="button" className="wk-pass-inl" onClick={() => openSheet({ kind: 'session', sessionId: `run:${run.session.id}` })}>Look underneath</button>
           </p>
           {run.session.landing_failed?.reason && <TechDetails text={[run.session.landing_failed.reason]} />}
@@ -1200,6 +1229,8 @@ export function JobPassage({ chatId, revisionText, lineage, runs, sessionId, inl
             onClick={() => { if (lost.body.revises === pid && useJobLocal.getState().swapRequest[lineage.lineage] === lost.body.requestId) sendRevision(lost.body, lost.token, lost.typed); else { if (lost.typed !== null) keepWords(lost.typed); setLost(null); } }}>Try again</button>
         </p>
       )}
+      {standIn.card}
+      {standIn.notes}
       {errorText !== null && <p data-testid="job-passage-error" role="alert" className="wk-pass-sub wk-pass-error">{errorText}</p>}
       {reducedRetry !== null && reducedRetry.pid === pid && reducedRetry.target === pt && !helperMode && preStart && v.phase !== 'revising' && v.phase !== 'swapPending' && (
         <div role="group" aria-label="Start with reduced assurance" className="wk-pass-acts" data-testid="job-passage-reduced">
@@ -1604,7 +1635,7 @@ function PassageDeliverCard({ run, gate }: { run: SessionView; gate: OpenGate })
 function PassageRunExtras({ run, sessionId, gateOpen }: { run: SessionView; sessionId: string; gateOpen: boolean }): React.ReactElement {
   const { chain } = useRunChain(run);
   const power = usePower(run);
-  const live = !['completed', 'cancelled', 'failed'].includes(run.session.status);
+  const live = !isOver(run.session);
   return (
     <Undocked>
       <OrphanedRow view={run} />

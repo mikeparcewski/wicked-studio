@@ -12,6 +12,7 @@
  *
  * studio#1176 modelled crew's rules here and drifted six times; nothing here re-derives one.
  */
+import type { AutoDelivery } from '../api/governanceSwitches.js';
 import type { LaunchPlan } from '../api/teamPlan.js';
 import type { PostureAnswer } from '../hooks/usePosturePreview.js';
 import type { ConfirmMode } from '../components/ContextPopover.js';
@@ -148,6 +149,21 @@ export function powerGateWords(p: LaunchPreviewPosture): string {
     ? 'at hand-off, plus any pause policy requires (power mode)'
     : 'no step gates, only a pause policy requires (power mode)';
 }
+
+const AUTO_DELIVER_WORDS: Readonly<Record<AutoDelivery, string>> = {
+  asks_unless_reviewed: 'asks you first, unless another agent has reviewed the work',
+  switched_off: 'does not ask you first: approval before sending is switched off',
+  never_asks: 'does not ask you first',
+  unreadable: 'may not ask you first: the setting couldn’t be read',
+  checking: 'checking whether it asks you first',
+};
+
+/** What a launch that delivers on its own does before it sends, for the Ready line. */
+export const autoDeliverWords = (is: AutoDelivery): string => AUTO_DELIVER_WORDS[is];
+
+/** The same as a sentence of its own. */
+export const autoDeliverSentence = (is: AutoDelivery): string =>
+  is === 'checking' ? 'Checking whether it asks you first.' : `It ${AUTO_DELIVER_WORDS[is]}.`;
 
 export interface LaunchPostureInput extends Omit<PostureFormState, 'autoDeliver'> {
   mode: RunMode | undefined;

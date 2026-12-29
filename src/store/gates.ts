@@ -43,6 +43,9 @@ export interface OpenGate {
   /** (api-types 0.146.0) A deliver gate whose delivery QE acceptance refuses: crew's in-place QE skip, read off
    *  `GET /runs/:id/gate`. A live `awaitingHuman` frame never carries it; absent once QE passes. */
   skipQe?: SkipQeOffer;
+  /** A hand-over the engine takes no approval for, and why (crew's `deliveryHeld`, off the gate read): another agent's
+   *  review is required and this work has none. Absent when crew names no reason. */
+  deliveryHeld?: 'review_required';
   /** (studio#1170, api-types 0.211.0) EVERY answer the gate takes now, off `GET /runs/:id/gate`; absent on a live frame
    *  (never carried) and from a daemon that sends none. */
   actions?: GateAction[];
@@ -126,6 +129,7 @@ export function gateFromInfo(g: GateInfo): OpenGate {
     ...(choices !== undefined ? { choices } : {}),
     ...(recommended !== undefined ? { recommended } : {}),
     ...(g.skipQe !== undefined && g.skipQe !== null ? { skipQe: g.skipQe } : {}),
+    ...(bag['deliveryHeld'] === 'review_required' ? { deliveryHeld: 'review_required' as const } : {}),
     ...(actions !== undefined ? { actions } : {}),
     ...(typeof bag['planRev'] === 'number' ? { planRev: bag['planRev'] as number } : {}),
     actionsRead: true,

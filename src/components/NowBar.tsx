@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { WorkUnit } from '../api/types.js';
 import { TONE_COLOR, type NarrationLine, type RunArtifact } from './narrator.js';
 import { ArtifactCard } from './ArtifactCard.js';
+import { isOver } from '../board/jobState.js';
 
 /**
  * The sticky now-bar (DES-RUN-NARRATOR §2, §11.4): a pinned strip that always
@@ -53,7 +54,7 @@ export function NowBar({
   onOpenFile?: ((path: string) => void) | undefined;
 }): React.ReactElement {
   const { text: statusText, color: statusColor } = statusPhrase(status);
-  const live = !['completed', 'cancelled', 'failed'].includes(status);
+  const live = !isOver(status);
 
   const cursorIx = executingUnitOrd === null ? -1 : orderedUnits.findIndex((u) => u.ord === executingUnitOrd);
   const activeUnit = cursorIx === -1 ? null : orderedUnits[cursorIx] ?? null;

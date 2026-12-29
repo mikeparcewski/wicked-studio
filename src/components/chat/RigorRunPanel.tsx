@@ -165,7 +165,7 @@ export function RigorRunPanel({ runId, running, publishedVersion }: {
             {[unit.role, unit.seat, unit.evidence === 'E3' && unit.counted_as_independent !== true
               ? 'Review unverified'
               : unit.evidence ? evidenceLabels[unit.evidence] : unit.kind?.replaceAll('_', ' ')].filter(Boolean).join(' · ')}
-            {unit.evidence === undefined && unit.counted_as_independent === true ? ' · Counts as independent review' : ''}
+            {unit.evidence === undefined && unit.counted_as_independent === true ? ' · Marked as independent, no evidence recorded' : ''}
             {unit.checks?.length ? ` · ${unit.checks.join(', ')}` : ''}
             {typeof unit.tokens === 'number' ? ` · ${unit.tokens} tokens` : ''}
             {unit.tokens && typeof unit.tokens === 'object' && unit.tokens.fresh !== undefined ? ` · ${unit.tokens.fresh} fresh tokens` : ''}

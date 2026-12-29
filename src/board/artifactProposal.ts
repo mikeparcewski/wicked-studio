@@ -1,4 +1,5 @@
 import type { Ask, AskOption } from '../api/ask.js';
+import { besideOf, sideVersionWords, type SideEntry } from './sideVersion.js';
 import type {
   ArtifactProposal,
   ArtifactProposalKind,
@@ -595,16 +596,19 @@ export function refineGoEdits(p: ArtifactProposal, letChange: ReadonlySet<string
 
 /** What became of a started refine, from its run and the document's versions: `landed` only once a version made by that
  *  run is in the document (so "Kept your N edits" is never said before it lands), `failed` with crew's reason. */
-export type RefineOutcome = { kind: 'landed'; version: number; kept: number | null } | { kind: 'failed'; reason: string } | { kind: 'pending' };
+export type RefineOutcome = { kind: 'landed'; version: number; kept: number | null } | { kind: 'beside'; version: number; words: string } | { kind: 'failed'; reason: string } | { kind: 'pending' };
 
 export function refineOutcome(
   run: { session: { id: string; landing_failed?: { reason?: unknown } | null } } | null,
-  versions: ReadonlyArray<{ version: number; run_id?: string | null }> | null,
+  versions: readonly SideEntry[] | null,
     /** How many of the person's edits the accepted Go kept, from crew's own accepting record; `null` = not known here (no
    *  record of it read yet), so nothing is claimed. */
   kept: number | null,
 ): RefineOutcome {
   if (run === null) return { kind: 'pending' };
+  // Saved beside a newer version: it is there, and it is not the document's current version, whatever the run says.
+  const side = (versions ?? []).find((v) => v.run_id === run.session.id && besideOf(v) !== null);
+  if (side !== undefined) return { kind: 'beside', version: side.version, words: sideVersionWords(side, versions ?? []) };
   const failed = run.session.landing_failed;
   if (failed !== undefined && failed !== null) {
     const why = typeof failed.reason === 'string' && failed.reason.trim() !== '' ? failed.reason.trim() : 'it did not land';
@@ -619,6 +623,7 @@ export function refineOutcomeLine(o: RefineOutcome): string | null {
   if (o.kind === 'landed') {
     return o.kept !== null && o.kept > 0 ? `v${o.version} made · kept your ${o.kept} edit${o.kept === 1 ? '' : 's'}` : `v${o.version} made`;
   }
+  if (o.kind === 'beside') return o.words;
   if (o.kind === 'failed') return `Not changed: ${o.reason}`;
   return null;
 }

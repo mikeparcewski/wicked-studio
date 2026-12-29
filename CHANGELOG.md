@@ -12,7 +12,7 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
-## [0.25.0] — 2026-12-28
+## [0.25.0] — 2026-12-30
 
 ### Added
 
@@ -37,6 +37,10 @@ npm publish dates. Every version listed here exists on
 - The Workflows page lists the tasks you can start in the chat, your saved workflows and every workflow's steps, with a search. Any task opens in the chat as an unsent draft.
 
 - On the Skills page, Add skill takes one SKILL.md: paste its text or choose the file from your computer. The name is read from the file, and a name that doesn't match is shown before you save.
+
+- A job's record now says how it went, in the service's own words: steps that passed on the first try, steps nothing checked, time, tokens, data sources read and approved learnings in the brief. What is not on record is named as not recorded. A job of a campaign says when the rules of its project were not in force. An older service shows neither.
+
+- When only one helper can work on a document from a chat, its card now asks before that helper checks its own work; Crew asks for a different model for the check where it knows one. Your answer counts for this job only. You can sign in a second helper instead. This needs a Crew that asks this question.
 
 ### Changed
 
@@ -80,7 +84,19 @@ npm publish dates. Every version listed here exists on
 
 - The Workflows page says what a workflow is and offers creating one in the chat first, then building it by hand.
 
+- Where another agent took part in the checks but its review does not count, the job's page says only that. Before, it began with "Accepted", which could be read as the review's result.
+
+- **A refused start says why, in the launch form.** If no other agent can review the job, the form shows the reason for each agent instead of hiding it under technical details.
+
+- **A result that met your newer change is kept beside it.** The document and the chat say which version it is, what it was made from and what it lacks, and open the version list at it.
+
+- A finished job, decision or document in a chat now shows who reviewed it, and the review level, right under its card, without opening anything. A result another agent accepted looks as before.
+
+- Every page now says who reviewed the work in the service's own words, with a level from 0 to 10, and shows a required review and an extra judge apart. "Review passed", "Independently accepted" and "reviewed and approved it" appear only when the service's record confirms the review; a step's text that starts with "VERDICT: PASS" is quoted as its own report. An older service shows "Review level not available" beside who took part.
+
 ### Fixed
+
+- On a job's page, Checks and evidence says "Not passed" only when something did not pass. Before, it also said so for a running job whose checks were fine but had no QE verdict yet, and for jobs where QE acceptance was off or not needed.
 
 - The sign-in window offers a link only when it is a helper's whole sign-in page. Pi's link is no longer cut, and Pi's changelog is no longer offered as one. For Pi and OpenCode the window now says which entries to choose.
 
@@ -183,6 +199,14 @@ npm publish dates. Every version listed here exists on
 - Workflows shows the saved steps a project will use. Editing or copying a project workflow keeps it in that project.
 
 - Opened from a project, the Workflows page keeps that project, so a workflow or task started there opens the chat in it.
+
+- When Crew refuses to add a repository, Studio now names the reason in plain words: skills that aren't ready (uv missing, a failed download, a failed publish, or wicked-garden missing or too old), git that can't run for a clone, a folder that isn't a repository, a repository without a commit, or something unknown in Crew's data folder. A link opens the page that helps in a new tab, so what you typed stays. If Studio doesn't know the reason, it says so and shows Crew's answer under Technical details. The Skills page now words these causes the same way, and names what a publish or a change did.
+
+- When another agent did a step and the lead accepted it, the job's page shows its review and review level again. If the work changed after its review, the delivery and Voice now say so for these jobs too. Before, Studio took the lead's check for new work and said nothing about the review.
+
+- After you choose Streaming or Space bar, Escape closes full-screen Voice and releases the microphone even if no control has focus. If you switch away from the window while holding Space, Voice discards that unfinished recording.
+
+- In Streaming mode, Voice keeps the audio it uses to detect the start of speech. This helps prevent the first word from being cut off.
 
 ### Known limits
 

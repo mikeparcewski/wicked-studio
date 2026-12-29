@@ -428,6 +428,13 @@ describe('the source sheet\'s Profile box', () => {
     expect(b!.textContent).toContain('crew’s profiler');
   });
 
+  it('says on the card that a person let its job go on without the review it needed, and nothing otherwise', () => {
+    const words = 'Not reviewed by another agent: priya let this job go on without that review.';
+    const plain: Proposal = { ...shapeProposal('p-plain', 'a', 'b'), kind_type: 'memory', payload: { content: 'A learning.', capture: 'gotcha', tier: 'semantic' } };
+    render(<ProposalsList proposals={[{ ...plain, id: 'p-released', payload: { ...(plain.payload as object), released: words } }, plain]} loading={false} error={null} decidingIds={new Set()} onApprove={() => undefined} onReject={() => undefined} />);
+    expect(screen.getAllByRole('note').map((n) => n.textContent)).toEqual([words]);
+  });
+
   it('says why a profile did not run', () => {
     expect(profileRefusal(new ApiError(409, 'x', { code: 'not_in_knowledge', error: 'x' }))).toContain('Test its connection again');
     expect(profileRefusal(new ApiError(404, 'Not Found'))).toContain('does not profile sources yet');

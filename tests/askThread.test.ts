@@ -241,8 +241,12 @@ describe('history is not rewritten by a re-pick (codex #10)', () => {
     const none = row('member.joined', { by: 'engine', ord: 1, attempt: 0, member_id: 'm1', open_seq: 1, seat: null, role: 'monitor', status: 'failed', reason: 'team plan monitors=1', error: 'no seat distinct from the PA' });
     const repicked = row('path.repicked', { from: 'claude', to: 'codex', reason: 'timed_out', selection: 'random', pick_seq: 1, ord: 1, attempt: 0 });
     const lines = askLines([chosen, accepted, none, repicked]);
-    expect(lines[0]!.text).toBe('claude answers · your pick');
-    expect(lines[0]!.detail[0]).toBe('You picked claude from claude, codex.');
+    expect(lines[0]!.text).toBe('claude answers · set before the start');
+    expect(lines[0]!.detail[0]).toBe('claude was set before the start from claude, codex.');
+    // Who set it is not on record; an unrecorded pick is not called random either.
+    expect(JSON.stringify(lines)).not.toMatch(/\byou(r)?\b/i);
+    const unknown = askLines([row('path.started', { cli: 'claude', roster: ['claude', 'codex'], request: 'q', workflow: null, plan: true })])[0]!;
+    expect([unknown.text, unknown.detail[0]]).toEqual(['claude answers', 'How claude was picked from claude, codex is not recorded.']);
     expect(lines[1]!.text).toBe('No reviewer — only claude is signed in.');
     expect(askPathOf([chosen, accepted, none, repicked]).pa).toBe('codex');
   });

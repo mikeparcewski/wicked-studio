@@ -8,22 +8,25 @@ import { useDisplayText } from '../../hooks/useHomePath.js';
 import { TechDetails } from '../ui/index.js';
 import { FLOOR_OVERRIDDEN_LABEL, isToolCheckOverride, overrideLabel, overrideWhere } from '../../board/floorOverride.js';
 import { stepWord } from '../../board/runConversation.js';
+import type { Review } from '../../board/reviewResult.js';
+import { ReviewLine } from '../ReviewLine.js';
 import { seatKeyName } from '../../board/seatNames.js';
 
 /** "you" opens a sentence as "You"; a person's own id is said as recorded. */
 const capitalize = (s: string): string => (s === 'you' ? 'You' : s);
 
 /**
- * The assurance receipt, compact (wicked-core#850): one lead line — how the decision was assured
- * (passed: "Independently accepted" / "Floor-only approval" / …; otherwise "Checked independently" /
- * "Floor checks only" / …) and the Reduced assurance label on a reduced run — then what was
+ * The assurance receipt, compact (wicked-core#850): who reviewed the work ({@link ReviewLine}, the service's words), then
+ * one lead line — what ran ("Floor-only approval" / "Checked by a stand-in" / "The helper checked its own work" / …) and the Reduced assurance label on a reduced run — then what was
  * required and what ran, who built and checked it (and whether they were separate seats), what was
  * skipped and why, and the tree and attempt. The engine's detail for each skip rides the hover.
  */
-export function AssuranceReceipt({ receipt, passed = null, testId = 'assurance-receipt', tech = 'own', units = null, showRules = true }: {
+export function AssuranceReceipt({ receipt, review, passed = null, testId = 'assurance-receipt', tech = 'own', units = null, showRules = true }: {
   receipt: Receipt;
   /** The run's units, so an override says which step it was at ("the Fix step's checks"); null = "step 2". */
   units?: SessionView['units'] | null;
+  /** Who reviewed the work: the step's at a gate, the job's at a delivery (`reviewResult.ts`). */
+  review?: Review;
   /** The decision passed (an approval, a delivery), did not, or is not known. */
   passed?: boolean | null;
   testId?: string;
@@ -33,7 +36,7 @@ export function AssuranceReceipt({ receipt, passed = null, testId = 'assurance-r
   /** (DES-RULE-CHECK-001) `false` where the host shows the rule line itself (the gate card, under its question). */
   showRules?: boolean;
 }): React.ReactElement {
-  const w = receiptWords(receipt, passed);
+  const w = receiptWords(receipt, passed, review);
   const showText = useDisplayText();
   const standIns = (receipt.standIns ?? []).filter((s) => s.role === 'judge' || s.role === 'evaluator');
   const standInLabels = [...new Set(standIns.flatMap((s) => (s.label === null ? [] : [s.label])))];
@@ -67,9 +70,10 @@ export function AssuranceReceipt({ receipt, passed = null, testId = 'assurance-r
     : w.kind === 'floor-only' ? 'Only automatic checks ran'
     : w.kind === 'same-seat' ? (standIns.length > 0 && !ownSeat ? 'Checked by a stand-in' : 'The helper checked its own work')
       : w.kind === 'unchecked' ? 'Nothing was verified'
-        : w.kind === 'partial' ? 'Some checks ran independently' : w.label;
+        : w.kind === 'partial' && review?.independent === true ? 'Some checks ran independently' : w.label;
   return (
     <div data-testid={testId} data-kind={w.kind} data-mode={receipt.mode} className="wk-assurance" role="group" aria-label="Assurance receipt">
+      {review !== null && <p className="wk-assurance-line"><ReviewLine review={review} full /></p>}
       <p className="wk-assurance-lead">
         <span className={`wk-assurance-kind wk-assurance-kind--${w.kind}`}>{lead}</span>
         {w.reduced && <ReducedAssuranceLabel />}
@@ -128,7 +132,7 @@ export function AssuranceReceipt({ receipt, passed = null, testId = 'assurance-r
       {tech === 'own' && (
         <details className="wk-tech-details">
           <summary className="wk-tech-details-summary">Technical details</summary>
-          <AssuranceReceiptTech receipt={receipt} passed={passed} />
+          <AssuranceReceiptTech receipt={receipt} passed={passed} review={review} />
         </details>
       )}
     </div>
@@ -137,8 +141,8 @@ export function AssuranceReceipt({ receipt, passed = null, testId = 'assurance-r
 
 /** The receipt's technical lines — what was required and ran, who built and checked it, what was skipped, the tree
  *  and attempt — for the one Technical details of the card the receipt sits in. */
-export function AssuranceReceiptTech({ receipt, passed = null, testId }: { receipt: Receipt; passed?: boolean | null; testId?: string }): React.ReactElement {
-  const w = receiptWords(receipt, passed);
+export function AssuranceReceiptTech({ receipt, passed = null, review, testId }: { receipt: Receipt; passed?: boolean | null; review?: Review; testId?: string }): React.ReactElement {
+  const w = receiptWords(receipt, passed, review);
   const showText = useDisplayText();
   return (
     <div className="wk-session-verdict-details" data-tech="on" {...(testId !== undefined ? { 'data-testid': testId } : {})}>

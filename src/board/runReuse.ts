@@ -1,5 +1,6 @@
 import type { SessionView } from '../api/types.js';
 import type { Preset } from '../api/teamPlan.js';
+import { isOver } from './jobState.js';
 
 /**
  * Next-use moves on a finished run (Wave C, idea 11). A finished run on the Runs list carries
@@ -23,10 +24,8 @@ export interface PresetStepDraft {
  *  step (added while the plan has no touch set) and delivery (chosen per launch). */
 const RUN_MACHINERY = new Set(['pa-scope', 'deliver']);
 
-const FINISHED = new Set(['completed', 'failed', 'cancelled']);
-
 export function isFinished(status: string): boolean {
-  return FINISHED.has(status);
+  return isOver(status);
 }
 
 /**

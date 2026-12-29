@@ -15,7 +15,7 @@ import { commitGateDecision, refreshGate, GATE_HASH, IDLE_GATE_ACTION, gateKeyOf
 import { InlineUndo } from '../InlineUndo.js';
 import { afterDeliveryChecks, deliverCardOf, deliverFailureOf, deliverLine, gateInstance, PLAN_STOP, proposalCard, proposalKindOf, type ProposalKind } from '../../board/proposalCard.js';
 import { useDisplayText } from '../../hooks/useHomePath.js';
-import { repoNameOf } from '../../board/deskWords.js';
+import { RELEASE_AT_DELIVERY, REVIEW_HELD_DELIVERY, REVIEW_HELD_DELIVERY_WHY, REVIEW_LAPSED_DELIVERY_WHY, REVIEW_LAPSED_HEADLINE, REVIEW_UNSURE_HEADLINE, RULE_TURNED_OFF, repoNameOf } from '../../board/deskWords.js';
 import type { AskProposal } from '../../board/askThread.js';
 import { deliverAcceptance, ownEvidenceOf } from '../../board/checkState.js';
 import { overriddenFloorsOf } from '../../board/failingChecks.js';
@@ -30,7 +30,7 @@ import { amendHeldPlan, draftLine } from '../../board/planDraft.js';
 import { planStepWords, plannedRun } from '../../board/planOrder.js';
 import { loadPlanGate, usePlanGate } from '../../store/planGates.js';
 import { dropGateDraft, gateDraftFor, usePlanDrafts } from '../../store/planDrafts.js';
-import { gateVerdictFor, checkOutcome } from '../gateVerdictModel.js';
+import { gateVerdictFor, checkOutcome, runBenchesOf } from '../gateVerdictModel.js';
 import { deliverIdentityOf, diffstatOf, unitAmendmentsOf } from '../gateMoveModel.js';
 import { PlanGateSummary } from '../PlanGateSummary.js';
 import { useSeatTrust } from './GateDepth.js';
@@ -39,6 +39,8 @@ import { useDiffDrift } from '../../store/gateDiffSeen.js';
 import { deliveryAssuranceOf, deliveryReceiptOf, sessionQe } from '../../board/assuranceModel.js';
 import { usePostHocDeliverStore } from '../../store/postHocDeliver.js';
 import { AssuranceReceipt, DeliveryAssuranceLines } from './AssuranceReceipt.js';
+import { jobReview, lapsedReview } from '../../board/reviewResult.js';
+import { ReviewLine } from '../ReviewLine.js';
 import { actionJobTitle, TrackerActions } from '../trackers/TrackerActions.js';
 import { RunDataUse } from './RunDataUse.js';
 import { QeDeliveryFixLine, QeRefusalWarning } from '../QeRefusalWarning.js';
@@ -71,6 +73,8 @@ function goTo(path: string): void {
  *  back) still knows an accepted hand-over was one (Copilot). A reload starts empty: the run's own
  *  deliver unit then says so (`proposalCard`'s late-join evidence). */
 const lastKinds = new Map<string, ProposalKind>();
+/** The primary button, when it can take the focus: disabled (nothing is chosen yet), the card itself takes it. */
+const GO_ENABLED = '[data-testid="session-proposal-go"]:not(:disabled)';
 /** studio#992 (xreview r2): the note a plan approval was sent with, per `<run>:<gate instance>`, so Try again carries it
  *  even after the card remounts (the refusal itself lives in the shared gate-action store). */
 const sentPlanNotes = new Map<string, string>();
@@ -124,6 +128,7 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   const recordedDelivery = deliveryAssuranceOf(view, postHocNow?.phase === 'delivered' ? { raw: postHocNow.assurance, delivered: true } : undefined);
   const unverified = recordedDelivery !== null && !recordedDelivery.verified;
   const deliveryReceipt = deliveryReceiptOf(view, eventsRaw ?? null, recordedDelivery);
+  const jobMark = jobReview(view, eventsRaw);
   // studio#577: the acceptance line, with the run's own evidence when crew's gate has no verdict; a floor
   // the operator overrode is said as that, never as green "passed" (rig 0.15.8).
   const accept = deliverAcceptance(acceptance, ownEvidenceOf(eventsRaw ?? []), sessionQe(view, eventsRaw ?? null)?.status === 'required',
@@ -161,6 +166,17 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   // acceptance read is pending or failed, the current gate's offer still says this delivery is refused.
   const deliverRefused = card?.kind === 'deliver' && (accept?.blocksDeliver === true ||
     (skipQeOffer != null && (acceptance === null || (acceptance.required && !acceptance.satisfied))));
+  // The rule was turned off meanwhile, and a person may let the job go on: the question is that, never "ready to hand it over".
+  const releaseOffered = card?.kind === 'deliver' && card.state === 'ask' && gate?.actions?.some((a) => a.action === 'release_review') === true;
+  const releaseText = RULE_TURNED_OFF.test(gate?.prompt ?? '') ? gate!.prompt : RELEASE_AT_DELIVERY;
+  // The engine takes no approval of this hand-over, because another agent's review is missing: the card says so first.
+  const heldForReview = card?.kind === 'deliver' && card.state === 'ask' && gate?.deliveryHeld === 'review_required';
+  // Another agent's review is on record and does not count for the work as it is now (or nobody can say): delivering stays
+  // possible, but this card does not recommend it, and says so in the open, in the service's words.
+  const lapsed = card?.kind === 'deliver' && (card.state === 'ask' || card.state === 'confirm') && !releaseOffered ? lapsedReview(view, eventsRaw) : null;
+  // Only "Ready to hand it over." gives way to it: a hand-over that failed, or is blocked, keeps its own headline.
+  const lapsedHeadline = lapsed === null || heldForReview || deliverRefused || deliverFailure !== null || card?.deliveryTargetBlocked === true ? null
+    : lapsed.review.checked === false ? REVIEW_LAPSED_HEADLINE : REVIEW_UNSURE_HEADLINE;
   // A `null` list (`options: null` on the gate read) marks a COMPLEX gate answered on its card, not a free-text-only
   // gate: this card has no free-text answer, and the daemon takes approve / reject on every gate (as before #1102).
   // studio#1170: when crew's gate read lists every answer the engine takes now, THAT is the card's list (crew drops a
@@ -189,14 +205,14 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
     if (confirmOpen) yesRef.current?.focus();
     // Leaving the confirm: Cancel returns to Deliver; "Yes, deliver" leaves no button, so the card
     // itself takes focus and keyboard users keep their place (Copilot).
-    else if (wasConfirm.current) (cardRef.current?.querySelector<HTMLElement>('[data-testid="session-proposal-go"]') ?? cardRef.current)?.focus();
+    else if (wasConfirm.current) (cardRef.current?.querySelector<HTMLElement>(GO_ENABLED) ?? cardRef.current)?.focus();
     wasConfirm.current = confirmOpen;
   }, [confirmOpen]);
   // S15e Item 4: arriving at the session with #gate focuses the deliver card's primary button so
   // keyboard users land on the actionable control (same affordance as GateRow's rowRef.focus).
   useLayoutEffect(() => {
-    if (window.location.hash === GATE_HASH) (goRef.current ?? cardRef.current?.querySelector<HTMLElement>('[data-testid="session-proposal-go"]'))?.focus();
-  }, []); // on mount only
+    if (window.location.hash === GATE_HASH) (goRef.current ?? cardRef.current?.querySelector<HTMLElement>(GO_ENABLED) ?? (lapsed !== null ? cardRef.current : null))?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- on mount only
   // S7 (§5.7): a `/` command made while the plan question is open is a DRAFT on this card. Only
   // "Approve with these changes" sends it — as the gate's answer, through the one decision path.
   const drafts = usePlanDrafts((s) => s.gate);
@@ -352,6 +368,10 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   // the same 10 s undo) the buttons had. A hand-over crew refuses keeps Deliver as a card, disabled, with why.
   type Way = AskOption & { testid: string; run: (reason?: string) => void };
   const ways: Way[] = [];
+  // Held for a review that another agent of this job already gave once: it can give it again, where the engine takes the work
+  // back. Not where that agent is benched, or QE refuses the delivery as well.
+  const benched = new Set(runBenchesOf(view.session).map((b) => b.cli));
+  const sendBackHelps = heldForReview && !deliverRefused && offered.has(OFFER_REQUEST_CHANGES) && lapsed?.by.some((seat) => !benched.has(seat)) === true;
   // "Run QE again" is a send-back (the rewind): with the engine's list, only where the list takes one.
   if (deliverRefused && rerun.offer !== null && (listed === undefined || offered.has(OFFER_REQUEST_CHANGES))) {
     ways.push({ id: 'qe-again', token: 'qe-again', label: 'Run QE again', consequence: rerun.offer.consequence, recommended: true, testid: 'session-proposal-qe-again',
@@ -370,13 +390,13 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
         : ask !== null ? 'The conversation becomes a build with these steps; review runs on a different helper.'
           : 'The helpers start on this plan; nothing is delivered until you say so.',
     ...(deliverRefused ? { disabled: 'Refused until QE acceptance passes' }
-      : planHold !== null ? { disabled: planHold } : { recommended: true }),
+      : planHold !== null ? { disabled: planHold } : lapsed !== null ? {} : { recommended: true }),
     run: () => go(),
   });
   // studio#1113: a send-back the gate lists (a plan gate's: the plan goes back to its lead with your note) is drawn too.
   // studio#1114: a gate whose payload `choices` name it (no list yet: a live frame before its read) draws it too.
   if (offered.has(OFFER_REQUEST_CHANGES)) {
-    ways.push({ id: 'send-back', token: OFFER_REQUEST_CHANGES, label: card.kind === 'plan' ? 'Send the plan back…' : 'Send back…',
+    ways.push({ id: 'send-back', ...(sendBackHelps ? { recommended: true } : {}), token: OFFER_REQUEST_CHANGES, label: card.kind === 'plan' ? 'Send the plan back…' : 'Send back…',
       ...noteOption(listed?.find((a) => a.action === OFFER_REQUEST_CHANGES)?.note ?? 'required'),
       testid: 'session-proposal-send-back',
       consequence: card.kind === 'plan' ? 'The plan goes back to its lead with your note, and comes back here as a new revision. Nothing runs meanwhile.'
@@ -408,6 +428,11 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
         : 'Opens the plan editor under this message: change, add or reorder steps. Nothing is sent until you approve.',
       run: () => onEdit() });
   }
+  if (heldForReview) {
+    ways.push({ id: 'relaunch-review', token: 'relaunch-review', label: 'Start again with another agent…', ...(deliverRefused || sendBackHelps ? {} : { recommended: true }), testid: 'session-proposal-relaunch-review',
+      consequence: 'Opens the launch form with this job’s brief. Choose two agents there; this job and its work stay here.',
+      run: () => { setRetryPrefill(retryPrefillOf(view)); goTo('/runs/new'); } });
+  }
   if (deliverRefused) {
     ways.push({ id: 'relaunch', token: 'relaunch', label: 'Start again with QE skipped…', testid: 'session-proposal-relaunch-skip-qe',
       consequence: 'Opens the launch form with this job’s brief and Skip QE acceptance ticked; this job stays here.',
@@ -428,7 +453,7 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
   }
   const proposalAsk: Ask = {
     id: `${runId}:${instance}`, host: 'gate', from: { kind: 'engine', id: 'engine', label: card.kind === 'deliver' ? 'Hand-over' : 'Plan approval' },
-    prompt: card.text, kind: 'choose', answeredBy: 'person', undoMs: 10_000, record: 'You chose: {label}',
+    prompt: lapsedHeadline ?? card.text, kind: 'choose', answeredBy: 'person', undoMs: 10_000, record: 'You chose: {label}',
     // The ask carries the options only; each way's test id and handler stay with `ways`.
     options: ways.map((w): AskOption => {
       const o: Partial<Way> = { ...w };
@@ -465,6 +490,8 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
         ask={proposalAsk}
         header={false}
         busy={action.busy}
+        // The review can be read after the card is drawn: what was preselected then gives way (a person's own pick stays).
+        {...(sendBackHelps ? { start: 'send-back' } : lapsed !== null && !heldForReview && !deliverRefused ? { start: null } : {})}
         onSelect={setPicked}
         testIds={{ root: /* testid */ 'session-proposal-ask', group: /* testid */ 'session-proposal-choices', option: /* testid */ 'session-proposal-option',
           consequence: /* testid */ 'session-proposal-consequence', confirm: primaryId,
@@ -493,12 +520,15 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
       {(card.state === 'ask' || card.state === 'confirm') && (
         <>
           {/* (mockup ui-v2-gate) The cause as the headline: a hand-over QE refused says that, first. */}
-          <h2 data-testid="session-proposal-text" className="wk-prop-text wk-gate2-q">{deliverRefused && card.state === 'ask' ? QE_REFUSED_DELIVER : card.text}</h2>
-          {deliverRefused && card.state === 'ask'
+          <h2 data-testid="session-proposal-text" className="wk-prop-text wk-gate2-q">{releaseOffered ? releaseText : heldForReview ? REVIEW_HELD_DELIVERY : deliverRefused && card.state === 'ask' ? QE_REFUSED_DELIVER : lapsedHeadline ?? card.text}</h2>
+          {releaseOffered ? null : heldForReview
+            ? <p data-testid="session-proposal-why" className="wk-prop-why wk-gate2-p">{sendBackHelps ? REVIEW_LAPSED_DELIVERY_WHY : REVIEW_HELD_DELIVERY_WHY}</p>
+            : deliverRefused && card.state === 'ask'
             ? <p data-testid="session-proposal-why" className="wk-prop-why wk-gate2-p">Delivery is refused until QE acceptance passes. {offered.has(SKIP_QE_ACTION)
               ? (rerun.offer !== null ? 'Run it again so QE checks it, or skip QE here with a reason.' : 'Skip QE here with a reason, or stop it.')
               : (rerun.offer !== null ? 'Run it again so QE checks it, or stop it.' : 'Start it again with QE skipped, or stop it.')}</p>
             : card.why !== null && card.state === 'ask' && <p data-testid="session-proposal-why" className="wk-prop-why wk-gate2-p">{card.why}</p>}
+          {lapsed !== null && !heldForReview && <p data-testid="session-proposal-review-lapsed" className="wk-prop-why wk-gate2-p"><b><ReviewLine review={lapsed.review} /></b></p>}
           {/* studio#891 (wicked-core#1045): what the review deferred to the opened pull request, before the choices. */}
           {card.kind === 'deliver' && card.state === 'ask' && afterDelivery.length > 0 && (
             <div data-testid="session-proposal-after-delivery" className="wk-prop-why wk-gate2-p">
@@ -545,7 +575,7 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
                 <TechDetails data-testid="session-proposal-acceptance-detail" summary="What QE acceptance recorded" text={accept.detail} />
               )}
               {/* A re-opened deliver gate after a failed hand-over: what checked the work, never "accepted". */}
-              {card.kind === 'deliver' && deliveryReceipt !== null && <AssuranceReceipt receipt={deliveryReceipt} passed={deliverFailure === null ? true : null} testId="session-proposal-assurance" />}
+              {card.kind === 'deliver' && deliveryReceipt !== null && <AssuranceReceipt receipt={deliveryReceipt} review={jobMark} passed={deliverFailure === null ? true : null} testId="session-proposal-assurance" />}
               {/* (DES-KNOWLEDGE-DATA-001 §7.9) Which data sources the job's agents read, on the plan and hand-over gates too. */}
               {card.state === 'ask' && <RunDataUse runId={runId} refresh={eventsRaw?.length ?? 0} testId="session-proposal-data-use" />}
               {/* The way on: turn QE acceptance off for later jobs (the link lands on the switch), or what else. */}
@@ -655,7 +685,7 @@ export function ProposalCard({ view, chain, acceptance = null, ask = null, onBri
           )}
         </p>
       )}
-      {card.state === 'done' && card.kind === 'deliver' && deliveryReceipt !== null && <AssuranceReceipt receipt={deliveryReceipt} passed={unverified ? null : true} testId="session-proposal-assurance" />}
+      {card.state === 'done' && card.kind === 'deliver' && deliveryReceipt !== null && <AssuranceReceipt receipt={deliveryReceipt} review={jobMark} passed={unverified ? null : true} testId="session-proposal-assurance" />}
       {card.state === 'done' && card.kind === 'deliver' && <DeliveryAssuranceLines recorded={recordedDelivery} testIdPrefix="session-proposal" />}
       {card.state === 'fail' && (
         <>

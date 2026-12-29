@@ -1,12 +1,10 @@
 import { useDisplayText } from '../hooks/useHomePath.js';
 import { burnSummary, type RunModel } from '../hooks/useRunModel.js';
-import type { SessionStatus } from '../api/types.js';
+import { isOver } from '../board/jobState.js';
 
 interface Props {
   model: RunModel;
 }
-
-const TERMINAL: ReadonlySet<SessionStatus> = new Set(['completed', 'cancelled', 'failed']);
 
 const fmt = new Intl.NumberFormat('en-US');
 
@@ -22,7 +20,7 @@ export function Burn({ model }: Props): React.ReactElement {
   const showText = useDisplayText();
   const b = burnSummary(model);
 
-  const nonTerminal = !TERMINAL.has(model.session.status);
+  const nonTerminal = !isOver(model.session);
   const partialTotals = nonTerminal || b.noAdapterClis.length > 0 || b.pendingUsageClis.length > 0;
 
   const cardStyle = {

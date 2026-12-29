@@ -47,6 +47,10 @@ function seatChain(state: NeedsYouState): string | null {
 /** The card's headline: "Needs you: unit 5 (deliver) silent 30 min; 2 automatic recoveries spent (bash → claude → codex)". */
 export function needsYouHeadline(state: NeedsYouState, phase: string | null): string {
   const unit = state.ord === null ? 'the run' : `unit ${state.ord}${phase !== null ? ` (${phase})` : ''}`;
+  if (state.reason === 'open_question') {
+    const min = state.quietForMs === null ? null : Math.max(1, Math.round(state.quietForMs / 60_000));
+    return `Needs you: ${unit} asked you a question${min !== null ? ` ${min} min ago` : ''} and waits for your answer`;
+  }
   const n = state.recoveries.length;
   const chain = seatChain(state);
   const recoveries =
@@ -109,7 +113,7 @@ export function NeedsYouCard({ view, state }: { view: SessionView; state: NeedsY
         {needsYouHeadline(state, phase)}
       </p>
       <p style={{ margin: 0, fontSize: 'var(--text-xs)', color: 'var(--ink-body)' }}>
-        {state.outcome === 'exhausted'
+        {state.reason === 'open_question' ? 'Nothing is wrong. The step goes on when you answer the question.' : state.outcome === 'exhausted'
           ? 'The stall watchdog spent its automatic recoveries; nothing more happens until you act.'
           : 'The stall watchdog could not recover this run on its own.'}
       </p>

@@ -4,6 +4,7 @@ import { grow, shrink, type ArtifactSize } from '../../board/artifactMorph.js';
 import { artifactSizeOf, artifactSizeWrites, registerArtifact, setArtifactSize, topmostArtifact, useArtifactSizes } from '../../store/artifactSizes.js';
 import { useArtifactAddress } from './ArtifactAddress.js';
 import { ArtifactVersions, lensVersion, useVersionRead, VersionLens } from './ArtifactVersions.js';
+import { SideVersionNote } from './SideVersionNote.js';
 import { NoEditorPage, PluginArtifact } from './PluginArtifact.js';
 import { useEditorFor, useEditors } from '../../store/editors.js';
 import { OpenWith, PluginCard } from '../editorHost/PluginCard.js';
@@ -264,6 +265,7 @@ function MorphingArtifact({ artifactKey, title, projectId, docId, composerKey, k
             // No plugin claims the kind: the artifact as served, read-only, and the sentence says so (EP §3.1).
             ? <NoEditorPage projectId={projectId} docId={docId} size={size} reason={noEditorReason} onHead={setHead} what={`${kind}s`} />
             : <PluginArtifact projectId={projectId} docId={docId} title={title} composerKey={composerKey} size={size} morph={morph} editor={v1Editor} onHead={setHead} kind={kind} />}
+      {versionsOn && versions !== null && lens === null && <SideVersionNote list={versions} head={working} onOpen={look} />}
       {versionsOn && (
         <ArtifactVersions
           projectId={projectId}

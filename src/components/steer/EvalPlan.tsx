@@ -8,6 +8,7 @@ import { behavioursFromJob, corpusName, evalRecommendations, pastRunPills, pastR
 import { jobTitle } from '../../board/deskWords.js';
 import { absTime, relTime } from '../../board/relTime.js';
 import { Skeleton } from '../ui/index.js';
+import { isOver } from '../../board/jobState.js';
 
 /**
  * EVALUATE's plan (DES-LEARN §5; mockup learn-and-panels state e): Recommended to run (each with why), Bring your
@@ -132,7 +133,7 @@ function PasteTranscript({ onImported }: { onImported: (r: CorpusImportResult) =
 
 function FromJob({ runs, preselect, onImported }: { runs: readonly SessionView[]; preselect: readonly string[]; onImported: (r: CorpusImportResult) => void }): React.ReactElement {
   const finished = useMemo(() => [...runs]
-    .filter((v) => v.session.status === 'completed' || v.session.status === 'failed' || v.session.status === 'cancelled')
+    .filter((v) => isOver(v.session))
     .sort((a, b) => (b.session.created_at ?? 0) - (a.session.created_at ?? 0))
     .slice(0, 30), [runs]);
   const [picked, setPicked] = useState<string[]>(() => preselect.filter((id) => runs.some((v) => v.session.id === id)));

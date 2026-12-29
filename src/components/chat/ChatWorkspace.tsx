@@ -1,6 +1,7 @@
 import { useGateActionStore } from '../../board/gateActions.js';
 import { answerPending, decisionWord } from '../../board/decisionWait.js';
 import { splitAskContext } from '../../board/askPack.js';
+import { documentCheckWords } from '../../board/documentCheckWords.js';
 import type { PageChatBinding } from '../AskDock.js';
 import { buildContextPack, jobRecordSig, pageField } from '../askContext.js';
 import { pageChatRules, pageChatSessionKey, PAGE_CHAT_SPECS } from '../../board/pageChat.js';
@@ -10,7 +11,7 @@ import { useFailureClocks } from '../../store/failureClocks.js';
 import { useGateStore } from '../../store/gates.js';
 import { useMembershipStore } from '../../store/membership.js';
 import { useDocsCache } from '../../store/docsCache.js';
-import { chosenSeats, useComposerSeats } from '../../store/composerSeats.js';
+import { chosenSeats, pressedForChat, pressesUsed, useComposerSeats } from '../../store/composerSeats.js';
 import { useAskThreadStore } from '../../store/askThread.js';
 import { askEligible } from '../../board/chatOpen.js';
 import { newWorkPool, useNewWorkSeats } from '../../store/newWorkSeats.js';
@@ -57,7 +58,9 @@ import { useRunPanel } from '../../store/runPanel.js';
 import { Composer, JobBoundComposer, type ComposerSend } from '../session/Composer.js';
 import { JobPassage, JobTickLine } from '../session/JobPassage.js';
 import { StepMessageView } from '../session/RunConversation.js';
-import { answerCheck, completedAnswerSteps, confidenceLabel, heldAnswerSteps, stepMessages } from '../../board/runConversation.js';
+import { answerCheck, answerWords, completedAnswerSteps, heldAnswerSteps, stepMessages } from '../../board/runConversation.js';
+import { endedReview, reviewLine, reviewOf, stepReview } from '../../board/reviewResult.js';
+import { ReviewLine } from '../ReviewLine.js';
 import { asksForAnswer, type AnswerLine, type SavedAnswer } from '../../board/answerContext.js';
 import { seatResponder } from '../../board/responder.js';
 import { useJobBinding } from '../../store/jobBinding.js';
@@ -114,6 +117,7 @@ import { OpinionReply, ReplyStatus, type Opinion } from './OpinionReply.js';
 import { ChatRecoveryNotice } from './ChatRecoveryNotice.js';
 import { useChatSendRecovery } from './useChatSendRecovery.js';
 import './chat-workspace.css';
+import { isActive, isOver } from '../../board/jobState.js';
 
 type Consultation = { prompt: string; source: string; at: number | null; opinions: Opinion[] };
 type Conversation = { chat: string | null; lead: string | null; ancestors: string[] };
@@ -440,6 +444,8 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
   // The empty start screen has no latest message: it is read from its top.
   const startScreen = useRef(false);
   const [selected, setSelected] = useState<string | null>(opened?.primary ?? null);
+  /** The helper the person picked here for the chat about to open; one carried over from another chat is not a press. */
+  const leadPressed = useRef<string | null>(null);
   const [sources, setSources] = useState<ScopeChip[]>(() => chatSources(chat, opened?.jobs));
   const [indexOffer, setIndexOffer] = useState<{ repoId: string; name: string; state: 'offer' | 'starting' | 'started' | 'failed' } | null>(null);
   const [ending, setEnding] = useState<'ask' | 'busy' | null>(null);
@@ -551,6 +557,9 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
   const closed = transcript?.chat.status === 'closed';
   const liveTurn = useAskThreadStore((store) => chat !== null && (store.turns[chat] ?? []).some((turn) => turn.who === 'you'));
   const paused = closed && transcript.chat.resumable === true;
+  // A paused conversation whose helper cannot answer now can go on with another one, whole.
+  const resumeWith = paused && canSwitch && usableAuth !== null && currentLead !== null && !readyOptions.some((seat) => seat.key === currentLead)
+    ? readyOptions : [];
   const lastAnswer = awaiting === null ? undefined : transcript?.messages.find((m) =>
     m.kind === 'seat' && m.turnId === awaiting.id && (awaiting.seats.length === 0 || awaiting.seats.includes(m.cliKey)));
   const lastRecord = transcript?.messages.slice().reverse().find((entry) => entry.kind === 'user' || entry.kind === 'seat');
@@ -650,7 +659,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
   const requestedAnswer = asksForAnswer(draft);
   const quotedJobs = jobs.flatMap(({ job, source }) =>
     source === chat && job.decision === 'go' && job.runId && offers[job.runId] ? [job.runId] : []);
-  const suggestedRun = requestedAnswer ? [...quotedJobs].reverse().find(id => offers[id]?.explicit && offers[id]?.confidence !== 'limited') : undefined;
+  const suggestedRun = requestedAnswer ? [...quotedJobs].reverse().find(id => offers[id]?.explicit && offers[id]?.confidence !== 'limited' && offers[id]?.confidence !== 'unreviewed') : undefined;
   const priorAnswer = !mayQuote || chosenAnswer === null ? null
     : chosenAnswer !== undefined
       ? quotedJobs.includes(chosenAnswer.runId) && offers[chosenAnswer.runId]?.quote === chosenAnswer.quote ? chosenAnswer : null
@@ -1056,13 +1065,16 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
     setError(null);
   }
 
-  async function resumeChatTransport(): Promise<void> {
+  /** Reopen this conversation with its own helper, or with the one the person picks (`pick`). */
+  async function resumeChatTransport(pick?: string): Promise<void> {
     if (chat === null || transcript?.chat.resumable !== true || sendLock.current) return;
     sendLock.current = true;
     setSending(true);
     setError(null);
     try {
-      const resumed = await apiFetch<{ chatId: string; lead: string }>(`/chats/${encodeURIComponent(chat)}/resume`, { method: 'POST' });
+      const resumed = await apiFetch<{ chatId: string; lead: string }>(`/chats/${encodeURIComponent(chat)}/resume`, {
+        method: 'POST', ...(pick === undefined ? {} : { body: JSON.stringify({ lead: pick }) }),
+      });
       if (resumed.chatId !== chat) throw new Error('Crew did not resume the original conversation.');
       const [history, currentChat] = await Promise.all([api.getChatMessages(chat), api.getChat(chat).catch(() => null)]);
       setTranscripts((current) => ({ ...current, [chat]: history }));
@@ -1375,7 +1387,9 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           const team = teams && newWork.known
             ? chosenSeats(askEligible(usableAuth ?? [], scopesRepos), dropped, optedIn, newWork.seats)
               .filter((key) => !targets.includes(key) && readyOptions.some((seat) => seat.key === key)) : [];
+          const pressed = pressedForChat([...targets, ...team], selected === leadPressed.current ? selected : null);
           const opening = { ...requestedScope, clis: [...targets, ...team], primary,
+            ...(useCapabilities.getState().chatChosenAgents && pressed.length > 0 ? { chosen: pressed } : {}),
             ...(pageSpec ? { startedOn: { route: window.location.pathname, label: pageSpec.title } } : {}) };
           let started: Awaited<ReturnType<typeof api.openChat>>;
           if (workflow === null) {
@@ -1397,6 +1411,8 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           const warm = started.seats.filter((seat) => seat.ok).map((seat) => seat.cliKey);
           if (targets.some((key) => !warm.includes(key))) throw new Error(started.refused?.[0]?.reason ?? 'The selected helper could not join.');
           id = started.chatId;
+          leadPressed.current = null;
+          pressesUsed();
           sentScope = started.scope;
           const offer = analysis === null ? null : indexOfferFor(started.scope);
           setIndexOffer(offer === null ? null : { ...offer, state: 'offer' });
@@ -1792,6 +1808,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
     selectChat(null);
     setProject(project);
     setSelected(active);
+    leadPressed.current = null;
     // A reopened conversation may have a model before this tab has a local choice.
     if (desiredModel === undefined && chosenModel !== null) chooseModel(chosenModel);
     setProfile(profile);
@@ -1811,7 +1828,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
   // Voice answers the only waiting decision when none is named, and "this job" falls to the only running one when it
   // cannot find the job in focus. Offer the microphone only while neither can mean a job other than the one shown here.
   const voiceFinds = voiceFocusRun === null || runs.some((run) => run.session.id === voiceFocusRun && isLiveStatus(run.session.status))
-    || runs.filter((run) => ['completed', 'failed', 'cancelled'].includes(run.session.status)).slice(0, VOICE_RECENT)
+    || runs.filter((run) => isOver(run.session)).slice(0, VOICE_RECENT)
       .some((run) => run.session.id === voiceFocusRun);
   const otherDecision = voiceFocusRun !== null && gates[voiceFocusRun] === undefined && Object.keys(gates).length > 0;
   // Its jobs are not known until its record is read, also when that read failed.
@@ -1910,7 +1927,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
           disabled={sending || consult.length > 0 || preparedWorkflow} onClick={() => fileInput.current?.click()}><Paperclip size={15} aria-hidden /></button>
       </>}
       {workflowPicker}
-      <ChatCliPicker options={options} value={active} onChange={(key) => { setSelected(key); saveChatCli(key); setConsult([]); }}
+      <ChatCliPicker options={options} value={active} onChange={(key) => { setSelected(key); leadPressed.current = key; saveChatCli(key); setConsult([]); }}
         locked={!mayChange && currentLead !== null} onSignIn={navigate} moreHelpersHref={AGENTS_PATH} moreHelpersLabel="Add a helper or connect a CLI" />
       <div ref={modelMenu} className="wk-chatws-model-control">
         <OverflowMenu key={active} label={active === null ? 'Model' : 'Model for ' + helper}
@@ -1966,13 +1983,16 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
     const replies = run && !showsDocument && job.head.proposal.kind === 'job' && runChatIdOf(run) === source
       ? run.session.status === 'awaiting_human' ? heldAnswerSteps(run) : completedAnswerSteps(run) : [];
     const check = run && replies.length ? answerCheck(run, replies) : undefined;
+    // The job's card folds when it ends, so its review stands under it, unless a reviewer's own message below says the same.
+    const ended = run ? endedReview(run) : null;
+    const reviewShown = run !== undefined && replies.some((step) => step.review && reviewLine(stepReview(run.units, null, step.ord)) === reviewLine(ended));
     const prior = (job.head.proposal as { priorInput?: { runId: string; quote: string; evidence: string } }).priorInput;
     const from = prior && job.decision === 'go' && jobs.some(item => item.source === source &&
       item.job.decision === 'go' && item.job.runId === prior.runId)
       ? chatRuns.find(item => item.session.id === prior.runId && runChatIdOf(item) === source) : undefined;
     const earlier = from && completedAnswerSteps(from).find(step => !step.review);
     const inputSource = prior && earlier ? {
-      quote: prior.quote, reviewed: prior.evidence === 'reviewed',
+      quote: prior.quote, review: prior.evidence === 'reviewed' ? reviewOf(from) : null,
       open: () => openSheet({ kind: 'step', runId: prior.runId, ord: earlier.ord }, 'did'),
     } : undefined;
     // Surface the next action in the conversation. An inactive proposal stays
@@ -2014,7 +2034,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
       }}>
       <summary><span>{job.head.proposal.what.label === job.head.proposal.shape?.card
         ? workflowLabel(job.head.proposal.what.label) : job.head.proposal.what.label}</span>
-        <small>{session?.landing_failed != null ? 'Couldn’t save'
+        <small>{session?.landing_failed != null ? documentCheckWords(session.landing_failed.reason) !== null ? 'Finished, not saved' : 'Couldn’t save'
           : decisionLabel && answerPending(choice) ? decisionLabel
           : asksForAnswer ? 'Has a question'
           : needsDecision ? decisionLabel
@@ -2057,6 +2077,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
         {activity.map((tick) => <JobTickLine key={tick.key} text={tick.text} at={tick.at} notNowPid={tick.notNowPid} />)}
       </section>}
     </details>
+    {ended !== null && !reviewShown && <p className="wk-chatws-job-review" data-studio-part="JobReview"><ReviewLine review={ended} /></p>}
     {run && replies.map((step) => <StepMessageView key={run.session.id + ':' + step.ord}
       runId={run.session.id} step={step} who={seatResponder(step.cli!, roster)} checkWord={null}
       check={step.review ? undefined : check}
@@ -2064,7 +2085,8 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
       inputSource={step.review ? undefined : inputSource}
       offerAnswer={answerContext && run.session.status === 'completed' && source === chat && job.decision === 'go' && job.runId === run.session.id && !step.review ? offerAnswer : undefined}
       onUseAnswer={mayQuote && !sending ? pickAnswer : undefined}
-      at={null} onOpen={() => openSheet({ kind: 'step', runId: run.session.id, ord: step.ord }, 'did')} evaluator={step.review ? 'Review' : null} answer={!step.review} />)}
+      at={null} onOpen={() => openSheet({ kind: 'step', runId: run.session.id, ord: step.ord }, 'did')} evaluator={step.review ? 'Review' : null} answer={!step.review}
+      review={step.review ? stepReview(run.units, null, step.ord) : null} />)}
     </Fragment>;
   });
 
@@ -2224,7 +2246,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
                 ? <LiveActivity runId={run.session.id} ord={answer.ord} kind="chat" seat={answer.assigned_cli ?? currentLead} />
                 : <ChatActivityHistory runId={run.session.id} ord={answer.ord} />)}
               {run !== undefined && answer !== undefined && <ChatTurnControls key={`${run.session.id}:${answer.ord}`} runId={run.session.id}
-                active={working && ['planning', 'distributing', 'executing'].includes(run.session.status)}
+                active={working && isActive(run.session.status)}
                 onPrepareNote={(note) => {
                   setDraft((current) => current.trim() === '' ? note : current.trimEnd() + '\n\n' + note);
                   inputRef.current?.focus();
@@ -2279,6 +2301,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
               const steps = stepMessages(run);
               return <section key={run.session.id} className="wk-chatws-job-history">
                 <h4>{conversationTopic(run.session.problem.split('\n')[0] || 'Job')}</h4>
+                {endedReview(run) !== null && <p className="wk-chatws-job-review" data-studio-part="JobReview"><ReviewLine review={endedReview(run)} /></p>}
                 {steps.length === 0 && <p role="status">No step output yet. Follow progress in Chat intelligence.</p>}
                 {steps.map(step => <p key={step.ord}>
                   <button type="button" className="wk-link"
@@ -2329,7 +2352,7 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
               </button>}
           </div>}
           {priorAnswer && <div className="wk-prior-answer" data-testid="workflow-earlier-answer">
-            <div><strong>Earlier answer · {confidenceLabel[offers[priorAnswer.runId]?.confidence ?? 'one']}</strong>{' '}
+            <div><strong>Earlier answer · {answerWords(offers[priorAnswer.runId]?.confidence ?? 'unreviewed', reviewOf(chatRuns.find(row => row.session.id === priorAnswer.runId)))}</strong>{' '}
               <button type="button" className="wk-chat-link" data-studio-part="EarlierAnswerSource" title="Read the saved answer" onClick={() => {
                 const item = chatRuns.find(row => row.session.id === priorAnswer.runId && runChatIdOf(row) === chat);
                 const answer = item && completedAnswerSteps(item).find(step => !step.review);
@@ -2380,6 +2403,11 @@ export function ChatWorkspace({ navigate, runs, runsLoaded, runChatId, initialPr
               ? <JobBoundComposer binding={binding} composerProps={{ ...composerProps, controls: null, pendingAttachments: null }} className="wk-chatws-bound" />
               : closed ? <div data-studio-part="ResumeConversation" className="wk-chatws-resume">
                 <p>{paused ? 'Paused after Studio restarted.' : 'This conversation is closed.'}</p>
+                {resumeWith.length > 0 && <>
+                  <p>{seatKeyName(currentLead ?? '', roster)} is not ready now. Another helper can go on and reads the conversation so far.</p>
+                  {resumeWith.map((seat) => <button key={seat.key} type="button" className="wk-btn wk-btn--secondary wk-btn--sm" disabled={sending}
+                    onClick={() => void resumeChatTransport(seat.key)}>Resume with {seat.label}</button>)}
+                </>}
                 {paused
                   ? <button type="button" className="wk-btn wk-btn--secondary wk-btn--sm" disabled={sending}
                     onClick={() => void resumeChatTransport()}>{sending ? 'Resuming…' : 'Resume conversation'}</button>

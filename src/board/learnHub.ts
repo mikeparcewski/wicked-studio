@@ -1,5 +1,6 @@
 import type { PersonaDial, PersonaHabit, PersonaInput } from '../api/learn.js';
 import type { ConformanceRule, SessionView } from '../api/types.js';
+import { isOver } from './jobState.js';
 
 /**
  * LEARN (program DES-LEARN §3-§4; the operator-approved mockup learn-and-panels states c and d). Pure:
@@ -337,7 +338,7 @@ export function styleStations(runs: readonly Pick<SessionView, 'session' | 'unit
   // Each run's progress as a fraction of its units; the slowest job sets the pace.
   const progress = runs.map((r) => {
     const total = Math.max(1, r.units.length);
-    const ended = ['completed', 'awaiting_human', 'failed', 'cancelled'].includes(r.session.status);
+    const ended = r.session.status === 'awaiting_human' || isOver(r.session);
     return ended ? 1 : Math.min(0.99, r.session.unit_ix / total);
   });
   const p = Math.min(...progress);

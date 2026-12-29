@@ -90,6 +90,8 @@ function ProposalCard({ words, onWords, proposal, deciding, onApprove, onApprove
   const profiled = kind === 'knowledge' && agent === undefined && (proposal.provenance['run_id'] ?? '') === '' && (proposal.payload as { capture?: unknown } | undefined)?.capture === 'profile';
   const proposer = profiled ? 'crew\u2019s profiler, when you profiled the source' : agent === 'crew' ? 'crew (from the run\u2019s record)' : agent;
   const fromRun = proposal.provenance['run_id'];
+  // Crew's words when a person let its job go on without the review it needed (a newer crew).
+  const released = (proposal.payload as { released?: unknown } | null | undefined)?.released;
   // One disclosure for every internal: the proposal id, provenance and tags (studio#689 row 47).
   const details = [
     `proposal_id: ${proposal.id}`,
@@ -129,6 +131,7 @@ function ProposalCard({ words, onWords, proposal, deciding, onApprove, onApprove
         Proposed by {proposer ?? 'a helper'}
         {fromRun !== undefined && fromRun !== '' && <> · <a data-testid="proposal-source-run" className="wk-link" href={sessionPath(`run:${fromRun}`)}>Open its run</a></>}
       </p>
+      {typeof released === 'string' && released !== '' && <p role="note" className="wk-gk-note">{released}</p>}
       <div data-testid="proposal-facets"><TechDetails text={details} /></div>
       {notLanded !== null && (
         <p data-testid="proposal-not-landed" role="alert" className="wk-gk-note">

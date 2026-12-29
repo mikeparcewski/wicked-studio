@@ -29,6 +29,7 @@ import { useRerunFromHere } from '../../hooks/useRerunFromHere.js';
 import type { RerunOffer } from '../rerunModel.js';
 import { GateDepthDetails, RuleOfferBlock, useFullVerdict, useSeatTrust, type SeatTrust } from './GateDepth.js';
 import { WatchGateLine } from '../WatchLines.js';
+import { stepReview } from '../../board/reviewResult.js';
 import { REDUCED_OPT_IN_LABEL, gatePassedFor, gateReceiptFor, rulesHoldAt, isReduced, sessionAssurance, sessionQe, waitsForJudge } from '../../board/assuranceModel.js';
 import { retryPrefillOf } from '../../board/needsYou.js';
 import { takesStandIns } from '../../board/standIn.js';
@@ -377,7 +378,7 @@ function RunGateRow({ view, gate, navigate, recordingBlock }: { recordingBlock?:
   const assurance = model === null ? null : (
     <>
       {receipt !== null
-        ? <AssuranceReceipt receipt={receipt} passed={gatePassedFor(events, receiptOrd)} testId="session-gate-assurance" tech="host" showRules={false} />
+        ? <AssuranceReceipt receipt={receipt} review={stepReview(view.units, events, receiptOrd)} passed={gatePassedFor(events, receiptOrd)} testId="session-gate-assurance" tech="host" showRules={false} />
         : reduced && <p className="wk-assurance"><ReducedAssuranceLabel testId="session-gate-reduced" /></p>}
       {qe !== null && receipt?.qe === undefined && <p className="wk-assurance"><QeAcceptanceLabel qe={qe} testId="session-gate-qe" /></p>}
       <RunDataUse runId={runId} refresh={events?.length ?? 0} testId="session-gate-data-use" />
@@ -401,7 +402,7 @@ function RunGateRow({ view, gate, navigate, recordingBlock }: { recordingBlock?:
       extraItems={seatRefusal ? <ReducedRelaunchItem view={view} {...(navigate !== undefined ? { navigate } : {})} /> : null}
       unavailable={model?.withheldSeats !== undefined && model.withheldSeats.length > 0 ? <WithheldSeats seats={model.withheldSeats} onSignIn={signIn.open} /> : null}
       signInModal={signIn.modal}
-      assuranceTech={model !== null && receipt !== null ? <AssuranceReceiptTech receipt={receipt} passed={gatePassedFor(events, receiptOrd)} testId="session-gate-assurance-tech" /> : null}
+      assuranceTech={model !== null && receipt !== null ? <AssuranceReceiptTech receipt={receipt} review={stepReview(view.units, events, receiptOrd)} passed={gatePassedFor(events, receiptOrd)} testId="session-gate-assurance-tech" /> : null}
     />
   );
 }

@@ -68,6 +68,9 @@ interface ComposerSeatsStore {
   dropped: string[];
   /** The opt-in seats turned ON. */
   picked: string[];
+  /** The seats turned ON by a press in this tab since a chat last opened. Never stored: a choice remembered from another
+   *  day or chat is not a press for this one ({@link pressedForChat}). */
+  pressed: string[];
   /** Turn one seat off (or back on); an opt-in seat toggles its explicit pick. `asPick`: toggle the
    *  explicit pick for any seat that is off by default (PRODUCT-WORKS J4: a signed-out or benched
    *  helper in the New job wizard). `drop`: toggle whether it is left out, for an opt-in one that is on by the saved pick. */
@@ -76,9 +79,11 @@ interface ComposerSeatsStore {
 
 /** One composer's saved helper choice, under its own storage keys (studio#840). */
 function createSeatChoice(droppedKey: string, pickedKey: string) {
-  const store = create<ComposerSeatsStore>((set) => ({
+  const press = (now: readonly string[], key: string, on: boolean): string[] => [...now.filter((k) => k !== key), ...(on ? [key] : [])];
+  const store = create<ComposerSeatsStore>((set, get) => ({
     dropped: load(droppedKey),
     picked: load(pickedKey),
+    pressed: [],
     toggle: (key, asPick = false) => {
       // Re-read the stored choice first: another tab may have changed it since this one loaded
       // (codex r2 on #631) — a toggle applies to the latest choice, never overwrites it.
@@ -86,13 +91,13 @@ function createSeatChoice(droppedKey: string, pickedKey: string) {
         const cur = load(pickedKey);
         const picked = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
         save(picked, pickedKey);
-        set({ picked });
+        set({ picked, pressed: press(get().pressed, key, picked.includes(key)) });
         return;
       }
       const cur = load(droppedKey);
       const dropped = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
       save(dropped, droppedKey);
-      set({ dropped });
+      set({ dropped, pressed: press(get().pressed, key, !dropped.includes(key)) });
     },
   }));
   // Another tab's toggle lands here too, so every tab sends the same choice.
@@ -105,7 +110,7 @@ function createSeatChoice(droppedKey: string, pickedKey: string) {
   const reset = (): void => {
     save([], droppedKey);
     save([], pickedKey);
-    store.setState({ dropped: [], picked: [] });
+    store.setState({ dropped: [], picked: [], pressed: [] });
   };
   return { store, reset };
 }
@@ -133,6 +138,18 @@ export function chosenSeats(
   pool: readonly string[] | null = null,
 ): string[] {
   return eligible.filter((k) => !seatOff(k, dropped, picked, pool));
+}
+
+/** The helpers of `clis` the person pressed for the chat that opens now: the lead when they picked it (`lead`), and the ones
+ *  they turned on in the helpers row since the last chat. The default list and a remembered choice are neither. */
+export function pressedForChat(clis: readonly string[], lead: string | null): string[] {
+  const { pressed } = useComposerSeats.getState();
+  return clis.filter((k) => k === lead || pressed.includes(k));
+}
+
+/** The chat opened with them: the next chat starts with none pressed. */
+export function pressesUsed(): void {
+  useComposerSeats.setState({ pressed: [] });
 }
 
 /** The refusal when every eligible seat is dropped — the send would otherwise fall back to them all. */

@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ChatInput } from '../src/components/ChatInput.js';
 import * as client from '../src/api/client.js';
+import * as governance from '../src/api/governanceSwitches.js';
 import type { LaunchBodyWithDeliver } from '../src/api/types.js';
 import type { LaunchPreviewBody, LaunchPreviewPosture } from '../src/board/launchPosture.js';
 import { postureFieldsOfBody } from '../src/board/launchPosture.js';
@@ -26,6 +27,7 @@ const health = (powerMode: boolean) => ({ status: 'ok', version: '0.18.18', ping
 beforeEach(() => {
   vi.restoreAllMocks();
   resetPlanCatalog();
+  vi.spyOn(governance, 'readAutoDelivery').mockResolvedValue('asks_unless_reviewed');
   vi.spyOn(client.api, 'getRoster').mockResolvedValue({
     roster: [{ key: 'claude', display_name: 'claude', binary: 'claude', enabled_for_council: true }],
   });
@@ -163,7 +165,7 @@ describe('New job form: the gates shown are crew\'s answer for the body sent (st
     render(<ChatInput onLaunched={() => {}} mode="autonomous" />);
     await bindRepo(user);
     await waitFor(() => expect(screen.getByTestId('gate-posture-power')).toHaveTextContent(NO_STEP));
-    expect(screen.getByTestId('launch-confirm-deliver')).toHaveTextContent('auto — no gate before the push');
+    expect(screen.getByTestId('launch-confirm-deliver')).toHaveTextContent('asks you first, unless another agent has reviewed the work');
     const body = await send(user);
     expect(body).toMatchObject({ power: true, deliver: 'pr', deliverGate: 'auto' });
     expectAskedFor(body);
