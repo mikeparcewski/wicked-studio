@@ -96,6 +96,10 @@ npm publish dates. Every version listed here exists on
 
 ### Fixed
 
+- When a job ends without the choice it asked you to make, Studio shows that the decision is still missing. Starting the job does not count as your choice.
+
+- Chat and the job view distinguish an empty answer or an unsaved result from completed work. The status and the job summary agree.
+
 - On a job's page, Checks and evidence says "Not passed" only when something did not pass. Before, it also said so for a running job whose checks were fine but had no QE verdict yet, and for jobs where QE acceptance was off or not needed.
 
 - The sign-in window offers a link only when it is a helper's whole sign-in page. Pi's link is no longer cut, and Pi's changelog is no longer offered as one. For Pi and OpenCode the window now says which entries to choose.

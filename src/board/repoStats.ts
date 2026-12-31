@@ -154,7 +154,7 @@ export function repoOnboard(runs: readonly SessionView[], repoId: string): RepoO
   for (const v of newestFirst(runs)) {
     const s = v.session;
     if (s.archived_at != null || s.repo_ref !== repoId || runWorkflow(v) !== ONBOARDING_WORKFLOW_ID) continue;
-    const o = outcomeOf(s.status);
+    const o = outcomeOf(s.status, s);
     if (o === 'run' || o === 'gate') return { state: 'onboarding', run: v };
     if (o === 'cancelled') continue; // withdrawn, not a verdict — look further back
     if (verdict === null) verdict = { state: o === 'done' ? 'ready' : 'failed', run: v };
@@ -172,7 +172,7 @@ export function repoCapture(runs: readonly SessionView[], repoId: string): RepoC
   for (const v of newestFirst(runs)) {
     const s = v.session;
     if (s.archived_at != null || s.repo_ref !== repoId || runWorkflow(v) !== CAPTURE_LEARNINGS_WORKFLOW_ID) continue;
-    const o = outcomeOf(s.status);
+    const o = outcomeOf(s.status, s);
     if (o === 'run' || o === 'gate') return { state: 'capturing', run: v };
     if (o === 'cancelled') continue; // withdrawn, not a verdict — look further back
     if (verdict === null) verdict = { state: o === 'done' ? 'captured' : 'failed', run: v };

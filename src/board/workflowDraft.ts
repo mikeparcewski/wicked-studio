@@ -42,12 +42,54 @@ const validId = (value: unknown): value is string => typeof value === 'string' &
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+// A JSON object may not repeat a key. JSON.parse keeps the last value silently, so
+// {"catalog":"understand","catalog":"build"} would hide a conflict. Only call this on
+// text JSON.parse has already accepted.
+function hasDuplicateKey(json: string): boolean {
+  const stack: Array<{ keys: Set<string>; expectKey: boolean } | null> = [];
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (c === '{') stack.push({ keys: new Set(), expectKey: true });
+    else if (c === '[') stack.push(null);
+    else if (c === '}' || c === ']') stack.pop();
+    else if (c === ',') { const top = stack[stack.length - 1]; if (top) top.expectKey = true; }
+    else if (c === '"') {
+      let j = i + 1;
+      while (json[j] !== '"') j += json[j] === '\\' ? 2 : 1;
+      const top = stack[stack.length - 1];
+      if (top && top.expectKey) {
+        const key = JSON.parse(json.slice(i, j + 1)) as string;
+        if (top.keys.has(key)) return true;
+        top.keys.add(key);
+        top.expectKey = false;
+      }
+      i = j;
+    }
+  }
+  return false;
+}
+
+// Anything that looks like a fence opening for this label, after compatibility
+// folding: backticks, tildes and their lookalikes (fullwidth forms fold to ASCII;
+// modifier letters, primes and quotes are listed; invisible format characters between
+// fence and label still count). Prose that only names the label is not counted.
+const LABEL_LIKE = /[`~\u00b4\u02b9-\u02bd\u02cb\u02f4\u2018\u2019\u2032\u2035]{2,}[ \t\p{Cf}]*wicked-workflow/giu;
+// The one block: an opening fence alone on its line (indentation allowed, as before),
+// then the first later line that is only three backticks.
+const BLOCK = /(?:^|\n)[ \t]*```wicked-workflow[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```[ \t]*(?=\r?\n|$)/iu;
+
+// A reply carries exactly one wicked-workflow block, anywhere. Prose before and after
+// it is ignored for parsing and kept as the summary. Two or more fence-like labels,
+// lookalike fences, an unterminated fence, any fence inside the block, prose inside
+// the block, or a repeated key is refused. The steps are never normalized.
 export function readWorkflowDraft(text: string): WorkflowDraft | null {
   if (text.length > 24000) return null;
-  const fenced = /(?:^|\n)[ \t]*```wicked-workflow[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```\s*$/iu.exec(text);
+  if ((text.normalize('NFKC').match(LABEL_LIKE) ?? []).length !== 1) return null;
+  const fenced = BLOCK.exec(text);
   if (!fenced || !fenced[1] || fenced[1].includes('```')) return null;
   let data: unknown;
   try { data = JSON.parse(fenced[1]); } catch { return null; }
+  if (hasDuplicateKey(fenced[1])) return null;
   if (!record(data) || !validId(data.name) || !Array.isArray(data.steps) || Object.keys(data).length !== 2
     || data.steps.length < 1 || data.steps.length > 8) return null;
   const ids = new Set<string>();
@@ -60,5 +102,7 @@ export function readWorkflowDraft(text: string): WorkflowDraft | null {
     ids.add(step.id);
     steps.push({ id: step.id, catalog: step.catalog, instructions: step.instructions.trim() });
   }
-  return { name: data.name, steps, summary: text.slice(0, fenced.index).trim() };
+  const before = text.slice(0, fenced.index).trim();
+  const after = text.slice(fenced.index + fenced[0].length).trim();
+  return { name: data.name, steps, summary: after === '' ? before : before === '' ? after : before + '\n\n' + after };
 }

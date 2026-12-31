@@ -99,7 +99,7 @@ export function statusCounts(runs: SessionView[]): StatusCounts {
     if (v.session.archived_at != null) continue;
     c.total += 1;
     // (crew#1042) A live run marked held (a Needs-you row holds it) waits on you: it counts with the gates, not as working.
-    const o = isHeldRun(v.session) ? 'gate' : outcomeOf(v.session.status);
+    const o = isHeldRun(v.session) ? 'gate' : outcomeOf(v.session.status, v.session);
     if (o === 'run') c.active += 1;
     else if (o === 'gate') c.gates += 1;
     else if (o === 'fail') { c.failed += 1; c.terminal += 1; }

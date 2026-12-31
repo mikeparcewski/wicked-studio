@@ -50,6 +50,7 @@ import { builderResponder } from '../../board/responder.js';
 import { gateCause, gateQuestion, gateWithLogChoices, judgeSeats, runPoolOf, seatName, type JudgeDown } from '../../board/gateHeadline.js';
 
 export { gateWithLogChoices, judgeSeats };
+import { passedUnlessUnsaved } from '../../board/unsavedRun.js';
 import { FLOOR_OVERRIDE_CONSEQUENCE, FLOOR_OVERRIDE_KEY, FLOOR_OVERRIDE_PLACEHOLDER, FLOOR_OVERRIDE_SEND, TOOL_CHECK_OVERRIDE_CONSEQUENCE, TOOL_CHECK_OVERRIDE_KEY, TOOL_CHECK_OVERRIDE_PLACEHOLDER, TOOL_CHECK_OVERRIDE_SEND } from '../../board/floorOverride.js';
 
 /** How often a judge-unavailable gate re-reads whether a judge seat can rule now (a seat signed in
@@ -378,7 +379,7 @@ function RunGateRow({ view, gate, navigate, recordingBlock }: { recordingBlock?:
   const assurance = model === null ? null : (
     <>
       {receipt !== null
-        ? <AssuranceReceipt receipt={receipt} review={stepReview(view.units, events, receiptOrd)} passed={gatePassedFor(events, receiptOrd)} testId="session-gate-assurance" tech="host" showRules={false} />
+        ? <AssuranceReceipt receipt={receipt} review={stepReview(view.units, events, receiptOrd)} passed={passedUnlessUnsaved(view.session, gatePassedFor(events, receiptOrd))} testId="session-gate-assurance" tech="host" showRules={false} />
         : reduced && <p className="wk-assurance"><ReducedAssuranceLabel testId="session-gate-reduced" /></p>}
       {qe !== null && receipt?.qe === undefined && <p className="wk-assurance"><QeAcceptanceLabel qe={qe} testId="session-gate-qe" /></p>}
       <RunDataUse runId={runId} refresh={events?.length ?? 0} testId="session-gate-data-use" />
@@ -402,7 +403,7 @@ function RunGateRow({ view, gate, navigate, recordingBlock }: { recordingBlock?:
       extraItems={seatRefusal ? <ReducedRelaunchItem view={view} {...(navigate !== undefined ? { navigate } : {})} /> : null}
       unavailable={model?.withheldSeats !== undefined && model.withheldSeats.length > 0 ? <WithheldSeats seats={model.withheldSeats} onSignIn={signIn.open} /> : null}
       signInModal={signIn.modal}
-      assuranceTech={model !== null && receipt !== null ? <AssuranceReceiptTech receipt={receipt} review={stepReview(view.units, events, receiptOrd)} passed={gatePassedFor(events, receiptOrd)} testId="session-gate-assurance-tech" /> : null}
+      assuranceTech={model !== null && receipt !== null ? <AssuranceReceiptTech receipt={receipt} review={stepReview(view.units, events, receiptOrd)} passed={passedUnlessUnsaved(view.session, gatePassedFor(events, receiptOrd))} testId="session-gate-assurance-tech" /> : null}
     />
   );
 }

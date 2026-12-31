@@ -78,6 +78,7 @@ import { DomainScopeCard, domainScopeSeat } from '../launch/DomainScopeCard.js';
 import { useDomainScope } from '../../hooks/useDomainScope.js';
 import { domainScopeHeld } from '../../board/domainModel.js';
 import { isOver } from '../../board/jobState.js';
+import { missingOperatorPick, UNPICKED_LEAD } from '../../board/operatorPick.js';
 
 /**
  * WICKED'S PASSAGE (DES-CATALOG-002 rev 7 §2.8.1, the v4 "Ink" direction, mockup new-job-v5): the job, inline in the
@@ -1423,14 +1424,16 @@ function Delivered({ run, navigate, inlineAnswer }: { run: SessionView; navigate
   // delivery and the install in one ("Delivered, but not registered · Pull request #7", studio#1382), never "Finished"
   // twice.
   const unregistered = standing === 'not-registered' || standing === 'failed';
+  // a job that owed your pick and has none on record is never called done or decided.
+  const unpicked = missingOperatorPick(run.session);
   // While the record is read, the lead claims no "Done" (codex r1): "Delivered" over the pull request, else "Finished.".
-  const lead = unregistered ? (handed !== null ? installLead(standing, true) : `${installLead(standing, false)}.`)
+  const lead = unpicked ? UNPICKED_LEAD : unregistered ? (handed !== null ? installLead(standing, true) : `${installLead(standing, false)}.`)
     : standing === 'loading' ? (handed !== null ? 'Delivered' : 'Finished.')
       : (domain || install !== null) && handed === null ? 'Finished.' : 'Done.';
   return (
     <div data-testid="job-passage-delivered" className="wk-pass-done">
       <p className="wk-pass-sub">
-        <b>{lead}</b>{unregistered || standing === 'loading' || ((domain || install !== null || report !== null) && handed === null) ? null : <> {outcomeLine(run)}</>}
+        <b data-testid={unpicked ? 'job-passage-unpicked' : undefined}>{lead}</b>{unpicked || unregistered || standing === 'loading' || ((domain || install !== null || report !== null) && handed === null) ? null : <> {outcomeLine(run)}</>}
         {report !== null && <> <button type="button" className="wk-pass-inl"
           onClick={() => openSheet({ kind: 'step', runId: run.session.id, ord: report.ord }, 'did')}>Read report and findings</button></>}
         {handed?.href != null && <> · <a href={handed.href} target="_blank" rel="noreferrer">{pr ?? 'the pull request'}</a></>}

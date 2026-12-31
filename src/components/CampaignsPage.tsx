@@ -420,7 +420,7 @@ export function CampaignsPage({ runs, navigate, projectId = null, launchIntent =
   // The registered sets' rollup — `null` on a pre-0.36 daemon, so the tile says nothing about sets.
   const setTotals = useMemo(() => (testSets === null ? null : testSetTotals(testSets)), [testSets]);
   const failedDelta = useMemo(
-    () => windowDelta(buckets, (rs) => rs.filter((v) => outcomeOf(v.session.status) === 'fail').length),
+    () => windowDelta(buckets, (rs) => rs.filter((v) => outcomeOf(v.session.status, v.session) === 'fail').length),
     [buckets],
   );
   const firstWaiting = memberRuns.find((v) => v.session.status === 'awaiting_human')?.session.id ?? null;

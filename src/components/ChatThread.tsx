@@ -2,6 +2,8 @@ import { conversationTopic } from '../board/workflowDraft.js';
 import { containsFigure } from '../board/answerContext.js';
 import { missingEvidence } from '../board/runConversation.js';
 import { OperatorMessage } from './OperatorMessage.js';
+import { seatSystemStatus, type SystemStatus } from '../board/systemStatus.js';
+import { SystemStatusLine } from './SystemStatusLine.js';
 import { useState } from 'react';
 import type { ChatTranscriptRecord, ChatUsage } from '../api/types.js';
 import type { ChatCitations, ChatCitationsRecord } from '../api/chat-wire.js';
@@ -68,6 +70,8 @@ export interface SeatMsg {
   citations?: ChatCitations;
   /** When the answer was saved. Absent while it streams. */
   at?: number;
+  /** crew's system status of a failed answer (the empty reply), shown as a status, never as this seat's words. */
+  systemStatus?: SystemStatus;
 }
 /** A surface-recorded moment (§11.1: seat joined / could not join) — already
  *  narration; it never renders as a bubble in either view. */
@@ -192,7 +196,8 @@ export function replayTranscript(
         break;
       }
     } else if (r.kind === 'seat') {
-      messages.push({ kind: 'seat', cliKey: r.cliKey, text: r.text, pending: false, ok: r.ok, turn, usage: r.usage, ...(Number.isFinite(r.at) ? { at: r.at } : {}) });
+      const systemStatus = seatSystemStatus(r as { ok?: boolean; system_status?: unknown });
+      messages.push({ kind: 'seat', cliKey: r.cliKey, text: r.text, pending: false, ok: r.ok, turn, usage: r.usage, ...(Number.isFinite(r.at) ? { at: r.at } : {}), ...(systemStatus !== null ? { systemStatus } : {}) });
     }
     // `decisions` and `system` records (api-types 0.84.0 / 0.85.0) are folded by their own readers.
   }
@@ -371,6 +376,7 @@ function CompactReply({ message }: { message: SeatMsg }): React.ReactElement {
 }
 
 function bubbleBody(m: SeatMsg, compactReplies = false, name?: string): React.ReactElement {
+  if (m.systemStatus !== undefined && !m.pending) return <SystemStatusLine status={m.systemStatus} who={name ?? m.cliKey} />;
   const figures = compactReplies && !m.pending && m.ok && containsFigure(m.text);
   const qualified = figures && missingEvidence(m.text);
   return (
@@ -444,6 +450,8 @@ function bubbleBody(m: SeatMsg, compactReplies = false, name?: string): React.Re
 
 /** The seat avatar + bubble row — a seat turn in list/narrated dress. With a `name` the two letters are decoration. */
 function seatRow(m: SeatMsg, key: React.Key, compactReplies = false, name?: string): React.ReactElement {
+  // crew's status of a failed answer is not the seat speaking: no avatar, no bubble.
+  if (m.systemStatus !== undefined && !m.pending) return <div key={key} className="self-start max-w-[80%]">{bubbleBody(m, compactReplies, name)}</div>;
   return (
     <div key={key} className="self-start max-w-[80%] flex gap-2">
       <span

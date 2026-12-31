@@ -5,6 +5,7 @@ import type { Responder } from '../../board/responder.js';
 import { useNewestInView } from '../../hooks/useNewestInView.js';
 import { ChatConversation } from '../chat/ChatConversation.js';
 import { ChatThread } from '../ChatThread.js';
+import type { SystemStatus } from '../../board/systemStatus.js';
 import { TechDetails } from '../ui/index.js';
 
 /** What a helper could not do, one plain line per distinct fact; the raw text stays behind Technical details. */
@@ -22,7 +23,9 @@ export function ToolFailures({ who, failures }: { who: string; failures: ReturnT
 }
 
 export type DrawerEntry =
-  | { kind: 'turn'; key: string; turnId: string | null; who: string; responder: Responder; text: string; ok: boolean; pending: boolean; at: number | undefined; citations: ChatCitations | undefined }
+  | { kind: 'turn'; key: string; turnId: string | null; who: string; responder: Responder; text: string; ok: boolean; pending: boolean; at: number | undefined; citations: ChatCitations | undefined;
+      /** crew's system status of a failed answer, shown as a status line, never as the helper's words. */
+      systemStatus?: SystemStatus }
   | { kind: 'card'; key: string; waiting: boolean; node: React.ReactNode };
 type Turn = Extract<DrawerEntry, { kind: 'turn' }>;
 
@@ -105,7 +108,7 @@ function DrawerTurn({ e }: { e: Turn }): React.ReactElement {
   return (
     <div data-testid="run-chat-turn" className="wk-chatws-round">
       {(text !== '' || failures.length === 0) && (
-        <ChatThread messages={[{ kind: 'seat', cliKey: e.who, text, pending: e.pending, ok: e.ok, ...(e.at !== undefined ? { at: e.at } : {}), ...(e.citations !== undefined ? { citations: e.citations } : {}) }]}
+        <ChatThread messages={[{ kind: 'seat', cliKey: e.who, text, pending: e.pending, ok: e.ok, ...(e.at !== undefined ? { at: e.at } : {}), ...(e.citations !== undefined ? { citations: e.citations } : {}), ...(e.systemStatus !== undefined ? { systemStatus: e.systemStatus } : {}) }]}
           view="full" layout="list" seatOrder={[]} items={[]} compactReplies answerName={() => e.responder.name} />
       )}
       <ToolFailures who={e.responder.name} failures={failures} />

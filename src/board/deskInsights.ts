@@ -1,4 +1,5 @@
 import { isReviewUnit } from './responder.js';
+import { askTurnSystemStatus } from './systemStatus.js';
 import type { RosterSeat, SessionView } from '../api/types.js';
 import type { SeatRecord, SeatRecordResponse } from '../api/seatRecord.js';
 import { statusWord, type StatusWord } from './statusWords.js';
@@ -104,9 +105,13 @@ export const OUTCOMES: readonly Outcome[] = ['Finished', 'Answered', 'Failed', '
 /** Published terminal states alone enter terminal buckets. Unknown statuses have no outcome;
  * an answered ask parked at its turn gate is "Answered" (it does not wait on you). */
 export function outcomeOf(v: SessionView): Outcome | null {
+  // a run crew recorded as not landed delivered nothing: it is never counted Finished. Its bucket is the chat
+  // card's own phase for it (jobStream `phaseOf`: landing_failed -> failed); the words stay the chat card's elsewhere.
+  if (v.session.landing_failed != null && (v.session.status === 'completed' || v.session.status === 'failed')) return 'Failed';
   if (v.session.status === 'completed') return 'Finished';
   if (v.session.status === 'failed') return 'Failed';
   if (v.session.status === 'cancelled') return 'Stopped';
+  if (askTurnSystemStatus(v.session) !== null) return 'Failed'; // the recorded answer failed
   if (v.session.status === 'awaiting_human' && !waitsOnYou(v.session)) return 'Answered';
   // Archiving is presentation, not a lifecycle outcome.
   const w: StatusWord = statusWord({ session: { ...v.session, archived_at: null } }).word;

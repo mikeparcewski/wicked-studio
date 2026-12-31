@@ -32,6 +32,7 @@ import { RulesChecked, RunAssuranceLabel } from './AssuranceReceipt.js';
 import { CodebaseDownload, DeliverCredentialsNotice } from './CodebaseDownload.js';
 import { AssuranceReceipt, DeliveryAssuranceLines } from './AssuranceReceipt.js';
 import { jobReview } from '../../board/reviewResult.js';
+import { passedUnlessUnsaved, runOutcomeNote, unsavedOutcome } from '../../board/unsavedRun.js';
 import { RunHowItWent } from './RunHowItWent.js';
 import { consentDeclineWord, RunRecordLines, RunStory, useConsentDecline } from './RunRecord.js';
 import { useProvenanceStore } from '../../store/provenance.js';
@@ -242,6 +243,9 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
   const acceptanceWord = coverage?.unavailable ? verdict.replace(/^Passed\b/, 'Acceptance passed') : verdict;
   const jobMark = jobReview(view, events);
   const receipt = view.session.status === 'completed' ? runReceipt : null;
+  // computed once for every surface this tab draws (the delivery line and the phase report's section).
+  const unsavedRun = unsavedOutcome(view.session);
+  const unsaved = unsavedRun?.sentence ?? null;
   // (DES-RULE-CHECK-001) The run's rule verdicts whenever any gate carried them: a completed run says them on its
   // delivery receipt; any other run says them under Checks ("So far, …" while it is still going).
   const rulesRows = receipt === null ? runRuleRows(view, events ?? null, recorded) : [];
@@ -537,7 +541,10 @@ function RunTabDetails({ view, allRuns, sessionId, title, navigate, conversation
             {prUrl !== null && <p className="wk-run-tab-line"><a data-testid="run-tab-pr" href={prUrl} target="_blank" rel="noreferrer">Pull request{prNumber !== null ? ` #${prNumber}` : ''} ↗</a></p>}
             {delivery.pushed !== undefined && <p data-testid="run-tab-branch" className="wk-run-tab-line">Branch <code>{delivery.pushed.branch}</code></p>}
             {delivery.reason !== null && delivery.state !== 'delivered' && <p data-testid="run-tab-delivery-reason" className="wk-run-tab-muted">{showText(delivery.reason)}</p>}
-            {receipt !== null && <AssuranceReceipt receipt={receipt} review={jobMark} passed={recorded !== null && !recorded.verified ? null : true} testId="run-tab-assurance" units={view.units} />}
+            {/* a result crew did not land (a draft the document check refused) is said in the check's own words, never
+                crew's raw reason, and its receipt claims no acceptance: what checked it, not "accepted". */}
+            {unsaved !== null && <p data-testid="run-tab-unsaved" className="wk-run-tab-warning">{unsaved}</p>}
+            {receipt !== null && <AssuranceReceipt receipt={receipt} review={jobMark} passed={passedUnlessUnsaved(view.session, recorded !== null && !recorded.verified ? null : true)} testId="run-tab-assurance" units={view.units} />}
             <DeliveryAssuranceLines recorded={recorded} testIdPrefix="run-tab" />
             {panelShown && <DeliverCredentialsNotice view={view} />}
           </div>
@@ -657,11 +664,14 @@ function RunPanelRows({ view, core }: { view: SessionView; core: Record<PanelSec
   const pinned = (key: string): boolean => blocks[`${id}::${key}`]?.pinned ?? useRunPluginView.getState().view(id, key).pinned;
   const rows = panelRows(sections, pinned);
   const live = !isTerminal(view);
+  // the run view's recorded state the phase report cannot hear (`runOutcomeNote`: a result that did not land, or a
+  // chat turn crew recorded as not answered), read once and handed to its sections.
+  const unsavedRun = runOutcomeNote(view.session);
   return (
     <>
       {rows.map((r) => (r.kind === 'core'
         ? <Fragment key={r.id}>{core[r.id]}</Fragment>
-        : <RunPluginSection key={`${id}:${r.section.key}:${pinned(r.section.key) ? 'pin' : 'place'}`} runId={id} plugin={runPlugins.find((p) => p.id === r.section.pluginId)!} section={r.section} live={live} />))}
+        : <RunPluginSection key={`${id}:${r.section.key}:${pinned(r.section.key) ? 'pin' : 'place'}`} runId={id} plugin={runPlugins.find((p) => p.id === r.section.pluginId)!} section={r.section} live={live} unsaved={unsavedRun} />))}
     </>
   );
 }

@@ -29,6 +29,7 @@ import {
   type DeliveryClaim,
 } from './delivery.js';
 import { useDisplayPath, useDisplayText } from '../hooks/useHomePath.js';
+import { passedUnlessUnsaved } from '../board/unsavedRun.js';
 
 const EMPTY_EVENTS: CoreEvent[] = [];
 
@@ -564,7 +565,7 @@ export function RunDelivery({ view, navigate }: Props): React.ReactElement {
         * deliver-ord frame. */}
       {/* EX-04: a post-hoc hand-over superseded the engine's lift — that story is an earlier attempt's. */}
       {lift !== null && recorded?.via !== 'post_hoc' && <DeliverLift view={lift} omitFailure={liftOmitsFailure} />}
-      {receipt !== null && <AssuranceReceipt receipt={receipt} review={jobReview(view, events)} passed={view.session.status === 'completed' && !unverified ? true : null} testId="run-delivery-assurance" units={view.units} />}
+      {receipt !== null && <AssuranceReceipt receipt={receipt} review={jobReview(view, events)} passed={passedUnlessUnsaved(view.session, view.session.status === 'completed' && !unverified ? true : null)} testId="run-delivery-assurance" units={view.units} />}
       <DeliveryAssuranceLines recorded={recorded} testIdPrefix="run-delivery" />
       <RunDataUse runId={view.session.id} refresh={`${view.session.status}:${view.units.map((u) => u.status).join(',')}`} testId="run-delivery-data-use" />
       {/* (DES-PM-001 §5) Once delivered: the comment and move crew would post to this job's issues, each confirmed or skipped. */}

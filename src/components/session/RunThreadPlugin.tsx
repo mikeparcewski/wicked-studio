@@ -17,6 +17,7 @@ import { useBlockView, useRunPluginView, type RunPhase } from '../../store/runPl
 import { useRunPlugins } from '../../store/runPlugins.js';
 import { useRunPanel } from '../../store/runPanel.js';
 import { useConnectionStore } from '../../store/connection.js';
+import { unsavedSummary, type RunOutcomeNote } from '../../board/unsavedRun.js';
 
 /**
  * RUN PLUGINS IN THE DETAILS PANEL (program DES-LEARN §1.2; operator 2026-10-30: the phase reports move from the thread
@@ -75,8 +76,10 @@ export function showInDetails(sessionId: string | null, runId: string, key: stri
 
 const TONE_WORDS: Record<string, string> = { run: 'working', wait: 'waiting on you', ok: 'done', fail: 'did not pass', none: '' };
 
-/** One plugin section in the run's Details panel. `live` = the run has not ended. */
-export function RunPluginSection({ runId, plugin, section, live }: { runId: string; plugin: RunPlugin; section: PluginSection; live: boolean }): React.ReactElement {
+/** One plugin section in the run's Details panel. `live` = the run has not ended. `unsaved`: the run view's one
+ *  reading of a result crew recorded as not landed (`unsavedOutcome`, computed by the run tab for all its surfaces); local
+ *  Studio state, nothing is sent to the plugin. */
+export function RunPluginSection({ runId, plugin, section, live, unsaved = null }: { runId: string; plugin: RunPlugin; section: PluginSection; live: boolean; unsaved?: RunOutcomeNote | null }): React.ReactElement {
   const key = section.key;
   const phase = section.phase;
   const view = useBlockView(runId, key);
@@ -265,7 +268,11 @@ export function RunPluginSection({ runId, plugin, section, live }: { runId: stri
   const topics = plugin.granted.map(topicWords).join('; ');
   const pinLabel = view.pinned ? `Unpin ${section.title}: back to its place in the panel` : `Pin ${section.title} to the top of the panel`;
   const body = `${runPluginBlockId(runId, key)}-body`;
-  const summary = section.panel.summary === 'plugin' ? view.summary : null;
+  // the whole-run section's folded line never says "Finished" over a result crew did not land; a phase's own
+  // section speaks for its phase only and keeps its line.
+  const ownLine = section.panel.summary === 'plugin' ? view.summary : null;
+  const outcome = phase === null ? unsaved : null;
+  const summary = unsavedSummary(ownLine, outcome?.word ?? null);
   return (
     <section
       ref={block}
@@ -306,6 +313,13 @@ export function RunPluginSection({ runId, plugin, section, live }: { runId: stri
       </h3>
       {/* The frame stays mounted while folded: it keeps hearing the run, and says its heading's line. */}
       <div id={body} role="region" aria-label={`${plugin.title}: ${section.title}`} hidden={!open} className="wk-rp-body wk-runplugin-body">
+        {/* the sandboxed report counts the run's steps and cannot know crew refused the result (no event
+            carries it, by design). The host states the outcome above it, so the body's "Finished" never stands alone. */}
+        {outcome !== null && (
+          <p data-testid="run-plugin-outcome" role="status" data-word={outcome.word} className="wk-run-tab-warning">
+            {outcome.sentence.startsWith(outcome.word) ? null : <><b>{outcome.word}.</b> </>}{outcome.sentence} The report below counts the steps that ran.
+          </p>
+        )}
         <div ref={frameBox} data-testid="run-plugin-frame" className="wk-runplugin-frame" style={{ height: torn === null ? height : 0 }} key={mountKey} />
         {torn !== null && (
           <p data-testid="run-plugin-torn" role="status" className="wk-runplugin-torn">

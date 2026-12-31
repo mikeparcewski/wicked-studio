@@ -557,3 +557,36 @@ describe('studio#1382: an install that registered nothing never reads as a plain
     expect(badge().textContent).toBe('Archived');
   });
 });
+
+describe('a finished decide job that owed your pick', () => {
+  const FABRICATED = 'Decision: roles first. The user answered: "I pick option 1." Picked by: the person.';
+  const decideRun = (teamPlan: Record<string, unknown>) => makeView({
+    id: RUN, status: 'completed', workflow_id: `${RUN}:plan-1`, delivery: 'none', chat_id: CHAT,
+    from_proposal: CHAT + ':t1', created_at: (T0 + 5) / 1000, team_plan: teamPlan,
+  } as never, [
+    makeUnit({ id: RUN + ':options', session_id: RUN, ord: 1, status: 'done' }),
+    makeUnit({ id: RUN + ':score', session_id: RUN, ord: 2, status: 'done' }),
+  ]);
+
+  it('a report that writes a user answer is not your pick: never Done, never counted as decided', async () => {
+    unitOutput = () => ok({ output: FABRICATED });
+    page([decideRun({ preset: 'decide', rev: 1, accepted_rev: 1, requires_operator_pick: true })]);
+    const done = await screen.findByTestId('job-passage-delivered');
+    expect(within(done).getByTestId('job-passage-unpicked')).toHaveTextContent('Finished without your pick: not counted as decided.');
+    expect(done).not.toHaveTextContent(/^Done\./);
+  });
+
+  it('a pick you answered reads as an ordinary finished job', async () => {
+    page([decideRun({ preset: 'decide', rev: 1, accepted_rev: 1, requires_operator_pick: true,
+      operator_picks: [{ ord: 2, attempt: 1, elicitation_id: 'ask-1', answer: 'roles first' }] })]);
+    const done = await screen.findByTestId('job-passage-delivered');
+    expect(within(done).queryByTestId('job-passage-unpicked')).toBeNull();
+    expect(done).not.toHaveTextContent('without your pick');
+  });
+
+  it('a decide job finished before the rule shows exactly as before', async () => {
+    page([decideRun({ preset: 'decide', rev: 1, accepted_rev: 1 })]);
+    const done = await screen.findByTestId('job-passage-delivered');
+    expect(within(done).queryByTestId('job-passage-unpicked')).toBeNull();
+  });
+});

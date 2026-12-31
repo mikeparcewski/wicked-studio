@@ -761,3 +761,41 @@ describe('how this job went (crew’s counts, in the record section)', () => {
     expect(screen.queryByTestId('run-signals')).toBeNull();
   });
 });
+
+describe('the run tab’s delivery receipt honours a result crew did not land', () => {
+  const REFUSED = 'the draft did not meet the document floor: claims: 6 uncited-number — notes: /work/drafts/notes.json is missing';
+  // live34: the same agent built and checked it (a fresh session of the same seat), so a passed decision reads "Accepted
+  // on the creator's own seat" and an unknown one "Checked on the creator's own seat".
+  const assurance = { mode: 'full', required: ['judge'], ran: ['judge'], skipped: [], creator: 'pi', evaluator: null, judge: 'pi', tree: 't', attempt: 1 };
+  async function completed(session: Record<string, unknown>): Promise<HTMLElement> {
+    const view = makeView({ status: 'completed', ...session } as never, [makeUnit({ ord: 2, stage: 'review', status: 'done', assigned_cli: 'claude' })]);
+    useRunEventStore.setState({ byRun: { 'run-1': [{ type: 'gateEvaluated', session: 'run-1', ord: 2, ts: 1, combined: true, denial: null, assurance }] as never } });
+    await tab([view]);
+    openSection('changes');
+    return screen.getByTestId('run-tab-delivery');
+  }
+
+  it('an unsaved draft (document check refused) gives no false assurance and shows the check’s safe words only', async () => {
+    const box = await completed({ workflow_id: 'interactive-draft', landing_failed: { reason: REFUSED, at: 2 } });
+    expect(within(box).getByTestId('run-tab-unsaved')).toHaveTextContent('The job finished, but the draft was not saved: it didn’t pass the document check. 6 statements give a figure without a source.');
+    expect(within(box).getByTestId('run-tab-delivery-outcome')).toHaveTextContent(/^Finished, not saved$/);
+    const receipt = within(box).getByTestId('run-tab-assurance');
+    expect(receipt.textContent).not.toMatch(/accepted/i);
+    expect(within(receipt).getByTestId('assurance-kind')).toHaveTextContent('Checked on the creator\'s own seat');
+    expect(box.textContent).not.toContain('/work/');
+    expect(box.textContent).not.toContain('document floor');
+  });
+
+  it('a successful document run (check passed and saved) keeps its assurance', async () => {
+    const box = await completed({ workflow_id: 'interactive-draft' });
+    expect(within(box).queryByTestId('run-tab-unsaved')).toBeNull();
+    expect(within(within(box).getByTestId('run-tab-assurance')).getByTestId('assurance-kind')).toHaveTextContent('Accepted on the creator\'s own seat');
+    expect(within(box).getByTestId('run-tab-delivery-outcome').textContent).toMatch(/^Finished/);
+  });
+
+  it('a successful non-document run is unchanged', async () => {
+    const box = await completed({});
+    expect(within(box).queryByTestId('run-tab-unsaved')).toBeNull();
+    expect(within(within(box).getByTestId('run-tab-assurance')).getByTestId('assurance-kind')).toHaveTextContent('Accepted on the creator\'s own seat');
+  });
+});

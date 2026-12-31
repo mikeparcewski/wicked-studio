@@ -112,6 +112,8 @@ import { plainGateQuestion } from '../../board/deskWords.js';
 import { needTone } from '../../board/needTone.js';
 import { displayText } from '../../board/homePath.js';
 import { isAskPathRun, isAskTurnRun } from '../../board/askTurn.js';
+import { seatSystemStatus, type SystemStatus } from '../../board/systemStatus.js';
+import { SystemStatusLine } from '../SystemStatusLine.js';
 import { InlineUndo } from '../InlineUndo.js';
 
 /** The project a chat's scope (`GET /chats/:id` `scope.projectId`) files it in, or null. */
@@ -166,6 +168,8 @@ interface ChatDetail {
 
 type ThreadEntry =
   | { kind: 'turn'; key: string; at: number; who: 'you' | string; text: string; ok: boolean; citations?: ChatCitations; turnId: string | null; pending?: boolean; kickoff?: boolean;
+    /** crew's system status of a failed answer (the empty reply), shown as a status, never as the helper's words. */
+    systemStatus?: SystemStatus;
     /** The time its speaker line shows when `at` is only an ordering key (a restored answer placed by step order, the
      *  kickoff placed before the run): the recorded time, or null for none. Absent: `at` is the recorded time. */
     clock?: number | null }
@@ -664,6 +668,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
         kind: 'turn', key: `m${i}`, at: typeof m.at === 'number' ? m.at : 0,
         who: m.kind === 'user' ? 'you' : (m.cliKey ?? 'helper'), text: m.text, ok: m.ok !== false,
         turnId: typeof m.turnId === 'string' ? m.turnId : null,
+        ...(m.kind === 'seat' && seatSystemStatus(m as { ok?: boolean; system_status?: unknown }) !== null ? { systemStatus: seatSystemStatus(m as { ok?: boolean; system_status?: unknown })! } : {}),
       });
     });
     // ASK-S1: the turns this client knows before the transcript does — the question just sent, the
@@ -676,7 +681,11 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
       if (have.has(`${t.turnId}:${t.who}`)) continue;
       const key = `live:${t.turnId}:${t.who}`;
       if (t.ord !== undefined) liveOrd.set(key, t.ord);
-      out.push({ kind: 'turn', key, at: t.at, who: t.who, text: t.text, ok: t.ok, turnId: t.turnId, ...(t.pending ? { pending: true } : {}) });
+      out.push({
+        kind: 'turn', key, at: t.at, who: t.who, text: t.text, ok: t.ok, turnId: t.turnId,
+        ...(t.pending ? { pending: true } : {}),
+        ...(t.systemStatus !== undefined ? { systemStatus: t.systemStatus } : {}),
+      });
     }
     // studio#816: a CLOSED chat's transcript is gone (crew drops it on close and at boot), but each
     // answer is still its run's answer step output — read back (`useAskAnswers`) and shown as the
@@ -1327,7 +1336,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
         if (e.kind === 'artifact') return { kind: 'card', key: e.key, waiting: e.entry.state === 'open' || e.entry.state === 'accepting', node: renderArtifactProposal(e) };
         const at = e.clock !== undefined ? e.clock : e.at;
         return { kind: 'turn', key: e.key, turnId: e.turnId, who: e.who, responder: turnResponder(e.who, roster), text: e.text, ok: e.ok,
-          pending: e.pending === true, at: at !== null && at > 0 ? at : undefined, citations: e.citations };
+          pending: e.pending === true, at: at !== null && at > 0 ? at : undefined, citations: e.citations, ...(e.systemStatus !== undefined ? { systemStatus: e.systemStatus } : {}) };
       })}
       // The SAME composer key: the "about:" chip a plugin's selection puts on the run's composer, and a
       // typed character it forwards, land here while the drawer is the composer in view (DES §7.3).
@@ -1580,7 +1589,8 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
                     // S16a-4e (crew#561): a helper's reply on the session wears the daemon's verdicts where
                     // it cited — the marks and the strip the retired chat page's thread had — so a fabricated SHA is
                     // never read as a confirmed one here either. Mark, never edit.
-                    <HelperReply who={e.who} text={e.text} ok={e.ok} citations={e.citations} />
+                    e.systemStatus !== undefined ? <SystemStatusLine status={e.systemStatus} who={who.name} />
+                      : <HelperReply who={e.who} text={e.text} ok={e.ok} citations={e.citations} />
                   )}
                 {e.who !== 'you' && <SourceChips citations={e.citations} runs={readers} />}
                 {/* DC-S8: the rules the turn's seats were given — considered · set aside · cited (unchecked). */}

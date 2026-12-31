@@ -59,8 +59,11 @@ export type Outcome = 'run' | 'gate' | 'fail' | 'cancelled' | 'done';
  * not a failure — and every consumer (outcome bar, lede, river, /work tabs)
  * reads this mapping, so a "failed" count is the same set everywhere.
  */
-export function outcomeOf(status: string): Outcome {
+export function outcomeOf(status: string, landing?: { landing_failed?: unknown } | null): Outcome {
   if (status === 'awaiting_human') return 'gate';
+  // a completed run crew recorded as not landed (a draft the document check refused) delivered nothing: it counts
+  // as failed, as deskInsights.outcomeOf and the chat card's phase do. Records without the field read as before.
+  if (status === 'completed' && landing?.landing_failed != null) return 'fail';
   if (status === 'failed') return 'fail';
   if (status === 'cancelled') return 'cancelled';
   if (status === 'completed') return 'done';
@@ -133,7 +136,7 @@ export function outcomeTotals24h(
       totals.unplaced += 1;
       continue;
     }
-    totals[outcomeOf(v.session.status)] += 1;
+    totals[outcomeOf(v.session.status, v.session)] += 1;
   }
   return totals;
 }
@@ -322,7 +325,7 @@ export function ledeCounts(
     const last = Math.max(...points);
     if (last < start || last > now) continue;
     finished += 1;
-    const outcome = outcomeOf(v.session.status);
+    const outcome = outcomeOf(v.session.status, v.session);
     if (outcome === 'fail') failedN += 1;
     else if (outcome === 'cancelled') cancelledN += 1;
     else passed += 1;

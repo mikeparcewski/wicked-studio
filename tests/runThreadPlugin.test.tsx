@@ -189,3 +189,21 @@ describe('the thread keeps slim rows: Show in Details', () => {
     window.matchMedia = was;
   });
 });
+
+describe('the phase report’s heading honours a result crew did not land (local state, no plugin event)', () => {
+  it('an unsaved run: the whole-run heading reads the chat card’s word, tone fail, never Finished', () => {
+    render(<RunPluginSection runId={RUN} plugin={plugin} section={only()[0]!} live={false} unsaved={{ word: 'Finished, not saved', sentence: 'The job finished, but the draft was not saved: it didn’t pass the document check.' }} />);
+    act(() => useRunPluginView.getState().said(RUN, WHOLE, { text: 'Finished · 4 of 4 steps done', tone: 'ok' }));
+    const sum = screen.getByTestId('run-plugin-summary');
+    expect(sum.textContent).toBe('did not pass: Finished, not saved · 4 of 4 steps done');
+    expect(sum.dataset['tone']).toBe('fail');
+  });
+
+  it('a saved run (and an older caller passing nothing) keeps the plugin’s own line', () => {
+    render(<RunPluginSection runId={RUN} plugin={plugin} section={only()[0]!} live={false} />);
+    act(() => useRunPluginView.getState().said(RUN, WHOLE, { text: 'Finished · 4 of 4 steps done', tone: 'ok' }));
+    const sum = screen.getByTestId('run-plugin-summary');
+    expect(sum.textContent).toBe('done: Finished · 4 of 4 steps done');
+    expect(sum.dataset['tone']).toBe('ok');
+  });
+});

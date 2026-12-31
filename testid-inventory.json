@@ -10666,6 +10666,12 @@
       ]
     },
     {
+      "testId": "job-passage-unpicked",
+      "files": [
+        "src/components/session/JobPassage.tsx"
+      ]
+    },
+    {
       "testId": "job-passage-unsent",
       "files": [
         "src/components/session/JobPassage.tsx"
@@ -21947,6 +21953,12 @@
       ]
     },
     {
+      "testId": "run-plugin-outcome",
+      "files": [
+        "src/components/session/RunThreadPlugin.tsx"
+      ]
+    },
+    {
       "testId": "run-plugin-pin",
       "files": [
         "src/components/session/RunThreadPlugin.tsx"
@@ -22574,6 +22586,12 @@
     },
     {
       "testId": "run-tab-transport",
+      "files": [
+        "src/components/session/RunTab.tsx"
+      ]
+    },
+    {
+      "testId": "run-tab-unsaved",
       "files": [
         "src/components/session/RunTab.tsx"
       ]

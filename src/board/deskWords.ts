@@ -61,6 +61,12 @@ export const RULE_TURNED_OFF = /^The rule was turned off\b/;
 /** The same at a hand-over, where the question's own words were not read. */
 export const RELEASE_AT_DELIVERY = 'You can let this job go on without another agent’s review; the record says so. Nothing is sent by this: you are asked about the sending separately.';
 
+/** how the engine's hold starts when a decision has no pick from the operator on record
+ *  (wicked-core `review_gate::pick_hold`). It rides the review hold's gate kind, so it is told apart by its words. */
+export const PICK_REQUIRED = /^PICK_REQUIRED:/;
+/** The question that hold asks: the missing thing is the operator's own pick, never a review. */
+export const PICK_REQUIRED_QUESTION = 'This decision needs your pick. Send the scoring step back so it asks you, or stop the job.';
+
 /** "Approve the plan (7 steps)", "Approve the review", or the author's own words — never the
  *  engine's prompt. `undefined` prompt (a late join before the prompt is read) → the plain wait. */
 export function plainGateQuestion(prompt: string | undefined, gateKind: string | undefined): string {
@@ -73,6 +79,8 @@ export function plainGateQuestion(prompt: string | undefined, gateKind: string |
   // (wicked-core `assurance::bom::explanation`). Who requires it (the organization, a project) is not in it.
   // It names no way on: which there are depends on the job (its question lists them), and most places that say this line do not
   // hold the job.
+  // the decision is held for the operator's pick, not for a review.
+  if (PICK_REQUIRED.test(p)) return PICK_REQUIRED_QUESTION;
   if (gateKind === 'review_required') {
     const need = /independent review by another agent/i.test(p) ? 'a review by another agent'
       : /verified different model/i.test(p) ? 'a review with a different model'
