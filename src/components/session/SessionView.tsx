@@ -46,6 +46,7 @@ import { addAboutChip, chipsOf, clearAboutChips, useComposerChips } from '../../
 import { claimSessionSheet, openSheet, stopRun, useSheets } from '../../store/sheets.js';
 import { stepLabelOf } from '../../board/chainModel.js';
 import { OverflowMenu } from '../ui/OverflowMenu.js';
+import { isOver } from '../../board/jobState.js';
 
 /** The working step in the chain's own word (`walkthrough_review#2` → its step word: a repeat's `#n` is the unit
  *  key's, never the step's name). */
@@ -111,6 +112,8 @@ import { plainGateQuestion } from '../../board/deskWords.js';
 import { needTone } from '../../board/needTone.js';
 import { displayText } from '../../board/homePath.js';
 import { isAskPathRun, isAskTurnRun } from '../../board/askTurn.js';
+import { seatSystemStatus, type SystemStatus } from '../../board/systemStatus.js';
+import { SystemStatusLine } from '../SystemStatusLine.js';
 import { InlineUndo } from '../InlineUndo.js';
 
 /** The project a chat's scope (`GET /chats/:id` `scope.projectId`) files it in, or null. */
@@ -165,6 +168,8 @@ interface ChatDetail {
 
 type ThreadEntry =
   | { kind: 'turn'; key: string; at: number; who: 'you' | string; text: string; ok: boolean; citations?: ChatCitations; turnId: string | null; pending?: boolean; kickoff?: boolean;
+    /** crew's system status of a failed answer (the empty reply), shown as a status, never as the helper's words. */
+    systemStatus?: SystemStatus;
     /** The time its speaker line shows when `at` is only an ordering key (a restored answer placed by step order, the
      *  kickoff placed before the run): the recorded time, or null for none. Absent: `at` is the recorded time. */
     clock?: number | null }
@@ -631,7 +636,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     const out = new Map<string, { at: number; who: string | null; question: string }>();
     if (!powerCap) return out;
     for (const v of mine) {
-      if (['completed', 'cancelled', 'failed'].includes(v.session.status)) continue;
+      if (isOver(v.session)) continue;
       const p = mergePower(powerOf(v.session), eventsByRun[v.session.id]);
       if (p?.pause != null) out.set(v.session.id, { at: p.pause.at, who: p.orchestrator.cli !== null ? seatResponder(p.orchestrator.cli, roster).name : null, question: pauseCause(p).question });
     }
@@ -663,6 +668,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
         kind: 'turn', key: `m${i}`, at: typeof m.at === 'number' ? m.at : 0,
         who: m.kind === 'user' ? 'you' : (m.cliKey ?? 'helper'), text: m.text, ok: m.ok !== false,
         turnId: typeof m.turnId === 'string' ? m.turnId : null,
+        ...(m.kind === 'seat' && seatSystemStatus(m as { ok?: boolean; system_status?: unknown }) !== null ? { systemStatus: seatSystemStatus(m as { ok?: boolean; system_status?: unknown })! } : {}),
       });
     });
     // ASK-S1: the turns this client knows before the transcript does — the question just sent, the
@@ -675,7 +681,11 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
       if (have.has(`${t.turnId}:${t.who}`)) continue;
       const key = `live:${t.turnId}:${t.who}`;
       if (t.ord !== undefined) liveOrd.set(key, t.ord);
-      out.push({ kind: 'turn', key, at: t.at, who: t.who, text: t.text, ok: t.ok, turnId: t.turnId, ...(t.pending ? { pending: true } : {}) });
+      out.push({
+        kind: 'turn', key, at: t.at, who: t.who, text: t.text, ok: t.ok, turnId: t.turnId,
+        ...(t.pending ? { pending: true } : {}),
+        ...(t.systemStatus !== undefined ? { systemStatus: t.systemStatus } : {}),
+      });
     }
     // studio#816: a CLOSED chat's transcript is gone (crew drops it on close and at boot), but each
     // answer is still its run's answer step output — read back (`useAskAnswers`) and shown as the
@@ -1095,7 +1105,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
   const stopKeys = useMemo(() => mine.map((v) => `stop:${v.session.id}`), [mine]);
   // Where a gate card, a power pause or a plan step WAS (it left: answered elsewhere, the pause cleared): its result.
   const gateKeys = useMemo(() => mine.flatMap((v) => [`gate:${v.session.id}`, `power:${v.session.id}`, `plan:${v.session.id}`]), [mine]);
-  const liveRuns = useMemo(() => mine.filter((v) => !['completed', 'cancelled', 'failed'].includes(v.session.status)
+  const liveRuns = useMemo(() => mine.filter((v) => !isOver(v.session)
     && !(v.session.status === 'awaiting_human' && isAskTurnRun(v.session))).map((v) => v.session.id), [mine]);
   const stopping = useSheets((s) => liveRuns.length > 0 && liveRuns.every((id) => s.stopping[id] !== undefined));
   const [confirmStop, setConfirmStop] = useState(false);
@@ -1201,7 +1211,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
     const blocking = (id: string): boolean => (attention ?? []).some((a) => (a.runId === id || (a.blockedRunIds ?? []).includes(id)) && needTone(a) === 'fail');
     for (const v of mine) {
       const id = v.session.id;
-      if (['completed', 'cancelled', 'failed'].includes(v.session.status)) continue;
+      if (isOver(v.session)) continue;
       if (askBlockHidden && id === askRunId) continue;
       // A job's own decisions draw in its passage, not the dock (§2.8.1).
       if (jobRunIds.has(id)) continue;
@@ -1326,7 +1336,7 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
         if (e.kind === 'artifact') return { kind: 'card', key: e.key, waiting: e.entry.state === 'open' || e.entry.state === 'accepting', node: renderArtifactProposal(e) };
         const at = e.clock !== undefined ? e.clock : e.at;
         return { kind: 'turn', key: e.key, turnId: e.turnId, who: e.who, responder: turnResponder(e.who, roster), text: e.text, ok: e.ok,
-          pending: e.pending === true, at: at !== null && at > 0 ? at : undefined, citations: e.citations };
+          pending: e.pending === true, at: at !== null && at > 0 ? at : undefined, citations: e.citations, ...(e.systemStatus !== undefined ? { systemStatus: e.systemStatus } : {}) };
       })}
       // The SAME composer key: the "about:" chip a plugin's selection puts on the run's composer, and a
       // typed character it forwards, land here while the drawer is the composer in view (DES §7.3).
@@ -1579,7 +1589,8 @@ export function SessionPage({ sessionId, runs, runsLoaded, runsError = null, onR
                     // S16a-4e (crew#561): a helper's reply on the session wears the daemon's verdicts where
                     // it cited — the marks and the strip the retired chat page's thread had — so a fabricated SHA is
                     // never read as a confirmed one here either. Mark, never edit.
-                    <HelperReply who={e.who} text={e.text} ok={e.ok} citations={e.citations} />
+                    e.systemStatus !== undefined ? <SystemStatusLine status={e.systemStatus} who={who.name} />
+                      : <HelperReply who={e.who} text={e.text} ok={e.ok} citations={e.citations} />
                   )}
                 {e.who !== 'you' && <SourceChips citations={e.citations} runs={readers} />}
                 {/* DC-S8: the rules the turn's seats were given — considered · set aside · cited (unchecked). */}

@@ -5,9 +5,7 @@ import { useSystemStore } from '../store/systemSnapshot.js';
 import { CREW_FRESH_MS, lastLoggedActivity, lastLoggedRelay } from './silentStep.js';
 import { isStalled } from './boardAttention.js';
 import { scriptedStep, type StepDelta } from './scriptedStep.js';
-
-/** Statuses that mean the run is moving under its own power (the board model's `ACTIVE`). */
-const ACTIVE: ReadonlySet<string> = new Set(['planning', 'distributing', 'executing']);
+import { isActive } from './jobState.js';
 
 /** This page's newest live evidence for a run (unix ms): a logged frame that is activity (the log holds no heartbeat,
  *  studio#1368; the daemon's stall talk is skipped) or streamed output. Read NON-reactively off the runtime store. */
@@ -72,7 +70,7 @@ export function stalledRuns(
 ): Record<string, number> {
   const out: Record<string, number> = {};
   for (const v of runs) {
-    if (!ACTIVE.has(v.session.status)) continue;
+    if (!isActive(v.session.status)) continue;
     // studio#1499: a scripted (Tool) step is quiet until it ends: not a wedge, and not a need (`scriptedStep.ts`).
     // The run's log (every live frame since load, plus the trail of a run opened) says when the view lags it.
     if (scriptedStep(v, logOf(v.session.id), now, deltaOf(v.session.id)) !== null) continue;

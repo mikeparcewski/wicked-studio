@@ -5,6 +5,7 @@ import type { SessionView } from '../api/types.js';
 import { captureFiled, type CaptureFiled } from '../board/captureModel.js';
 import { useCaptureStore, type LastCapture } from '../store/capture.js';
 import { useNeedsSources } from '../store/needsSources.js';
+import { isOver } from '../board/jobState.js';
 
 /**
  * CAPTURE (Studio OS behaviour 8) — the behaviour; `CaptureDrop` is a skin over it.
@@ -16,7 +17,6 @@ import { useNeedsSources } from '../store/needsSources.js';
  * when the run ends; polling stops there (or after `MAX_POLL_MS`).
  */
 
-const TERMINAL: ReadonlySet<string> = new Set(['completed', 'cancelled', 'failed']);
 /** A capture that never reports an end stops being watched after this long. */
 export const MAX_POLL_MS = 15 * 60_000;
 
@@ -50,7 +50,7 @@ export function useCapture(runs: readonly SessionView[], pollMs = 3000): Capture
   const [error, setError] = useState<string | null>(null);
 
   const status = last === null ? null : (runs.find((r) => r.session.id === last.runId)?.session.status ?? null);
-  const done = status !== null && TERMINAL.has(status);
+  const done = status !== null && isOver(status);
 
   const send = useCallback(
     async (projectId: string, projectName: string, notes: string, files: readonly File[]): Promise<boolean> => {

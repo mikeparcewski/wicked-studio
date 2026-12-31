@@ -22,6 +22,7 @@ import { clearRepoCache } from '../src/store/repoCache.js';
 import { clearCachedRoster, setCachedRoster } from '../src/store/rosterCache.js';
 import { clearCachedWorkflows, setCachedWorkflows } from '../src/store/workflowCache.js';
 import { useCapabilities } from '../src/store/capabilities.js';
+import * as governance from '../src/api/governanceSwitches.js';
 import { launchLead, workflowLaunchBody } from '../src/board/launchModel.js';
 import { postureFieldsOfBody } from '../src/board/launchPosture.js';
 import { sessionPath } from '../src/board/sessionModel.js';
@@ -698,6 +699,22 @@ describe('power mode in the New job form (DES-POWER-MODE §2)', () => {
     expect(await launched()).toMatchObject({ power: true });
   });
 
+  it('a job that never asks says what it does before it sends, as crew’s own switch has it', async () => {
+    const read = vi.spyOn(governance, 'readAutoDelivery').mockResolvedValue('asks_unless_reviewed');
+    useCapabilities.setState({ deliverGate: true });
+    try {
+      await toOptions();
+      fireEvent.change(screen.getByTestId('launch-wizard-gate'), { target: { value: 'none' } });
+      if (screen.getByTestId('launch-wizard-deliver-toggle').getAttribute('aria-checked') !== 'true') fireEvent.click(screen.getByTestId('launch-wizard-deliver-toggle'));
+      await waitFor(() => expect(screen.getByTestId('launch-wizard-deliver')).toHaveTextContent('It pushes and opens the pull request. It asks you first, unless another agent has reviewed the work.'));
+      next();
+      expect(screen.getByTestId('launch-wizard-review')).toHaveTextContent('Never, except before sending work no other agent has reviewed');
+    } finally {
+      read.mockRestore();
+      useCapabilities.setState({ deliverGate: false });
+    }
+  });
+
   it('is preset Off when Settings say "Power mode for new jobs: Off", and can be turned on for this job', async () => {
     settings = { powerModeDefault: false };
     useCapabilities.setState({ powerMode: true });
@@ -980,5 +997,42 @@ describe('the reduced-assurance tick on one helper', () => {
     fireEvent.click(screen.getByTestId('launch-wizard-launch'));
     await waitFor(() => expect(posts.some((p) => p.path === '/runs')).toBe(true));
     expect(posts.find((p) => p.path === '/runs')!.body.reducedAssurance).toBe(true);
+  });
+});
+
+describe('a job no agent can review (Crew 98)', () => {
+  const WHY = "This work needs a review by another agent, and no other agent of this job can do it, so it did not start. Add another agent to the job, or sign one in, and start it again.\nGitHub Copilot can't review here: it is signed out. Sign it in under Agents.";
+  const refuse = (body: object, status = 409) => {
+    stubWire();
+    const wired = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (init?.method === 'POST' && new URL(url, 'http://x').pathname.endsWith('/runs')
+      ? Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })) : wired(url, init))));
+  };
+  const launch = async () => {
+    render(<LaunchWizard navigate={vi.fn()} />);
+    act(() => openLaunchWizard({ workflowId: 'mcp-server', intent: 'build it', repoRef: 'repo-1' } as never));
+    await screen.findByTestId('launch-wizard-next');
+    for (let i = 0; i < 6 && screen.queryByTestId('launch-wizard-launch') === null; i += 1) { await waitFor(() => expect(screen.getByTestId('launch-wizard-next')).toBeEnabled()); next(); }
+    await waitFor(() => expect(screen.getByTestId('launch-wizard-launch')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('launch-wizard-launch'));
+    return screen.findByTestId('launch-wizard-error');
+  };
+  it.each(['review_required', 'no_usable_helper'])('%s: Crew\u2019s own text is the message, each reason on its line, and the choices are kept', async (code) => {
+    refuse({ code, error: WHY, preflight: { benched: [{ seat: 'copilot', detail: 'RAW DETAIL' }] } });
+    const box = await launch();
+    const said = screen.getByTestId('launch-wizard-no-reviewer');
+    expect(said.textContent).toBe(WHY);
+    expect(said.style.whiteSpace).toBe('pre-line');
+    expect(box.textContent).toContain('Your choices are kept, so you can change the agents and try again.');
+    expect(box.textContent).not.toMatch(/daemon|Couldn\u2019t launch|RAW DETAIL/);
+    expect(screen.queryByTestId('launch-wizard-error-detail')).toBeNull();
+    expect(useLaunchWizard.getState()).toMatchObject({ open: true });
+  });
+  it.each([[409, { code: 'something_else', error: 'other words' }], [500, { code: 'review_required', error: 'other words' }], [400, { error: 'other words' }]] as const)('%i, anything else: as before, the text under technical details', async (status, body) => {
+    refuse(body, status);
+    const box = await launch();
+    expect(box.textContent).toContain('Couldn\u2019t launch this. Your choices are kept, so you can try again.');
+    expect(screen.getByTestId('launch-wizard-error-detail').textContent).toContain('other words');
+    expect(screen.queryByTestId('launch-wizard-no-reviewer')).toBeNull();
   });
 });

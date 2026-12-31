@@ -9,6 +9,7 @@ import { proposalIsStub, useCapabilities } from '../../store/capabilities.js';
 import { useConnectionStore } from '../../store/connection.js';
 import { getCachedRoster } from '../../store/rosterCache.js';
 import { ArtifactProposalCard } from './ArtifactProposalCard.js';
+import { isOver } from '../../board/jobState.js';
 
 /** How often a started refine's run is read, for how long before it ends, and for how long after (its version lands,
  *  or its landing fails, seconds after the run itself ends). */
@@ -145,8 +146,6 @@ export function ChatProposalCards({ chatId, onOpenFull, compact = false, inlineJ
   );
 }
 
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
-
 /**
  * The runs Go started for a refine, each read on its own clock: while it runs, up to 15 minutes from when it was first
  * asked for; once it ended, for two more minutes (its version lands, or its landing fails, after it ends); never after
@@ -187,7 +186,7 @@ function useStartedRuns(entries: readonly ProposalEntry[], seq: number): Record<
         const r = got[i] ?? null;
         const c = clocks.current.get(id) ?? { seen: now, ended: null };
         if (r !== null && (r.session as { landing_failed?: unknown }).landing_failed != null) c.ended = at - RUN_LANDING_GRACE_MS; // nothing more to learn
-        else if (r !== null && TERMINAL.has(String(r.session.status)) && c.ended === null) c.ended = at;
+        else if (r !== null && isOver(r.session) && c.ended === null) c.ended = at;
         clocks.current.set(id, c);
       }
       setRuns((prev) => {

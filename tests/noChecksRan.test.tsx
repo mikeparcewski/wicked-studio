@@ -34,7 +34,7 @@ describe('the gate verdict', () => {
 
   it('no check at all: the headline and the floor say none ran, in a neutral tone', () => {
     show(true, []);
-    expect(screen.getByText('Gate passed for build. No repository checks ran.')).toBeInTheDocument();
+    expect(screen.getByText('Build went through its gate. No repository checks ran.')).toBeInTheDocument();
     expect(floor()).toHaveAttribute('data-floor', 'not_run');
     expect(screen.getByText('No repository checks ran')).toHaveStyle(NEUTRAL);
     expect(floor()).toHaveTextContent('The engine detected no repository checks for this step.');

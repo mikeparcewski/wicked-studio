@@ -189,6 +189,8 @@
   /* The phone keeps the tile short so the conversation (and any confirm) stays in view: one line of facts, the newest
      line, the newest two activity rows. */
   .wk-voice-job { order: 2; max-height: 27vh; padding: 10px 12px; gap: 6px; }
+  .wk-voice-full[data-preview="true"]:has(.wk-voice-ask) > .wk-voice-side { display: none; }
+  .wk-voice-full[data-preview="true"]:has(.wk-voice-ask) > .wk-voice-job { max-height: 12vh; }
   .wk-voice-job-title { font-size: var(--text-md); }
   .wk-voice-job-facts { display: flex; flex-wrap: wrap; gap: 2px 12px; }
   .wk-voice-job-facts > div { display: flex; align-items: baseline; gap: 4px; }

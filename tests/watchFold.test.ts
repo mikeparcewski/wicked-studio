@@ -210,27 +210,54 @@ describe('coverageSummary (S17c)', () => {
   const NOT_CHECKED = (id: string, reason: string) => ({ entry_id: id, state: 'not_checked' as const, reason });
   const CHECKED = (id: string) => ({ entry_id: id, state: 'checked' as const });
 
-  it('A1: terminal + all not_checked → one no-evidence line with reasons', () => {
+  it('reports lost history without inferring a skipped check, a pass or a missing reviewer', () => {
+    const lost = { ...NOT_CHECKED('scope', 'Missing history'), history_unavailable: true as const };
+    const rows = [lost, NOT_CHECKED('other', 'turned off')];
+    const line = 'Watch coverage for this run is unavailable. This can happen after a restart.';
+    expect(coverageLine(rows)).toBe(line);
+    expect(coverageSummary(rows, true, NOW, undefined, NOW, [], { state: 'no_evidence', reason: 'conflict' }))
+      .toStrictEqual({ line, reasons: ['scope (Missing history)', 'other (turned off)'], nothing: false, unavailable: true });
+    expect(coverageSummary(rows, true, null, undefined, NOW, ['Pi'])?.line).toBe(`Pi took part as reviewer. ${line}`);
+    expect(coverageSummary([...rows, CHECKED('tests')], true, null)?.line).toContain('Coverage is unavailable for 1 check');
+    for (const reason of ['the daemon was down', 'its event log lost records (eventLogGap): details']) {
+      expect(coverageSummary([NOT_CHECKED('legacy', reason)], true, NOW)?.unavailable).toBe(true);
+    }
+  });
+
+  it('distinguishes an inapplicable check from disabled and unknown checks without inferring pass or fail', () => {
+    const marked = { ...NOT_CHECKED('scope', 'No target'), not_applicable: true as const };
+    const rows = [CHECKED('review'), marked, NOT_CHECKED('other', 'turned off'), NOT_CHECKED('scan', 'unreadable')];
+    expect(coverageSummary(rows, true, NOW)?.line)
+      .toBe('Watch evaluated 1 check. 1 check didn’t apply. 1 check was turned off. 1 check was not evaluated.');
+    const delivery = NOT_CHECKED('deliver-audit', 'nothing to check: no delivery on this run');
+    expect(coverageSummary([CHECKED('tests'), delivery], true, NOW)?.line)
+      .toBe('Watch evaluated 1 check. The delivery audit didn’t apply because nothing was delivered.');
+    expect(coverageSummary([marked], true, NOW)?.nothing).toBe(false);
+  });
+
+  it('A1: terminal + explicit no-evidence summary → one no-evidence line with reasons', () => {
     const result = coverageSummary(
       [NOT_CHECKED('scope-drift', 'no declared scope'), NOT_CHECKED('claim-vs-evidence', 'no evidence file')],
-      true, NOW - 120_000, undefined, NOW,
+      true, NOW - 120_000, undefined, NOW, [], { state: 'no_evidence', reason: 'no events' },
     );
     expect(result?.line).toBe('Nothing was checked on this run — it ended 2 min ago');
+    expect(result?.nothing).toBe(true);
     expect(result?.reasons).toStrictEqual(['scope-drift (no declared scope)', 'claim-vs-evidence (no evidence file)']);
   });
 
-  it('A2: terminal + empty list → no-evidence line, empty reasons', () => {
+  it('A2: an empty list alone cannot establish zero events', () => {
     const result = coverageSummary([], true, NOW - 120_000, undefined, NOW);
-    expect(result?.line).toMatch(/^Nothing was checked on this run/);
+    expect(result?.line).toBe('No Watch coverage was reported for this run.');
+    expect(result?.nothing).toBe(false);
     expect(result?.reasons).toStrictEqual([]);
   });
 
-  it('A3: live run → how many checks did not run; the reasons are detail', () => {
+  it('A3: live coverage is provisional and retains the reasons', () => {
     const result = coverageSummary(
       [NOT_CHECKED('scope-drift', 'no declared scope')],
       false, null, undefined, NOW,
     );
-    expect(result?.line).toBe('1 check didn’t run on this run.');
+    expect(result?.line).toBe('So far, Watch has evaluated 0 of 1 check.');
     expect(result?.reasons).toStrictEqual(['scope-drift (no declared scope)']);
   });
 
@@ -238,13 +265,13 @@ describe('coverageSummary (S17c)', () => {
     expect(coverageSummary(undefined, true, NOW - 120_000, undefined, NOW)).toBeNull();
   });
 
-  it('terminal + has a checked entry → today\'s per-entry line (evidence exists, nothing summarised)', () => {
+  it('terminal coverage counts observations without claiming a verdict', () => {
     const result = coverageSummary(
       [NOT_CHECKED('scope-drift', 'no declared scope'), CHECKED('claim-vs-evidence')],
       true, NOW - 120_000, undefined, NOW,
     );
-    expect(result).toStrictEqual({ line: '1 check didn’t run on this run.', reasons: ['scope-drift (no declared scope)'], nothing: false });
-    expect(coverageSummary([CHECKED('claim-vs-evidence')], true, NOW - 120_000, undefined, NOW)).toBeNull();
+    expect(result).toStrictEqual({ line: 'Watch evaluated 1 check. 1 check was not evaluated.', reasons: ['scope-drift (no declared scope)'], nothing: false });
+    expect(coverageSummary([CHECKED('claim-vs-evidence')], true, NOW - 120_000, undefined, NOW)?.line).toBe('Watch evaluated 1 check.');
   });
 });
 
@@ -253,10 +280,61 @@ describe('studio#770 — an independent review counts as checked', () => {
   const NOT_CHECKED = (id: string, reason: string) => ({ entry_id: id, state: 'not_checked' as const, reason });
   it('a finished run whose review ran on a distinct seat says who reviewed, never "nothing was checked"', () => {
     const r = coverageSummary([NOT_CHECKED('scope', 'no floor')], true, NOW - 1000, undefined, NOW, ['Pi']);
-    expect(r).toStrictEqual({ line: 'Reviewed independently by Pi; no floor or judge checked this run.', reasons: ['scope (no floor)'], nothing: false });
+    expect(r).toStrictEqual({ line: 'Pi took part as reviewer. Watch evaluated 0 checks. 1 check was not evaluated.', reasons: ['scope (no floor)'], nothing: false });
   });
-  it('with no review and no checked entry it is still "nothing was checked"', () => {
-    expect(coverageSummary([NOT_CHECKED('scope', 'no floor')], true, NOW - 1000, undefined, NOW, [])?.nothing).toBe(true);
+  it('says the review in the service\'s words when it confirms one, and keeps what did not run', () => {
+    const said = { reviewed: true, independent: true, checked: true, level: 7, line: 'SERVICE LINE', rating: null, explanation: '', tone: 'good', required: null, judge: null, verdict: null, attempt: null, version: 1 };
+    const line = (rows: Parameters<typeof coverageSummary>[0], seats: string[], evidence?: Parameters<typeof coverageSummary>[6]) =>
+      coverageSummary(rows, true, NOW - 1000, undefined, NOW, seats, evidence, null, said)?.line;
+    expect(line([NOT_CHECKED('scope', 'no floor')], ['Pi'])).toBe('SERVICE LINE. Watch evaluated 0 checks. 1 check was not evaluated.');
+    // A review the service confirms is never "nothing was checked", also when the log names no seat.
+    expect(line([NOT_CHECKED('scope', 'no floor')], [], { state: 'no_evidence', reason: 'x' } as never)).toMatch(/^SERVICE LINE\. /);
+  });
+  it('a judge alone, or a review that did not pass, is never "nothing was checked"', () => {
+    const none = { reviewed: false, independent: false, checked: false, level: null, line: 'SERVICE LINE', rating: null, explanation: '', tone: 'neutral', required: null, judge: null, verdict: null, attempt: null, version: 1 };
+    const nothing = (review: typeof none | object) => coverageSummary([NOT_CHECKED('scope', 'no floor')], true, NOW - 1000, undefined, NOW, [],
+      { state: 'no_evidence', reason: 'x' } as never, null, review as never)?.nothing;
+    expect(nothing(none)).toBe(true);
+    expect(nothing({ ...none, checked: true, judge: { words: 'Judged by Pi' } })).toBe(false);
+    expect(nothing({ ...none, checked: true, verdict: 'Review did not pass' })).toBe(false);
+    // The engine gave no answer: not known is not nothing.
+    expect(nothing({ ...none, checked: null })).toBe(false);
+  });
+  it('keeps the floor and judge disclosure when the available receipts support it', () => {
+    const gate = (ran: string[], skipped: unknown[] = []) => ({
+      type: 'gateEvaluated', ord: 1, combined: true, denial: null,
+      assurance: { mode: 'standard', required: [], ran, skipped, evaluator: 'pi' },
+    }) as unknown as CoreEvent;
+    const line = (events: CoreEvent[]) => coverageSummary([NOT_CHECKED('scope', 'no floor')], true,
+      NOW - 1000, undefined, NOW, ['Pi'], undefined, events)?.line;
+    const independent = gate(['distinct_evaluator']);
+    const disclosure = 'No repository check or judge verdict was recorded.';
+    expect(line([independent])).toContain(disclosure);
+    expect(line([])).not.toContain(disclosure);
+    for (const extra of [
+      gate(['judge']), gate(['repo_checks']), gate(['operator_judge']),
+      gate([], [{ instrument: 'judge', reason: 'stand_in' }]),
+      { type: 'gateEvaluated' } as unknown as CoreEvent,
+      { type: 'eventLogGap' } as unknown as CoreEvent,
+    ]) expect(line([independent, extra])).not.toContain(disclosure);
+  });
+  it('with a judge on the service\'s record, still says that no repository check was recorded, only when the receipts support it', () => {
+    const gate = (ran: string[]) => ({ type: 'gateEvaluated', ord: 1, combined: true, denial: null,
+      assurance: { mode: 'standard', required: [], ran, skipped: [], evaluator: 'pi' } }) as unknown as CoreEvent;
+    const judged = { reviewed: true, independent: true, checked: true, level: 8, line: 'SERVICE LINE', rating: null, explanation: '', tone: 'good', required: null, judge: { words: 'Judged by Claude' }, verdict: null, attempt: null, version: 1 };
+    const line = (events: CoreEvent[]) => coverageSummary([NOT_CHECKED('scope', 'no floor')], true, NOW - 1000, undefined, NOW, ['Pi'], undefined, events, judged)?.line;
+    const words = 'No repository check was recorded.';
+    expect(line([gate(['distinct_evaluator', 'judge'])])).toBe(`SERVICE LINE. ${words} Watch evaluated 0 checks. 1 check was not evaluated.`);
+    for (const events of [[], [gate(['judge', 'repo_checks'])], [gate(['judge']), { type: 'eventLogGap' } as unknown as CoreEvent]]) expect(line(events)).not.toContain(words);
+  });
+  it('an older record of who checked it is a check: never "nothing was checked" beside it', () => {
+    const older = { reviewed: false, independent: false, checked: true, level: null, line: 'OLDER LINE', rating: null, explanation: '', tone: 'neutral', required: null, judge: null, verdict: null, attempt: null, version: 1 };
+    const read = (review: typeof older) => coverageSummary([NOT_CHECKED('scope', 'no floor')], true, NOW - 1000, undefined, NOW, [], { state: 'no_evidence' } as never, [], review)?.nothing;
+    expect(read(older)).toBe(false);
+    expect(read({ ...older, checked: false })).toBe(true);
+  });
+  it('unmarked rows alone never establish an absence of evidence', () => {
+    expect(coverageSummary([NOT_CHECKED('scope', 'no floor')], true, NOW - 1000, undefined, NOW, [])?.nothing).toBe(false);
   });
   it('independentReviewers: only passed evaluations with distinct_evaluator, once each, named', () => {
     const ev = (combined: boolean, ran: string[], evaluator: string, denial: unknown = null) =>

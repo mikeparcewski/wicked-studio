@@ -11,6 +11,7 @@ import { useGateStore } from '../store/gates.js';
 import { answerShapeOf, askerOf, useElicitationStore } from '../store/elicitations.js';
 import { GATE_READS_IN_FLIGHT, hydrateGate, inGateSlot, inQuestionSlot, reconcileGateRetries, rememberWorkTitles } from '../board/gateActions.js';
 import { eagerRuns, noteRunsKnown, noteRunsRead, registerRunsRefresh, requestedRuns, requestRuns, scopedElicitationRuns } from '../board/hydrationScope.js';
+import { isOver } from '../board/jobState.js';
 
 /**
  * Owns the run list + the late-join reconcile (DES-STUDIO-001 §2.1, §3.3). A
@@ -27,7 +28,6 @@ import { eagerRuns, noteRunsKnown, noteRunsRead, registerRunsRefresh, requestedR
  * pool from being saturated by stacked actor-bound requests, which would starve
  * concurrent read-only operations (getCoverageReport, listConformanceRules, etc.).
  */
-const TERMINAL = new Set(['completed', 'cancelled', 'failed']);
 
 /**
  * artifact-runs-fix (rig: 404 noise on `GET /runs/:id/elicitation`): a live run whose read answered "none" is not
@@ -77,12 +77,12 @@ export async function hydrateElicitations(runs: readonly SessionView[], cancelle
   // comes back is read again); a finished run's entry goes.
   for (const v of runs) {
     const was = answeredNone.get(v.session.id);
-    if (was !== undefined && (was !== v.session.status || TERMINAL.has(v.session.status))) answeredNone.delete(v.session.id);
+    if (was !== undefined && (was !== v.session.status || isOver(v.session))) answeredNone.delete(v.session.id);
   }
   const connection = useConnectionStore.getState();
   const requested = requestedRuns();
   const live = runs
-    .filter((v) => !TERMINAL.has(v.session.status) && store().elicitations[v.session.id] === undefined && answeredNone.get(v.session.id) !== v.session.status)
+    .filter((v) => !isOver(v.session) && store().elicitations[v.session.id] === undefined && answeredNone.get(v.session.id) !== v.session.status)
     .map(({ session }) => ({ id: session.id, status: session.status, gen: store().getRunGen(session.id) }))
     .sort((a, b) => Number(requested.has(b.id)) - Number(requested.has(a.id)));
 
@@ -323,7 +323,7 @@ export function useRuns(): { runs: SessionView[]; refresh: () => void; loaded: b
       // asked for, every run a worker may be asking from, and a gate already held, which a reconnect re-reads).
       noteRunsKnown(fetched);
       const eager = eagerRuns(awaiting);
-      questionRuns.current = new Set(fetched.filter((v) => !TERMINAL.has(v.session.status)).map((v) => v.session.id));
+      questionRuns.current = new Set(fetched.filter((v) => !isOver(v.session)).map((v) => v.session.id));
       void hydrateElicitations(scopedElicitationRuns(fetched, eager),
         (id) => stale() || !questionRuns.current.has(id));
 

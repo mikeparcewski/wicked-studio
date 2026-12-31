@@ -137,6 +137,8 @@ export class InteractiveDocAdapter implements HostAdapter {
   private hasRead = false;
   private notesSections = false;
   private entries: VersionEntry[] = [];
+  /** The version list as last read (a side version is in it although the head did not move). */
+  versionList(): readonly VersionEntry[] { return this.entries; }
   /** The base each version this adapter wrote branched from: Undo's fork target. */
   readonly writes = new Map<number, number>();
 

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useRedeliverStore } from '../store/redeliver.js';
+import { DeliveryHold } from './DeliveryHold.js';
 import { TechDetails } from './ui/TechDetails.js';
 
 interface Props {
@@ -82,7 +83,8 @@ export function PrRedeliver({ runId, onRevise }: Props): React.ReactElement | nu
           {result.conflictsResolved.length > 0 && <> Changelog conflicts resolved: {result.conflictsResolved.join(', ')}.</>}
         </p>
       )}
-      {refusal !== undefined && (
+      {refusal?.held !== undefined && <DeliveryHold held={refusal.held} onApprove={(a) => useRedeliverStore.getState().redeliver(runId, a)} />}
+      {refusal !== undefined && refusal.held === undefined && (
         conflicts !== undefined ? (
           <>
             <div data-testid="run-redeliver-conflicts" style={{ color: 'var(--status-fail)' }}>

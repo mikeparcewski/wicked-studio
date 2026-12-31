@@ -108,6 +108,16 @@ with sync_playwright() as p:
     set_fixture(origin, chat_workspace=True, reset_chat_posts=True, capture=True, reset_capture=True, reset_repairs=True, proposals=[],
                 appearance={**DEFAULT_APPEARANCE})
 
+    def check_capture_visible(stage: str) -> None:
+        # A child can fit the viewport but be clipped by the More menu.
+        exposed = page.evaluate("""() => ['consequence', 'project', 'notes', 'send'].map(key => {
+            const el = document.querySelector('[data-testid="capture-' + key + '"]')
+            const r = el.getBoundingClientRect()
+            return [r.left + 5, r.left + r.width / 2, r.right - 5].every(x =>
+                el.contains(document.elementFromPoint(x, r.top + r.height / 2)))
+        })""")
+        check(f"capture-pointer-{stage}", all(exposed), exposed=exposed)
+
     def section_verb() -> None:
         page.goto(f"{origin}/?workspace=desk", wait_until="networkidle")
         # Concept A (DES-frontdoor): the Desk has no composer. Desk v2: Capture sits in the header's ⋯ panel.
@@ -120,6 +130,7 @@ with sync_playwright() as p:
         page.get_by_test_id("capture-open").click()
         drop = page.get_by_test_id("capture-drop")
         drop.wait_for(state="visible")
+        check_capture_visible("open")
         # The form opens where the operator can use it: its notes and its send button sit inside
         # the viewport as it opens, before anything scrolls them (codex S15a r1 — on the Desk the
         # Start row is the bottom band, so a popover opening downward fell off the screen).
@@ -148,6 +159,7 @@ with sync_playwright() as p:
         ])
         kinds = page.locator('[data-testid="capture-file"]').evaluate_all("els => els.map(e => e.dataset.kind)")
         check("files-attached-as-text-and-photo", kinds == ["text", "image"], kinds=kinds)
+        check_capture_visible("attachments")
         page.screenshot(path=str(SHOTS / f"capture-desk-drop.png"))
         page.get_by_test_id("capture-send").click()
         page.get_by_test_id("capture-status").wait_for(state="visible")

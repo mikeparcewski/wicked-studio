@@ -74,13 +74,16 @@ const APPROVE_WORDS: Readonly<Record<string, readonly [string, string, string]>>
 };
 const FLOOR_FIX_WORDS = ['Fix with a note', 'A distinct seat makes the fix your note describes, then only the checks run again.'] as const;
 
+export const RELEASE_REVIEW_LABEL = 'Go on without another agent’s review';
+export const RELEASE_REVIEW_TITLE = 'The job goes on. The record says that the review by another agent is missing and that you let it go on. This is no check and sends nothing: a check by the same agent and the sending are asked separately.';
+
 /** Every other answer's words, by its token. */
 const NAMED_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   request_changes: ['Send back', 'Return to the builder with your note (the reviewer\'s failing items go with it).'],
   reject: ['Stop', 'Cancel the run; the work stops here.'],
   retry_qe: [QE_REDO_LABEL, QE_REDO_TITLE],
   rejudge: [REJUDGE_LABEL, 'Run the judge again on the same work; the step does not run again.'],
-  retry_rules: ['Re-check the rules', 'Run the steering-rule check again on the same work; the step does not run again.'],
+  retry_rules: ['Re-check the rules', 'Run the steering-rule check again on the same work. For a document, its reviewer runs once more (one call); otherwise the step does not run again. A delivery that worked is not repeated.'],
   operator_judgment: [OPERATOR_JUDGMENT_LABEL, FLOOR_OVERRIDE_TITLE],
   skip_qe: [SKIP_QE_LABEL, SKIP_QE_GATE_TITLE],
   extend: ['Re-run the checks with more time', 'Run the checks again on the tree as it stands, each with twice its time.'],
@@ -89,6 +92,8 @@ const NAMED_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   accept_suggestion: ['Take the reviewer\'s edit', 'Apply the reviewer\'s pinned edit and send it to the builder.'],
   amend_intent: ['Change what it must do…', 'Approve, and change the job\'s acceptance list for every later step (your words say what it now is).'],
   edit_plan: ['Change something', 'Edit the plan, then run it.'],
+  // Listed only after "Require review by another agent" was turned off, at a job that still waits for that review.
+  release_review: [RELEASE_REVIEW_LABEL, RELEASE_REVIEW_TITLE],
 };
 
 /**
@@ -101,7 +106,7 @@ export const USE_STAND_INS = 'use_stand_ins';
 export type StandInScope = 'job' | 'always';
 const STAND_IN_SCOPE_WORDS: ReadonlyArray<readonly [StandInScope, string, string]> = [
   ['job', 'Use a stand-in for this job',
-    'A fresh session of a signed-in helper does only the missing check: it sees the work but none of the builder\'s reasoning and uses a different model when available. The job, the gate and the delivery say a stand-in did it. Later checks in this job use stand-ins too if a helper is missing.'],
+    'A fresh session of a signed-in helper does only the missing check: it sees the work but none of the builder\'s reasoning and asks for a different model when it can. The job, the gate and the delivery say a stand-in did it. Later checks in this job use stand-ins too if a helper is missing.'],
   ['always', 'Use stand-ins for every job',
     'The same for this check, and later jobs use stand-ins whenever a helper is missing, without asking. You can change this in Settings.'],
 ];

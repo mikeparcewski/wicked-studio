@@ -3,6 +3,7 @@ import type { AuditEntry, SessionView } from '../api/types.js';
 import { endedAtMs, type ElicitationLite, type GateLite } from './needsYou.js';
 import { standingOrderActionText } from './standingOrders.js';
 import { sessionPath } from './sessionModel.js';
+import { isOver } from './jobState.js';
 
 /**
  * HANDOVER ON ARRIVAL (studio wave 2b, behaviour 1) — the pure half.
@@ -142,8 +143,6 @@ function runPath(runId: string, _projectId: string | undefined, hash = ''): stri
   return `${sessionPath(`run:${runId}`)}${hash}`;
 }
 
-const TERMINAL: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
-
 export function handoverSections(inp: HandoverInputs): HandoverSection[] {
   const { runs, gates, elicitations, failedAt, projectIds, audit, since } = inp;
   const live = runs.filter((v) => v.session.archived_at == null);
@@ -169,7 +168,7 @@ export function handoverSections(inp: HandoverInputs): HandoverSection[] {
   }
   for (const [runId, e] of Object.entries(elicitations)) {
     const v = byId.get(runId);
-    if (v === undefined || TERMINAL.has(v.session.status)) continue;
+    if (v === undefined || isOver(v.session)) continue;
     const at = typeof e.receivedAt === 'number' ? e.receivedAt : Date.parse(e.receivedAt);
     decisions.push({
       key: `elicit:${runId}`,

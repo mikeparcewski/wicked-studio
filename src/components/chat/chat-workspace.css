@@ -81,6 +81,7 @@
 .wk-user-message-toggle { display: flex; width: fit-content; margin-top: 4px; }
 .wk-chatws-you .wk-chatws-files { margin-block: 8px 0; }
 .wk-chatws-review-job { margin-block: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 12px; }
+.wk-chatws-job-review { margin: 0 0 10px; padding-inline: 12px; overflow-wrap: anywhere; }
 .wk-chatws-review-job > summary { cursor: pointer; overflow-wrap: anywhere; }
 .wk-chatws-review-job > summary > small { margin-inline-start: 8px; color: var(--ink-muted); }
 .wk-chatws-review-job[open] > summary { margin-bottom: 8px; }

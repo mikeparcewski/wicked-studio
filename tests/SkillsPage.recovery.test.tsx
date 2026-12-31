@@ -89,11 +89,19 @@ describe('the 503 card — the engine\'s finding and the remedy controls (F-A45-
     const card = await renderUnavailable();
     const state = await within(card).findByTestId('skills-recovery-state');
     expect(state).toHaveAttribute('data-state', 'config-error');
-    expect(state).toHaveTextContent('input /state/skills/refused/skills.config');
     const finding = within(card).getByTestId('skills-recovery-finding');
     expect(finding).toHaveAttribute('data-kind', 'skills.config');
     expect(finding).toHaveAttribute('data-severity', 'error');
-    expect(finding).toHaveTextContent(STALE_RULES);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(within(card).getByRole('alert')).toHaveTextContent('The skills catalog is unavailable. Refresh the baseline, then publish.');
+    expect(card.querySelectorAll('details')).toHaveLength(1);
+    const detail = within(card).getByTestId('tech-details');
+    expect(detail).not.toHaveAttribute('open');
+    expect(detail).toHaveTextContent('input /state/skills/refused/skills.config');
+    expect(detail).toHaveTextContent(STALE_RULES);
+    expect(detail.querySelector('pre')).not.toBeVisible();
+    fireEvent.click(within(detail).getByText('Technical details'));
+    expect(detail.querySelector('pre')).toBeVisible();
     expect(within(card).getByTestId('skills-recover-refresh')).toHaveTextContent('Refresh baseline');
     expect(within(card).getByTestId('skills-recover-publish')).toHaveTextContent('Publish');
     expect(screen.queryByTestId('skills-publish')).toBeNull();
@@ -101,14 +109,42 @@ describe('the 503 card — the engine\'s finding and the remedy controls (F-A45-
     expect(screen.queryByTestId('skills-recovery-no-diagnostics')).toBeNull();
   });
 
+  it('keeps a real 503 separate from the last uv check, with one disclosure and a working Retry', async () => {
+    let readable = false;
+    const diag = { skills: { ...DIAG_CONFIG_ERROR.skills, state: 'blocked', findings: [
+      { kind: 'skills.blocked', severity: 'error', message: 'Install uv: https://example.invalid/private-log' },
+    ] } };
+    const card = await renderUnavailable({
+      'GET /skills': () => readable ? Promise.resolve(catalogOk()) : unavailable503(undefined),
+      'GET /diagnostics': () => Promise.resolve(diag),
+    });
+    const status = await within(card).findByTestId('skills-engine-status');
+    expect(status).toHaveAttribute('data-stage', 'install-uv');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(card.querySelectorAll('details')).toHaveLength(1);
+    const detail = within(card).getByTestId('tech-details');
+    expect(detail).not.toHaveAttribute('open');
+    expect(detail).toHaveTextContent(STALE_RULES);
+    expect(detail).toHaveTextContent('https://example.invalid/private-log');
+    const visible = card.cloneNode(true) as HTMLElement;
+    visible.querySelector('details')!.remove();
+    expect(visible.textContent).toContain('Skills catalog unavailable. Crew reported uv was missing.');
+    expect(visible.textContent).not.toMatch(/Couldn’t load skills|private-log|skills[.]blocked|skill row/);
+    readable = true;
+    fireEvent.click(within(card).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('skills-publish')).toBeEnabled();
+    expect(calls('GET', '/skills')).toBe(2);
+    expect(screen.queryByTestId('skills-recovery')).toBeNull();
+  });
+
   it("the engine's input path under the home directory reads as ~/… — never the account's home (#546)", async () => {
     const HOME_INPUT = '/Users/reel-operator/.wicked-crew/skills/snapshots/000003';
     const diag = { skills: { ...DIAG_CONFIG_ERROR.skills, state: 'published', engineInput: HOME_INPUT } };
     const card = await renderUnavailable({ 'GET /diagnostics': () => Promise.resolve(diag) });
-    const state = await within(card).findByTestId('skills-recovery-state');
-    expect(state).toHaveTextContent('input ~/.wicked-crew/skills/snapshots/000003');
-    expect(state.textContent).not.toContain('/Users/');
-    expect(state.textContent).not.toContain('reel-operator');
+    const detail = await within(card).findByTestId('tech-details');
+    expect(detail).toHaveTextContent('input ~/.wicked-crew/skills/snapshots/000003');
+    expect(detail.textContent).not.toContain('/Users/');
+    expect(detail.textContent).not.toContain('reel-operator');
     // The rest of the 503 card carries no home path either.
     expect(card.textContent).not.toContain('/Users/');
   });
@@ -121,8 +157,8 @@ describe('the 503 card — the engine\'s finding and the remedy controls (F-A45-
       'GET /skills': () => Promise.reject(new ApiError(503, NOT_SEEDED)),
       'GET /diagnostics': () => Promise.resolve(diag),
     });
-    const finding = await within(card).findByTestId('skills-recovery-finding');
-    expect(finding).toHaveTextContent('(the installed plugin at ~/.claude/plugins/cache/wicked-garden/wicked-garden/12.38.1) is older');
+    const detail = await within(card).findByTestId('tech-details');
+    expect(detail).toHaveTextContent('(the installed plugin at ~/.claude/plugins/cache/wicked-garden/wicked-garden/12.38.1) is older');
     expect(screen.getByTestId('skills-unavailable')).toHaveTextContent('skills root ~/.wicked-crew/state/skills is not seeded');
     expect(card.textContent).not.toContain('/Users/');
     expect(card.textContent).not.toContain('reel-operator');
@@ -133,6 +169,9 @@ describe('the 503 card — the engine\'s finding and the remedy controls (F-A45-
     render(<SkillsPage navigate={() => {}} />);
     const card = await screen.findByTestId('skills-recovery');
     await within(card).findByTestId('skills-recovery-no-diagnostics');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(card.querySelectorAll('details')).toHaveLength(1);
+    expect(within(card).getByTestId('skills-unavailable-detail')).toHaveTextContent(STALE_RULES);
     expect(within(card).getByTestId('skills-recover-publish')).toBeEnabled();
   });
 });
@@ -154,6 +193,7 @@ describe('Publish — the remedy the finding names', () => {
     expect(bodyOf('POST', '/skills/publish')).toEqual({ expectedRevision: REV });
     expect(calls('GET', '/skills')).toBe(2); // the initial 503 + the re-read after the written snapshot
     expect(screen.getByTestId('skills-note')).toHaveTextContent('Published — snapshot generation 4 is current (41 skills, cccccccccccc); workers spawn with it from now on.');
+    expect(screen.getByTestId('skills-note').querySelector('p')).toHaveTextContent('Skills published. New work will use this version.');
     expect(screen.queryByTestId('skills-unavailable')).toBeNull();
   });
 
@@ -170,6 +210,12 @@ describe('Publish — the remedy the finding names', () => {
     expect(calls('GET', '/skills')).toBe(1);
     expect(screen.getByTestId('skills-unavailable')).toBeInTheDocument();
     expect(within(card).getByTestId('skills-recover-publish')).toBeEnabled();
+    // Analyze learned a revision, but there were no catalog rows to mark stale.
+    fireEvent.click(within(card).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(calls('GET', '/diagnostics')).toBe(2));
+    expect(screen.queryByTestId('skills-stale')).toBeNull();
+    expect(screen.getByTestId('skills-unavailable')).toBeInTheDocument();
+    expect(within(card).getByTestId('skills-recovery-findings')).toHaveTextContent('uv sync exited 1');
   });
 
   it('analyze 503s too ⇒ the honest error: the manifest itself is unreadable, recovery needs the daemon host; nothing else is posted', async () => {
@@ -179,6 +225,9 @@ describe('Publish — the remedy the finding names', () => {
     await within(card).findByTestId('skills-recovery-state');
     fireEvent.click(within(card).getByTestId('skills-recover-publish'));
     const err = await screen.findByTestId('skills-recovery-error');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(err).toHaveTextContent('Couldn’t restore skills. Review the details before trying again.');
+    expect(within(err).getByTestId('tech-details')).not.toHaveAttribute('open');
     expect(err).toHaveTextContent("the catalog's revision could not be learned — POST /skills/analyze answered 503 too (manifest.json is not a regular file), so the manifest itself is unreadable; recovery needs the daemon host (reseed the skills root), not this page");
     expect(calls('POST', '/skills/publish')).toBe(0);
   });
@@ -233,6 +282,7 @@ describe('Refresh baseline — staged, not published (F-A45-002)', () => {
     fireEvent.click(within(card).getByTestId('skills-recover-refresh'));
     const staged = await within(card).findByTestId('skills-recovery-staged');
     expect(staged).toHaveTextContent('Skills refreshed — publish to activate.');
+    expect(within(staged).getByText('Refresh details')).toBeInTheDocument();
     expect(staged).toHaveTextContent('garden 12.33.0 staged');
     expect(staged).toHaveTextContent('0 conflicts');
     expect(bodyOf('POST', '/skills/refresh-baseline')).toEqual({ expectedRevision: REV });

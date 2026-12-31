@@ -597,6 +597,50 @@ describe.each(CHATS)('the app chat (%s): a review held on steering rules is answ
     expect(screen.queryByTestId('app-chat-gate')).toBeNull();
   });
 
+  // (crew#2277) crew says on the turn what it waits for; the answers are the engine's, read with the gate.
+  const waitingTurn = (waiting: unknown) => ({ ...detail({ turn: { runId: RUN, startedAt: 1, base: 3, actor: 'local' }, turns: [{ ...turn({ runId: RUN, state: 'running', endedAt: null, version: null }), waiting } as never] }), slug: 'desk' });
+  const REFUSED = { code: 'review_refused', reason: 'The reviewer refused the change: it reads the wrong table. Send it back with a note, have it reviewed again, or stop the job.' };
+  const refusedGate = { ...gate, prompt: 'Unit 3 verdict is NOT PASS', actions: [{ action: 'request_changes', intent: 'send_back', note: 'optional' }, { action: 'reject', intent: 'stop', note: 'optional' }] } as unknown as OpenGate;
+  const refusedTrail = seq([{ type: 'unitDispatched', ord: 3, attempt: 0 }, { type: 'gateEscalated', ord: 3, attempt: 0, condition: 'verdict_not_pass', denialSource: 'evaluator_verdict', verdictSummary: 'FAIL' }]);
+
+  it('a refused review crew holds open is answered here: what happened, send back and stop; no words of a run that still works (crew#2277)', async () => {
+    serve(refusedTrail);
+    useGateStore.setState({ gates: { [RUN]: refusedGate } });
+    const at = (framed: boolean) => <Chat slug="desk" detail={waitingTurn(REFUSED)} runs={bareRuns({ source: 'evaluator_verdict', reason: 'FAIL' })} framed={framed} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />;
+    const { unmount } = render(at(false));
+    expect(screen.getByTestId('app-chat-waiting').textContent).toBe(REFUSED.reason);
+    expect(screen.getByTestId('app-chat-busy').textContent).toContain('read-only until you answer or stop the job');
+    await waitFor(() => expect(screen.getByTestId('app-chat-gate').textContent).toMatch(/Send back[\s\S]*Stop|Stop[\s\S]*Send back/));
+    expect(screen.getByTestId('app-chat-gate').textContent).not.toMatch(/Land with carried/);
+    unmount();
+    // Inside another page nothing is answered, but it still says what the app waits for and links the job.
+    render(at(true));
+    expect(screen.queryByTestId('app-chat-gate')).toBeNull();
+    expect(screen.getByTestId('app-chat-waiting').textContent).toBe(REFUSED.reason);
+  });
+
+  it('a question this chat does not draw still says what it waits for and how to go on; a malformed one is ignored', () => {
+    serve(refusedTrail);
+    const show2 = (waiting: unknown) => render(<Chat slug="desk" detail={waitingTurn(waiting)} runs={bareRuns({ source: 'x', reason: 'x' })} framed={false} navigate={vi.fn()} onSent={vi.fn()} onUndo={vi.fn()} />);
+    useGateStore.setState({ gates: { [RUN]: refusedGate } });
+    const one = show2({ code: 'question', reason: 'The job asks you a question. Open the job to answer it, or stop it.' });
+    expect(screen.getByTestId('app-chat-waiting').textContent).toContain('Open the job to answer it');
+    expect(screen.queryByTestId('app-chat-gate')).toBeNull();
+    one.unmount();
+    show2({ code: 7 });
+    expect(screen.queryByTestId('app-chat-waiting')).toBeNull();
+  });
+
+  it('the "Needs you" strip counts it, and points to the chat', async () => {
+    mockFetch((path) => (path === `/runs/${RUN}/events` ? { body: { events: refusedTrail } }
+      : path === '/apps/desk' ? { body: { app: waitingTurn(REFUSED) } } : path === '/editors' ? { body: { editors: [] } } : path === '/mcp/servers' ? { body: { servers: [], discovered: [] } } : null));
+    useGateStore.setState({ gates: { [RUN]: refusedGate } });
+    const caps = { apps: { query: true, actions: true, turns: true, publish: false, uploads: false, sourceCheck: true } } as never;
+    render(<AppHostView editor="wicked-apps" version="0.13.0" sha={'a'.repeat(64)} app="desk" sample={null} caps={caps} runs={bareRuns({ source: 'evaluator_verdict', reason: 'FAIL' })} navigate={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('apps-dock-count').textContent).toBe('1 waiting'), { timeout: 4000 });
+    expect(screen.getByTestId('apps-dock-turn-waiting').textContent).toMatch(/waits for your answer/);
+  });
+
   it('a refusal gate, or one whose kind is unknown (an older late join), is not answered here', async () => {
     const refused = seq([{ type: 'unitDispatched', ord: 3, attempt: 0 }, { type: 'gateEvaluated', ord: 3, denial: { source: 'evaluator_verdict', reason: 'FAIL' } }, { type: 'gateEscalated', ord: 3, attempt: 0, condition: 'verdict_not_pass', denialSource: 'evaluator_verdict', verdictSummary: 'FAIL' }]);
     const { calls } = serve(refused);

@@ -7,6 +7,7 @@ import { SteeringRuleFormModal } from '../src/components/SteeringRuleForm.js';
 import { SteeringRuleDrawer } from '../src/components/SteeringRuleDrawer.js';
 import { SteerSurface } from '../src/components/steer/SteerSurface.js';
 import { heldRule, holdBlocked, holdWords } from '../src/board/holdRule.js';
+import { STARTER_RULES, starterRule } from '../src/board/learnHub.js';
 
 /**
  * studio#1002: a rule's ENGINE CHECK is set from Steering's add / edit form (the one form behind
@@ -135,6 +136,49 @@ describe('the add / edit form sets a rule’s engine check', () => {
 });
 
 describe('Hold never drops an engine check', () => {
+  it('keeps Tests with every fix advisory and explains how to require a separate Test step', async () => {
+    const starter = STARTER_RULES.find((s) => s.id === 'learn-tests-with-fixes')!;
+    const r = starterRule(starter) as SteeringRule;
+    render(<SteeringRuleDrawer rule={r} evidence={null} onClose={vi.fn()} onEdit={vi.fn()} onRetired={vi.fn()} />);
+    const toggle = screen.getByTestId('steering-rule-hold-switch') as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(toggle.disabled).toBe(true);
+    const reason = screen.getByTestId('steering-rule-hold-blocked').textContent;
+    expect(reason).toContain('Applies to');
+    expect(reason).toContain('Keep this review check');
+    expect(reason).toContain('Test step');
+    expect(reason).toContain('separate testing rule for plan.compose');
+    await userEvent.click(toggle);
+    expect(screen.queryByTestId('steering-rule-hold-pick')).toBeNull();
+    expect(screen.getByTestId('steering-rule-obligations').textContent).toContain('check:test-fails-on-base');
+    expect(upsertConformanceRule).not.toHaveBeenCalled();
+  });
+
+  it('blocks a one-click hold with missing or blank scope even when the rule already names a step', async () => {
+    const missing = rule({ obligations: ['step:test'] });
+    delete missing.applies_to;
+    for (const r of [missing, { ...missing, applies_to: [' ', '\t'] }]) {
+      const { unmount } = render(<SteeringRuleDrawer rule={r} evidence={null} onClose={vi.fn()} onEdit={vi.fn()} onRetired={vi.fn()} />);
+      const toggle = screen.getByTestId('steering-rule-hold-switch') as HTMLInputElement;
+      expect(toggle.disabled).toBe(true);
+      expect(screen.getByTestId('steering-rule-hold-blocked').textContent).toContain('phase or tool');
+      await userEvent.click(toggle);
+      expect(upsertConformanceRule).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+
+  it('allows removing an existing unscoped hold and drops only the effect', async () => {
+    const advisory = rule({ obligations: ['step:test', 'check:test-fails-on-base'] });
+    render(<SteeringRuleDrawer rule={{ ...advisory, effect: 'allow_with_conditions' }} evidence={null} onClose={vi.fn()} onEdit={vi.fn()} onRetired={vi.fn()} />);
+    const toggle = screen.getByTestId('steering-rule-hold-switch') as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect(toggle.disabled).toBe(false);
+    await userEvent.click(toggle);
+    await waitFor(() => expect(upsertConformanceRule).toHaveBeenCalledTimes(1));
+    expect(upsertConformanceRule.mock.calls[0]?.[0]).toStrictEqual(advisory);
+  });
+
   it('holding a rule with an engine check keeps it on the write', async () => {
     const r = rule({ id: 'TST-3000', applies_to: ['review'], obligations: ['step:test', 'check:test-fails-on-base'] });
     render(<SteeringRuleDrawer rule={r} evidence={null} onClose={vi.fn()} onEdit={vi.fn()} onRetired={vi.fn()} />);

@@ -2,6 +2,7 @@ import type { SessionView } from '../api/types.js';
 import type { OpenGate } from '../store/gates.js';
 import { gateOpenPath } from './gateActions.js';
 import type { NeedKind, NeedRow } from './needsYou.js';
+import { isOver } from './jobState.js';
 
 /**
  * The item a peek shows and a jump goes to (studio wave 2a, behaviour 3): the TOP item of
@@ -57,8 +58,6 @@ function runOf(row: NeedRow): string | null {
   return i < 0 ? null : row.key.slice(i + 1);
 }
 
-const TERMINAL: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
-
 /**
  * A gate the live gate store holds but the ranked queue does not show yet (studio#369). The queue
  * builds its gate rows off the run list's `awaiting_human` status, which trails the `/ws`
@@ -77,7 +76,7 @@ function liveGateNotQueued(
     .filter((g) => !queued.has(g.runId) && (decided === undefined || !decided(g.runId)))
     .filter((g) => {
       const status = runs.find((v) => v.session.id === g.runId)?.session.status;
-      return status === undefined || !TERMINAL.has(status);
+      return status === undefined || !isOver(status);
     })
     .sort((a, b) => a.receivedAt - b.receivedAt);
   const g = pending[0];

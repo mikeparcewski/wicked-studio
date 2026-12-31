@@ -7,6 +7,7 @@ import { useRoster } from '../hooks/useRoster.js';
 import { useSteeringStore } from '../store/steering.js';
 import { openingOf } from '../store/gates.js';
 import { isOfferable, reassignCandidates } from './gateVerdictModel.js';
+import { isOver } from '../board/jobState.js';
 
 /**
  * "Reassign to <seat> + retry" on a FAILURE-ESCALATION gate (acceptance finding F-7R2-007).
@@ -61,8 +62,6 @@ export const RESUME_POLLS = 60;
 
 /** The resume wait's poll interval — one knob, so tests do not wait real seconds. */
 export const reassignPolling = { intervalMs: 500 };
-
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -165,7 +164,7 @@ export function ReassignControl({
         const { run } = await api.getRun(runId);
         const status = run.session.status;
         if (status === 'executing') { executing = true; break; }
-        if (TERMINAL.has(status)) throw new Error(`the run is ${status} — nothing left to reassign`);
+        if (isOver(status)) throw new Error(`the run is ${status} — nothing left to reassign`);
         await sleep(reassignPolling.intervalMs);
       }
       if (!executing) throw new Error('the run did not resume in time — reassign again once it is executing');

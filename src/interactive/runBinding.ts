@@ -56,6 +56,11 @@ export function isDocRun(view: SessionView, docId: string, seam?: 'interactive-d
   return false;
 }
 
+/** Whether a document's own request started this run, whichever document it is: its write root is a seam's. */
+export function isAnyDocRun(view: SessionView): boolean {
+  return (view.session.extra_write_roots ?? []).some((root) => SEAM_DIR.test(root.split(/[\\/]+/).filter((p) => p !== '').at(-2) ?? ''));
+}
+
 /** Whether a run's filing agrees with the thread's project — an unjoined DTO (no `project_id`)
  *  cannot disagree; the Unfiled mount matches unfiled runs (`null` / `'default'`). */
 export function inProject(view: SessionView, projectId: string): boolean {

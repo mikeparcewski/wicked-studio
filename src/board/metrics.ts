@@ -1,6 +1,7 @@
 import { isAskTurnRun } from './askTurn.js';
-import type { CoreEvent, SessionStatus, SessionView } from '../api/types.js';
+import type { CoreEvent, SessionView } from '../api/types.js';
 import type { LoggedEvent } from '../store/runtime.js';
+import { isOver } from './jobState.js';
 
 /**
  * THE single derivation module for every displayed metric (DES-UX-001 §5.3,
@@ -48,8 +49,6 @@ export const WINDOW_24H_MS = 24 * 3_600_000;
 
 // ── Status buckets (shared by every selector below) ───────────────────────────
 
-const TERMINAL: ReadonlySet<SessionStatus> = new Set(['completed', 'cancelled', 'failed']);
-
 export type Outcome = 'run' | 'gate' | 'fail' | 'cancelled' | 'done';
 
 /**
@@ -60,8 +59,11 @@ export type Outcome = 'run' | 'gate' | 'fail' | 'cancelled' | 'done';
  * not a failure — and every consumer (outcome bar, lede, river, /work tabs)
  * reads this mapping, so a "failed" count is the same set everywhere.
  */
-export function outcomeOf(status: string): Outcome {
+export function outcomeOf(status: string, landing?: { landing_failed?: unknown } | null): Outcome {
   if (status === 'awaiting_human') return 'gate';
+  // a completed run crew recorded as not landed (a draft the document check refused) delivered nothing: it counts
+  // as failed, as deskInsights.outcomeOf and the chat card's phase do. Records without the field read as before.
+  if (status === 'completed' && landing?.landing_failed != null) return 'fail';
   if (status === 'failed') return 'fail';
   if (status === 'cancelled') return 'cancelled';
   if (status === 'completed') return 'done';
@@ -93,7 +95,7 @@ export function runStats(runs: SessionView[]): RunStats {
     if (s === 'awaiting_human' && isAskTurnRun(v.session)) working += 1;
     else if (s === 'awaiting_human') gates += 1;
     else if (s === 'failed') failed += 1;
-    else if (!TERMINAL.has(s)) working += 1;
+    else if (!isOver(s)) working += 1;
   }
   return { working, gates, failed };
 }
@@ -134,7 +136,7 @@ export function outcomeTotals24h(
       totals.unplaced += 1;
       continue;
     }
-    totals[outcomeOf(v.session.status)] += 1;
+    totals[outcomeOf(v.session.status, v.session)] += 1;
   }
   return totals;
 }
@@ -306,7 +308,7 @@ export function ledeCounts(
   for (const v of runs) {
     if (v.session.archived_at != null) continue;
     const id = v.session.id;
-    if (!TERMINAL.has(v.session.status)) continue;
+    if (!isOver(v.session)) continue;
     // A run "finished while you were away" iff its LAST observed clock —
     // attach, arrival-stamped frames, or the failure tail — is in-window.
     const points = [
@@ -323,7 +325,7 @@ export function ledeCounts(
     const last = Math.max(...points);
     if (last < start || last > now) continue;
     finished += 1;
-    const outcome = outcomeOf(v.session.status);
+    const outcome = outcomeOf(v.session.status, v.session);
     if (outcome === 'fail') failedN += 1;
     else if (outcome === 'cancelled') cancelledN += 1;
     else passed += 1;

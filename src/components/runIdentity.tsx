@@ -2,6 +2,7 @@ import type { AgentSession, CoreEvent, SessionStatus } from '../api/types.js';
 import { useRunEventStore } from '../store/events.js';
 import { useRuntimeStore, type LoggedEvent } from '../store/runtime.js';
 import { cliLabel, standInBase } from '../board/seatNames.js';
+import { isOver } from '../board/jobState.js';
 
 /** Coarse age word — "45s", "12m", "3h", "2d" (kept here when the retired DashboardTiles went). */
 export function ageWord(ms: number): string {
@@ -197,8 +198,6 @@ export function durationWord(ms: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-const TERMINAL: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
-
 // ── Cost from the run record (wicked-crew#496, 2026-09-18) ───────────────────
 
 // '#496' is a GitHub issue reference, not a hex color.
@@ -268,7 +267,7 @@ export function RunTimes({
   const live = useRuntimeStore((s) => s.logs[runId]);
   const { started, ended } = deriveRunClocks(durable ?? [], live ?? []);
   const now = Date.now();
-  const terminal = TERMINAL.has(status);
+  const terminal = isOver(status);
 
   const startedText = started !== null
     ? `${ageWord(now - started.ms)} ago${started.observed ? ' (observed)' : ''}`

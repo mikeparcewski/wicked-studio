@@ -24,11 +24,28 @@ import type { ReadonlyAppDraft } from './appAdapter.js';
  */
 export interface AppTurnRule { id: string; reason: string }
 
+/** (crew#2277) What a running turn waits for a person to answer, in crew's words; absent on an older crew and while it works. */
+export interface AppTurnWaiting { code: string; reason: string }
+
+/** The questions the chat answers itself (the run's own gate row, with the engine's answers); any other is answered on the job. */
+const ANSWERED_IN_CHAT = new Set(['review_refused', 'stand_in_needed']);
+export const answeredInChat = (w: AppTurnWaiting | undefined): boolean => w !== undefined && ANSWERED_IN_CHAT.has(w.code);
+
+function waitingOf(v: unknown): AppTurnWaiting | null {
+  const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+  const code = str(o['code'], 64);
+  const reason = str(o['reason'], 2000);
+  return code !== null && reason !== null && reason !== '' ? { code, reason } : null;
+}
+
 /** One turn as crew records it: crew api-types 0.185.0 `AppTurnRecord`, from the package (pin 0.216.0), with crew#1755's
  *  `rules` (absent when no broken rule refused the turn, and on a crew before it). */
 export type AppTurnRecord = Omit<WireTurnRecord, 'state'> & {
+  /** Every agent that built it, the last one (`builder`) included; absent on older turns. */
+  builders?: string[];
   state: WireTurnRecord['state'] | 'awaiting_acceptance';
   rules?: AppTurnRule[];
+  waiting?: AppTurnWaiting;
 };
 
 /** At most this many rules are shown on a turn (crew names every one in the reason). */
@@ -89,8 +106,12 @@ export function turnsOf(detail: AppDetail | null): AppTurnRecord[] {
     const state = o['state'];
     if (runId === null || message === null || typeof state !== 'string' || !STATES.has(state) || int(o['at']) === null) continue;
     const rules = state === 'refused' || state === 'failed' ? rulesOf(o['rules']) : [];
+    const waiting = state === 'running' ? waitingOf(o['waiting']) : null;
+    const builders = Array.isArray(o['builders']) ? o['builders'].flatMap((b) => { const k = str(b, 64); return k === null || k.trim() === '' ? [] : [k]; }).slice(0, 20) : [];
     out.push(plainOld({
+      ...(waiting !== null ? { waiting } : {}),
       ...(rules.length > 0 ? { rules } : {}),
+      ...(builders.length > 0 ? { builders } : {}),
       runId, message, state: state as AppTurnRecord['state'],
       at: int(o['at'])!, actor: str(o['actor'], 128) ?? '', about: Array.isArray(o['about']) ? o['about'].filter((x): x is string => typeof x === 'string').slice(0, 20) : [],
       base: int(o['base']) ?? 0, endedAt: int(o['endedAt']), version: int(o['version']), change: str(o['change'], 300), summary: str(o['summary'], 600),
@@ -119,6 +140,14 @@ export function componentWords(spec: AppSpec | null, id: string): string | null 
 }
 
 const SEAT_WORDS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', copilot: 'Copilot', agy: 'Antigravity', antigravity: 'Antigravity', opencode: 'OpenCode' };
+
+/** "Built by Claude Code and Codex": every builder crew recorded for the turn. An older turn names only its last one. */
+export function builtByWords(t: AppTurnRecord): string | null {
+  if (t.builder === null) return null;
+  if (t.builders === undefined) return `Last built by ${seatWord(t.builder)}`;
+  const names = [...new Set([...t.builders, t.builder].map(seatWord))];
+  return `Built by ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}` : names[0]!}`;
+}
 
 /** A seat key in words ("codex" → "Codex"). */
 export function seatWord(key: string): string {

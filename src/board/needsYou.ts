@@ -24,6 +24,7 @@ import { repoOnboard } from './repoStats.js';
 import { onboardEstimate, type OnboardEstimate } from './repairMoves.js';
 import { plausibleClock } from './ageHonesty.js';
 import { captureClass, decisionIdOf, proposalConsequence, proposalConsequenceLine, type ProposalConsequence } from './proposalTriage.js';
+import { isOver } from './jobState.js';
 
 /** S16a-1a: the hash that lands a stranded run's thread on its Deliver door. */
 export const DELIVER_HASH = '#deliver';
@@ -251,6 +252,8 @@ export interface StallEscalationLite {
   outcome: string | null;
   cli: string | null;
   previousCli: string | null;
+  /** Why, when the watchdog names it (`open_question`: the worker asked and still waits). */
+  reason?: string;
 }
 
 export interface NeedsYouInputs {
@@ -350,8 +353,6 @@ export function finishedAtMs(v: SessionView): number | null {
   const t = v.session.finished_at;
   return typeof t === 'number' && t > 0 ? t : null;
 }
-
-const TERMINAL_STATUSES: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
 
 /** One-line clip for a queue line. */
 const clipLine = (t: string, n = 120): string => {
@@ -505,7 +506,7 @@ export function needsYouRows(inputs: NeedsYouInputs): NeedRow[] {
         subjectPath: sessionPath('run:' + s.id),
         action: { kind: 'open', path: sessionPath('run:' + s.id), label: 'Resume ›' },
       });
-    } else if (escalations[s.id] !== undefined && !TERMINAL_STATUSES.has(s.status)) {
+    } else if (escalations[s.id] !== undefined && !isOver(s.status)) {
       // The watchdog's escalation supersedes the board's own stall verdict for the
       // run: it carries what was tried, and it says a human is needed.
       const esc = escalations[s.id]!;
@@ -528,7 +529,7 @@ export function needsYouRows(inputs: NeedsYouInputs): NeedRow[] {
         stakes: 1 + repoStake(v),
         subject: jobTitle(s),
         subjectFull: jobTitleFull(s),
-        text: line?.text ?? 'Needs you — the watchdog could not recover this run',
+        text: line?.text ?? (esc.reason === 'open_question' ? 'Asked you a question and waits for your answer' : 'Needs you — the watchdog could not recover this run'),
         tone: 'gate',
         at: esc.at,
         subjectPath: runOpenPath(s.id),
@@ -641,7 +642,7 @@ export function needsYouRows(inputs: NeedsYouInputs): NeedRow[] {
 
   // ── Elicitations + steer requests — asks raised inside runs that are still live ──
   const liveRuns = new Map(
-    live.filter((v) => !TERMINAL_STATUSES.has(v.session.status)).map((v) => [v.session.id, v]),
+    live.filter((v) => !isOver(v.session)).map((v) => [v.session.id, v]),
   );
   for (const [runId, e] of Object.entries(inputs.elicitations ?? {})) {
     const v = liveRuns.get(runId);

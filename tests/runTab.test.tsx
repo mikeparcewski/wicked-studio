@@ -327,18 +327,18 @@ describe('RunTab', () => {
     });
 
     it.each([
-      ['a QE verdict is required (the same job, original body)', 'requiresQe'],
-      ['a negative verdict is recorded', 'negativeVerdict'],
-    ] as const)('keeps "Not passed" when %s', async (_name, which) => {
+      ['"No QE verdict" when one is required and missing (the same job, original body)', 'requiresQe', 'No QE verdict'],
+      ['"Not passed" when a negative verdict is recorded', 'negativeVerdict', 'Not passed'],
+    ] as const)('says %s', async (_name, which, word) => {
       const c = await checks(body(which));
-      expect(label(c)).toBe('Not passed');
+      expect(label(c)).toBe(word);
       expect(within(c).queryByText('QE ledger details')).toBeNull();
       expect(c.textContent).not.toContain(NOTICE);
     });
 
-    it('keeps "Not passed" and shows nothing of the notice when the read is for another job', async () => {
+    it('shows nothing of the notice when the read is for another job', async () => {
       const c = await checks(body('flagged', (b) => { b.runId = 'run-elsewhere'; }));
-      expect(label(c)).toBe('Not passed');
+      expect(label(c)).toBe('No QE verdict');
       expect(within(c).queryByText('QE ledger details')).toBeNull();
       expect(c.textContent).not.toContain(NOTICE);
     });
@@ -388,23 +388,23 @@ describe('RunTab', () => {
       expect(within(c).queryByText('QE ledger details')).toBeNull();
     });
 
-    it('a check the person overrode keeps its label, its override line, and crew’s reason', async () => {
+    it('a check the person overrode says so, with its override line, and crew’s reason', async () => {
       const view = finished();
       overrideFloor(view);
       const c = await checks(body('flagged'), [view]);
-      // The label the pane had before this change; the quiet label is for a job nobody overrode.
-      expect(label(c)).toBe('Not passed');
+      // Nothing else failed and no QE run judged: the recorded override is what is known.
+      expect(label(c)).toBe('Overridden by you');
       expect(within(c).getByTestId('run-tab-overridden')).toHaveTextContent('Overridden by you: test failed on this change and its base.');
       expect(within(c).getByTestId('run-tab-acceptance')).toHaveTextContent(NOTICE);
       expect(within(c).getByText(REASON)).toBeInTheDocument();
     });
 
-    it('a tool check the person overrode keeps its label and its line', async () => {
+    it('a tool check the person overrode says so, with its line', async () => {
       const view = finished();
       Object.assign(view.session, { assurance: { mode: 'full', required: ['distinct_evaluator', 'judge'], floorOverrides: [{ by: 'local (human)', at: 1, note: 'known flaky check',
         floorOverride: { layer: 'tool_check', resultId: 'run-suite-1:unit-1:attempt-0:tool_check', ord: 1, attempt: 0, tree: null, label: 'tool check overridden by operator' } }] } });
       const c = await checks(body('flagged'), [view]);
-      expect(label(c)).toBe('Not passed');
+      expect(label(c)).toBe('Overridden by you');
       expect(within(c).getByTestId('run-tab-tool-check-overridden')).toHaveTextContent('Tool check overridden by operator');
       expect(within(c).getByTestId('run-tab-acceptance')).toHaveTextContent(NOTICE);
     });
@@ -519,6 +519,7 @@ describe('RunTab', () => {
     ['no distinct judge seat', { ran: ['repo_checks'], skipped: [{ instrument: 'judge', reason: 'no_distinct_seat', detail: null }] }, 'No judge ran'],
     ['a judge on another seat ran', { ran: ['judge'], skipped: [], judge: 'codex' }, 'Passed'],
   ])('studio#1348: a passed acceptance where %s is summed up from the receipt, not as "Passed" by default', async (_what, over, word) => {
+    vi.spyOn(client.api, 'getWatch').mockResolvedValue({ findings: [], coverage: [{ entry_id: 'scope', state: 'checked' }] });
     // The receipt as the engine's gateEvaluated carries it (the rule-verdict fixture below; core assurance receipt).
     const assurance = { mode: 'full', required: ['judge'], creator: 'pi', evaluator: null, judge: null, tree: 't', attempt: 1, ...over };
     const view = makeView({ status: 'completed' }, [makeUnit({ ord: 2, stage: 'review', status: 'done', assigned_cli: 'pi' })]);
@@ -662,6 +663,50 @@ describe('(s4-ui-fix) the run\'s rule verdicts under Checks', () => {
   });
 });
 
+it.each([
+  ['fetch error', true, 'Acceptance passed, no record of what was checked', 'Couldn’t read what was checked on this run.'],
+  ['lost', true, 'Acceptance passed, no record of what was checked', 'Watch coverage for this run is unavailable'],
+  ['lost', false, 'Not passed', 'Watch coverage for this run is unavailable'],
+  ['checked', false, 'Not passed', 'Watch evaluated 1 check.'],
+  ['checked', true, 'Passed, no record of what was checked', 'Watch evaluated 1 check.'],
+] as const)('Watch %s and recorded acceptance %s remain distinct', async (state, satisfied, verdict, coverage) => {
+  const view = makeView({ status: 'completed' }, [makeUnit({ status: 'done' })]);
+  const line = satisfied ? 'Acceptance tests passed.' : 'Acceptance tests failed.';
+  vi.spyOn(client.api, 'getRunAcceptance').mockResolvedValue({ runId: 'run-1', summary: { required: true, satisfied, line, walkthrough: null } } as unknown as RunAcceptanceView);
+  const lost = { entry_id: 'scope', state: 'not_checked' as const, reason: 'History unavailable', history_unavailable: true as const };
+  const get = vi.spyOn(client.api, 'getWatch');
+  if (state === 'fetch error') get.mockRejectedValue(new Error('Watch read failed'));
+  else get.mockResolvedValue({ findings: [], coverage: state === 'lost' ? [lost] : [{ entry_id: 'scope', state: 'checked' }] });
+  await tab([view]);
+  openSection('checks');
+  const checks = screen.getAllByTestId('run-panel-section').find((s) => s.dataset['section'] === 'checks')!;
+  expect(within(checks).getByTestId('run-panel-summary').textContent).toBe(verdict);
+  expect(within(checks).getByTestId('run-tab-acceptance')).toHaveTextContent(line);
+  expect(within(checks).getByTestId('run-tab-coverage')).toHaveTextContent(coverage);
+});
+
+it.each([
+  ['nothing yet', undefined], ['only live frames, the tail of the log', [{ type: 'sessionCompleted', session: 'x' }]],
+])('says "no record of what was checked" only once the whole log was read (%s)', async (name, tail) => {
+  vi.spyOn(client.api, 'getRunAcceptance').mockImplementation((runId) => Promise.resolve({ runId, summary: { required: true, satisfied: true, line: 'Acceptance tests passed.', walkthrough: null } } as unknown as RunAcceptanceView));
+  vi.spyOn(client.api, 'getWatch').mockResolvedValue({ findings: [], coverage: [{ entry_id: 'scope', state: 'checked' }] });
+  const summary = (): string | null => within(screen.getAllByTestId('run-panel-section').find((s) => s.dataset['section'] === 'checks')!).getByTestId('run-panel-summary').textContent;
+  const open = async (id: string): Promise<void> => {
+    useRunEventStore.setState({ byRun: tail === undefined ? {} : { [id]: tail as never } });
+    await tab([makeView({ id, status: 'completed' }, [makeUnit({ session_id: id, status: 'done' })])]);
+  };
+  let answer!: (v: { events: never[] }) => void;
+  vi.mocked(client.api.getRunEvents).mockReturnValueOnce(new Promise<{ events: never[] }>((r) => { answer = r; }) as never);
+  await open(`read-${name.length}`);
+  expect(summary()).toBe('Passed, loading what was checked…');
+  await act(async () => { answer({ events: [] }); });
+  expect(summary()).toBe('Passed, no record of what was checked');
+  cleanup();
+  vi.mocked(client.api.getRunEvents).mockRejectedValueOnce(new Error('no answer'));
+  await open(`failed-${name.length}`);
+  expect(summary()).toBe('Passed, what was checked could not be read');
+});
+
 it('(s4-ui-fix r3) a run whose store holds only live frames says the units\' persisted rule rows', async () => {
   const assurance = { mode: 'full', required: ['judge'], ran: ['judge', 'rule_check'], skipped: [], creator: 'pi', evaluator: 'claude', judge: 'codex', tree: 't', attempt: 1,
     rules: [{ ruleId: 'U', status: 'unchecked', how: 'none', reason: 'no judge could rule', ruleKey: 'k' }] };
@@ -691,4 +736,66 @@ it('studio#932: the Now pill says how long a running step has been silent', asyn
   useRunEventStore.setState({ byRun: { [v.session.id]: [{ type: 'unitDispatched', session: v.session.id, ord: 1, ts: Date.now() - 19 * 60_000 } as never] } });
   await tab([v]);
   expect(screen.getByTestId('run-tab-pill')).toHaveTextContent('No output for 19 min');
+});
+
+describe('how this job went (crew’s counts, in the record section)', () => {
+  it('is read only when the record is open, and stands beside what is there; an older crew leaves the section as it was', async () => {
+    const view = makeView({ status: 'completed' });
+    const read = vi.spyOn(client.api, 'getRun').mockResolvedValue({ run: { ...view, signals: { version: 1, lines: ['Took 12 minutes.'], empty: { tokens: 'not_recorded' } } } } as never);
+    await tab([view]);
+    expect(read).not.toHaveBeenCalled();
+    openSection('record');
+    const facts = await screen.findByTestId('run-signals');
+    expect(screen.getByTestId('run-tab-record')).toContainElement(facts);
+    expect(facts).toHaveTextContent('Took 12 minutes.');
+    expect(facts).toHaveTextContent('Not recorded: tokens.');
+    expect(screen.getByTestId('run-tab-tech')).toBeInTheDocument();
+
+    cleanup();
+    resetRunPanel();
+    read.mockResolvedValue({ run: view } as never);
+    await tab([view]);
+    openSection('record');
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByTestId('run-tab-record')).toBeInTheDocument();
+    expect(screen.queryByTestId('run-signals')).toBeNull();
+  });
+});
+
+describe('the run tab’s delivery receipt honours a result crew did not land', () => {
+  const REFUSED = 'the draft did not meet the document floor: claims: 6 uncited-number — notes: /work/drafts/notes.json is missing';
+  // live34: the same agent built and checked it (a fresh session of the same seat), so a passed decision reads "Accepted
+  // on the creator's own seat" and an unknown one "Checked on the creator's own seat".
+  const assurance = { mode: 'full', required: ['judge'], ran: ['judge'], skipped: [], creator: 'pi', evaluator: null, judge: 'pi', tree: 't', attempt: 1 };
+  async function completed(session: Record<string, unknown>): Promise<HTMLElement> {
+    const view = makeView({ status: 'completed', ...session } as never, [makeUnit({ ord: 2, stage: 'review', status: 'done', assigned_cli: 'claude' })]);
+    useRunEventStore.setState({ byRun: { 'run-1': [{ type: 'gateEvaluated', session: 'run-1', ord: 2, ts: 1, combined: true, denial: null, assurance }] as never } });
+    await tab([view]);
+    openSection('changes');
+    return screen.getByTestId('run-tab-delivery');
+  }
+
+  it('an unsaved draft (document check refused) gives no false assurance and shows the check’s safe words only', async () => {
+    const box = await completed({ workflow_id: 'interactive-draft', landing_failed: { reason: REFUSED, at: 2 } });
+    expect(within(box).getByTestId('run-tab-unsaved')).toHaveTextContent('The job finished, but the draft was not saved: it didn’t pass the document check. 6 statements give a figure without a source.');
+    expect(within(box).getByTestId('run-tab-delivery-outcome')).toHaveTextContent(/^Finished, not saved$/);
+    const receipt = within(box).getByTestId('run-tab-assurance');
+    expect(receipt.textContent).not.toMatch(/accepted/i);
+    expect(within(receipt).getByTestId('assurance-kind')).toHaveTextContent('Checked on the creator\'s own seat');
+    expect(box.textContent).not.toContain('/work/');
+    expect(box.textContent).not.toContain('document floor');
+  });
+
+  it('a successful document run (check passed and saved) keeps its assurance', async () => {
+    const box = await completed({ workflow_id: 'interactive-draft' });
+    expect(within(box).queryByTestId('run-tab-unsaved')).toBeNull();
+    expect(within(within(box).getByTestId('run-tab-assurance')).getByTestId('assurance-kind')).toHaveTextContent('Accepted on the creator\'s own seat');
+    expect(within(box).getByTestId('run-tab-delivery-outcome').textContent).toMatch(/^Finished/);
+  });
+
+  it('a successful non-document run is unchanged', async () => {
+    const box = await completed({});
+    expect(within(box).queryByTestId('run-tab-unsaved')).toBeNull();
+    expect(within(within(box).getByTestId('run-tab-assurance')).getByTestId('assurance-kind')).toHaveTextContent('Accepted on the creator\'s own seat');
+  });
 });

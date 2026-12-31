@@ -20,7 +20,7 @@ import {
 export type DomainTab = 'rules' | 'followups';
 
 const STATUS_WORDS: Record<DomainStatement['status'], string> = {
-  Checked: 'Checked by a second helper',
+  Checked: 'Checked. By whom is not recorded',
   confirmed: 'Confirmed by you',
   open: 'Not confirmed: see its follow-up',
   stale: 'The code changed since: the next run checks it again',
@@ -32,6 +32,13 @@ const KIND_WORDS: Record<string, string> = {
   refused: 'Not stated',
   scope: 'Scope',
 };
+
+/** A statement's status, naming who checked it only when the model does. */
+function statusWords(st: DomainStatement): string {
+  if (st.status === 'Checked' && st.checkedBy === 'you') return 'Checked by you';
+  if (st.status === 'Checked' && st.checkedBy != null) return 'Checked by a second helper';
+  return STATUS_WORDS[st.status] ?? st.status;
+}
 
 export function DomainModelHeadline({ model }: { model: DomainModel }): React.ReactElement {
   return (
@@ -95,7 +102,7 @@ function RulesTab({ model }: { model: DomainModel }): React.ReactElement {
             {cited.map((st) => (
               <li key={st.id} data-status={st.status}>
                 <div className="wk-domain-statement-meta">
-                  <span>{STATUS_WORDS[st.status] ?? st.status}</span>
+                  <span>{statusWords(st)}</span>
                   {st.sourceRef !== null && <code>{st.sourceRef.replace('#L', ':').replace('-L', '-')}</code>}
                 </div>
                 <pre className="wk-domain-statement-text">{st.text}</pre>

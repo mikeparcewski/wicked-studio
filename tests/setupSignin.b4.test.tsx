@@ -33,6 +33,8 @@ const DELIVERY_TOKEN = { ...DELIVERY_SIGNED_OUT, reason: 'A job that opens a pul
 const DELIVERY_UNKNOWN = { ...DELIVERY_READY, github: { provider: 'github', status: 'unknown', source: null, missing: [], message: 'GitHub credentials: could not be checked.' }, pushAs: null, ready: null, reason: 'Whether a pull request can be opened is not known yet: the GitHub credential could not be checked (gh did not answer in time, or GitHub could not be reached).', fix: 'Re-check in a moment.' };
 const FALLBACK = { kind: 'skills.fallback', severity: 'warning', message: 'no wicked-garden plugin source: no installed plugin found — install wicked-garden >= 12.68.0 first: npx wicked-installer install wicked-garden (or npm i -g wicked-garden)' };
 const TOO_OLD = { kind: 'skills.garden', severity: 'error', message: 'wicked-garden 0.40.0 (the installed plugin at /x/wicked-garden) is older than the required 12.68.0, so it is not used and every launch and onboarding is refused — install wicked-garden >= 12.68.0 (`npx wicked-installer install wicked-garden`), then POST /skills/refresh-baseline and POST /skills/publish (or restart the daemon)' };
+const NO_UV = { kind: 'skills.blocked', severity: 'error', message: 'Unable to publish. Install uv: https://example.invalid/ then press Publish.' };
+const BAD_SYNC = { ...NO_UV, message: 'The environment could not be built (uv sync failed). Check /fixture/log.' };
 const PUBLISHING = { kind: 'skills.publishing', severity: 'info', message: 'Skills are still publishing; launches wait until they land.' };
 const skillsBlock = (state: string, findings: unknown[], current: unknown = null) => ({ state, root: '/s/skills', current, engineInput: null, stateHome: '/s', findings, baseSkill: null });
 
@@ -181,11 +183,19 @@ describe('studio#1363: setup step 2 follows crew’s skills state', () => {
     expect(skillsReading(skillsBlock('fallback', [FALLBACK]))).toEqual({ stage: 'install', command: 'npx wicked-installer install wicked-garden', garden: 'missing' });
     expect(skillsReading(skillsBlock('config-error', [TOO_OLD]))).toEqual({ stage: 'install', command: 'npx wicked-installer install wicked-garden', garden: 'old' });
     expect(skillsReading(skillsBlock('published', [], { gen: 3, path: '/s/skills/snapshots/3' }))?.stage).toBe('published');
-    expect(skillsReading(skillsBlock('blocked', [{ kind: 'skills.blocked', severity: 'error', message: 'x' }]))?.stage).toBe('todo');
+    expect(skillsReading(skillsBlock('blocked', [{ kind: 'skills.blocked', severity: 'error', message: 'x' }]))?.stage).toBe('publish-blocked');
+    expect(skillsReading(skillsBlock('blocked', [NO_UV]))).toEqual({ stage: 'install-uv', command: null, garden: null });
+    expect(skillsReading(skillsBlock('blocked', [BAD_SYNC]))).toEqual({ stage: 'sync-uv', command: null, garden: null });
+    expect(skillsReading(skillsBlock('blocked', [{ ...NO_UV, severity: 'warning' }]))?.stage).toBe('todo');
+    expect(skillsReading(skillsBlock('blocked', [{ ...NO_UV, kind: 'skills.other' }]))?.stage).toBe('todo');
+    expect(skillsReading(skillsBlock('blocked', [{ ...NO_UV, message: null }]))?.stage).toBe('todo');
+    expect(skillsReading(skillsBlock('publishing', [NO_UV]))?.stage).toBe('publishing');
     expect(skillsReading(null)).toBeNull();
     expect(skillsWords({ stage: 'publishing', command: null, garden: null })).not.toMatch(/^Not done/);
   });
   it.each([
+    ['install-uv', skillsBlock('blocked', [NO_UV]), 'Install uv on the computer running Crew', null],
+    ['sync-uv', skillsBlock('blocked', [BAD_SYNC]), 'Check the Crew log for the uv sync error', null],
     ['publishing', skillsBlock('publishing', [PUBLISHING]), 'Publishing now. Studio’s service publishes skills when it starts; this finishes on its own.', null],
     ['install', skillsBlock('fallback', [FALLBACK]), 'Not done. The skills package (wicked-garden) isn’t installed. Install it with this command', 'npx wicked-installer install wicked-garden'],
     ['install', skillsBlock('config-error', [TOO_OLD]), 'is older than studio needs. Update it with this command', 'npx wicked-installer install wicked-garden'],
@@ -366,6 +376,25 @@ describe('studio#1363: the Skills page says crew’s skills state in the same wo
       return response({});
     }));
   };
+  it.each([
+    ['install-uv', NO_UV, 'Install uv on the computer running Crew'],
+    ['sync-uv', BAD_SYNC, 'Check the Crew log for the uv sync error'],
+  ] as const)('puts %s recovery above the catalog without exposing the diagnostic', async (stage, finding, copy) => {
+    diagnostics = { skills: skillsBlock('blocked', [finding]) };
+    skillsFetch(() => response(catalog));
+    render(<SkillsPage navigate={() => {}} />);
+    const status = await screen.findByTestId('skills-engine-status');
+    expect(status).toHaveAttribute('data-stage', stage);
+    expect(status).toHaveTextContent(copy);
+    expect(status).toHaveTextContent('Publish');
+    // An older Crew keeps the reason of its start after a blocked Publish.
+    expect(status).toHaveTextContent(stage === 'install-uv' ? 'Crew reported uv was missing' : 'When Crew last recorded');
+    if (stage === 'install-uv') expect(status).toHaveTextContent('if needed, then restart Crew. Choose Publish to check again.');
+    expect(status).toHaveTextContent('restart Crew');
+    expect(status).not.toHaveTextContent(/example[.]invalid|fixture\/log/);
+    expect(screen.queryByText(/^(?:Changes ready|Ready) to publish$/)).toBeNull();
+    expect(screen.getByTestId('skills-publish')).toBeEnabled();
+  });
   it('publishing at boot reads as in progress, never "Ready to publish"', async () => {
     diagnostics = { skills: skillsBlock('publishing', [PUBLISHING]) };
     skillsFetch(() => response(catalog));

@@ -40,12 +40,53 @@ export function withoutScaffold(text: string): string {
   return (at === -1 ? text : text.slice(0, at)).trim();
 }
 
+/** A finished job that waits at its hand-over for a review it requires. No agent can join a running job, so the way on
+ *  is a new job; sending the work back would go to the same agents. */
+export const REVIEW_HELD_DELIVERY = 'This work needs a review by another agent before it can be sent.';
+export const REVIEW_HELD_DELIVERY_WHY = 'Nothing was sent, and the work is kept. An agent you add now can’t join this job. Sign in or add another agent, then start the job again with both.';
+
+/** The same where another agent of this job already gave a review that no longer counts, and the engine takes a send-back.
+ *  Nothing is said about the files: whoever works on them again may change them. */
+export const REVIEW_LAPSED_DELIVERY_WHY = 'Nothing was sent. The last review doesn’t count for the work as it is now. Send it back: the work and the review are done again.';
+
+/** The hand-over's headline where that review is not required: on a narrow page the headline is all there is to read. */
+export const REVIEW_LAPSED_HEADLINE = 'This work has changed since its review.';
+/** …and where nobody can say whether it changed: no claim either way. */
+export const REVIEW_UNSURE_HEADLINE = 'It isn’t known if the last review still counts.';
+
+/** Crew's sentence at the hand-over question, sent only where the review on record says so. */
+const NO_OTHER_REVIEW = /\n\nNo other agent has accepted this work as it is now\.$/;
+/** How crew's question starts when a person may let a job go on without another agent's review (`release_review`). */
+export const RULE_TURNED_OFF = /^The rule was turned off\b/;
+/** The same at a hand-over, where the question's own words were not read. */
+export const RELEASE_AT_DELIVERY = 'You can let this job go on without another agent’s review; the record says so. Nothing is sent by this: you are asked about the sending separately.';
+
+/** how the engine's hold starts when a decision has no pick from the operator on record
+ *  (wicked-core `review_gate::pick_hold`). It rides the review hold's gate kind, so it is told apart by its words. */
+export const PICK_REQUIRED = /^PICK_REQUIRED:/;
+/** The question that hold asks: the missing thing is the operator's own pick, never a review. */
+export const PICK_REQUIRED_QUESTION = 'This decision needs your pick. Send the scoring step back so it asks you, or stop the job.';
+
 /** "Approve the plan (7 steps)", "Approve the review", or the author's own words — never the
  *  engine's prompt. `undefined` prompt (a late join before the prompt is read) → the plain wait. */
 export function plainGateQuestion(prompt: string | undefined, gateKind: string | undefined): string {
   const p = (prompt ?? '').trim();
   // domain-graph-3: a job that keeps going asks when its budget is spent (its line leads the row's details).
   if (gateKind === 'repeat') return repeatQuestion(prompt);
+  // The rule was turned off while the job waited: crew's own sentence says who, when, and what a person may do now.
+  if (RULE_TURNED_OFF.test(p)) return p;
+  // The job waits for a review it requires, and nobody can approve in its place. Which one: the engine's own sentence
+  // (wicked-core `assurance::bom::explanation`). Who requires it (the organization, a project) is not in it.
+  // It names no way on: which there are depends on the job (its question lists them), and most places that say this line do not
+  // hold the job.
+  // the decision is held for the operator's pick, not for a review.
+  if (PICK_REQUIRED.test(p)) return PICK_REQUIRED_QUESTION;
+  if (gateKind === 'review_required') {
+    const need = /independent review by another agent/i.test(p) ? 'a review by another agent'
+      : /verified different model/i.test(p) ? 'a review with a different model'
+        : /fresh review session/i.test(p) ? 'a review in a fresh session' : 'a review';
+    return `This job needs ${need} before it can go on. Decide what happens next.`;
+  }
   if (gateKind === 'plan_approval' || /^Approve plan rev \d+/i.test(p)) {
     const list = /\):\s*(.+)$/s.exec(p)?.[1];
     const steps = list === undefined ? 0 : list.split('→').map((s) => s.trim()).filter((s) => s !== '').length;
@@ -60,7 +101,7 @@ export function plainGateQuestion(prompt: string | undefined, gateKind: string |
     return `${headline} — ${ways}`;
   }
   // A deliver gate (crew's "Approve delivery before unit N runs. <card>"): the hand-over (studio#441).
-  if (gateKind === 'deliver' || /^Approve delivery\b/i.test(p)) return 'Approve the hand-over';
+  if (gateKind === 'deliver' || /^Approve delivery\b/i.test(p)) return NO_OTHER_REVIEW.test(p) ? 'Approve the hand-over. No other agent has accepted this work as it is now.' : 'Approve the hand-over';
   const phase = /^Approve the output of unit \d+\s*\(\s*([A-Za-z0-9_-]+)/i.exec(p)?.[1];
   if (phase !== undefined) {
     const noun = STEP_NOUN[phase.toLowerCase()];

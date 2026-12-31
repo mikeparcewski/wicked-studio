@@ -363,6 +363,8 @@
   position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; min-width: 260px; display: flex; flex-direction: column; gap: var(--space-3);
   padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-overlay); box-shadow: var(--shadow-raised); border: 1px solid var(--border-subtle);
 }
+.wk-desk2-more-panel.wk-overlay { overflow: visible; }
+.wk-desk2-more-row > [data-testid="capture"] { flex: 1; }
 .wk-desk2-more-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font-size: var(--text-sm); }
 .wk-desk2-more-item { justify-content: flex-start; }
 
@@ -592,7 +594,7 @@
 /* The tab bar (2026-10-26): the daily views as tabs, then More (the rest, each with what it is for). The bar
    owns the hairline; the tablist and More sit on it. */
 .wk-desk2-tabbar { display: flex; align-items: stretch; gap: var(--space-6); border-bottom: 1px solid var(--border-subtle); margin-top: calc(-1 * var(--space-2)); min-width: 0; }
-.wk-desk2-tabs { display: flex; gap: var(--space-6); min-width: 0; }
+.wk-desk2-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); min-width: 0; }
 .wk-desk2-tabmore { position: relative; display: flex; }
 .wk-desk2-tabmore-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; border-bottom: 2px solid transparent; background: none; font: inherit; font-size: var(--text-md); cursor: pointer; }
 .wk-desk2-tabmore-btn[aria-expanded="true"] { color: var(--ink-high); }
@@ -718,7 +720,7 @@
 @media (max-width: 767px) {
   .wk-desk2-hosted-head { padding: var(--space-4) var(--space-4) 0; }
   .wk-desk2-tabbar { gap: var(--space-4); }
-  .wk-desk2-tabs { overflow-x: auto; gap: var(--space-4); scrollbar-width: none; }
+  .wk-desk2-tabs { flex-wrap: nowrap; overflow-x: auto; gap: var(--space-4); scrollbar-width: none; }
   .wk-desk2-tabs::-webkit-scrollbar { display: none; }
   .wk-desk2-tabmore { flex-shrink: 0; }
   .wk-desk2-tabmore-btn { min-height: var(--tap-min); }

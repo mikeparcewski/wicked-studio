@@ -29,7 +29,7 @@ function sentence(kind: StateKind, what: string | undefined, asOf: number | null
   }
 }
 
-export function StateBanner({ kind, what, said, error, onRetry, retrying = false, asOf, 'data-testid': testId = 'state-banner' }: {
+export function StateBanner({ kind, what, said, error, onRetry, retrying = false, asOf, children, 'data-testid': testId = 'state-banner' }: {
   kind: StateKind;
   what?: string;
   /** The service's own sentence when it is already plain words (a named cause, `plainRefusal`): it replaces
@@ -39,6 +39,8 @@ export function StateBanner({ kind, what, said, error, onRetry, retrying = false
   onRetry?: () => void;
   retrying?: boolean;
   asOf?: number | null;
+  /** What belongs to the sentence (a link to the page that helps): inside the live region, so it is announced with it. */
+  children?: React.ReactNode;
   'data-testid'?: string;
 }): React.ReactElement {
   const tone = kind === 'partial' || kind === 'stale' ? 'warn' : 'fail';
@@ -53,6 +55,7 @@ export function StateBanner({ kind, what, said, error, onRetry, retrying = false
         )}
       </div>
       {(said == null || said === '') && error != null && error !== '' && <TechDetails data-testid={`${testId}-detail`} text={healthText(error)} />}
+      {children}
     </div>
   );
 }

@@ -1,5 +1,4 @@
 import type { SessionView } from '../api/types.js';
-import { isAskTurnRun } from './askTurn.js';
 import type { NeedRow } from './needsYou.js';
 import { needCount, needSection } from './needsQueue.js';
 import { createdAtMs } from './windowStats.js';
@@ -47,9 +46,7 @@ export function needsSource(
  */
 
 /** The one definition of "waiting on you" for a run. */
-export function waitsOnYou(session: SessionView['session']): boolean {
-  return session.status === 'awaiting_human' && !isAskTurnRun(session);
-}
+export { waitsOnYou } from './jobState.js';
 
 /** How many decisions wait on you: the fold's decision rows, members counted. */
 export function waitingCount(rows: readonly NeedRow[]): number {

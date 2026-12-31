@@ -34,6 +34,7 @@ import { seedNewChat } from '../board/chatMoves.js';
 import { withProject } from '../hooks/ambientProject.js';
 import { DEMO_VIDEO_ID, openLaunchWizard } from '../store/launchWizard.js';
 import { pageComposerKey } from '../store/composerSeed.js';
+import { isActive } from '../board/jobState.js';
 
 /**
  * THE search modal — one component, opened from the rail's Search, the phone top bar and ⌘K /
@@ -54,7 +55,6 @@ import { pageComposerKey } from '../store/composerSeed.js';
  * once something is typed.
  */
 
-const ACTIVE: ReadonlySet<string> = new Set(['planning', 'distributing', 'executing']);
 /** Destinations that start a job in the project in view, or lead to one that does: their rows carry it. */
 const KEEPS_PROJECT: ReadonlySet<string> = new Set(['build', 'mcp', 'mcp-inspect', 'plugins', 'editors-dev', 'workflows']);
 /** Keystrokes coalesce for this long before a search goes out. */
@@ -452,7 +452,7 @@ export function CommandPalette({
         label: runTitle(v.session, PALETTE_INTENT),
         context: gated ? 'Waiting on you' : statusWord(v).word,
         href: gated ? `${runPath(id)}${GATE_HASH}` : runPath(id),
-        rank: gated ? 0 : ACTIVE.has(v.session.status) ? 1 : 2,
+        rank: gated ? 0 : isActive(v.session.status) ? 1 : 2,
         ...(w !== 'time unknown' ? { when: w } : {}),
       });
     }

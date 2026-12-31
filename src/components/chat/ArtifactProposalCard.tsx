@@ -7,6 +7,10 @@ import { parseArtifactRef, type ArtifactProposal, type ChatProposalView, type Pr
 import type { SessionView } from '../../api/types.js';
 import { getVersions } from '../../api/interactive.js';
 import { useProjectsStore } from '../../store/projects.js';
+import { useMountedArtifacts } from '../../store/artifactSizes.js';
+import { askVersion, docOf } from '../../store/versionAsk.js';
+import { madeOpenAddress } from '../../board/madeMoves.js';
+import type { SideEntry } from '../../board/sideVersion.js';
 import { noteCutLanded } from '../../store/chatCutLanded.js';
 import { useCapabilities } from '../../store/capabilities.js';
 
@@ -38,6 +42,8 @@ import {
   themeDisclosure,
   type ProposalEntry,
 } from '../../board/artifactProposal.js';
+import { documentStandInOf } from '../../board/documentStandIn.js';
+import { useDocumentStandIn } from '../../hooks/useDocumentStandIn.js';
 import { SETTINGS_THEME_PATH } from '../../board/settingsTabs.js';
 import { seatKeyName } from '../../board/seatNames.js';
 import { getCachedRoster } from '../../store/rosterCache.js';
@@ -219,12 +225,23 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
     }
   }, [open]);
 
+  // One helper would check its own work: crew refused the Start and asks the person, for this job only.
+  const standIn = useDocumentStandIn({
+    chatId, shown: p, open: open && !answering, letChange, box: sectionRef, startSelector: '[data-ask-option="go"]', testId: 'artifact-proposal-standin',
+    send: (edits) => answerWith('go', edits, true),
+    onMoved: (read) => {
+      setAnswered({ view: read, against: entry });
+      onChanged();
+    },
+  });
+
   /** One answer at a time from this card, whichever control sent it (the card's choices or the open form). */
   const sending = useRef(false);
   /** Answer the proposal; resolves crew's refusal words, or `null` when it was taken. */
-  const answerWith = async (decision: 'go' | 'not_now', edits?: ProposalEdits): Promise<string | null> => {
+  const answerWith = async (decision: 'go' | 'not_now', edits?: ProposalEdits, standIns = false): Promise<string | null> => {
     if (sending.current) return 'An answer to this proposal is already on its way.';
     sending.current = true;
+    if (!standIns) standIn.clear();
     setBusy(true);
     setGoing(decision === 'go');
     // A new answer starts clean: the last one's refusal no longer says anything about this one.
@@ -243,7 +260,7 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
       setAnswered({ view: next, against: entry, ...(acceptingAt !== null ? { at: acceptingAt } : {}) });
     };
     try {
-      const r = await api.decideChatProposal(chatId, entry.pid, { decision, ...(edits !== undefined ? { edits } : {}) });
+      const r = await api.decideChatProposal(chatId, entry.pid, { decision, ...(edits !== undefined ? { edits } : {}), ...(standIns ? { standIns: true as const } : {}) });
       if (isProposalView(r.view)) keep(r.view);
       setCutPendingAt(null);
       return null;
@@ -258,6 +275,15 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
         return null;
       }
       if (refusal.view !== null) keep(refusal.view, refusal.acceptingAt);
+      // The card now shows what crew would start, and asks about exactly that. The form it may have come from closes: its
+      // words are on the card.
+      const mayAllow = documentStandInOf(err);
+      if (mayAllow !== null) {
+        setCutPendingAt(null);
+        setAnswering(false);
+        standIn.ask(mayAllow);
+        return refusal.words;
+      }
       // Crew answered something else about this card: no longer "still making". A send that never reached crew keeps it.
       if (refusal.view !== null || refusal.acceptingAt !== null) setCutPendingAt(null);
       // The card keeps every refusal; where it shows depends on what is on screen when it renders (the form while it is
@@ -328,6 +354,15 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
     return () => clearTimeout(t);
   }, [view.state, view.acceptingAt, view.proposal.kind, busy]);
   const line = proposalRecordLine(view, starting, cutPending);
+  const runChatId = useCapabilities((s) => s.runChatId);
+  /** The document's card on this page opens its list at that entry; without one, the document opens on that version. */
+  const openVersions = (version: number): void => {
+    const at = parseArtifactRef(p.target?.ref ?? '');
+    if (at === null) return;
+    const doc = docOf(at.projectId, at.docId);
+    if (Object.entries(useMountedArtifacts.getState().keys).some(([k, n]) => n > 0 && k.endsWith(`:${doc}`))) askVersion(doc, version);
+    else goTo(madeOpenAddress('document', at.projectId, at.docId, run === null ? [] : [run], runChatId, version));
+  };
   const result = proposalResultWords(view);
   const activeStep = run?.session.status === 'executing' ? run.units[run.session.unit_ix] : undefined;
   const reviewer = activeStep?.role === 'evaluator' && activeStep.assigned_cli
@@ -358,7 +393,8 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
       </p>
       <p className="wk-ask-q" data-testid="artifact-proposal-what">{p.what.label}</p>
       {(open || view.state === 'accepting') && (compact ? (
-        <details className="wk-proposal-disclosure">
+        // What would start is in view while the person is asked about it.
+        <details className="wk-proposal-disclosure" {...(standIn.asking ? { open: true } : {})}>
           <summary>Proposal details</summary>
           {p.what.outcome !== null && p.what.outcome !== '' && <p className="wk-ask-sub">{p.what.outcome}</p>}
           <ProposalLines p={p} id={detailsId} theme={themeFacts} />
@@ -392,7 +428,7 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
           <button type="button" data-testid="artifact-proposal-theme-back" className="wk-btn wk-btn--quiet wk-btn--sm" disabled={saving} onClick={() => { themeFocus.current = 'go'; useAppearanceStore.getState().endPreview(); }}>Back to mine</button>
           <button type="button" data-testid="artifact-proposal-theme-open" className="wk-btn wk-btn--quiet wk-btn--sm" onClick={() => goTo(SETTINGS_THEME_PATH)}>Open in Theme</button>
         </div>
-      ) : open && answering ? null : open ? (
+      ) : open && answering ? null : standIn.card !== null ? standIn.card : open ? (
         <AskCard ask={proposalAsk(view, { stub, themeRefused, cutRefused })} header={false} compact={compact} busy={busy} onAnswer={onAnswer}
           confirmLabel={(o) => (o.id === 'change' ? (p.kind === 'theme' ? 'Open in Theme' : 'Change something') : o.label)}
           testIds={{ root: 'artifact-proposal-ask', confirm: 'artifact-proposal-confirm' }} />
@@ -415,6 +451,9 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
                 className={`wk-proposal-outcome${outcome.kind === 'failed' ? ' wk-proposal-outcome--failed' : ''}`}>
                 {reviewProgress ?? refineOutcomeLine(outcome) ?? ''}
               </p>
+            )}
+            {p.kind === 'refine' && outcome.kind === 'beside' && (
+              <button type="button" data-testid="artifact-proposal-versions" className="wk-btn wk-btn--secondary wk-btn--sm" onClick={() => openVersions(outcome.version)}>Open Versions</button>
             )}
             <button type="button" data-testid="artifact-proposal-details" className="wk-btn wk-btn--quiet wk-btn--sm"
               aria-expanded={details} aria-controls={detailsId} onClick={() => setDetails((d) => !d)}>
@@ -455,6 +494,7 @@ export function ArtifactProposalCard({ chatId, entry, seatName, stub, onChanged,
           }}
         />
       )}
+      {standIn.notes}
       {open && note !== null && <p data-testid="artifact-proposal-note" role="status" className="wk-proposal-note">{note}</p>}
       {error !== null && !answering && (!terminal(view.state) || (error.settles && view.state !== 'superseded'))
         // (R2 F1) Crew's refusal that blocked the card is already its blocked paragraph: said once.
@@ -511,6 +551,7 @@ function ProposalLines({ p, id, theme }: { p: ArtifactProposal; id?: string; the
       )}
       {p.repos.length > 0 && <Row k="About" testId="artifact-proposal-about">{p.repos.join(', ')}</Row>}
       {p.helpers !== null && <Row k="Helpers" testId="artifact-proposal-helpers">{p.helpers.label}</Row>}
+      {p.standIns === true && <Row k="Allowed" testId="artifact-proposal-standin-allowed">The same helper checks its own work, for this job only</Row>}
       {time !== null && <Row k="Time, cost" testId="artifact-proposal-time">{time}</Row>}
       {has(p.stops) && <Row k="Stops" testId="artifact-proposal-stops">{p.stops}</Row>}
       {/* An onboard card names its project from the very facts Go uses (one destination, said once). A cut changes the
@@ -618,7 +659,7 @@ const OUTCOME_POLL_FOR_MS = 5 * 60_000;
  * checked the edits AND interactive landed it on the head it started from); a refusal says crew's reason.
  */
 function useRefineOutcome(p: ArtifactProposal, run: SessionView | null, kept: number | null): RefineOutcome {
-  const [versions, setVersions] = useState<ReadonlyArray<{ version: number; run_id?: string | null }> | null>(null);
+  const [versions, setVersions] = useState<readonly SideEntry[] | null>(null);
   const ref = p.target?.ref ?? null;
   const runId = run?.session.id ?? null;
   const failed = run !== null && (run.session as { landing_failed?: unknown }).landing_failed != null;
@@ -626,7 +667,7 @@ function useRefineOutcome(p: ArtifactProposal, run: SessionView | null, kept: nu
   const status = run !== null ? String((run.session as { status?: unknown }).status ?? '') : '';
   useEffect(() => {
     const parsed = ref === null ? null : parseArtifactRef(ref);
-    if (parsed === null || runId === null || failed) return;
+    if (parsed === null || runId === null) return;
     const projectId = parsed.projectId;
     const doc = parsed.docId;
     let stop = false;
@@ -636,7 +677,8 @@ function useRefineOutcome(p: ArtifactProposal, run: SessionView | null, kept: nu
         const m = await getVersions(projectId, doc);
         if (stop) return;
         setVersions(m.versions);
-        if (m.versions.some((v) => v.run_id === runId)) return;
+        // A run that did not land is read once: its result may stand beside the current version.
+        if (failed || m.versions.some((v) => v.run_id === runId)) return;
       } catch {
         /* read again */
       }

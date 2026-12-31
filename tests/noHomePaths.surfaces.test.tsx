@@ -73,9 +73,9 @@ describe('no home path on the primary layer (repo + session surfaces)', () => {
     expect(screen.getByTestId('session-stranded-worktree')).toHaveTextContent('The work is saved on this machine.');
   });
 
-  it('the session card says how many checks did not run, in plain words; the engine reason is detail', async () => {
+  it('the session card describes work so far and keeps the engine reason in details', async () => {
     const { container } = render(<WatchRunLines runId="r1" jumped={false} isTerminal={false} endedMs={null} />);
-    await waitFor(() => expect(screen.getByTestId('watch-coverage')).toHaveTextContent('1 check didn’t run on this run.'));
+    await waitFor(() => expect(screen.getByTestId('watch-coverage')).toHaveTextContent('So far, Watch has evaluated 1 of 2 checks.'));
     expect(defaultLayer(container)).not.toMatch(/floor|creator|registry/i);
     expect(screen.getByTestId('watch-coverage-reasons').textContent).toContain('4 creator floors wait for it');
   });

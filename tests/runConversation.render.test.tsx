@@ -35,6 +35,17 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+describe('a job of a campaign whose project was not applied', () => {
+  it('says so where the job is read, outside the folded details', async () => {
+    const id = 'camp:look:a0';
+    vi.spyOn(client.api, 'getAuditByAction').mockResolvedValue({ entries: [{ ts: 1, action: 'campaign.launched', actor: { id: 'a' }, detail: { campaignId: 'camp', projectId: 'p', projectApplied: false } }] } as never);
+    render(<RunBlock view={makeView({ id, problem: 'Look', status: 'completed' } as never, [])} badge={0} sessionId={`run:${id}`} />);
+    const note = await screen.findByTestId('run-campaign-project-note');
+    expect(note).toHaveTextContent('The rules of its project were not in force when this job was planned');
+    expect(note.closest('details')).toBeNull();
+  });
+});
+
 describe('the run as a conversation, rendered', () => {
   it('a finished, stranded run shows its final message and the deliver door although a plan answer is still remembered (#1)', async () => {
     useGateActionStore.setState({ byGate: { [RUN]: { ...IDLE_GATE_ACTION, answered: 'approved', receipt: { kind: 'plan', chosenLabel: 'Approve plan', sentAt: 1 } } } });
@@ -71,12 +82,21 @@ describe('the run as a conversation, rendered', () => {
     expect(screen.getByTestId('chat-final-text').textContent).not.toMatch(/approved/i);
   });
 
-  it('a review that said PASS is named as approving it', async () => {
+  it('names a reviewer as approving only when the service confirms it, never because its report says PASS', async () => {
     outputs = { review: 'VERDICT: PASS\n\nLooks right.' };
     const view = makeView({ id: RUN, problem: 'Fix it', status: 'completed' } as never,
       [unit('build', 1, 'done', 'claude'), unit('review', 2, 'done', 'codex', 'review', 'evaluator')]);
+    const said = { fact: 'another_agent', decidedIn: null, scale: { min: 0, max: 10 }, reviewed: true, independent: true, checked: true, level: 7, words: 'SERVICE LINE', rating: 'SERVICE RATING', explanation: '', tone: 'good', required: null, judge: null, verdict: { words: 'SERVICE VERDICT' }, attempt: null, policy: { version: 1 } };
+    const confirmed = { ...view, review: said, units: view.units.map((u) => ({ ...u, review: u.ord === 2 ? said : null })) } as typeof view;
+    const { unmount } = render(<RunBlock view={confirmed} badge={0} sessionId={`run:${RUN}`} />);
+    await waitFor(() => expect(screen.getByTestId('chat-final-text').textContent).toContain('Reviewed and approved by codex. SERVICE LINE.'));
+    expect(screen.getAllByTestId('chat-step')[1]!.textContent).toContain('SERVICE VERDICT. SERVICE LINE');
+    unmount();
+    // An older service says nothing: the report's own PASS is quoted as its own, and approves nothing.
     render(<RunBlock view={view} badge={0} sessionId={`run:${RUN}`} />);
-    await waitFor(() => expect(screen.getByTestId('chat-final-text').textContent).toContain('Reviewed and approved by codex.'));
+    await waitFor(() => expect(screen.getByTestId('chat-final-text').textContent).toContain('codex finished a review step.'));
+    expect(screen.getByTestId('chat-final-text').textContent).not.toMatch(/approved|reviewed/i);
+    expect(screen.getAllByTestId('chat-step')[1]!.textContent).toContain('Review level not available');
   });
 
   it('every message says when it was said: a step as the span it ran, the final message when the run ended', async () => {

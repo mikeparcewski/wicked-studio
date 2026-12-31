@@ -20,7 +20,11 @@ export const CONFIRM_END_MS = 2000;
 
 export type VadEvent = 'start' | 'end' | null;
 
+/** One independent, fixed-size BrowserMic block. */
+export interface VadChunk { data: Float32Array; rate: number }
+
 export class Vad {
+  private onset: Float32Array[] | null = [];
   private speaking = false;
   private loudSince: number | null = null;
   private quietSince: number | null = null;
@@ -28,22 +32,43 @@ export class Vad {
   constructor(private readonly o: VadOptions = VAD_DEFAULTS) {}
 
   get active(): boolean { return this.speaking; }
+  get pendingOnset(): boolean { return (this.onset?.length ?? 0) > 0; }
+
+  /** A changed question invalidates the whole candidate, including any still-loud tail. */
+  interruptOnset(): void {
+    if (this.pendingOnset) this.onset = null;
+  }
+
+  /** Transfer the confirmed prefix exactly once. Never include unconfirmed sound in a partial or final. */
+  takeOnset(): Float32Array[] {
+    if (!this.speaking || !this.onset) return [];
+    const chunks = this.onset;
+    this.onset = [];
+    return chunks;
+  }
 
   /** Feed one level; returns `start` when a turn begins, `end` when it ends, else null. `endMs`: the quiet that ends a
    *  turn now, when it is not the usual one. */
-  feed(level: number, now: number, endMs = this.o.endMs): VadEvent {
+  feed(level: number, now: number, endMs = this.o.endMs, chunk?: VadChunk): VadEvent {
     const loud = level >= this.o.threshold;
     if (!this.speaking) {
-      if (!loud) { this.loudSince = null; return null; }
+      if (!loud) { this.reset(); return null; }
+      if (this.onset === null) return null; // wait for quiet after an interrupted onset
+      if (chunk) {
+        // Just the detector's start window rounded up to whole blocks, plus the block that confirms it.
+        const limit = Math.ceil(this.o.startMs * chunk.rate / (1000 * chunk.data.length)) + 1;
+        this.onset.push(chunk.data);
+        if (this.onset.length > limit) this.onset.shift();
+      }
       this.loudSince ??= now;
       if (now - this.loudSince >= this.o.startMs) { this.speaking = true; this.quietSince = null; return 'start'; }
       return null;
     }
     if (loud) { this.quietSince = null; return null; }
     this.quietSince ??= now;
-    if (now - this.quietSince >= endMs) { this.speaking = false; this.loudSince = null; this.quietSince = null; return 'end'; }
+    if (now - this.quietSince >= endMs) { this.reset(); return 'end'; }
     return null;
   }
 
-  reset(): void { this.speaking = false; this.loudSince = null; this.quietSince = null; }
+  reset(): void { this.onset = []; this.speaking = false; this.loudSince = null; this.quietSince = null; }
 }

@@ -131,7 +131,7 @@ function rowWords(kind: ActivityKind, target: string | null, running: boolean, o
   switch (kind) {
     case 'read': return t !== null ? `${running ? 'Reading' : 'Read'} ${t}` : running ? 'Reading a file' : 'Read a file';
     case 'search': return t !== null ? `${running ? 'Searching' : 'Searched'} ${t}` : running ? 'Searching the code' : 'Searched the code';
-    case 'test': return running ? `Running the tests${t !== null ? ` \`${t}\`` : ''}` : `${ok === false ? 'Tests failed' : 'Tests passed'}${t !== null ? ` · \`${t}\`` : ''}`;
+    case 'test': return running ? `Running the tests${t !== null ? ` \`${t}\`` : ''}` : `${ok === null ? 'Ran the tests' : ok ? 'Tests passed' : 'Tests failed'}${t !== null ? ` · \`${t}\`` : ''}${ok === null ? ' · result not recorded' : ''}`;
     case 'run': return t !== null ? `${running ? 'Running' : ok === false ? 'Failed:' : 'Ran'} \`${t}\`` : running ? 'Running a command' : 'Ran a command';
     case 'edit': return t !== null ? `${running ? 'Editing' : 'Edited'} ${t}` : running ? 'Editing a file' : 'Edited a file';
     case 'write': return t !== null ? `${running ? 'Writing' : 'Wrote'} ${t}` : running ? 'Writing a file' : 'Wrote a file';

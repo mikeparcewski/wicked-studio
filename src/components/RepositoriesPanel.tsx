@@ -13,10 +13,17 @@ import { rangeWord, TIME_RANGE_OPTIONS, useTimeRange, type TimeRange } from '../
 import { useMembershipStore } from '../store/membership.js';
 import { useProjectsStore } from '../store/projects.js';
 import { onPlainClick, reindexAsPrefill } from './repoActions.js';
+import { baseSkillRefusalOf } from '../board/launchModel.js';
+import { getDiagnostics } from '../api/diagnostics.js';
+import { skillsReading, type SkillsReading } from '../board/firstUse.js';
+import { refusalCause, registerRefusal } from '../board/registerRefusal.js';
+import { hasAuthToken } from '../api/authToken.js';
+import { skillsPath } from '../api/skills.js';
 import { plainRefusal, readErrorKind } from '../api/errors.js';
 import { Segmented, StateBanner, StatLine, TechDetails } from './ui/index.js';
 import { QuietEmpty, QuietHead, QuietLoading } from './ui/QuietPage.js';
 import { lastActivity, repoReadiness, repoSide, repoTone, reposSentence } from '../board/repoRows.js';
+import { healthText } from '../board/rowHeadline.js';
 import { graphState } from '../board/repoStateWords.js';
 import { repoDetailPath } from '../board/repoTabs.js';
 import { withApps, lastWords, mapCell, phoneLine, projectsByJobs, projectsWords, trackersWords } from '../board/repoListRow.js';
@@ -36,6 +43,7 @@ import { isHeldRun } from '../board/heldRuns.js';
 import { useTrackerLinksSupported } from '../api/trackers.js';
 import { useRepoWatch, watchCounts, watchDotTone, watchLine } from '../api/repoWatch.js';
 import { RepoWatchLine } from './RepoWatchLine.js';
+import { isOver } from '../board/jobState.js';
 
 type SourceMode = 'local' | 'remote';
 
@@ -57,9 +65,6 @@ interface Props {
    */
   liveRuns?: readonly SessionView[] | undefined;
 }
-
-/** A run in one of these is finished: it no longer makes its repository "indexing now" or "working". */
-const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 
 /**
  * The /repos landing (UI-CONTRACT S6): the fleet view of what the agents work ON, in the
@@ -135,7 +140,20 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
   const [newPath, setNewPath] = useState('');
   const [newGitUrl, setNewGitUrl] = useState('');
   const [checkoutPath, setCheckoutPath] = useState('');
-  const [registerError, setRegisterError] = useState<unknown>(null);
+  /** The refused request, with the folder as it was sent: the form can change before the reason is known. */
+  const [refused, setRefused] = useState<{ error: unknown; folder: string | null } | null>(null);
+  const [skillsState, setSkillsState] = useState<{ of: typeof refused; reading: SkillsReading | null } | null>(null);
+  useEffect(() => {
+    if (refused === null || baseSkillRefusalOf(refused.error) === null || refusalCause(refused.error) !== null) return;
+    // An older crew's refusal names the missing skill. Only diagnostics can say why it is missing.
+    let active = true;
+    void getDiagnostics().then(({ skills }) => {
+      if (active) setSkillsState({ of: refused, reading: skillsReading(skills) });
+    }).catch(() => { /* The general sentence stays: it claims no cause. */ });
+    return () => { active = false; };
+  }, [refused]);
+  // An answer counts only for the refusal it was read for.
+  const refusal = refused === null ? null : registerRefusal(refused.error, refused.folder, skillsState?.of === refused ? skillsState.reading : null);
   const [registering, setRegistering] = useState(false);
   const nameEditedRef = useRef(false);
 
@@ -248,7 +266,7 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
   const knownRef = useRef<Set<string> | null>(null);
   useEffect(() => {
     const inFlight = new Map<string, string>();
-    for (const v of rawRuns) if (v.session.repo_ref != null && !TERMINAL_STATUSES.has(v.session.status)) inFlight.set(v.session.id, v.session.repo_ref);
+    for (const v of rawRuns) if (v.session.repo_ref != null && !isOver(v.session)) inFlight.set(v.session.id, v.session.repo_ref);
     const prev = inFlightRef.current;
     const ended = new Set(prev.ended);
     for (const [id, repoId] of prev.runs) if (!inFlight.has(id)) ended.add(repoId);
@@ -258,7 +276,7 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
       const ids = new Set<string>();
       for (const v of liveRuns) {
         ids.add(v.session.id);
-        if (before !== null && !before.has(v.session.id) && v.session.repo_ref != null && TERMINAL_STATUSES.has(v.session.status)) ended.add(v.session.repo_ref);
+        if (before !== null && !before.has(v.session.id) && v.session.repo_ref != null && isOver(v.session)) ended.add(v.session.repo_ref);
       }
       knownRef.current = ids;
     }
@@ -339,7 +357,7 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
     if (!name || !target) return;
     if (error !== null && readErrorKind(error) === 'offline') return;
 
-    setRegisterError(null);
+    setRefused(null);
     setRegistering(true);
     try {
       const projectId = selectedProjectId ?? undefined;
@@ -399,7 +417,7 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
         navigate(detailPath);
       }
     } catch (err) {
-      setRegisterError(err);
+      setRefused({ error: err, folder: isRemote ? null : target });
     } finally {
       setRegistering(false);
     }
@@ -698,8 +716,26 @@ export function RepositoriesPanel({ onSelectRun, autoShowRegister, navigate, amb
                 </div>
               )}
 
-              {registerError !== null && (
-                <StateBanner data-testid="repo-register-error" kind={readErrorKind(registerError)} what="the repository" said={plainRefusal(registerError, PLAIN_REGISTER_CODES)} error={errorText(registerError)} />
+              {refused !== null && (
+                <StateBanner
+                  data-testid="repo-register-error" kind={readErrorKind(refused.error)} what="the repository"
+                  said={plainRefusal(refused.error, PLAIN_REGISTER_CODES) ?? refusal?.message ?? null}
+                  error={errorText(refused.error)}
+                >
+                  {plainRefusal(refused.error, PLAIN_REGISTER_CODES) === null && refusal !== null && (
+                    <>
+                      {refusal.details !== null && <TechDetails text={refusal.details.map(healthText)} />}
+                      {refusal.help !== null && (
+                        <p className="wk-field-note">
+                          <a className="wk-link" href={refusal.help === 'skills' ? skillsPath() : '/watch?tab=infra'} target="_blank" rel="noopener noreferrer">
+                            {refusal.help === 'skills' ? 'Open Skills in a new tab' : 'Open Nerve Center in a new tab'}
+                          </a>
+                          {hasAuthToken() && ' The new tab asks you to sign in again. This form stays as it is.'}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </StateBanner>
               )}
 
               <JobVisibilityNotice />

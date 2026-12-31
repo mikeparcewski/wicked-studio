@@ -1235,6 +1235,12 @@ select:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-
 .wk-assurance-lead, .wk-assurance-line { margin: 0; }
 .wk-assurance-kind { font-weight: var(--weight-semi); color: var(--ink-high); }
 .wk-assurance-kind--partial, .wk-assurance-kind--same-seat, .wk-assurance-kind--floor-only, .wk-assurance-kind--unchecked { color: var(--status-warn); }
+/* Who reviewed the work: the words and the tone (`good`, `warn`, `neutral`) are the service's. */
+.wk-review { font-weight: var(--weight-semi); color: var(--ink-high); }
+.wk-review--good { color: var(--status-done); }
+.wk-review--warn { color: var(--status-warn); }
+.wk-review-rating { margin-left: 8px; font-weight: var(--weight-regular); color: var(--ink-muted); }
+.wk-review-note { display: block; font-weight: var(--weight-regular); color: var(--ink-muted); }
 .wk-assurance-dim { color: var(--ink-muted); }
 /* DES-RULE-CHECK-001: the steering-rule line, expandable to every rule's row. The verdict word carries the tone. */
 .wk-assurance-rules { margin: 2px 0; }

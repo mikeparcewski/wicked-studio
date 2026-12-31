@@ -326,6 +326,8 @@ describe('Terminal (DES-TERMINAL-001 §6 — the web bridge)', () => {
 
   describe('getting text out (studio#1362)', () => {
     const LINK = 'https://claude.ai/oauth/authorize?code=true&client_id=00000000-0000-4000-8000-000000000000&response_type=code&state=abc';
+    /** A whole sign-in request (made-up values). */
+    const SIGN_IN = `${LINK}&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback`;
     // claude's own wrap at the width: the link cut into 80-column rows.
     const wrapped = (s: string, w: number): string[] => Array.from({ length: Math.ceil(s.length / w) }, (_, i) => s.slice(i * w, (i + 1) * w));
     const mounted = async () => {
@@ -369,24 +371,90 @@ describe('Terminal (DES-TERMINAL-001 §6 — the web bridge)', () => {
       }
     });
 
-    it('a host that asks (onLinks) is told the addresses on screen a moment after the program draws, at most every LINK_SCAN_MS', async () => {
+    it('a host that asks (onLinks) is told the sign-in links on screen a moment after the program draws, at most every LINK_SCAN_MS', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
         const seen: string[][] = [];
-        render(<Terminal cwd="." onLinks={(u) => seen.push([...u])} />);
+        render(<Terminal cwd="." onLinks={(u) => seen.push([...(u ?? [])])} />);
         await waitFor(() => expect(h.terminals[0]?.onWriteParsed).toHaveBeenCalled());
         const term = h.terminals[0]!;
-        term.lines = ['Browser didn\'t open? Use the url below to sign in:', '', ...wrapped(LINK, 80), '', 'Paste code here if prompted >'];
+        term.lines = ['Browser didn\'t open? Use the url below to sign in:', '', ...wrapped(SIGN_IN, 80), '', 'Paste code here if prompted >'];
         // A burst of draws (a spinner) reads the screen once, after LINK_SCAN_MS.
         act(() => { for (let i = 0; i < 5; i++) for (const cb of term.parsed) cb(); });
         expect(seen).toEqual([]);
         await act(async () => { await vi.advanceTimersByTimeAsync(LINK_SCAN_MS); });
-        expect(seen).toEqual([[LINK]]);
-        // A newer link drawn later is told after it, oldest first.
-        term.lines = [...term.lines, 'or https://example.com/help'];
+        expect(seen).toEqual([[SIGN_IN]]);
+        // A newer link drawn later is told after it, oldest first; a page that is no sign-in is not told.
+        term.lines = [...term.lines, 'or https://github.com/login/device', 'see https://example.com/help'];
         act(() => { for (const cb of term.parsed) cb(); });
         await act(async () => { await vi.advanceTimersByTimeAsync(LINK_SCAN_MS); });
-        expect(seen[1]).toEqual([LINK, 'https://example.com/help']);
+        expect(seen[1]).toEqual([SIGN_IN, 'https://github.com/login/device']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('signing in, pi’s cut link: the host gets the hyperlink’s whole address, no click opens the cut one, and Ctrl+C drops it', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const told = vi.fn();
+        render(<><Terminal cwd="." onLinks={told} /><Terminal cwd="." /></>);
+        await waitFor(() => expect(h.terminals[0]?.onWriteParsed).toHaveBeenCalled());
+        const [term, plain] = [h.terminals[0]!, h.terminals[1]!];
+        const at = SIGN_IN.indexOf('&redirect_uri=');
+        const cut = SIGN_IN.slice(0, 70);
+        for (const t of [term, plain]) t.lines = [` ${cut}`, ` ${SIGN_IN.slice(70, 140)}`, ` ${SIGN_IN.slice(140, at)}`, '', ' see https://example.com/help'];
+        const clickable = (t: typeof term, row: number): unknown => { let got: unknown; t.linkProviders[0]!.provideLinks(row, (l) => { got = l?.map((x) => x.text); }); return got; };
+        // The text alone: nothing to offer, in the box or on a click. Another page still opens.
+        expect(clickable(term, 1)).toBeUndefined();
+        expect(clickable(term, 5)).toEqual(['https://example.com/help']);
+        // A terminal nobody signs in with is as it was, and watches no hyperlinks.
+        expect(clickable(plain, 1)).toEqual([cut]);
+        expect(plain.osc.has(8)).toBe(false);
+        // xterm keeps handling the hyperlink itself (false).
+        act(() => { expect(term.osc.get(8)!(`;${SIGN_IN}`)).toBe(false); expect(term.osc.get(8)!(';')).toBe(false); for (const cb of term.parsed) cb(); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(LINK_SCAN_MS); });
+        expect(told.mock.calls).toEqual([[[SIGN_IN]]]);
+        expect(clickable(term, 1)).toBeUndefined();
+        act(() => { term.emitData('\x03'); for (const cb of term.parsed) cb(); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(LINK_SCAN_MS); });
+        expect(told.mock.calls.slice(1)).toEqual([[null], [[]]]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a whole link the person stopped is not offered again by a later read, though its text is still there; a new one is', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const told = vi.fn();
+        render(<Terminal cwd="." onLinks={told} />);
+        await waitFor(() => expect(h.terminals[0]?.onWriteParsed).toHaveBeenCalled());
+        const term = h.terminals[0]!;
+        const draw = async (...rows: string[]): Promise<unknown> => {
+          term.lines = rows;
+          act(() => { for (const cb of term.parsed) cb(); });
+          await act(async () => { await vi.advanceTimersByTimeAsync(LINK_SCAN_MS); });
+          return told.mock.calls.at(-1)![0];
+        };
+        const DEVICE = 'https://github.com/login/device';
+        expect(await draw(...wrapped(SIGN_IN, 80), '')).toEqual([SIGN_IN]);
+        // A read is already waiting when Ctrl+C is pressed; what follows is only the prompt.
+        act(() => { for (const cb of term.parsed) cb(); term.emitData('\x03'); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(LINK_SCAN_MS); });
+        expect(told.mock.calls.slice(1)).toEqual([[null], [[]]]);
+        expect(await draw(...wrapped(SIGN_IN, 80), '^C', '$')).toEqual([]);
+        // Rows of the stopped step that arrive late change nothing.
+        term.osc.get(8)!(`;${SIGN_IN}`);
+        expect(await draw(...wrapped(SIGN_IN, 80), '^C', '$')).toEqual([]);
+        const next = SIGN_IN.replace('state=abc', 'state=def');
+        expect(await draw(...wrapped(SIGN_IN, 80), '^C', '', ...wrapped(next, 80), '')).toEqual([next]);
+        // A device code page has one address for every try: stopped, then offered again by a new hyperlink.
+        expect(await draw(DEVICE, 'ABCD-1234')).toEqual([DEVICE]);
+        act(() => { term.emitData('\x03'); });
+        expect(await draw(DEVICE, 'ABCD-1234', '$')).toEqual([]);
+        term.osc.get(8)!(`;${DEVICE}`);
+        expect(await draw(DEVICE, 'EFGH-5678')).toEqual([DEVICE]);
       } finally {
         vi.useRealTimers();
       }
@@ -396,17 +464,17 @@ describe('Terminal (DES-TERMINAL-001 §6 — the web bridge)', () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
         const seen: string[][] = [];
-        const { unmount } = render(<Terminal cwd="." onLinks={(u) => seen.push([...u])} />);
+        const { unmount } = render(<Terminal cwd="." onLinks={(u) => seen.push([...(u ?? [])])} />);
         await waitFor(() => expect(h.terminals[0]?.onWriteParsed).toHaveBeenCalled());
         const term = h.terminals[0]!;
-        term.lines = ['Use the url below to sign in:', ...wrapped(LINK, 80)];
+        term.lines = ['Use the url below to sign in:', ...wrapped(SIGN_IN, 80)];
         // A draw every 50 ms for 600 ms: the screen is read on the way, not only once the drawing stops.
         for (let t = 0; t < 12; t++) {
           act(() => { for (const cb of term.parsed) cb(); });
           await act(async () => { await vi.advanceTimersByTimeAsync(50); });
         }
         expect(seen.length).toBeGreaterThanOrEqual(3);
-        expect(seen.every((u) => u.join() === LINK)).toBe(true);
+        expect(seen.every((u) => u.join() === SIGN_IN)).toBe(true);
         const before = seen.length;
         act(() => { for (const cb of term.parsed) cb(); });
         unmount();

@@ -4,6 +4,7 @@ import type { IsSystemWorkflow } from '../components/runMode.js';
 import { outcomeOf } from './metrics.js';
 import { isHeldRun } from './heldRuns.js';
 import { RANGE_LIMITS, rangeWord, type TimeRange } from '../hooks/useTimeRange.js';
+import { isOver } from './jobState.js';
 
 /**
  * The section-dashboard window folds (studio dashboards, lane B): pure
@@ -98,7 +99,7 @@ export function statusCounts(runs: SessionView[]): StatusCounts {
     if (v.session.archived_at != null) continue;
     c.total += 1;
     // (crew#1042) A live run marked held (a Needs-you row holds it) waits on you: it counts with the gates, not as working.
-    const o = isHeldRun(v.session) ? 'gate' : outcomeOf(v.session.status);
+    const o = isHeldRun(v.session) ? 'gate' : outcomeOf(v.session.status, v.session);
     if (o === 'run') c.active += 1;
     else if (o === 'gate') c.gates += 1;
     else if (o === 'fail') { c.failed += 1; c.terminal += 1; }
@@ -110,8 +111,6 @@ export function statusCounts(runs: SessionView[]): StatusCounts {
 
 // ── Attention ordering (needs-you floats FIRST — the north-star routing) ─────
 
-const ORDER_TERMINAL = new Set(['completed', 'cancelled', 'failed']);
-
 /**
  * The one list order every section grid shares: runs waiting on a human
  * FIRST, then runs moving under their own power, then terminal history —
@@ -121,8 +120,8 @@ const ORDER_TERMINAL = new Set(['completed', 'cancelled', 'failed']);
  */
 export function orderByAttention(runs: SessionView[]): SessionView[] {
   const gated = runs.filter((v) => v.session.status === 'awaiting_human');
-  const active = runs.filter((v) => v.session.status !== 'awaiting_human' && !ORDER_TERMINAL.has(v.session.status));
-  const terminal = runs.filter((v) => ORDER_TERMINAL.has(v.session.status));
+  const active = runs.filter((v) => v.session.status !== 'awaiting_human' && !isOver(v.session));
+  const terminal = runs.filter((v) => isOver(v.session));
   return [...gated, ...active, ...terminal];
 }
 

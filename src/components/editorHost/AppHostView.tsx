@@ -484,7 +484,9 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
   const ruleHeld = turnHold.held;
   const turns = turnsOf(detail);
   const reviewPending = chatOn && turns.at(-1)?.state === 'awaiting_acceptance';
-  const waitingCount = (reviewPending ? 1 : 0) + (asking !== null ? 1 : 0) + (link !== null ? 1 : 0) + (ruleHeld ? 1 : 0) + stagedPending;
+  // (crew#2277) Crew names what a running turn waits for: the strip counts it, as it counts a rules hold.
+  const turnWaiting = chatOn && !ruleHeld && turns.at(-1)?.waiting !== undefined;
+  const waitingCount = (reviewPending ? 1 : 0) + (asking !== null ? 1 : 0) + (link !== null ? 1 : 0) + (ruleHeld || turnWaiting ? 1 : 0) + stagedPending;
   const idle = waitingCount === 0 && outcome === null;
 
   return (
@@ -578,6 +580,7 @@ export function AppHostView({ editor, version, sha, app: slug, sample, initialMo
         <aside className={`wk-apps-dock${narrow && waitingCount === 0 ? ' wk-apps-dock--quiet' : ''}${sideOn && idle ? ' wk-apps-dock--idle' : ''}`} aria-label="Needs you" data-testid="apps-dock">
           <h2 className="wk-apps-dock-title">Needs you <span className="wk-apps-dock-count" data-testid="apps-dock-count">{waitingCount === 0 ? 'nothing waiting' : `${waitingCount} waiting`}</span></h2>
           {ruleHeld && <p className="wk-apps-dock-hint" data-testid="apps-dock-rules-hold">A rule needs your call: answer it in the chat.</p>}
+          {turnWaiting && <p className="wk-apps-dock-hint" data-testid="apps-dock-turn-waiting">The last change waits for your answer. The chat says why.</p>}
           {slug !== null && conversation !== null && !framed && !archived && shown === 'preview' && draftPreview === null && (
             <AppStagedActions key={slug + ':' + conversation} slug={slug} conversation={conversation} revision={stagesRevision}
               onPendingCount={setStagedPending}

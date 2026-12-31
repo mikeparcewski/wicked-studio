@@ -15,8 +15,7 @@ import { GateRow } from '../session/GateRow.js';
 import { RunArtifacts } from '../session/RunArtifacts.js';
 import { ProposalCard } from '../session/ProposalCard.js';
 import { ChatQuestions, RunQuestions } from '../session/ThreadQuestions.js';
-
-const ended = new Set(['completed', 'cancelled', 'failed']);
+import { isOver } from '../../board/jobState.js';
 
 function ReviewProposal({ view, label, composerKey }: { view: SessionView; label: string; composerKey: string }): React.ReactElement {
   const { chain } = useRunChain(view);
@@ -40,7 +39,7 @@ export function ChatDecisions({ chatId, runs, navigate, children }: {
 }): React.ReactElement {
   const gates = useGateStore((s) => s.gates);
   const elicitations = useElicitationStore((s) => s.elicitations);
-  const live = runs.filter((view) => !ended.has(view.session.status));
+  const live = runs.filter((view) => !isOver(view.session));
   const items: DockItem[] = [];
   const bodies = live.map((view) => {
     const { id } = view.session;

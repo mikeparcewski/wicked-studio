@@ -1405,7 +1405,7 @@ export function namedSendBackNote(fresh: readonly string[], unplaced = false): s
  */
 function ruleChoicesAt(hold: { held: boolean; rows: readonly RuleRow[]; behind: boolean; otherCause?: boolean }): GateRowChoice[] {
   if (!hold.held) return [];
-  const out: GateRowChoice[] = [{ key: 'retry-rules', label: RETRY_RULES_LABEL, decision: { approve: true, action: 'retry_rules' } as unknown as GateAnswer, note: 'none', title: 'Run the steering-rule check again on the same work (a disputed rule goes to the council again). The step does not run again, and every verdict on an unchanged rule and evidence is kept.' }];
+  const out: GateRowChoice[] = [{ key: 'retry-rules', label: RETRY_RULES_LABEL, decision: { approve: true, action: 'retry_rules' } as unknown as GateAnswer, note: 'none', title: 'Run the steering-rule check again on the same work (a disputed rule goes to the council again). For a document, its reviewer runs once more (one call); otherwise the step does not run again. A delivery that worked is not repeated, and every verdict on an unchanged rule and evidence is kept.' }];
   const skippable = hold.rows.filter(ruleSkippable);
   const held = skippable.map((r) => r.ruleId);
   if (held.length > 0) {

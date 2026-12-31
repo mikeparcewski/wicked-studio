@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { proposalRun, proposalView, reviewRows, reviewSummary, adaptItems } from '../src/board/deckReview.js';
+import { proposalRun, proposalView, reviewRows, reviewSummary, adaptItems, type ProposalRunLike } from '../src/board/deckReview.js';
+import { SAMPLE_JOBS, rewriteJob } from './deckRewriteJobs.js';
 import { deckOf } from '../src/board/deck.js';
 
 /**
@@ -10,6 +11,7 @@ import { deckOf } from '../src/board/deck.js';
  * compared slide by slide, then kept or dropped.
  */
 
+type SampleJob = (typeof SAMPLE_JOBS)[number];
 const slide = (id: string, wid: string, title: string, body: string, notes = ''): string =>
   `<section data-slide-id="${id}" data-wid="${wid}"><h2>${title}</h2><p>${body}</p>${notes === '' ? '' : `<aside class="notes" data-notes-for="${id}" hidden>${notes}</aside>`}</section>`;
 const V3 = slide('a', 'section-0', 'Q3 review', 'Where we are') + slide('b', 'section-1', 'Revenue', 'Up 18%') + slide('c', 'section-2', 'Next', 'Hire two AEs') + slide('d', 'section-3', 'Risks', 'Hiring');
@@ -34,6 +36,8 @@ vi.mock('../src/api/interactive.js', () => {
     HeadMovedError,
     interactiveDocUrl: (_p: string, _d: string, v: number) => `/doc/${v}`,
     getDeckReview: vi.fn(async () => api.review),
+    // Not readable here: the head is then taken for the rewrite (tests/sideVersion96.test.tsx reads the list).
+    getVersions: vi.fn(async () => { throw new Error('not read'); }),
     postSlideDecision: vi.fn(async (_p: string, _d: string, body: unknown) => { api.decisions.push(body); return { decision: body }; }),
     putDeckAudience: vi.fn(async (_p: string, _d: string, body: unknown) => { api.audiences.push(body); return { audience: body }; }),
     openDeckProposal: vi.fn(async (_p: string, _d: string, body: unknown) => { api.proposals.push(body); return { proposal: body }; }),
@@ -94,27 +98,74 @@ describe('the review model', () => {
 describe('studio#771 — a rewrite whose run ended without landing', () => {
   const p = { base: 3, preset: 'exec' as const, label: null, at: '2026-10-13T10:00:00Z' };
   const at = Date.parse(p.at) / 1000;
-  const problem = (doc: string, v: number) => `Fulfil 6 structural edit(s) on the wicked-interactive document "${doc}" (editing version ${v}). Read the handoff file`;
-  const run = (over: Record<string, unknown>) => ({ id: 'r', workflow_id: 'interactive-edit', status: 'executing', project_id: 'proj', created_at: at + 2, problem: problem('deck-1', 3), ...over });
-  it('binds the proposal to the edit run naming its document AND the version it adapts', () => {
-    const runs = [run({ id: 'old', created_at: at - 600 }), run({ id: 'other-proj', project_id: 'x' }), run({ id: 'other-doc', created_at: at + 9, problem: problem('deck-10', 3) }),
-      run({ id: 'other-version', created_at: at + 8, problem: problem('deck-1', 4) }), run({ id: 'b', created_at: at + 3 }), run({ id: 'chat', workflow_id: 'ask' })];
-    expect(proposalRun(runs, p, 'proj', 'deck-1')?.id).toBe('b');
-    expect(proposalRun([run({ problem: 'edit deck-1' })], p, 'proj', 'deck-1')).toBeNull();
-    expect(proposalRun([run({ problem: `${problem('other', 3)} use "deck-1" as a reference` })], p, 'proj', 'deck-1')).toBeNull();
-    // codex rp-r2: a quick Try again — the earlier attempt's run (same doc, same version) is not this proposal's.
-    expect(proposalRun([run({ id: 'earlier', created_at: at - 20, status: 'cancelled', ended_at: at - 2 })], p, 'proj', 'deck-1')).toBeNull();
-    expect(proposalRun([run({ id: 'earlier2', created_at: at - 3, status: 'cancelled' })], p, 'proj', 'deck-1')).toBeNull();
+  const run = (reserved: number, over: Partial<ProposalRunLike> = {}) => rewriteJob('deck-1', 'proj', reserved, over);
+  const [ONE, TWO, THREE, FOUR, FIVE, EDIT] = SAMPLE_JOBS as [SampleJob, SampleJob, SampleJob, SampleJob, SampleJob, SampleJob];
+
+  it('finds each rewrite job for its own proposal: it names the reserved number, one above the version it adapts, and no start', () => {
+    for (const [i, job] of [ONE, TWO, THREE, FOUR, FIVE].entries()) {
+      expect(job).not.toHaveProperty('created_at');
+      const base = 1 + 2 * i;
+      // The jobs so far, the earlier ones over; and a plain edit of another document.
+      const listed = [EDIT, ...SAMPLE_JOBS.slice(0, i).map((r) => ({ ...r, status: 'completed', ended_at: at - 5 })), job];
+      expect(proposalRun(listed, { ...p, base }, job.project_id, job.document_id)?.id, `base ${base}`).toBe(job.id);
+    }
+  });
+
+  it('takes no job of an earlier proposal, also one that goes on after "Drop it"', () => {
+    // Dropped at version 3 while its job (4) still runs: the drop made version 5, and the next proposal adapts that.
+    const next = { ...p, base: 5 };
+    expect(proposalRun([TWO], next, TWO.project_id, TWO.document_id)).toBeNull();
+    expect(proposalRun([TWO, THREE], next, TWO.project_id, TWO.document_id)?.id).toBe(THREE.id);
+    // "Try again" adapts the same version: the job before it had ended, at a known time or one nobody recorded.
+    for (const status of ['cancelled', 'failed', 'completed']) {
+      expect(proposalRun([run(4, { status, ended_at: at - 2 })], p, 'proj', 'deck-1')).toBeNull();
+      expect(proposalRun([run(4, { status })], p, 'proj', 'deck-1')).toBeNull();
+      expect(proposalRun([run(4, { id: 'before', status, ended_at: at - 2 }), run(5, { id: 'mine' })], p, 'proj', 'deck-1')?.id).toBe('mine');
+      expect(proposalRun([run(4, { id: 'mine', status, ended_at: at + 40 })], p, 'proj', 'deck-1')?.id).toBe('mine');
+    }
+    // Where a start is recorded, it counts.
+    expect(proposalRun([run(4, { created_at: at - 20 })], p, 'proj', 'deck-1')).toBeNull();
+    expect(proposalRun([run(4, { created_at: at })], p, 'proj', 'deck-1')).not.toBeNull();
+  });
+
+  it('a number further above the base is still its own: something else took the one between', () => {
+    expect(proposalRun([run(6)], p, 'proj', 'deck-1')?.id).toBe('edit-run');
+    expect(proposalRun([run(3)], p, 'proj', 'deck-1')).toBeNull();
+    expect(proposalRun([run(2)], p, 'proj', 'deck-1')).toBeNull();
+  });
+
+  it('takes no other job: another project, another deck, another audience, a plain edit of the same deck, another kind', () => {
+    const plain = { ...EDIT, id: 'plain', project_id: 'proj', problem: EDIT.problem.replaceAll(EDIT.document_id, 'deck-1').replace('(editing version 2)', '(editing version 9)') };
+    const others = [run(4, { project_id: 'x' }), rewriteJob('deck-10', 'proj', 4), run(4, { workflow_id: 'ask' }), plain,
+      run(4, { problem: `${rewriteJob('other', 'proj', 4).problem!} use document "deck-1" (editing version 4) as a reference` })];
+    expect(plain.problem).toContain('document "deck-1" (editing version 9)');
+    expect(proposalRun(others, p, 'proj', 'deck-1')).toBeNull();
+    expect(proposalRun([...others, run(4, { id: 'mine' })], p, 'proj', 'deck-1')?.id).toBe('mine');
+    expect(proposalRun([run(4)], { ...p, preset: 'eng' }, 'proj', 'deck-1')).toBeNull();
     expect(proposalRun([], p, 'proj', 'deck-1')).toBeNull();
-    expect(proposalRun(runs, null, 'proj', 'deck-1')).toBeNull();
+    expect(proposalRun([run(4)], null, 'proj', 'deck-1')).toBeNull();
+  });
+
+  it('an audience in the person’s own words, and a deck in no project', () => {
+    const own = { ...p, preset: 'custom' as const, label: 'the board  of trustees' };
+    const job = run(4, { project_id: null, problem: run(4).problem!.replace('executives: lead with the decision and the numbers, one idea per slide, no implementation detail', 'the board of trustees') });
+    expect(proposalRun([job], own, 'default', 'deck-1')?.id).toBe('edit-run');
+    expect(proposalRun([job], { ...own, label: 'the board' }, 'default', 'deck-1')).toBeNull();
+  });
+
+  it('a job that has just finished is still being saved, not stopped', () => {
+    const done = run(4, { status: 'completed', ended_at: at + 60 });
+    expect(proposalView(p, 3, done, null, (at + 65) * 1000)).toMatchObject({ state: 'waiting' });
+    expect(proposalView(p, 3, done, null, (at + 81) * 1000)).toMatchObject({ state: 'stopped', how: 'ended' });
+    expect(proposalView(p, 3, run(4, { status: 'failed', ended_at: at + 60 }), null, (at + 61) * 1000)).toMatchObject({ state: 'stopped', how: 'failed' });
   });
   it('a cancelled, failed or finished run with no new version is "stopped", never "a helper is working"', () => {
-    expect(proposalView(p, 3, run({ status: 'cancelled' }))).toStrictEqual({ state: 'stopped', base: 3, audience: 'Executives', how: 'cancelled' });
-    expect(proposalView(p, 3, run({ status: 'failed' }))).toMatchObject({ state: 'stopped', how: 'failed' });
-    expect(proposalView(p, 3, run({ status: 'completed' }))).toMatchObject({ state: 'stopped', how: 'ended' });
-    expect(proposalView(p, 3, run({ status: 'executing' }))).toMatchObject({ state: 'waiting' });
+    expect(proposalView(p, 3, run(4, { status: 'cancelled' }))).toStrictEqual({ state: 'stopped', base: 3, audience: 'Executives', how: 'cancelled' });
+    expect(proposalView(p, 3, run(4, { status: 'failed' }))).toMatchObject({ state: 'stopped', how: 'failed' });
+    expect(proposalView(p, 3, run(4, { status: 'completed' }))).toMatchObject({ state: 'stopped', how: 'ended' });
+    expect(proposalView(p, 3, run(4, { status: 'executing' }))).toMatchObject({ state: 'waiting' });
     // A version that landed wins, whatever the run says.
-    expect(proposalView(p, 4, run({ status: 'cancelled' }))).toMatchObject({ state: 'ready', proposed: 4 });
+    expect(proposalView(p, 4, run(4, { status: 'cancelled' }))).toMatchObject({ state: 'ready', proposed: 4 });
   });
 });
 
@@ -208,7 +259,7 @@ describe('DeckReview', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const at = '2026-12-23T10:00:00Z';
-      const runOf = (status: string) => ({ session: { id: 'edit-run', status, workflow_id: 'interactive-edit', project_id: 'notes', created_at: Date.parse(at) / 1000 + 2, problem: 'x document "q3" (editing version 3) y' }, units: [] }) as never;
+      const runOf = (status: string) => ({ session: rewriteJob('q3', 'notes', 4, { status, ...(status === 'executing' ? {} : { ended_at: Date.parse(at) / 1000 + 3 }) }), units: [] }) as never;
       api.review = review(3, { proposal: { base: 3, preset: 'exec', label: null, at } });
       noteRunsKnown([runOf('executing')]);
       mount(3);
@@ -224,7 +275,7 @@ describe('DeckReview', () => {
   it.each(['the live connection is down', 'the last read of the job list failed'])('studio#1665: while %s, it does not say that a helper is working', async (why) => {
     const at = '2026-12-23T10:00:00Z';
     api.review = review(3, { proposal: { base: 3, preset: 'exec', label: null, at } });
-    noteRunsKnown([{ session: { id: 'edit-run', status: 'executing', workflow_id: 'interactive-edit', project_id: 'notes', created_at: Date.parse(at) / 1000 + 2, problem: 'x document "q3" (editing version 3) y' }, units: [] } as never]);
+    noteRunsKnown([{ session: rewriteJob('q3', 'notes', 4), units: [] } as never]);
     const old = (on: boolean): void => act(() => {
       if (why.startsWith('the live')) useConnectionStore.setState({ status: on ? 'disconnected' : 'connected' });
       else noteRunsRead(on);
@@ -244,7 +295,7 @@ describe('DeckReview', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const at = '2026-12-23T10:00:00Z';
-      const runOf = (status: string) => ({ session: { id: 'edit-run', status, workflow_id: 'interactive-edit', project_id: 'notes', created_at: Date.parse(at) / 1000 + 2, problem: 'x document "q3" (editing version 3) y' }, units: [] }) as never;
+      const runOf = (status: string) => ({ session: rewriteJob('q3', 'notes', 4, { status, ...(status === 'executing' ? {} : { ended_at: Date.parse(at) / 1000 + 3 }) }), units: [] }) as never;
       noteRunsKnown([runOf('executing')]);
       mount(3);
       fireEvent.click(await screen.findByTestId('deck-audience-change'));

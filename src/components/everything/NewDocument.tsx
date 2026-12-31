@@ -102,7 +102,18 @@ function NewDocumentForm({ projects, initialProject, initialFormat = '', onClose
   // without seats would convene the whole roster, which is the bug (codex r1 on #302).
   // studio#765: a document's draft needs a second helper to check it (evaluator ≠ creator); with one,
   // the create succeeded and the draft then failed at plan, leaving an empty page. Said up front.
-  const seatBlocked = chosen === null || chosen.length < MIN_DOC_SEATS;
+  // Where a start with one helper needs no answer now (crew says so, read when the form opens), one is enough: crew's engine
+  // has it check its own work in a fresh session, marked as not independent.
+  const [oneStarts, setOneStarts] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve().then(() => api.getHealth()).then((h) => {
+      if (live) setOneStarts((h as unknown as { capabilities?: Record<string, unknown> }).capabilities?.['oneAgentStarts'] === true);
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+  const need = oneStarts ? 1 : MIN_DOC_SEATS;
+  const seatBlocked = chosen === null || chosen.length < need;
   const leftOut = (defaults?.leftOut ?? []).filter((x) => selected === null || !selected.has(x.key));
   // first-run C7: why helpers were left out, in plain words (never the service's "(broker credential signed_out)"),
   // and the two-helper rule said up front when fewer than two can work at all.
@@ -110,7 +121,7 @@ function NewDocumentForm({ projects, initialProject, initialFormat = '', onClose
   const counts = roster !== null ? docHelperCounts(roster) : { ready: 0, unknown: 0 };
   const ready = counts.ready;
   // Said only when the roster KNOWS fewer than two can work (an unknown reading is not counted out).
-  const tooFew = roster !== null && counts.ready + counts.unknown < MIN_DOC_SEATS;
+  const tooFew = roster !== null && counts.ready + counts.unknown < need;
   const signInLink = (
     <a href={AGENTS_PATH} data-testid="made-new-document-signin" className="wk-link"
       onClick={navigate === undefined ? undefined : (e) => { e.preventDefault(); navigate(AGENTS_PATH); }}>Sign one in</a>
@@ -206,12 +217,12 @@ function NewDocumentForm({ projects, initialProject, initialFormat = '', onClose
           </span>
           <span data-testid="made-new-document-council" role={seatBlocked ? 'alert' : undefined}>
             {tooFew
-              ? `A document needs two helpers that can work now: one writes it and another checks it.${counts.unknown > 0 ? '' : ready === 0 ? ' None can work now.' : ' Only one can work now.'}`
+              ? oneStarts ? `A document needs a helper that can work now.${counts.unknown > 0 ? '' : ' None can work now.'}` : `A document needs two helpers that can work now: one writes it and another checks it.${counts.unknown > 0 ? '' : ready === 0 ? ' None can work now.' : ' Only one can work now.'}`
               : seatBlocked
                 ? (chosen ?? []).length === 0
-                  ? 'Choose two helpers: one writes the document and another checks it.'
+                  ? oneStarts ? 'Choose a helper to write the document.' : 'Choose two helpers: one writes the document and another checks it.'
                   : 'Add a second helper: one writes the document and another checks it.'
-                : `Helpers: ${(chosen ?? []).map((s) => s.display_name || s.key).join(' · ')}`}
+                : `Helpers: ${(chosen ?? []).map((s) => s.display_name || s.key).join(' · ')}${(chosen ?? []).length === 1 ? '. A fresh session of the same helper checks the work. That is not an independent review.' : ''}`}
           </span>
           {why !== null && why.signedOut.length > 0 && (
             <span data-testid="made-new-document-signed-out">

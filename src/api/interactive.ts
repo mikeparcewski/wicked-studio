@@ -83,6 +83,8 @@ export interface VersionEntry {
   /** (interactive 0.15.0, I1) What landed it (`generated`, `structural`, `deterministic`, `fork`, `theme`, `demo`);
    *  absent on a version from before. */
   kind?: string;
+  /** Saved beside this version, which was current then and stayed current (`board/sideVersion.ts`); absent otherwise. */
+  beside?: number;
   /** (I1) The run that made it; `null` = by hand (a write, a move, a fork); absent = from before runs were recorded. */
   run_id?: string | null;
 }

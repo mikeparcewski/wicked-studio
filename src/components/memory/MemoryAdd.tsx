@@ -6,6 +6,7 @@ import { ApiError } from '../../api/errors.js';
 import { approveProposal, FILE_PROPOSAL_TIERS, listProposals, memoryPayload, proposalKind, rejectProposal, type Proposal } from '../../api/proposals.js';
 import type { Ask, AskAnswer } from '../../api/ask.js';
 import { AskCard, AskRecord } from '../ask/AskCard.js';
+import { isOver } from '../../board/jobState.js';
 
 /**
  * Memory gets Steering's ways in (program DES-LEARN §6.3; mockup f-memory). Every write stays the proposal
@@ -19,7 +20,6 @@ import { AskCard, AskRecord } from '../ask/AskCard.js';
  *                     an older crew erased them, and it says so), then the suggestions you said no to.
  */
 
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
 const TIMEOUT_MS = 15 * 60_000;
 
 interface Turn { id: number; you: string; runId: string | null; error: string | null; decided: string | null; at: number }
@@ -125,13 +125,13 @@ function CaptureTurn({ turn, onDecided }: { turn: Turn; onDecided: (line: string
       if (stop) return;
       if (st !== null) setStatus(st);
       if (got !== null) setRows(got.filter((p) => p.provenance['run_id'] === turn.runId && proposalKind(p) === 'memory'));
-      if (!stop && (st === null || !TERMINAL.has(st)) && Date.now() - turn.at < TIMEOUT_MS) t = setTimeout(() => void tick(), 3000);
+      if (!stop && (st === null || !isOver(st)) && Date.now() - turn.at < TIMEOUT_MS) t = setTimeout(() => void tick(), 3000);
     };
     void tick();
     return () => { stop = true; if (t !== undefined) clearTimeout(t); };
   }, [turn.runId, turn.decided, turn.at]);
 
-  const done = status !== null && TERMINAL.has(status);
+  const done = status !== null && isOver(status);
   const ask: Ask | null = useMemo(() => (rows.length === 0 ? null : {
     id: `mem-${turn.id}`, host: 'learn', from: { kind: 'studio', id: 'memory', label: 'Memory' }, kind: 'pick', answeredBy: 'person',
     prompt: 'Which should helpers remember?', multi: { min: 0, max: rows.length }, default: rows.map((r) => r.id),

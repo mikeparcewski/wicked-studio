@@ -179,7 +179,7 @@ with sync_playwright() as p:
               and page.evaluate("""() => !!document.querySelector('[data-testid="runs-bottom-bar"] [data-testid="delivery-freeze-open"]')"""))
         open_btn.click()
         consequence = text("delivery-freeze-consequence")
-        check("freeze-consequence-first", "no run pushes a branch or opens a PR until you unfreeze" in consequence,
+        check("freeze-consequence-first", "It does not stop a push that is already under way" in consequence,
               consequence=consequence)
         page.get_by_test_id("delivery-freeze-reason").fill("incident 42")
         page.get_by_test_id("delivery-freeze-confirm-btn").click()
@@ -201,7 +201,7 @@ with sync_playwright() as p:
             .some(e => e.textContent.includes('Deliveries are frozen'))""", timeout=10000)
         msg = page.evaluate("""() => [...document.querySelectorAll('[data-testid="inline-undo-result"], [data-testid="session-proposal-reason"]')]
             .map(e => e.textContent).find(t => t.includes('Deliveries are frozen'))""")
-        check("frozen-refusal-is-clear", "unfreeze deliveries, then approve again" in msg
+        check("frozen-refusal-is-clear", "unfreeze deliveries, then approve or deliver again" in msg
               and "incident 42" in msg and page.get_by_test_id("session-proposal-go").count() == 1, message=msg)
         page.wait_for_timeout(800)
         report["steps"]["frozen-refusal-is-clear"]["toasts_after"] = page.get_by_test_id("inline-undo").count()
@@ -232,7 +232,7 @@ with sync_playwright() as p:
         check("switch-under-the-desk", (open_btn.text_content() or "").strip() == "Freeze deliveries")
         open_btn.click()
         consequence = text("delivery-freeze-consequence")
-        check("freeze-consequence-first", "no run pushes a branch or opens a PR until you unfreeze" in consequence,
+        check("freeze-consequence-first", "It does not stop a push that is already under way" in consequence,
               consequence=consequence)
         page.get_by_test_id("delivery-freeze-reason").fill("incident 42")
         page.get_by_test_id("delivery-freeze-confirm-btn").click()
@@ -253,7 +253,7 @@ with sync_playwright() as p:
             .some(e => e.textContent.includes('Deliveries are frozen'))""", timeout=10000)
         msg = page.evaluate("""() => [...document.querySelectorAll('[data-testid="inline-undo-result"], [data-testid="session-proposal-reason"]')]
             .map(e => e.textContent).find(t => t.includes('Deliveries are frozen'))""")
-        check("frozen-refusal-is-clear", "unfreeze deliveries, then approve again" in msg
+        check("frozen-refusal-is-clear", "unfreeze deliveries, then approve or deliver again" in msg
               and "incident 42" in msg and page.get_by_test_id("session-proposal-go").count() == 1, message=msg)
         page.screenshot(path=str(SHOTS / f"wavec-desk-refused.png"))
 

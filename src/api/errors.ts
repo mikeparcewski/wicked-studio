@@ -126,6 +126,12 @@ export function plainRefusal(e: unknown, codes: readonly string[]): string | nul
   return typeof code === 'string' && codes.includes(code) && said !== '' ? said : null;
 }
 
+/**
+ * A start refused because no agent of the job can check it, in Crew's own words: the sentence, then a line for each agent on
+ * why it can't review here. What the person needs to choose another agent, so a launch form shows it as its message.
+ */
+export const noReviewerRefusal = (e: unknown): string | null => plainRefusal(e, ['review_required', 'no_usable_helper']);
+
 /** The daemon's verbatim sentence, or null when `e` is not a wire refusal. */
 export function apiWire(e: unknown): string | null {
   return e instanceof ApiError ? e.wire : null;

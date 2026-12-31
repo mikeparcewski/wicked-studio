@@ -170,13 +170,13 @@ with sync_playwright() as p:
     selection = started["payload"]["selection"] if started else None
     who = next((l for l in t["lines"] if l["kind"] == "who"), None)
     reviewer = next((l for l in t["lines"] if l["kind"] == "reviewer"), None)
-    pick_words = "your pick" if selection == "chosen" else "picked at random"
+    pick_words = "set before the start" if selection == "chosen" else "picked at random"
     # ONE voice: exactly one finished bubble on the agent side, authored by the wire's PA, with words in it.
     bubble = t["bubbles"][0] if t["bubbles"] else {"who": None, "text": ""}
     check("one-voice",
           len(t["bubbles"]) == 1 and bubble["who"] == pa and len(bubble["text"]) > 0
           and t["pending"] == 0 and t["you"] == 1 and t["runs"] == 0 and t["older"] is None
-          and who is not None and who["text"] == (f"{pa} answers · your pick" if selection == "chosen" else f"{pa} answers"),
+          and who is not None and who["text"] == (f"{pa} answers · set before the start" if selection == "chosen" else f"{pa} answers"),
           thread=t, bubble=bubble, path_started=started["payload"] if started else None)
     seat = joined[0]["payload"].get("seat") if joined else None
     status = joined[0]["payload"].get("status") if joined else None

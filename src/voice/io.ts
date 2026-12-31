@@ -10,6 +10,7 @@
  */
 
 import { transcribeWav } from '../api/voice.js';
+import type { VadChunk } from './vad.js';
 import { chunksToWav, rms } from './wav.js';
 
 // ── The microphone ──────────────────────────────────────────────────────────────────────────────
@@ -19,13 +20,15 @@ export interface MicFrame {
   level: number;
   /** Bar heights for the waveform (0..1 each). */
   bars: number[];
+  /** A single block. Only a listening Streaming detector can retain it before a turn. */
+  chunk?: VadChunk;
 }
 
 export interface MicSource {
   /** Ask for the mic. Rejects with the browser's words when the person or the browser says no. */
   start(onFrame: (f: MicFrame) => void): Promise<void>;
-  /** Begin keeping samples (a turn starts). */
-  record(): void;
+  /** Start a turn. Hold always starts empty. */
+  record(onset?: Float32Array[]): void;
   /** The turn so far, as a 16 kHz WAV (a streaming partial); null when nothing is kept. */
   peek(): Blob | null;
   /** End the turn: its WAV, and the samples are dropped. null when nothing was kept. */
@@ -71,7 +74,7 @@ export class BrowserMic implements MicSource {
       const step = Math.max(1, Math.floor(freq.length / BARS));
       const bars: number[] = [];
       for (let i = 0; i < BARS; i++) bars.push((freq[i * step] ?? 0) / 255);
-      onFrame({ level: rms(data), bars });
+      onFrame({ level: rms(data), bars, chunk: { data, rate: this.rate } });
     };
     src.connect(analyser);
     src.connect(proc);
@@ -79,7 +82,7 @@ export class BrowserMic implements MicSource {
     proc.connect(ctx.destination);
   }
 
-  record(): void { this.chunks = []; }
+  record(onset: Float32Array[] = []): void { this.chunks = onset; }
 
   peek(): Blob | null {
     return this.chunks !== null && this.chunks.length > 0 ? chunksToWav(this.chunks, this.rate) : null;

@@ -19,6 +19,7 @@ import { api } from '../api/client.js';
 import type { LaunchBodyWithDeliver } from '../api/types.js';
 import { seatsLeftOut, type SeatLeftOut } from './leftOut.js';
 import { cliLabel, seatKeyName, standInBase, type SeatNameInput } from './seatNames.js';
+import { isOver } from './jobState.js';
 
 /** (wicked-core#1843 P3) The workflows that take no stand-ins: crew's one classifier (`api/stand-in-scope.ts`
  *  `noStandInsKind`). A review needs a reviewer who did none of the work, the evals are computed, and a demo keeps its
@@ -322,6 +323,8 @@ export interface SeatedStandIn {
   label: string | null;
   /** The role it stood in for (`evaluator`, `judge`, …), as the wire names it; null when no record says. */
   role: string | null;
+  /** The engine recorded no answer from it: nothing it was seated for was done by it. */
+  silent?: true;
 }
 
 function text(v: unknown): string | null {
@@ -357,6 +360,8 @@ export function seatedStandIns(view: { session: unknown; units: readonly unknown
       role: role ?? had?.role ?? null,
     });
   };
+  const silent = new Set<string>();
+  const answered = new Set<string>();
   const assurance = rec(rec(view.session)?.['assurance']);
   for (const s of list(assurance?.['standIns'])) {
     const r = rec(s);
@@ -369,13 +374,21 @@ export function seatedStandIns(view: { session: unknown; units: readonly unknown
     for (const role of list(rec(unit?.['assurance'])?.['roles'])) {
       const r = rec(role);
       const si = rec(r?.['standIn']);
-      if (si !== null) put(text(si['cli']) ?? text(r?.['seat']), null, text(si['label']), text(r?.['role']));
+      const key = text(si?.['cli']) ?? text(r?.['seat']);
+      if (si !== null) put(key, null, text(si['label']), text(r?.['role']));
+      // The engine recorded that it gave no answer: its sentence ("stood in for the review") would claim a review that never
+      // was, also after a person accepted the work. A seat that answered in another role keeps that role's sentence.
+      if (r?.['filled'] === 'stand_in' && key !== null) (r['state'] === 'failed' ? silent : answered).add(key);
     }
     put(text(unit?.['assigned_cli']), null, null, null);
   }
   const sessionLabel = text(assurance?.['standInLabel']);
   const reviewers = [...out.values()].filter((s) => s.role === 'evaluator');
   if (sessionLabel !== null && reviewers.length === 1 && reviewers[0]!.label === null) out.set(reviewers[0]!.key, { ...reviewers[0]!, label: sessionLabel });
+  for (const key of silent) {
+    const s = out.get(key);
+    if (s !== undefined && !answered.has(key)) out.set(key, { ...s, label: `${s.name} was asked for ${STOOD_FOR[s.role ?? ''] ?? 'a check'} and gave no answer`, silent: true });
+  }
   return out;
 }
 
@@ -400,8 +413,6 @@ export interface StandInUse {
   /** The run has not ended: "none used" may still change. */
   live: boolean;
 }
-
-const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
 
 /**
  * Which stand-ins were SET UP and which are RECORDED as used. A consent names seats the job MAY use; saying the set-up as
@@ -437,11 +448,11 @@ export function standInUse(view: { session: unknown; units: readonly unknown[] }
     fromRoles(rec(unit?.['assurance'])?.['roles']);
     const assigned = text(unit?.['assigned_cli']);
     // Crew distributes all assignments before preflight. A blocked or rejected step may never have dispatched.
-    if (assigned !== null && seats.has(assigned) && unit?.['status'] === 'done') usedKeys.add(assigned);
+    if (assigned !== null && seats.has(assigned) && seats.get(assigned)!.silent !== true && unit?.['status'] === 'done') usedKeys.add(assigned);
   }
   const used = [...usedKeys].map((k) => seats.get(k)!);
   const status = text(session?.['status']);
-  return { allowed: consent === null ? null : { scope: text(consent['scope']) }, configured, used, live: status === null || !ENDED.has(status) };
+  return { allowed: consent === null ? null : { scope: text(consent['scope']) }, configured, used, live: status === null || !isOver(status) };
 }
 
 /** The run panel's Stand-ins row: what was set up, and what is recorded as used (never one for the other). `null` when neither. */

@@ -125,7 +125,7 @@ export function start(): void {
     const box = h('section', { 'data-testid': 'insights-review', 'aria-label': 'Review' });
     const head = h('div');
     head.append(h('h1', {}, 'Run insights'));
-    head.append(h('p', { class: 'lede', 'data-testid': 'insights-summary' }, rev.status === 'completed' || rev.status === 'running' ? rev.sentence : `${rev.sentence} ${rev.error ?? ''}`.trim()));
+    head.append(h('p', { class: 'lede', 'data-testid': 'insights-summary' }, rev.status === 'running' ? rev.sentence : `${rev.sentence} ${rev.error ?? ''}`.trim()));
     if (rev.summary !== null) {
       const read = h('details', { class: 'why' });
       read.append(h('summary', {}, 'The reviewer\u2019s reading'));

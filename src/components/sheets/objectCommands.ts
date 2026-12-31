@@ -10,8 +10,7 @@ import { closeSheet, openSheet, stopRun } from '../../store/sheets.js';
 import { humanTitle } from '../runIdentity.js';
 import { seatKeyName } from '../../board/seatNames.js';
 import { archiveBlocked, askRunAction, retryBlocked, startRetry } from '../session/RunActions.js';
-
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
+import { isActive, isOver } from '../../board/jobState.js';
 
 /** One ⌘K row for the pointed object. `disabled`: why it cannot be done now (shown, never hidden). */
 export interface ObjectCommand {
@@ -41,8 +40,8 @@ export function objectCommands(ref: ObjectRef, ctx: { runs: readonly SessionView
   if (ref.kind === 'step' || ref.kind === 'helper') {
     const v = runOf(ref.runId);
     const runTitle = v !== undefined ? humanTitle(v.session.problem || v.session.id) : ref.runId;
-    const working = v !== undefined && ['executing', 'distributing', 'planning'].includes(v.session.status);
-    const live = v !== undefined && !TERMINAL.has(v.session.status);
+    const working = v !== undefined && isActive(v.session.status);
+    const live = v !== undefined && !isOver(v.session);
     const unit = ref.kind === 'step' ? v?.units.find((u) => u.ord === ref.ord) : undefined;
     const phase = unit !== undefined ? unitPhaseId(unit) : null;
     const name = ref.kind === 'helper' ? seatKeyName(ref.cli, null)
@@ -70,7 +69,7 @@ export function objectCommands(ref: ObjectRef, ctx: { runs: readonly SessionView
     const s = parseSessionId(ref.sessionId);
     const mine = s.kind === 'run' ? ctx.runs.filter((v) => v.session.id === s.runId)
       : ctx.runs.filter((v) => ctx.runChatId && runChatIdOf(v) === s.chatId);
-    const live = mine.filter((v) => !TERMINAL.has(v.session.status)).map((v) => v.session.id);
+    const live = mine.filter((v) => !isOver(v.session)).map((v) => v.session.id);
     const newest = mine[mine.length - 1];
     const title = mine[0] !== undefined ? humanTitle(mine[0].session.problem || mine[0].session.id) : 'this session';
     const rows = actions.map((a): ObjectCommand => {

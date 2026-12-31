@@ -1,7 +1,7 @@
 // S16a-2c: a run's session address with #governance (the MCP usage page's link) opens that run's
 // Governance on arrival — in the run page's one panel (src/board/runPanelModel.ts), no sheet over it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as client from '../src/api/client.js';
 import { SessionPage } from '../src/components/session/SessionView.js';
 import { useSheets } from '../src/store/sheets.js';
@@ -81,14 +81,37 @@ describe('S16a-2c — #governance on a run session', () => {
 });
 
 describe('S16a-2d — a run address not in the index yet says so honestly', () => {
-  it('a just-launched run says it shows up shortly (no run id), never "Nothing in this session"', async () => {
+  beforeEach(async () => {
     window.history.replaceState(null, '', '/s/run%3Ar-new');
     const { useCapabilities } = await import('../src/store/capabilities.js');
     useCapabilities.setState({ loaded: true } as never);
+  });
+
+  it('a just-launched run says it shows up shortly (no run id), never "Nothing in this session"', async () => {
+    let reject!: (error: Error) => void;
+    const detail = new Promise<never>((_, fail) => { reject = fail; });
+    const read = vi.spyOn(client.api, 'getRun').mockReturnValue(detail);
     render(<SessionPage sessionId="run:r-new" runs={[]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
+    expect(read).toHaveBeenCalledWith('r-new');
+    // The pending line is also visible before the read settles. Check it after a real API 404.
+    await act(async () => { reject(new client.ApiError(404, 'Not Found')); });
+    expect(screen.queryByTestId('session-run-detail-error')).toBeNull();
     const line = await screen.findByTestId('session-run-pending');
     expect(line).toHaveTextContent('A run that just started shows up here in a few seconds.');
     expect(line).not.toHaveTextContent('r-new');
     expect(screen.queryByText(/Nothing in this session/)).toBeNull();
+  });
+
+  it('a failed read offers Retry and a 404 on retry restores the pending line', async () => {
+    const read = vi.spyOn(client.api, 'getRun')
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new client.ApiError(404, 'Not Found'));
+    render(<SessionPage sessionId="run:r-new" runs={[]} runsLoaded needRows={[]} navigate={() => {}} onAsk={() => {}} />);
+    const retry = await screen.findByTestId('session-run-detail-error-retry');
+    expect(screen.getByTestId('session-run-pending')).toHaveTextContent('This run couldn’t be opened.');
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByTestId('session-run-detail-error')).toBeNull());
+    expect(read.mock.calls).toEqual([['r-new'], ['r-new']]);
+    expect(screen.getByTestId('session-run-pending')).toHaveTextContent('A run that just started shows up here in a few seconds.');
   });
 });

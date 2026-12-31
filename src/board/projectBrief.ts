@@ -1,6 +1,6 @@
-import { isAskTurnRun } from './askTurn.js';
 import type { SessionView } from '../api/types.js';
 import { clockTime } from './handover.js';
+import { isOver, waitsOnYou } from './jobState.js';
 
 /**
  * "SINCE YOU WERE LAST HERE" (studio wave 2b, behaviour 7) — the pure half.
@@ -16,12 +16,10 @@ import { clockTime } from './handover.js';
  *  the snapshot's bound (a run missing from it is not thereby "new"). */
 export type StatusSnapshot = Record<string, string>;
 
-const TERMINAL: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
-
 export function snapshotStatuses(runs: readonly SessionView[]): StatusSnapshot {
   const out: StatusSnapshot = {};
   for (const v of runs) {
-    if (v.session.archived_at == null && !TERMINAL.has(v.session.status)) out[v.session.id] = v.session.status;
+    if (v.session.archived_at == null && !isOver(v.session)) out[v.session.id] = v.session.status;
   }
   return out;
 }
@@ -45,13 +43,13 @@ export function projectBrief(before: StatusSnapshot, runs: readonly SessionView[
     const was = before[v.session.id];
     const now = v.session.status;
     // studio#588: an ask's turn gate is not an open decision.
-    if (now === 'awaiting_human' && !isAskTurnRun(v.session)) counts.gates += 1;
+    if (waitsOnYou(v.session)) counts.gates += 1;
     if (was === undefined) {
       const created = v.session.created_at;
       if (typeof created === 'number' && created * 1000 >= leftAt) counts.started += 1;
       continue;
     }
-    if (!TERMINAL.has(was) && TERMINAL.has(now)) {
+    if (!isOver(was) && isOver(now)) {
       if (now === 'failed') counts.failed += 1;
       else if (now === 'completed') counts.finished += 1;
     }

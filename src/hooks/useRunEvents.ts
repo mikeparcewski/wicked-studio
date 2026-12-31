@@ -59,11 +59,15 @@ function hydrateRunEvents(runId: string, epoch: number): Promise<void> {
   return read;
 }
 
+export type LogRead = 'read' | 'loading' | 'unreadable';
 export interface RunEventsRead {
   /** null = not read yet (loading, or the read failed); [] = read and empty. */
   events: CoreEvent[] | null;
   /** The read failed and nothing else has hydrated the run since. */
   failed: boolean;
+  /** Whether the WHOLE log was read. Only `read` lets a page say that something is not on record: live frames alone are the
+   *  log's tail. */
+  log: LogRead;
   /** Ask again after a failed read. */
   retry: () => void;
 }
@@ -74,6 +78,8 @@ export function useRunEvents(runId: string, enabled = true): RunEventsRead {
   const askedFor = useRef<string | null>(null);
   const [failedFor, setFailedFor] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // A full read can find nothing new for the store; the page must still learn that the whole log was read.
+  const [, setRead] = useState(0);
   // A read can now start while the store already holds the run (live frames, a reconnect): one that answers after the
   // reader is gone sets nothing.
   const mounted = useRef(true);
@@ -89,7 +95,7 @@ export function useRunEvents(runId: string, enabled = true): RunEventsRead {
     // A read after a reconnect starts over: an earlier failure is not this read's.
     setFailedFor((f) => (f === runId ? null : f));
     hydrateRunEvents(runId, epoch).then(
-      () => { if (mounted.current) setFailedFor((f) => (f === runId ? null : f)); },
+      () => { if (mounted.current) { setFailedFor((f) => (f === runId ? null : f)); setRead((n) => n + 1); } },
       () => { if (mounted.current && askedFor.current === key) setFailedFor(runId); },
     );
   }, [runId, raw, enabled, attempt, epoch]);
@@ -98,7 +104,8 @@ export function useRunEvents(runId: string, enabled = true): RunEventsRead {
     setFailedFor(null);
     setAttempt((n) => n + 1);
   }, []);
-  return { events: raw ?? null, failed: raw === undefined && failedFor === runId, retry };
+  const log: LogRead = !needsRunEventsRead(runId, epoch) ? 'read' : failedFor === runId ? 'unreadable' : 'loading';
+  return { events: raw ?? null, failed: raw === undefined && failedFor === runId, log, retry };
 }
 
 /**

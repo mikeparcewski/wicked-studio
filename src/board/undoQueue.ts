@@ -637,9 +637,10 @@ const ESCALATION_PREVIEW: Record<string, string> = {
   // — an operator pressing this is descoping, and "the run resumes" would hide it.
   amend_intent:
     "The run's acceptance list changes: every phase from here on — the evaluator included — is judged against your amendment instead of the withdrawn launch item. It is recorded on the run.",
-  // (DES-RULE-CHECK-001 S2) A rules hold's answers: the step does not run again, so never "the run resumes".
-  retry_rules: 'The steering-rule check runs again on the same work; the step does not run again.',
+  // (DES-RULE-CHECK-001 S2) A rules hold's answers: only the check runs again (a document's check is its reviewer), so never "the run resumes".
+  retry_rules: 'The steering-rule check runs again on the same work. For a document, its reviewer runs once more (one call); otherwise the step does not run again. A delivery that worked is not repeated.',
   skip_rules: 'The selected rules are skipped with your reason, labelled on the run, the gate and the delivery; then the rule check runs again.',
+  release_review: 'The job goes on without another agent’s review. The record says that the review is missing and that you let it go on. This is no check and sends nothing: a check by the same agent and the sending are asked separately.',
   // The operator's own judgment (a failed floor, a failed tool check at triage, no judge seat): the words are its reason, never guidance.
   operator_judgment: 'Approved on your own judgment: your reason is recorded on the run and the delivery, and the run goes on past this gate.',
 };
@@ -679,7 +680,7 @@ export function decisionSent(decision: GateDecision, label: string, says?: strin
   }
   if (decision.approve && decision.action === 'retry_qe') return `Requested a fresh QE check on ${label}.`;
   if (decision.action === 'retry_rules') {
-    return `Asked for the rule check again on ${label}; the step does not run again.`;
+    return `Asked for the rule check again on ${label}. For a document, its reviewer runs once more; otherwise the step does not run again. A delivery that worked is not repeated.`;
   }
   // G20 (C61): a retry the wire carries as a bare approve says what it was (`says`), never "Approved".
   if (((decision as { action?: string }).action ?? says) === 'retry') return `Retried this step on ${label}.`;

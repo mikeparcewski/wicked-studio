@@ -6,7 +6,8 @@ import type { TeamRow } from '../api/teamPlan.js';
  * steps went to another helper. Pure: the run panel's Agents and spend section draws it.
  *
  *  - The LEAD is `path.started.cli`, replaced by each `path.repicked.to` (the engine moved the lead
- *    after a failure); `selection` says whether the operator chose it or the engine picked at random.
+ *    after a failure); `selection` says whether the start named it (`chosen`: a request or a card; WHO set it is not
+ *    recorded, so no text may say a person did) or the engine picked at random.
  *  - The WATCH count comes from the score: `path.scored.plan.monitors` (the band's count: 0-19 → 0,
  *    20-39 → 1, 40-69 → 2, 70-100 → 3). The band only ratchets up, so the highest score read counts.
  *  - Each MEMBER is one distinct seat across the run's `member.joined` rows (one row per seat per step
@@ -21,6 +22,8 @@ import type { TeamRow } from '../api/teamPlan.js';
  */
 
 export type LeadSelection = 'chosen' | 'random';
+/** The words for `chosen`, wherever a helper's selection is told. */
+export const SET_BEFORE_START = 'set before the start';
 
 export interface TeamLead {
   seat: string;

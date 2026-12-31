@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { api } from '../../api/client.js';
-import type { SessionView, WorkUnit } from '../../api/types.js';
+import type { RosterSeat, SessionView, WorkUnit } from '../../api/types.js';
 import { gatewayBlockedWords, reconnectWords, silentWords, type SilentStep } from '../../board/silentStep.js';
-import { standInBase } from '../../board/seatNames.js';
-import { phaseLabel, reassignRefusedOf } from '../gateVerdictModel.js';
+import { cliFamily, standInBase } from '../../board/seatNames.js';
+import { isOfferable, phaseLabel, reassignCandidates, reassignRefusedOf, runBenchesOf } from '../gateVerdictModel.js';
 import { stepWord } from '../../board/runConversation.js';
 
 /** The nudge the worker gets: the same words as the needs-you card's (the stall watchdog's hand-off). */
@@ -20,12 +20,12 @@ function hearsCheckIn(unit: WorkUnit): boolean {
 
 /**
  * (J4 0.16.6) A running step that has said nothing for 5 min or more: said on the run page in plain words, with the
- * levers an executing run has (queue a check-in, retry the step; Stop is the
+ * levers an executing run has (queue a check-in, retry the step, move it to another of the job's helpers; Stop is the
  * header's). A slow model turn can be this quiet, so it is not called a failure.
  */
-export function SilentStepCard({ view, silent, name }: { view: SessionView; silent: SilentStep; name: (cli: string) => string }): React.ReactElement {
+export function SilentStepCard({ view, silent, name, roster = null }: { view: SessionView; silent: SilentStep; name: (cli: string) => string; roster?: readonly RosterSeat[] | null }): React.ReactElement {
   const runId = view.session.id;
-  const [busy, setBusy] = useState<null | 'nudge' | 'move'>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ tone: 'ok' | 'fail'; text: string } | null>(null);
   const ord = silent.ord;
   const step = ord === null ? null : stepWord(phaseLabel(runId, view.units, ord));
@@ -38,15 +38,21 @@ export function SilentStepCard({ view, silent, name }: { view: SessionView; sile
   // A named seat can be refused (the work's author on its review, a seat outside the pool); with none named the engine picks.
   const seat = unit?.reviewer_seat ?? (pool.length === 1 ? unit?.assigned_cli : undefined);
   const retryCli = seat != null && pool.includes(seat) && !reassignRefusedOf(view.units, ord).includes(seat) ? seat : undefined;
+  // crew#2167: a retry with nobody named may land on the same helper again. These go where the person says: the job's other
+  // helpers that can take the step now, on another program, never one the engine refuses. A reviewer the person named stays.
+  const now = unit?.assigned_cli ?? silent.cli;
+  const others = now == null || unit?.reviewer_seat != null || unit?.tool_cmd != null ? []
+    : reassignCandidates(pool, now, roster, reassignRefusedOf(view.units, ord), runBenchesOf(view.session))
+      .filter((c) => isOfferable(c) && standInBase(c.cli) === null && cliFamily(c.cli).family !== cliFamily(now).family);
   const plannerCanHear = view.session.power?.on === true && view.session.power.orchestrator.ord === ord;
   const canQueueCheckIn = ord === null || plannerCanHear || view.units.some((unit) => unit.ord > ord && hearsCheckIn(unit));
-  const act = async (kind: 'nudge' | 'move'): Promise<void> => {
-    setBusy(kind);
+  const act = async (kind: 'nudge' | 'move', to: string | undefined = retryCli): Promise<void> => {
+    setBusy(to !== undefined && to !== retryCli ? to : kind);
     setNote(null);
     try {
       if (kind === 'move') {
         // studio#1121: the silent step this card names; crew refuses (409 gate_changed) if the run moved on.
-        const r = await api.reassignRun(runId, retryCli, undefined, ord ?? undefined);
+        const r = await api.reassignRun(runId, to, undefined, ord ?? undefined);
         setNote({ tone: 'ok', text: `${step ?? `Step ${r.ord}`} is running again${r.cli !== undefined ? ` on ${name(r.cli)}` : ''}.` });
       } else {
         await api.injectMessage(runId, SILENT_NUDGE, 'all');
@@ -77,6 +83,10 @@ export function SilentStepCard({ view, silent, name }: { view: SessionView; sile
         <button type="button" data-testid="silent-step-move" disabled={busy !== null} onClick={() => void act('move')} className="wk-btn wk-btn--secondary wk-btn--sm">
           {busy === 'move' ? 'Restarting…' : retryCli !== undefined ? `Restart with ${name(retryCli)}` : 'Retry the step'}
         </button>
+        {others.map((c) => <button key={c.cli} type="button" data-testid="silent-step-move-to" data-cli={c.cli} disabled={busy !== null}
+          onClick={() => void act('move', c.cli)} className="wk-btn wk-btn--secondary wk-btn--sm">
+          {busy === c.cli ? 'Moving…' : `Move it to ${name(c.cli)}`}
+        </button>)}
       </div>}
       {note !== null && <p data-testid="silent-step-note" role={note.tone === 'fail' ? 'alert' : 'status'} className="wk-silent-note" data-tone={note.tone}>{note.text}</p>}
     </section>

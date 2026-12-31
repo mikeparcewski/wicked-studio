@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { stepReview, type Review } from '../board/reviewResult.js';
 import { api } from '../api/client.js';
 import type { CoreEvent, SessionView } from '../api/types.js';
 import { useGateActionStore } from '../board/gateActions.js';
@@ -34,6 +35,8 @@ export interface PeekEvidence {
   verdict: GateVerdictView | null;
   /** The phase that verdict judged, in the run's own vocabulary. */
   phase: string | null;
+  /** Who reviewed that step, as the service says it; null when there is nothing to say. */
+  review: Review;
   /** The run's log is still being read. */
   loading: boolean;
 }
@@ -50,7 +53,7 @@ export interface PeekView {
   jump: () => void;
 }
 
-const NO_EVIDENCE: PeekEvidence = { verdict: null, phase: null, loading: false };
+const NO_EVIDENCE: PeekEvidence = { verdict: null, phase: null, review: null, loading: false };
 
 /** Where you are, WITHOUT the hash: `#gate` is consumed on arrival, so it never identifies a place. */
 function herePath(): string {
@@ -207,9 +210,9 @@ function usePeekEvidence(target: PeekTarget | null, runs: SessionView[]): PeekEv
   const events = hydrated !== undefined && hydrated.length > 0
     ? hydrated
     : fetched?.runId === target.runId ? fetched.events : null;
-  if (events === null) return { verdict: null, phase: null, loading: true };
-  if (target.kind !== 'gate' || target.runId === null) return { verdict: null, phase: null, loading: false };
+  if (events === null) return { verdict: null, phase: null, review: null, loading: true };
+  if (target.kind !== 'gate' || target.runId === null) return { verdict: null, phase: null, review: null, loading: false };
   const verdict = gateVerdictFor(events, target.ord ?? undefined, target.prompt ?? undefined);
   const units = runs.find((v) => v.session.id === target.runId)?.units ?? [];
-  return { verdict, phase: verdict === null ? null : phaseLabel(target.runId, units, verdict.ord), loading: false };
+  return { verdict, phase: verdict === null ? null : phaseLabel(target.runId, units, verdict.ord), review: verdict === null ? null : stepReview(units, events, verdict.ord), loading: false };
 }

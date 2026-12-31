@@ -69,3 +69,9 @@ export function asksForAnswer(words: string): boolean {
   if (/\b(?:ignore|forget|disregard|without|do not use|don['’]t use|instead of)\b/iu.test(words)) return false;
   return /\b(?:previous|last|earlier|prior|above)\s+(?:(?:confirmed|reported|final|remaining|saved)\s+){0,2}(?:answer|output|total|balance|result|figure|count|stock|conclusion)s?\b/iu.test(words);
 }
+
+/** A saved job's note about its earlier input. Notes saved before crew's typed review record claimed "independent review
+ *  passed" from the reviewer's own text: the quote stays, the claim does not. */
+export function earlierInputWords(line: string): string {
+  return line.replace(/^Earlier input · independent review passed — /, 'Earlier input · saved answer — ');
+}

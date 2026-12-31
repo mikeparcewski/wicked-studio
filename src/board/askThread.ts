@@ -1,3 +1,4 @@
+import { SET_BEFORE_START } from './teamRoster.js';
 import { planRefusalWords } from '../api/planRefusal.js';
 import type { TeamRow } from '../api/teamPlan.js';
 import { blockOf } from './chainModel.js';
@@ -283,7 +284,7 @@ export function askLines(rows: readonly TeamRow[]): AskLine[] {
       case 'path.started': {
         const cli = str(b['cli']) ?? 'a helper';
         paNow = str(b['cli']);
-        who = { key, at: t, kind: 'who', text: `${cli} answers${b['selection'] === 'chosen' ? ' · your pick' : ''}`, detail: [], tone: 'quiet', ord: null };
+        who = { key, at: t, kind: 'who', text: `${cli} answers${b['selection'] === 'chosen' ? ` · ${SET_BEFORE_START}` : ''}`, detail: [], tone: 'quiet', ord: null };
         out.push(who);
         break;
       }
@@ -409,9 +410,10 @@ export function askLines(rows: readonly TeamRow[]): AskLine[] {
   if (who !== null) {
     // The pick is the path.started row's fact — the FIRST PA, whatever re-picks followed (#10).
     const first = str(rows.find((r) => type(r) === 'path.started')?.payload['cli']) ?? 'a helper';
-    const pick = path.selection === 'chosen'
-      ? `You picked ${first}${path.roster.length > 0 ? ` from ${ROSTER_JOIN(path.roster)}` : ''}.`
-      : `Picked ${first} at random${path.roster.length > 0 ? ` from ${ROSTER_JOIN(path.roster)}` : ''}.`;
+    const from = path.roster.length > 0 ? ` from ${ROSTER_JOIN(path.roster)}` : '';
+    const pick = path.selection === 'chosen' ? `${first} was ${SET_BEFORE_START}${from}.`
+      : path.selection === 'random' ? `Picked ${first} at random${from}.`
+        : `How ${first} was picked${from} is not recorded.`;
     who.detail = [
       pick,
       // Audit row 67: the routing score ("Score 0 · band 0–19 · …") is internal; it is not said.
@@ -614,6 +616,11 @@ export function isAskTurnGate(know: AskGateKnowledge, runId: string, gateKind: s
   // Run clarity: a closed chat's composer cannot answer the turn — the gate is drawn like any other.
   if (know.chatClosed?.[runId] === true) return false;
   if (ord === undefined || !(know.answerOrds[runId] ?? []).includes(ord)) return false;
+  return looksLikeTurnGate(gateKind, prompt);
+}
+
+/** The kind (or, on a late join, the words) of the pause after a finished answer. A job can pause like this too. */
+export function looksLikeTurnGate(gateKind: string | undefined, prompt?: string): boolean {
   if (gateKind !== undefined) return TURN_GATE_KINDS.has(gateKind);
   return prompt !== undefined && TURN_GATE_PROMPT.test(prompt);
 }

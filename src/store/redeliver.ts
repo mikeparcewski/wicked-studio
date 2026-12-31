@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { api } from '../api/client.js';
 import { ApiError, isRouteAbsent } from '../api/errors.js';
 import type { RedeliverRunResult, RunPullRequest } from '../api/types.js';
+import { deliveryHeldOf, type DeliveryHeld } from './deliveryHeld.js';
 
 type PrState =
   | { phase: 'loaded'; pr: RunPullRequest }
@@ -11,7 +12,7 @@ type PrState =
 type RedeliverState =
   | { phase: 'running' }
   | { phase: 'done'; result: RedeliverRunResult }
-  | { phase: 'refused'; error: string; base?: string; head?: string; conflicts?: string[]; failingChecks?: string[] };
+  | { phase: 'refused'; error: string; base?: string; head?: string; conflicts?: string[]; failingChecks?: string[]; held?: DeliveryHeld };
 
 interface RunRedelivery {
   pr?: PrState;
@@ -22,7 +23,7 @@ interface RedeliverStore {
   byRun: Record<string, RunRedelivery>;
   /** `fresh`: the read must start after now (after a redelivery answer), so an in-flight read does not stand in for it. */
   load: (runId: string, fresh?: boolean) => void;
-  redeliver: (runId: string) => void;
+  redeliver: (runId: string, approvalId?: string) => void;
 }
 
 function stringArray(value: unknown): value is string[] {
@@ -73,14 +74,14 @@ export const useRedeliverStore = create<RedeliverStore>((set, get) => {
         },
       );
     },
-    redeliver: (runId) => {
+    redeliver: (runId, approvalId) => {
       // Disable synchronously, including callers holding a stale handler.
       if (get().byRun[runId]?.redeliver?.phase === 'running') return;
       const read = get().byRun[runId]?.pr;
       const base = read?.phase === 'loaded' ? read.pr.baseRefName : undefined;
       const head = read?.phase === 'loaded' ? read.pr.headSha : undefined;
       update(runId, { redeliver: { phase: 'running' } });
-      api.redeliverRun(runId).then(
+      (approvalId === undefined ? api.redeliverRun(runId) : api.redeliverRun(runId, approvalId)).then(
         (result) => {
           update(runId, { redeliver: { phase: 'done', result } });
           get().load(runId, true);
@@ -88,8 +89,10 @@ export const useRedeliverStore = create<RedeliverStore>((set, get) => {
         (err: unknown) => {
           const body = err instanceof ApiError && typeof err.body === 'object' && err.body !== null
             ? err.body as Record<string, unknown> : {};
+          const held = deliveryHeldOf(err);
           update(runId, {
             redeliver: {
+              ...(held !== null ? { held } : {}),
               phase: 'refused', error: err instanceof Error ? err.message : String(err),
               ...(base !== undefined ? { base } : {}),
               ...(head !== undefined ? { head } : {}),

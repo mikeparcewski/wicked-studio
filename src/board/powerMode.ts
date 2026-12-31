@@ -6,6 +6,7 @@ import {
   type HandoffStep, type PowerActivityEvent, type PowerCheckpointEvent, type PowerState, type PowerToggle, type PowerTurnEvent,
   type Rigor, type RigorChange, type RigorPlan,
 } from '../api/power.js';
+import { isOver } from './jobState.js';
 
 /**
  * POWER MODE in the run's thread and header (program DES-POWER-MODE; mockup design/mockups/power-mode.html). Pure:
@@ -93,8 +94,6 @@ export interface PowerSwitch {
   title: string;
 }
 
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
-
 /**
  * The run header's switch (DES-POWER-MODE §2): On -> Off is always allowed (it adds rigor; the rest goes phased). Off
  * -> On only for the phases the plan doesn't mandate, and never when phased is required (Off and disabled, the reason
@@ -105,7 +104,7 @@ export function powerSwitch(p: PowerState, status: string): PowerSwitch {
     const why = p.refusedReason ?? p.plan?.phasedRequired ?? 'policy requires it for this job';
     return { checked: false, disabled: `Phased is required: ${stripPeriod(why)}`, title: '' };
   }
-  if (TERMINAL.has(status)) return { checked: p.on, disabled: `This job has ended, so there is nothing left to switch (power mode was ${p.on ? 'on' : 'off'})`, title: '' };
+  if (isOver(status)) return { checked: p.on, disabled: `This job has ended, so there is nothing left to switch (power mode was ${p.on ? 'on' : 'off'})`, title: '' };
   if (p.on) {
     return {
       checked: true, disabled: null,
@@ -135,7 +134,7 @@ function capital(s: string): string {
 export interface ActivityRow {
   kind: PowerActivityEvent['kind'];
   at: number | null;
-  /** "Edited", "Tests passed", "Commit 2". */
+  /** "Edited", "Tests passed", "Commit 2"; "Ran the tests" when no result was recorded. */
   lead: string;
   code: string | null;
   added: number | null;
@@ -153,7 +152,7 @@ export type PowerItem =
   | { kind: 'checkpoint'; key: string; at: number | null; checkpoint: number; words: string; picked: number; paused: boolean }
   | { kind: 'rigor'; key: string; at: number | null; change: RigorChange; words: string }
   | { kind: 'toggle'; key: string; at: number | null; toggle: PowerToggle; words: string }
-  | { kind: 'handoff'; key: string; at: number | null; round: number; steps: HandoffStep[] };
+  | { kind: 'handoff'; key: string; at: number | null; round: number; steps: ShownHandoffStep[] };
 
 type Ev = CoreEvent & Record<string, unknown>;
 
@@ -172,6 +171,9 @@ function activityRow(e: PowerActivityEvent, commitN: number): ActivityRow {
   if (e.kind === 'test') {
     const failed = n(e.failed) ?? 0;
     const passed = n(e.passed);
+    if (passed === null && n(e.failed) === null) {
+      return { kind: 'test', at, lead: 'Ran the tests', code: e.command ?? null, added: null, removed: null, tail: 'result not recorded', sha: null, tone: 'plain' };
+    }
     const tail = failed > 0 ? `${failed} failed${passed !== null ? `, ${passed} passed` : ''}` : passed !== null ? `${passed} passed` : null;
     return { kind: 'test', at, lead: failed > 0 ? 'Tests failed' : 'Tests passed', code: e.command ?? null, added: null, removed: null, tail, sha: null, tone: failed > 0 ? 'fail' : 'pass' };
   }
@@ -317,25 +319,32 @@ export function rigorAt(p: Pick<PowerState, 'history' | 'plan' | 'rigor'> | null
   return r ?? p.rigor ?? null;
 }
 
+/** A hand-off step as shown: the engine's own states, and `finished`: over, but no acceptance is on record. `said` is crew's
+ *  own sentence about its review, where it has one; without it the result is not recorded. */
+export type ShownHandoffStep = Omit<HandoffStep, 'status'> & { status: HandoffStep['status'] | 'finished'; said?: string };
+
 /**
  * The hand-off steps as they ended: one row per step (the newest record of it), and, once a step's unit finished
- * or the run ended, never "running" or "waiting": the unit's own result says passed or failed, and a step that never
- * got to run on an ended run is skipped.
+ * or the run ended, never "running" or "waiting". Only a recorded result says passed or failed: `reviewed` is a unit
+ * whose review crew serves as accepted, `rejected` / `failed` the unit's own refusal. A unit that is only `done` (a
+ * person can finish it over a refusal) and the checks of a run that completed are `finished`. A step that never got to
+ * run on an ended run is skipped.
  */
-export function settleHandoff(steps: readonly HandoffStep[], unitStatus: (ord: number | null, step: HandoffStep['step']) => string | undefined, terminal: boolean, completed = false): HandoffStep[] {
-  const latest = new Map<string, HandoffStep>();
+export function settleHandoff(steps: readonly ShownHandoffStep[], unitStatus: (ord: number | null, step: HandoffStep['step']) => string | undefined, terminal: boolean, completed = false): ShownHandoffStep[] {
+  const latest = new Map<string, ShownHandoffStep>();
   for (const st of steps) {
     const cur = latest.get(st.step);
     if (cur === undefined || st.at >= cur.at) latest.set(st.step, st);
   }
-  return orderSteps([...latest.values()].map((st) => {
+  return orderSteps([...latest.values()].map((st): ShownHandoffStep => {
     if (st.status !== 'running' && st.status !== 'pending') return st;
     // Its unit by ord, else by what the step is (a record with no ord: checks, a corpus, an older engine).
     const u = unitStatus(st.ord, st.step);
-    if (u === 'done') return { ...st, status: 'passed' as const };
+    if (u === 'reviewed') return { ...st, status: 'passed' as const };
+    if (u === 'done') return { ...st, status: 'finished' as const };
     if (u === 'rejected' || u === 'failed') return { ...st, status: 'failed' as const };
-    // A run that completed went through its checks and re-score: they did not stop it.
-    if (completed && (st.step === 'checks' || st.step === 'rescore')) return { ...st, status: 'passed' as const };
+    // A run that completed went through its checks and re-score: they did not stop it, but what they found is not on record.
+    if (completed && (st.step === 'checks' || st.step === 'rescore')) return { ...st, status: 'finished' as const };
     return terminal ? { ...st, status: 'skipped' as const } : st;
   }));
 }
@@ -480,7 +489,7 @@ export function powerTimeline(events: readonly CoreEvent[] | null | undefined, p
 
 const STEP_ORDER: Record<string, number> = { rescore: 0, checks: 1, review: 2, security: 3, qe: 4, compliance: 5 };
 
-function orderSteps(steps: HandoffStep[]): HandoffStep[] {
+function orderSteps<T extends { step: HandoffStep['step'] }>(steps: T[]): T[] {
   return [...steps].sort((a, b) => (STEP_ORDER[a.step] ?? 9) - (STEP_ORDER[b.step] ?? 9));
 }
 
@@ -492,7 +501,7 @@ export interface HandoffRowWords {
   who: string;
   /** "full suite, rigor high", "reviewing on its own seat", "QE acceptance and compliance". */
   role: string;
-  /** "✓ Passed", "✓ Approved", "Running", "✗ Failed". */
+  /** "✓ Passed", "✓ Approved", "Running", "✗ Failed", "Finished, result not recorded". */
   result: string;
   tone: 'pass' | 'fail' | 'run' | 'wait' | 'skip';
   what: string | null;
@@ -500,7 +509,7 @@ export interface HandoffRowWords {
   initial: string | null;
 }
 
-export function handoffRow(s: HandoffStep, rigor: Rigor | null, seatName: (cli: string) => string, overridden: boolean | 'carried' = false): HandoffRowWords {
+export function handoffRow(s: ShownHandoffStep, rigor: Rigor | null, seatName: (cli: string) => string, overridden: boolean | 'carried' = false): HandoffRowWords {
   const seat = s.seat !== null && s.seat !== '' ? seatName(s.seat) : null;
   // studio#1437: a stand-in seat (`claude~1`) is the same helper checking again, never "its own seat".
   const standIn = s.seat !== null && standInBase(s.seat) !== null;
@@ -517,6 +526,7 @@ export function handoffRow(s: HandoffStep, rigor: Rigor | null, seatName: (cli: 
     : s.status === 'passed' ? [pass, 'pass']
     : s.status === 'failed' ? [fail, 'fail']
       : s.status === 'running' ? ['Running', 'run']
+        : s.status === 'finished' ? [s.said ?? 'Finished, result not recorded', 'skip']
         : s.status === 'skipped' ? ['Skipped', 'skip']
           : ['Waiting', 'wait'];
   // The re-score's engine summary ("rigor standard at hand-off") can predate a raise; the card says the rigor that applied.

@@ -53,26 +53,26 @@ function nonStepObligations(rule: SteeringRule): string[] {
   return (rule.obligations ?? []).filter((t) => !TOKENS.has(t));
 }
 
-/** The rule as HELD: the effect plus the obligations, everything else as it was. `null` when there is
- *  nothing to hold it to, or a token is not in the vocabulary. Every obligation the rule carries
- *  outside the Hold vocabulary (an engine check, studio#1002, or anything else) is kept, never dropped
- *  by a hold; the engine refuses them at plan compose, which {@link holdBlocked} says before the
- *  switch is offered. */
+/** A hold keeps all existing non-step obligations. Refuse a blocked hold or invalid step selection. */
 export function heldRule(rule: SteeringRule, obligations: readonly string[]): SteeringRule | null {
+  if (holdBlocked(rule) !== null) return null;
   const list = [...new Set(obligations)];
   if (list.length === 0 || unknownObligations(list).length > 0) return null;
   return { ...rule, effect: HELD_EFFECT, obligations: [...list, ...nonStepObligations(rule).filter((t) => !list.includes(t))] };
 }
 
-/** Why a hold cannot be written, or `null`: a rule that applies at plan compose and carries an
- *  obligation outside the Hold vocabulary, since the engine holds work there only to plan steps
- *  (wicked-governance `check_plan_compose_rule`). */
+/** A new effect needs a nonblank phase or tool (INV-S3). At plan.compose only plan steps are allowed. */
 export function holdBlocked(rule: SteeringRule): string | null {
+  const scope = rule.applies_to ?? [];
+  const guidance = engineChecksOf(rule).includes('check:test-fails-on-base')
+    ? ' Keep this review check. To require a Test step, create a separate testing rule for plan.compose and turn on “Hold work to it” there.'
+    : '';
+  if (!scope.some((entry) => entry.trim() !== '')) {
+    return `A hold needs a phase or tool in “Applies to”.${guidance}`;
+  }
   const others = nonStepObligations(rule);
-  if (others.length === 0 || !(rule.applies_to ?? []).includes('plan.compose')) return null;
-  const checks = engineChecksOf(rule);
-  const fix = checks.length === others.length ? ' Edit the rule to clear its engine check first.' : '';
-  return `Hold is off: it carries ${others.join(', ')}, and the engine holds a plan compose rule only to plan steps.${fix}`;
+  if (others.length === 0 || !scope.includes('plan.compose')) return null;
+  return `A hold at plan.compose can require only plan steps. This rule also carries ${others.join(', ')}.${guidance}`;
 }
 
 /** The rule as ADVISORY: no effect; the trigger and obligations stay on it, inert. */

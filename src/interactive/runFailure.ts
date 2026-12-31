@@ -22,6 +22,9 @@
  * the thread renders it as the plain error narration it always did.
  */
 
+import { seatName } from '../board/gateHeadline.js';
+import { liftClock } from '../components/gateVerdictModel.js';
+
 export type RunFailureSeam = 'ask' | 'document' | 'edit' | 'demo';
 
 /**
@@ -91,6 +94,9 @@ const NOUN: Record<RunFailureSeam, string> = {
 /** The crew seams' remedy tail — an API URL and "resend"/"assist loop" prose: dropped from `reason`. */
 const REMEDY_TAIL = /\s*Inspect it via the crew API \(GET [^)]*\)[^.]*\.?\s*$/;
 
+/** Crew's words since the usage limit is named: an agent's limit (with its end, when known), then what is lost and the way on. */
+const WAY_ON = /\s*(?:(\S+) reached its usage limit(?: \(until ([0-9T:.Z-]+)\))? and no other agent could take the step\. )?The (?:draft|edit|change) did not get into the document; [^.]*\. Your document is unchanged\.\s*$/;
+
 /** The floor's first EXPECTED path (absolute, up to the next `[wicked-crew]` marker or whitespace-run). */
 const EXPECTED = /EXPECTED:\s*(\S+)/;
 
@@ -122,6 +128,12 @@ export function summarize(seam: RunFailureSeam, cancelled: boolean, reason: stri
   return `The run failed before it produced the new version — nothing changed in your ${noun}.`;
 }
 
+/** "Codex reached its usage limit until 14:30": the time in the reader's own clock, left out when it is not known. */
+export function limitWords(cli: string, untilIso: string | undefined): string {
+  const at = untilIso === undefined ? null : liftClock(untilIso);
+  return `${seatName(cli, null)} reached its usage limit${at === null ? '' : ` until ${at}`}`;
+}
+
 /** Read one crew run-failure narration; `null` for any other line. */
 export function parseRunFailure(text: string): RunFailure | null {
   const m = HEAD.exec(text.trim());
@@ -130,8 +142,11 @@ export function parseRunFailure(text: string): RunFailure | null {
   const cancelled = m[3] === 'was cancelled';
   const runId = m[4] ?? '';
   let reason = (m[5] ?? '').trim();
-  reason = reason.replace(/^Reason:\s*/i, '').replace(REMEDY_TAIL, '').trim();
+  const wayOn = WAY_ON.exec(reason);
+  reason = reason.replace(WAY_ON, '').replace(/^Reason:\s*/i, '').replace(REMEDY_TAIL, '').trim();
   const expected = EXPECTED.exec(reason)?.[1] ?? null;
   const step = stepOf(expected);
-  return { runId, cancelled, seam, reason, expected, step, summary: summarize(seam, cancelled, reason, step) };
+  const summary = wayOn?.[1] === undefined ? summarize(seam, cancelled, reason, step)
+    : `${limitWords(wayOn[1], wayOn[2])}, and no other helper could take the step. The new version did not get into your ${NOUN[seam]}, which is unchanged. Start it again when the limit is over, or sign in another helper first.`;
+  return { runId, cancelled, seam, reason, expected, step, summary };
 }

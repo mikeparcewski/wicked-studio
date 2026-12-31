@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { api, apiWire } from '../api/client.js';
 import { qeRefusalOf } from '../board/qeRefusal.js';
 import { QE_REFUSED_TEXT } from '../board/gateActions.js';
+import { deliveryHeldOf, type DeliveryHeld } from './deliveryHeld.js';
 
 /**
  * Post-hoc delivery (crew#393) — the one-click "Deliver" on a STRANDED run's
@@ -30,25 +31,25 @@ import { QE_REFUSED_TEXT } from '../board/gateActions.js';
 export type PostHocDeliver =
   | { phase: 'delivering' }
   | { phase: 'delivered'; prUrl: string; assurance?: unknown }
-  | { phase: 'error'; error: string; qe?: true; detail?: string };
+  /** `held`: nothing failed; crew waits for a person's approval or another agent's review. */
+  | { phase: 'error'; error: string; qe?: true; detail?: string; held?: DeliveryHeld };
 
 interface PostHocDeliverStore {
   /** Per run id. ABSENT = never attempted this session. */
   byRun: Record<string, PostHocDeliver>;
   /** Fire the POST for one run. No-op while one is already in flight, and after
    *  a success (the answered `prUrl` stands — idempotent server-side too). */
-  deliver: (runId: string) => void;
+  deliver: (runId: string, approvalId?: string) => void;
 }
 
 export const usePostHocDeliverStore = create<PostHocDeliverStore>((set, get) => ({
   byRun: {},
 
-  deliver: (runId) => {
+  deliver: (runId, approvalId) => {
     const current = get().byRun[runId];
     if (current?.phase === 'delivering' || current?.phase === 'delivered') return;
     set((s) => ({ byRun: { ...s.byRun, [runId]: { phase: 'delivering' } } }));
-    api
-      .deliverRun(runId)
+    (approvalId === undefined ? api.deliverRun(runId) : api.deliverRun(runId, approvalId))
       .then((r) => {
         // crew ≥ 0.9.0 (EX-04): the answer says what assured the hand-over (always unverified here).
         const assurance = r.assurance;
@@ -68,7 +69,8 @@ export const usePostHocDeliverStore = create<PostHocDeliverStore>((set, get) => 
         }
         const raw = err instanceof Error ? err.message : String(err);
         const error = raw.trim() !== '' ? raw : 'the daemon rejected the delivery and gave no reason';
-        set((s) => ({ byRun: { ...s.byRun, [runId]: { phase: 'error', error } } }));
+        const held = deliveryHeldOf(err);
+        set((s) => ({ byRun: { ...s.byRun, [runId]: { phase: 'error', error, ...(held !== null ? { held } : {}) } } }));
       });
   },
 }));

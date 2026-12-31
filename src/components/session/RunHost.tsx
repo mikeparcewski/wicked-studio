@@ -6,6 +6,7 @@ import type { ArtifactBinding, RunHostContext } from '../../editors/hostApi.js';
 import { useHostChrome } from '../../editors/hostApi.js';
 import { useGateStore } from '../../store/gates.js';
 import { recordingGateActions } from '../editorPorts/RecordingGateActions.js';
+import { isOver } from '../../board/jobState.js';
 
 /** The run's recording verbs with S4's `cutOpens` (studio#1026: the host binds a demo's made cut to its card, so "Edit
  *  the cut" may be offered). Typed with that fifth parameter, which a shorter function is assignable to: on a base
@@ -19,11 +20,9 @@ export const recordingVerbs: RecordingVerbs = recordingGateActions;
  * the chat drawer's body. The run's details themselves are the panel's Run tab (`RunTab`).
  */
 
-const TERMINAL = new Set(['completed', 'cancelled', 'failed']);
-
 /** The run the page is about: the newest still going, else the newest. */
 export function primaryRunOf(runs: readonly RunView[]): RunView | null {
-  return [...runs].reverse().find((v) => !TERMINAL.has(v.session.status)) ?? runs[runs.length - 1] ?? null;
+  return [...runs].reverse().find((v) => !isOver(v.session)) ?? runs[runs.length - 1] ?? null;
 }
 
 /** The run an artifact belongs to: its binding's run, else the run its key leads with (`artifactKey`
@@ -79,7 +78,7 @@ export function GateButtons({ runId }: { runId: string }): React.ReactElement | 
 
 /** The phase a live run is in, for the full-screen header: its current step's phase, in plain words. */
 export function phaseOf(view: RunView | null): string | null {
-  if (view === null || TERMINAL.has(view.session.status)) return null;
+  if (view === null || isOver(view.session)) return null;
   // A chat's own answer run (the ask path) is not a step of the artifact shown: no phase is said for it.
   if ((view.session as { ask_path?: unknown }).ask_path === true) return null;
   const unit = view.units.find((u) => u.ord === view.session.unit_ix);

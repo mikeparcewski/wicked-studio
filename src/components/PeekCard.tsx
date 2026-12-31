@@ -76,7 +76,7 @@ export function PeekCard({ view }: { view: PeekView }): React.ReactElement | nul
             {evidence.loading ? (
               <p style={{ margin: 0, fontSize: 'var(--text-xs)', color: 'var(--ink-dim)' }}>Reading the run&rsquo;s evidence…</p>
             ) : evidence.verdict !== null ? (
-              <GateVerdict view={evidence.verdict} phase={evidence.phase ?? 'this phase'} />
+              <GateVerdict view={evidence.verdict} phase={evidence.phase ?? 'this phase'} review={evidence.review} />
             ) : (
               <p data-testid="peek-no-verdict" style={{ margin: 0, fontSize: 'var(--text-xs)', color: 'var(--ink-dim)' }}>
                 No evaluator verdict on record for this gate yet.

@@ -15,8 +15,10 @@ import { askingResponder, CREW } from '../../board/responder.js';
 import { useRoster } from '../../hooks/useRoster.js';
 import { TurnWho } from './TurnWho.js';
 import { SilentStepCard } from './SilentStepCard.js';
+import { SilentSeatNote } from './SilentSeatNote.js';
 import { useSilentStep } from '../../hooks/useSilentStep.js';
 import { seatName } from '../../board/gateHeadline.js';
+import { isOver } from '../../board/jobState.js';
 
 /**
  * S16a-4g (DES-STUDIO-REBUILD-001 Amendment 5 §1, §5.5): every question a run or a chat asks the
@@ -32,8 +34,6 @@ import { seatName } from '../../board/gateHeadline.js';
  * `#gate` on arrival focuses the open gate row (GateRow's own rule), else the question's first
  * control — once per question.
  */
-
-const TERMINAL = new Set(['completed', 'cancelled', 'failed']);
 
 /** On `#gate`, focus the question's first control once per question — unless a gate is open (the
  *  gate row takes the focus) or the caret is already in a text field. */
@@ -53,13 +53,24 @@ function useFocusQuestionOnGateHash(questionId: string | null, gateOpen: boolean
   return ref;
 }
 
+/** What a live job asks or offers: an agent that dropped out, with its way back, then its open questions. */
 export function RunQuestions({ view }: { view: RunView }): React.ReactElement | null {
+  const roster = useRoster();
+  return (
+    <>
+      {!isOver(view.session) && <SilentSeatNote key={view.session.id} view={view} name={(cli) => seatName(cli, roster?.find((r) => r.key === cli)?.display_name ?? null)} />}
+      <OpenRunQuestions view={view} />
+    </>
+  );
+}
+
+function OpenRunQuestions({ view }: { view: RunView }): React.ReactElement | null {
   const id = view.session.id;
   const elicitation = useElicitationStore((s) => s.elicitations[id]);
   const gateOpen = useGateStore((s) => s.gates[id] !== undefined);
   // studio#284: the stall watchdog handed an executing run to a human (reload-safe).
   const needsYou = useNeedsYouState(view);
-  const live = !TERMINAL.has(view.session.status);
+  const live = !isOver(view.session);
   const ref = useFocusQuestionOnGateHash(live && elicitation !== undefined ? elicitation.elicitationId : null, gateOpen);
   const roster = useRoster();
   // (J4 0.16.6) A step silent past crew's quiet mark: said here, with its levers, until the watchdog hands it over.
@@ -83,7 +94,7 @@ export function RunQuestions({ view }: { view: RunView }): React.ReactElement | 
       {record !== null && <AskRecord line={record.line} meta={relTime(record.at, Date.now())} />}
       {needsYou !== null && <TurnWho who={CREW} suffix="handing this to you" className="wk-who--asking" />}
       {needsYou !== null && <NeedsYouCard view={view} state={needsYou} />}
-      {silentShown && <SilentStepCard view={view} silent={silent!} name={(cli) => seatName(cli, roster?.find((r) => r.key === cli)?.display_name ?? null)} />}
+      {silentShown && <SilentStepCard view={view} silent={silent!} name={(cli) => seatName(cli, roster?.find((r) => r.key === cli)?.display_name ?? null)} roster={roster} />}
     </div>
   );
 }

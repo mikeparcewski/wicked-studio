@@ -24,6 +24,7 @@ import { PlanEditPanel } from './PlanEditPanel.js';
 import { planEditAvailability } from '../board/planModel.js';
 import { useCapabilities } from '../store/capabilities.js';
 import { useDisplayPath, useDisplayText } from '../hooks/useHomePath.js';
+import { isOver } from '../board/jobState.js';
 
 /** The sections a run has: delivery only where it can deliver, plan only on a live planned run. */
 export function runSections(view: SessionView, isSystemWorkflow: (id: string) => boolean | undefined): { id: AccordionId; label: string }[] {
@@ -440,7 +441,7 @@ function FilesPanel({ model }: { model: RunModel }): React.ReactElement {
 
   const hasModified = modifiedFiles.size > 0 || deletedFiles.size > 0;
   const hasAny = allFiles.size > 0;
-  const isActive = !['completed', 'cancelled', 'failed'].includes(model.session.status);
+  const isActive = !isOver(model.session);
 
   // The whole-run diff affordance (§3.4) — rendered on EVERY Files state, the empty one included
   // (acceptance finding F-7R2-013): a completed run whose units recorded no `dataUsed` frames

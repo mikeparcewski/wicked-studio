@@ -1,0 +1,181 @@
+{
+ "_source": "The shape of GET /runs/:id/acceptance as Crew sends it before a QE verdict exists (every field, none added). All values are invented; the gate reasons are Crew's own wording (qe/acceptance.ts).",
+ "noLedger": {
+  "runId": "run-1",
+  "repo": {
+   "id": "repo-demo",
+   "name": "demo-shop",
+   "rootPath": "/home/demo/shop"
+  },
+  "requirement": {
+   "declared": true,
+   "phases": [
+    "acceptance"
+   ]
+  },
+  "acceptance": {
+   "ledgerDir": ".wicked-qe",
+   "ledgerRoot": "/home/demo/evidence/.wicked-qe",
+   "found": false,
+   "qeRun": null,
+   "verdict": null,
+   "manifest": null,
+   "attribution": {
+    "kind": "none",
+    "reason": "no ledger"
+   },
+   "ledgerVerdicts": 0,
+   "attributedVerdicts": 0
+  },
+  "gate": {
+   "required": true,
+   "verdict": null,
+   "runStatus": null,
+   "satisfied": false,
+   "reason": "no QE ledger at /home/demo/evidence/.wicked-qe — no QE run has recorded a verdict for this repository; this gate reads the QE ledger only (the run's own repo-check and evaluator evidence is on GET /runs/:id/evidence) (missing ⇒ deny)"
+  },
+  "summary": {
+   "required": true,
+   "satisfied": false,
+   "line": "Not accepted yet: no QE ledger at … — no QE run has recorded a verdict for this repository; this gate reads the QE ledger only (the run's own repo-check and evaluator evidence is on GET …) (missing ⇒ deny)",
+   "walkthrough": null
+  },
+  "conformance": {
+   "claimsAvailable": true,
+   "claims": [
+    {
+     "claimId": "claim-demo-1",
+     "scope": "demo/run-1/shared",
+     "phase": "unit-1",
+     "decision": "allow",
+     "policyIds": [],
+     "rules": [],
+     "obligations": [],
+     "evaluator": "demo-evaluator",
+     "evaluatedAt": 1700000000,
+     "advisory": false
+    }
+   ],
+   "denials": 0,
+   "advisoryDenials": 0,
+   "denied": false,
+   "enforcement": {
+    "status": "contained",
+    "unenforced": [],
+    "armedUnits": [],
+    "units": [
+     {
+      "ord": 1,
+      "attempt": 0,
+      "cli": "claude",
+      "fence": {
+       "write_roots": [
+        "/home/demo/shop"
+       ],
+       "read_roots": [
+        "/home/demo"
+       ],
+       "network": "open"
+      },
+      "mode": "os_sandbox",
+      "source": "repo_boundary",
+      "enforced": "undisclosed",
+      "reason": "demo reason"
+     }
+    ],
+    "reason": "demo reason"
+   },
+   "guardrailed": false,
+   "summary": "demo summary"
+  }
+ },
+ "noVerdict": {
+  "runId": "run-1",
+  "repo": {
+   "id": "repo-demo",
+   "name": "demo-shop",
+   "rootPath": "/home/demo/shop"
+  },
+  "requirement": {
+   "declared": true,
+   "phases": [
+    "acceptance"
+   ]
+  },
+  "acceptance": {
+   "ledgerDir": ".wicked-qe",
+   "ledgerRoot": "/home/demo/evidence/.wicked-qe",
+   "found": true,
+   "qeRun": null,
+   "verdict": null,
+   "manifest": null,
+   "attribution": {
+    "kind": "none",
+    "reason": "the ledger records no verdict"
+   },
+   "ledgerVerdicts": 0,
+   "attributedVerdicts": 0
+  },
+  "gate": {
+   "required": true,
+   "verdict": null,
+   "runStatus": null,
+   "satisfied": false,
+   "reason": "QE ledger at /home/demo/evidence/.wicked-qe records no verdict (missing ⇒ deny)"
+  },
+  "summary": {
+   "required": true,
+   "satisfied": false,
+   "line": "Not accepted yet: QE ledger at … records no verdict (missing ⇒ deny)",
+   "walkthrough": null
+  },
+  "conformance": {
+   "claimsAvailable": true,
+   "claims": [
+    {
+     "claimId": "claim-demo-1",
+     "scope": "demo/run-1/shared",
+     "phase": "unit-1",
+     "decision": "allow",
+     "policyIds": [],
+     "rules": [],
+     "obligations": [],
+     "evaluator": "demo-evaluator",
+     "evaluatedAt": 1700000000,
+     "advisory": false
+    }
+   ],
+   "denials": 0,
+   "advisoryDenials": 0,
+   "denied": false,
+   "enforcement": {
+    "status": "contained",
+    "unenforced": [],
+    "armedUnits": [],
+    "units": [
+     {
+      "ord": 1,
+      "attempt": 0,
+      "cli": "claude",
+      "fence": {
+       "write_roots": [
+        "/home/demo/shop"
+       ],
+       "read_roots": [
+        "/home/demo"
+       ],
+       "network": "open"
+      },
+      "mode": "os_sandbox",
+      "source": "repo_boundary",
+      "enforced": "undisclosed",
+      "reason": "demo reason"
+     }
+    ],
+    "reason": "demo reason"
+   },
+   "guardrailed": false,
+   "summary": "demo summary"
+  }
+ }
+}

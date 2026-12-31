@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SteeringRule } from '../src/api/steering.js';
-import { advisoryRule, heldRule, holdWords, isHeld, isHoldable, knownObligations, unknownObligations } from '../src/board/holdRule.js';
+import { advisoryRule, heldRule, holdBlocked, holdWords, isHeld, isHoldable, knownObligations, unknownObligations } from '../src/board/holdRule.js';
 
 /**
  * WT-U2 "Hold work to it": the switch exists for testing rules only; held = `allow_with_conditions`
@@ -29,6 +29,20 @@ describe('isHoldable / isHeld', () => {
     expect(isHeld(rule({ effect: 'allow_with_conditions' }))).toBe(true);
     expect(isHeld(rule({ effect: 'allow_with_conditions', obligations: [] }))).toBe(false);
     expect(isHeld(rule({ effect: 'deny' }))).toBe(false);
+  });
+});
+
+describe('holdBlocked', () => {
+  it('requires at least one nonblank Applies to entry for a new hold', () => {
+    const missing = rule();
+    delete missing.applies_to;
+    for (const candidate of [missing, rule({ applies_to: [] }), rule({ applies_to: [' ', '\t'] })]) {
+      expect(holdBlocked(candidate)).toContain('phase or tool');
+      expect(heldRule(candidate, ['step:test'])).toBeNull();
+    }
+    const scoped = rule({ applies_to: [' ', 'plan.compose'] });
+    expect(holdBlocked(scoped)).toBeNull();
+    expect(heldRule(scoped, ['step:test'])?.applies_to).toEqual([' ', 'plan.compose']);
   });
 });
 

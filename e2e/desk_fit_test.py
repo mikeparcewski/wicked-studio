@@ -196,6 +196,43 @@ with sync_playwright() as p:
     page.wait_for_timeout(400)
     check("skills-reload-clicks", clicked is True and reloads["n"] >= 1 and page.get_by_test_id("skills-drawer").count() == 1, clicked=clicked, reloads=reloads["n"])
 
+    # ── 2b. Skills: Add skill takes one SKILL.md, pasted or from disk, and says a name mismatch first ──
+    adds: list = []
+
+    def add_skill(route):
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        adds.append(route.request.post_data_json)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"verdict": "clear", "findings": [], "revision": 4}))
+    page.route("**/api/v1/skills", add_skill)
+    new_name = "wicked-garden-release-notes"
+    new_md = f"---\nname: {new_name}\ndescription: Write release notes from the latest changes.\n---\n\nList what a user would notice, one plain sentence each.\n"
+    page.goto(f"{origin}/skills", wait_until="networkidle")
+    page.get_by_test_id("skills-add-open").click()
+    page.get_by_test_id("skills-files-map").fill(new_md)
+    page.screenshot(path=str(SHOTS / "desk-fit-skill-import-paste.png"))
+    named = page.get_by_test_id("skills-files-name").input_value()
+    ready = page.get_by_test_id("skills-files-save").is_enabled()
+    modal = page.evaluate(RECT, '[data-testid="skills-files-modal"]')
+    page.get_by_test_id("skills-files-name").fill("wicked-garden-weekly-notes")
+    mismatch = page.get_by_test_id("skills-files-issue").inner_text()
+    held = page.get_by_test_id("skills-files-save").is_disabled()
+    page.screenshot(path=str(SHOTS / "desk-fit-skill-import-mismatch.png"))
+    check("skill-import-paste", named == new_name and ready and held and new_name in mismatch and "wicked-garden-weekly-notes" in mismatch and inside(modal) and adds == [],
+          named=named, ready=ready, held=held, mismatch=mismatch, modal=modal, adds=len(adds))
+    page.get_by_test_id("skills-files-cancel").click()
+    page.get_by_test_id("skills-add-open").click()
+    with page.expect_file_chooser() as chooser:
+        page.get_by_test_id("skills-import-pick").click()
+    chooser.value.set_files({"name": "SKILL.md", "mimeType": "text/markdown", "buffer": new_md.encode()})
+    page.wait_for_function("() => document.querySelector('[data-testid=\"skills-files-save\"]')?.disabled === false", timeout=5000)
+    before_save = len(adds)
+    page.get_by_test_id("skills-files-save").click()
+    page.get_by_test_id("skills-files-modal").wait_for(state="hidden", timeout=5000)
+    check("skill-import-file", before_save == 0 and adds == [{"name": new_name, "files": {"SKILL.md": new_md}, "expectedRevision": 3}], before_save=before_save, adds=adds)
+    page.unroute("**/api/v1/skills")
+
     # ── 3. Configuration: a long refusal wraps under the input (studio#516) ───────────────────
     def refuse(route):
         if route.request.method == "PUT":

@@ -12,6 +12,230 @@ npm publish dates. Every version listed here exists on
 
 ## [Unreleased]
 
+## [0.25.0] — 2026-12-30
+
+### Added
+
+- The chat shows what needs you, in the Desk's order and with the same actions, so you can answer another job without leaving the conversation. The start screen lists up to five items with a link to the rest on the Desk. In a running conversation, one line above the message box shows the count and opens the list without moving the conversation.
+
+- With a crew version that supports it, Studio opens on one chat for questions and jobs; the first time, setup comes first. The chat keeps your past conversations, takes files and proposes jobs you start yourself. A new chat can be opened from any page, in the project you are in, and pages such as Report, Steering and Memory have a chat that is told what the page shows. A plan that waits for you can be edited step by step under the plan, clear of its answer buttons. The sidebar lists conversations and jobs, those of the last seven days to begin with, and has a filter. Studio holds back when it is not sure: a first message still waiting for the chat to load stays in the box if you edit it, change its project or leave, and voice waits until the chat knows which job you mean and says so. An archived job of a chat opens on its own record page. With an older crew, Studio opens on the Desk.
+
+- When you're signed in, Studio says that people with job access can read your request and results before you start work: in the testing panel, on the New job form's review step, on a proposed job, before you create a document or ask for a change to an app, in the Add a repository form and on each repository's page.
+
+- When the connected service ranks what needs you, an ordinary decision can be answered in its own row on the Needs you page and in the chat, with who asks and what they ask for, if studio can confirm it is the same request. In that list, plans, deliveries, escalations and team pauses open on their own page, and the row says why. The row leaves when you answer and comes back, with the words you typed, if you undo or the answer is refused.
+
+- With a Wicked Interactive version that reports it, a PDF made without a document's remote images, fonts or styles now says so, lists what is missing, and offers "Export again with remote content" for the same version.
+
+- Evaluate opens with a summary of the last run: how many bad behaviours were blocked, how many good ones were allowed, and how many of your rules have an effect.
+
+- On the Helpers page, Add a helper adds the same AI tool again under another name, with its own model and effort. You can change the name, model and effort later. These helpers share the tool's sign-in and never count as independent reviewers of each other's work. A helper can't be deleted yet; turn it off for new work instead. Antigravity can't be added a second time yet.
+
+- The General and Advanced settings start with links to each of their sections.
+
+- Insights has a new page, Studio usage. It shows which parts of Studio were shown and which were used. Counting is off until you turn it on there. The page says what is kept, what never is, and where. With accounts on, only people who can make changes on this crew can see the totals or turn counting on.
+
+- The Workflows page lists the tasks you can start in the chat, your saved workflows and every workflow's steps, with a search. Any task opens in the chat as an unsent draft.
+
+- On the Skills page, Add skill takes one SKILL.md: paste its text or choose the file from your computer. The name is read from the file, and a name that doesn't match is shown before you save.
+
+- A job's record now says how it went, in the service's own words: steps that passed on the first try, steps nothing checked, time, tokens, data sources read and approved learnings in the brief. What is not on record is named as not recorded. A job of a campaign says when the rules of its project were not in force. An older service shows neither.
+
+- When only one helper can work on a document from a chat, its card now asks before that helper checks its own work; Crew asks for a different model for the check where it knows one. Your answer counts for this job only. You can sign in a second helper instead. This needs a Crew that asks this question.
+
+### Changed
+
+- In Run insights, the trend charts and the before-and-after figures on recommendations show a wait above zero but under a minute as "<1 min"; sentences written by crew can still say "0 min". A schedule is set with an on/off switch and a row of choices for how often it runs. When crew reports how many cancelled runs recorded a chat answer first, the review header says so; if that review also has no improvements or recommendations, it no longer says "Nothing got better, nothing needs changing". With a crew version that does not report this count, the header is unchanged.
+
+- The new-project window uses Studio’s menu for repository selection. Typing a repository’s name finds it, and the menu opens on the current choice. When the menu has focus, Escape closes it first. It fits a short browser window. (Refs #1666)
+
+- You can expand the recording plan even when there is no presenter script, and it lists attached files and every click. The script editor explains that notes are for the presenter. In the full-screen video editor, the review controls can be behind “Review and retake”.
+
+- When a step goes quiet, its card hides the check-in button if no later step could read the message, as far as Studio can tell. It names the helper that crew last reported working on the step, or else the assigned helper. "Move it to another helper" is now "Restart with" that helper, or "Retry the step" when the engine should choose. The card says that the watchdog may restart a silent step or ask you, depending on your settings. When live updates stop but the service still answers, the connection banner says that live updates are paused; otherwise it shows how to start the service. For a rule with no set effect, the explanation now says that it adds no required steps to the plan, and that review still checks finished work against it.
+
+- Studio shares job list requests and limits how many decisions and questions it loads at once. The Desk and Voice count jobs that are waiting even before their details arrive. If a decision has changed during a disconnect, read it again before answering. The full job list can still be large (crew#2332).
+
+- The Data sources page groups what you connect into tabs: Data & APIs, plus Web and Project management where your crew supports them. Each tab says what helpers can do with it. After you add a data source, its tab opens.
+
+- Closing the page now stops background reads without cancelling a decision that is already being sent; delivery is still not guaranteed, and closing during Undo can still lose the answer.
+
+- The video editor offers the Wicked Labs skin when the connected Interactive version supports it. You can also set subtitles for the title and end cards, longer captions preview as pages, and Studio waits longer for style and chapter changes to render.
+
+- When crew says you may not open a terminal, Open Terminal in the command palette is shown disabled with the reason, instead of opening and then failing. So is Pi's sign-in when it runs on the computer crew runs on, because it opens a program that can run commands. Signing in any other helper works as before.
+
+- Every answer in a chat shows the name of the helper that gave it, and when. The name stays with its answer when you pick another helper, reload, or open a closed or older conversation. Two profiles of one tool are told apart, also when they have the same name.
+
+- The sidebar is in a new order. New starts a chat in the project on screen, and Insights, Projects, Repositories and Apps follow Search. Recents lists the last seven days of chats and jobs, with a filter; its heading opens the Jobs page, where New job now is. Governance and Behaviors open their pages beside the sidebar, and Settings is its own link. The Nerve Center is one line that shows its overview when you point at it or reach it with the keyboard, and a number when something needs a look. Every page keeps its address.
+
+- In the narrow page chat, the "What next?" card is smaller, so more of the answer above it stays in view. All choices stay.
+
+- Where the chat offers a repository's code graph and requirements graph, each now shows its state, its size and a warning when it is old or behind, as Understand does.
+
+- The chat beside a job's full-screen editor now looks and reads like the chat everywhere else: formatted replies, names and times, and it opens at the newest message.
+
+- Helpers says at the top what a helper is and what a connection is. Apart from the helpers, it lists each connection once, with the helpers that share it and its sign-in.
+
+- Insights now reads as a report: what the numbers count, a link to each section, how the jobs ended, and a plain sentence when there is little history.
+
+- What Studio keeps after each job, and after you add a repository, is now set in Learn, on its Capture tab. Settings links there.
+
+- A project opens on its Overview, now the first tab of its page. Work, Jobs, Repositories and the other views are the tabs beside it, so you can move between them without going back.
+
+- Schedules have one place: the Schedules tab in Settings, for reviews of recent work and for evaluations. Search finds it, and Build & settings links to it.
+
+- The Workflows page says what a workflow is and offers creating one in the chat first, then building it by hand.
+
+- Where another agent took part in the checks but its review does not count, the job's page says only that. Before, it began with "Accepted", which could be read as the review's result.
+
+- **A refused start says why, in the launch form.** If no other agent can review the job, the form shows the reason for each agent instead of hiding it under technical details.
+
+- **A result that met your newer change is kept beside it.** The document and the chat say which version it is, what it was made from and what it lacks, and open the version list at it.
+
+- A finished job, decision or document in a chat now shows who reviewed it, and the review level, right under its card, without opening anything. A result another agent accepted looks as before.
+
+- Every page now says who reviewed the work in the service's own words, with a level from 0 to 10, and shows a required review and an extra judge apart. "Review passed", "Independently accepted" and "reviewed and approved it" appear only when the service's record confirms the review; a step's text that starts with "VERDICT: PASS" is quoted as its own report. An older service shows "Review level not available" beside who took part.
+
+### Fixed
+
+- When a job ends without the choice it asked you to make, Studio shows that the decision is still missing. Starting the job does not count as your choice.
+
+- Chat and the job view distinguish an empty answer or an unsaved result from completed work. The status and the job summary agree.
+
+- On a job's page, Checks and evidence says "Not passed" only when something did not pass. Before, it also said so for a running job whose checks were fine but had no QE verdict yet, and for jobs where QE acceptance was off or not needed.
+
+- The sign-in window offers a link only when it is a helper's whole sign-in page. Pi's link is no longer cut, and Pi's changelog is no longer offered as one. For Pi and OpenCode the window now says which entries to choose.
+
+- In a low window or on a phone, Run and Cancel on an app's confirmation card can be reached, and the More panel no longer cuts off the capture form's project picker and Send.
+
+- Learn no longer offers "Hold work to it" on a rule that names no kind of step; it says why and how to require a Test step instead. Before, the switch ended in an error.
+
+- "Add with chat" on the Memory page now asks which project a note is for before it is proposed, and the proposal and its approval say where the note applies. Before, every such note applied to every project.
+
+- Approve all and Reject all now answer ordinary approvals only. A delivery, a plan, a team pause, an escalation or a request studio does not recognize keeps its own row, is not in the button's number and is never sent with the group. If a question in the group is replaced while you look at it, it goes to its own review; once a job's question has been answered, its next ordinary question joins the group again. A reason you wrote for one request is no longer offered for the one that replaces it, and Mark done takes the job off the list at once. (Refs #1662)
+
+- While Studio cannot refresh its job list, a deck's review says it is not known if the rewrite is still running, instead of saying that a helper is working on it. The line shown after you ask for a rewrite now says only that you asked, so it stays true when the rewrite stops. (Refs #1665)
+
+- The Import rules dialog on the Steering page no longer files rules under Architecture without saying so: opened while the page shows every type, it asks you to choose one first. The result names the type used for rules whose file sets none of its own. (Fixes #1570)
+
+- Pressing Try again on a failed or stopped job, or Fix it as a bug on a failed one, now shows a line that says a new job is being prepared and runs only when you press Start. (Refs #1577)
+
+- An app's page shows the buttons for its own waiting decision after a reload, also when more than eight other jobs are waiting. (Refs #1663)
+
+- Chat no longer shows a helper as signed out when Studio's service says it needs no sign-in.
+
+- The deck editor tells Studio when a presentation starts and ends, so Studio can hide its private panels, such as speaker notes, while slides are shown to an audience.
+
+- The sign-in window uses the sign-in details shown for the helper when you open it, even if the list has just refreshed. It shows guidance for the sign-in method the connected service offers. For an Antigravity API key, the instructions tell you to wait for the terminal prompt before you paste.
+
+- When the document engine advertises feedback receipts, Studio uses them to match a page edit to its own saved version before offering Undo. If a receipt does not arrive, Studio looks for the edit in the version list, as it does with older engines. If two people save at the same moment and both receipts are lost, Studio can name the other person's version as yours. If Studio still cannot confirm the save, or the reply to a page or slide edit is lost, it asks you to check the versions.
+
+- When a job finishes, the document card shows “Reading…” while it checks for a saved version and “Waiting for draft…” if the first draft has yet to arrive.
+
+- A document with no version yet now links to the decision its draft is waiting for, and shows a stopped status if a draft started from a chat could not be saved.
+
+- If a plan changes while you are reviewing it, your edits stay tied to the version you were shown, and the team view refreshes from the current decision.
+
+- On the Desk, Review plan opens the job’s decision for inspection. Studio watches for changes while a decision waits and rechecks each group member before sending. Undo cancels the queued answer.
+
+- The code graph uses a grid when it receives no connections. It can display custom symbol types, and the hotspots list labels its count as incoming connections.
+
+- After a reload or a reopen, a held plan looks for the decision it is waiting on now instead of an earlier one. When the job's history does not explain a plan change, the plan card can use the plan the service is holding, as long as that plan matches the open decision. This also covers a job that runs without the team bus. You can then edit or approve it as usual. (Refs #1653)
+
+- A Made link that names an older version now opens that version read-only, and keeps it when you choose between projects with a file of the same name. Custom editors can open by document kind when the connected services support it; without an installed editor for that kind, the document opens in the editor for its style.
+
+- When Studio reads HTML speaker notes, adjacent paragraphs and internal `<br>` breaks now start new lines.
+
+- While a deck proposal is waiting, the deck review looks up its job in the list that is already loaded on the page, when there is one, instead of reading the whole list each time.
+
+- Studio keeps required steps in more plan edits. If a plan cannot be confirmed as the one the service is holding, the plan card blocks editing and approval. (Refs #1653)
+
+- Creating an editor plugin from Plugins or the MCP inspector now starts the job in the project whose page you came from, when you get there through Build & settings, the command palette, or the links between those pages. From a chat or job page the project is not carried, even when the chat or job is in one. With an older crew, if the project list cannot be read or does not have the project, the separate New job form no longer says "Not in a project" for a job that goes into one: it shows "This project (name unknown)", and the review names it too. You can still choose no project.
+
+- The phase report names its tile "Repository checks" and no longer says no checks have run when only the repository results are missing. The page and document editors hide the "Click an element" hint when the editor itself is narrower than 480px.
+
+- If you leave a repository’s page while onboarding or Capture learnings is starting, Studio no longer pulls you to the job once it has started. The job keeps running.
+
+- When crew leaves a helper out of a job because it uses the same AI tool as another helper, Studio shows which one and why, on the stand-in question, on the card of a job started in the chat and on the job's page, and no longer suggests picking the helper that was just left out.
+
+- The Checks section of an open job panel now updates as the job reports progress.
+
+- With a compatible crew, lists the team shares update on a page that is already open: approved and rejected gate answers, documents, rules, memories, proposals, schedules, apps, projects and campaigns. A teammate's new or changed document appears in the list and opens from there without a reload. While the pointer or the typing is in a list of gate answers, documents, rules, memories, proposals, schedules or apps, its new rows wait behind a “Show new changes” button. After a lost connection returns, these lists are read again.
+
+- With several helpers signed in, a new chat adds only the helpers you picked for new work, as jobs do, and changing one pick no longer saves a named profile you never chose. The one you choose to answer always takes part, a named profile stands beside the helper it is based on, and Studio says so when it cannot read your choice.
+
+- When you edit a plan with repeated steps, Studio keeps their original identities. For example, adding Review to a plan with two Research steps keeps both without adding a third.
+
+- Words you typed into a memory proposal stay on the page to copy when someone else decides that proposal first.
+
+- After a lost connection returns, a job's log and team view are read again. They no longer take the answer to a request made before the connection dropped. (Refs #1664)
+
+- With an older crew that still shows the separate job form, opening Create editor plugin again from the same project page keeps your text and the project you chose in it. (Refs #1667)
+
+- When you first choose the requirements for a Map requirements job in a chat, Studio shows why those from another repository cannot be selected. (Refs wicked-crew#2371)
+
+- Opening a cell in the Rules table and leaving it unchanged saves nothing, even when someone else changed that rule meanwhile. When two people change the same field of a rule, Studio shows both values and saves nothing until you choose; if a value changes again before you choose, it shows the new one first. A new rule is not saved over one a teammate just made with the same id: your words stay so you can pick another id.
+
+- On Helpers, the New project dialog opened from the setup steps stays open, with the name typed so far, when the page refreshes itself every 30 seconds. A git name or email typed into the steps is kept as well.
+
+- Studio now shows all speaker notes sections for a slide. On older document engines, notes with several sections or a missing `notes` class stay read-only until you update Wicked Interactive.
+
+- Voice checks for changes to a pending decision before it offers or sends an answer. If it detects a change, it leaves the answer unsent.
+
+- Voice now deals with one job at a time. While a question about one job is open, or a job is pinned, a decision on another job is not read out, so "confirm" cannot go to a different job than the one you heard. You are told about the other job once the first is settled, including its time to undo, or when you unpin it. Going to another job closes an open question. "Confirm" with no question open sends nothing and asks which job you mean.
+
+- With Streaming, a pause of less than 2 seconds after "yes" no longer confirms before you finish the sentence. If you approve, reject or send back when no decision is waiting any more, voice says that nothing was sent; your words and your note no longer go to the system chat.
+
+- When a job cannot be archived or brought back on See everything, its row now says why: your account is not allowed to, or Studio could not confirm the change. Before, nothing was shown.
+
+- A question asked on an archived job's page now goes to the chat the job came from. If it came from no chat, the new chat keeps the job's project. If Studio cannot read the job, it says so and keeps your question in the box until you name a project. You can still start other work there.
+
+- When Studio's service cannot use the document service, opening a document now shows the reason and what to do. Before, it said that the page has no version yet. "Reload it" works once the service is back.
+
+- In the code graph, the impact of one symbol no longer stands under the next one you choose, neither after a choice in Hotspots nor when a slow answer arrives late.
+
+- In New job, when Studio could not read which helpers you picked for new work, switching off the first helper no longer switches on another one, and naming another lead no longer switches one off.
+
+- The Approved and Rejected lists name a step by its own number again. They said one too many: a decision at step 2 read "Step 3". The same is corrected for unnamed steps in a rule's history, in the search window and in the step panel.
+
+- Where a repository has no checks to run, Studio says "No repository checks ran" instead of a pass, at a gate, on a delivery and in a voice job summary. A receipt says "Checked by a stand-in" when a stand-in did the check.
+
+- Adding a skill suggests a name the service accepts, and Studio tells you before sending if a name would be refused.
+
+- Workflows shows the saved steps a project will use. Editing or copying a project workflow keeps it in that project.
+
+- Opened from a project, the Workflows page keeps that project, so a workflow or task started there opens the chat in it.
+
+- When Crew refuses to add a repository, Studio now names the reason in plain words: skills that aren't ready (uv missing, a failed download, a failed publish, or wicked-garden missing or too old), git that can't run for a clone, a folder that isn't a repository, a repository without a commit, or something unknown in Crew's data folder. A link opens the page that helps in a new tab, so what you typed stays. If Studio doesn't know the reason, it says so and shows Crew's answer under Technical details. The Skills page now words these causes the same way, and names what a publish or a change did.
+
+- When another agent did a step and the lead accepted it, the job's page shows its review and review level again. If the work changed after its review, the delivery and Voice now say so for these jobs too. Before, Studio took the lead's check for new work and said nothing about the review.
+
+- After you choose Streaming or Space bar, Escape closes full-screen Voice and releases the microphone even if no control has focus. If you switch away from the window while holding Space, Voice discards that unfinished recording.
+
+- In Streaming mode, Voice keeps the audio it uses to detect the start of speech. This helps prevent the first word from being cut off.
+
+### Known limits
+
+- With accounts on, a job that was not started from a chat labels its request "You" for everyone who opens it, also when someone else started it. Crew's own record names the right person.
+
+- A person with read-only access still sees buttons such as "Stop run". Crew refuses the action when they are used.
+
+- The detail view of a review can still say "Checks passed" when no repository check ran. The decision, the delivery and the job summary say it correctly.
+
+- Voice is in beta. Studio now says so on the microphone button, in the voice window, in the full-screen view and during first-use setup. Known problem: with Streaming, 2 seconds of silence end your turn while a confirmation is open (0.9 seconds otherwise). If you say "yes", pause for 2 seconds or longer, then "but not yet", the "yes" is confirmed before you finish speaking. For an approval or a stop, Studio waits 10 seconds before it acts, and saying more does not hold it back: press Undo within the ten seconds. A message to a job has no Undo: it is sent as soon as you confirm it. Check the job and the decision on the screen, and use the on-screen buttons for decisions. If you do answer by voice and need to pause, choose Space bar when voice asks how to listen: the recording stays open while you hold Space. Holding Space does nothing in Streaming.
+
+## [0.24.4] — 2026-12-25
+
+### Fixed
+
+- Voice now requires a complete confirmation before sending a pending action. “Send it back” and “yes, but not yet” no longer confirm an approval, a stop or an instruction to a job.
+
+### Known issues
+
+**Use the on-screen buttons in the intended job to answer decisions, give instructions or stop work.**
+
+- After a reconnect, Voice can apply an answer to a different decision on the same job. Reopen the job and read the current decision before answering. [#1647](https://github.com/mikeparcewski/wicked-studio/issues/1647)
+- If Voice announces a second job while the first job’s confirmation is open, saying “confirm” still answers the first job. Close Voice and check the job name before you act.
+- In continuous listening mode, a pause of 900 milliseconds or more after “yes” can confirm the action before Voice hears the rest of your sentence. Hold Space for the whole sentence or use the on-screen buttons.
+
 ## [0.24.3] — 2026-12-19
 
 ### Changed

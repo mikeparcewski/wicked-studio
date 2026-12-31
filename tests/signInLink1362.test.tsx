@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Terminal as XTerm } from '@xterm/xterm';
-import { CELL_CHARS_MAX, findUrls, LINK_ROWS_MAX, linksAt, OVER_CAP, readRow, urlsIn, type TermRow } from '../src/board/terminalLinks.js';
+import { CELL_CHARS_MAX, findUrls, isWholeSignIn, LINK_ROWS_MAX, linksAt, OVER_CAP, readRow, signInLinks, signInTarget, urlsIn, type TermRow } from '../src/board/terminalLinks.js';
 import { linkCopyNote, SignInLink } from '../src/components/agents/containerSignIn.js';
 
 const LINK = 'https://claude.ai/oauth/authorize?code=true&client_id=00000000-0000-4000-8000-000000000000&response_type=code'
@@ -118,6 +118,81 @@ describe('the addresses on a terminal screen (urlsIn)', () => {
     const found = findUrls([{ text: `https://example.com/a${tail}`, cols: [], wrapped: false, lastCol: 0 }], 80_000);
     expect(found.map((f) => f.url)).toEqual(['https://example.com/a']);
     expect(performance.now() - t0).toBeLessThan(2_000);
+  });
+});
+
+// pi 1.11.0's own rows (its `Text` with a `hyperlink`, drawn at 91 columns with invented state and challenge values): one
+// blank column either side, so no row reaches the last cell, and every row carries the whole address as its OSC 8 target.
+const PI_LINK = 'https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_EXAMPLE00000000000000000'
+  + '&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&scope=openid+profile+email+offline_access'
+  + '&code_challenge=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE&code_challenge_method=S256&state=00112233445566778899aabbccddeeff'
+  + '&id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=pi';
+const PI_ROWS = [
+  'https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_EXAMPLE000000000',
+  '00000000&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&scope=openid+profil',
+  'e+email+offline_access&code_challenge=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE&code_ch',
+  'allenge_method=S256&state=00112233445566778899aabbccddeeff&id_token_add_organizations=tru',
+  'e&codex_cli_simplified_flow=true&originator=pi',
+];
+const osc8 = (url: string, text: string): string => `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
+const PI_SCREEN = ` Changelog: ${osc8('https://pi.dev/changelog', 'https://pi.dev/changelog')}\r\n\r\n`
+  + PI_ROWS.map((r) => ` ${osc8(PI_LINK, r)}`).join('\r\n') + `\r\n ${osc8(PI_LINK, 'Cmd+click to open')} • ctrl+x to copy\r\n`;
+
+describe('the sign-in link among the addresses of a screen', () => {
+  /** A screen as a sign-in terminal reads it: its rows, and the hyperlink targets in the order drawn. */
+  const read = async (bytes: string, cols: number): Promise<string[]> => {
+    const targets: string[] = [];
+    const term = new XTerm({ cols, rows: 30, allowProposedApi: true, scrollback: 2000 });
+    term.parser.registerOscHandler(8, (data) => { const t = signInTarget(data); if (t !== null) targets.push(t); return false; });
+    await new Promise<void>((r) => term.write(bytes, r));
+    const buf = term.buffer.active;
+    const links = signInLinks(urlsIn((i) => readRow(buf.getLine(i), cols), buf.length, cols), targets);
+    term.dispose();
+    return links;
+  };
+  const NEXT = PI_LINK.replace('state=0011', 'state=ffee');
+  const pi = (url: string): string => ` ${osc8(url, url.slice(0, 89))}\r\n ${osc8(url, url.slice(89, 178))}\r\n`;
+
+  it('pi: its hyperlink gives the whole address, byte for byte; its changelog and the cut text are not offered', async () => {
+    expect(PI_ROWS.join('')).toBe(PI_LINK);
+    const b = await bufferOf(PI_SCREEN, 91);
+    expect(urlsIn(b.read, b.length, 91)).toEqual(['https://pi.dev/changelog', PI_ROWS[0]]);
+    expect(await read(PI_SCREEN, 91)).toEqual([PI_LINK]);
+  });
+
+  it('pi without its hyperlinks: nothing rather than the start of an address', async () => {
+    expect(await read(PI_ROWS.map((r) => ` ${r}`).join('\r\n') + '\r\n', 91)).toEqual([]);
+  });
+
+  it('a sign-in started again: the newest target of what is on screen, never an address the screen no longer shows', async () => {
+    expect(await read(pi(PI_LINK) + pi(NEXT), 91)).toEqual([NEXT, NEXT]);
+    expect(await read(`${pi(PI_LINK)}\x1b[2J\x1b[3J\x1b[H Select provider to configure:\r\n`, 91)).toEqual([]);
+    expect(await read(`${pi(PI_LINK)}\x1b[2J\x1b[3J\x1b[H Open https://github.com/login/device\r\n`, 91)).toEqual(['https://github.com/login/device']);
+  });
+
+  it('claude and codex: read from the text, wrapped by the program or the terminal; a device page without its code', async () => {
+    expect(await read('Use the url below to sign in:\r\n\r\n' + inkWrapped(LINK, 80) + '\r\n\r\nPaste code here if prompted > ', 80)).toEqual([LINK]);
+    expect(await read(`Open this link:\r\n\r\n${PI_LINK}\r\n\r\nOn a remote machine\r\n`, 80)).toEqual([PI_LINK]);
+    expect(await read('https://github.com/login/device\r\nABCD-1234\r\n', 80)).toEqual(['https://github.com/login/device']);
+    expect(await read('Go to https://github.com/login/device and enter ABCD-1234\r\n', 80)).toEqual(['https://github.com/login/device']);
+  });
+
+  it.each([
+    LINK, LINK.replace('https://claude.ai/', 'https://claude.com/cai/'), LINK.replace('https://claude.ai/', 'https://platform.claude.com/'), PI_LINK,
+    'https://accounts.google.com/o/oauth2/v2/auth?client_id=x.apps.googleusercontent.com&redirect_uri=http%3A%2F%2Flocalhost%3A1&response_type=code&state=abc',
+    'https://github.com/login/device', 'https://auth.openai.com/codex/device',
+  ])('a sign-in link: %s', (url) => { expect(isWholeSignIn(url)).toBe(true); });
+
+  it.each([
+    'https://pi.dev/changelog', 'https://help.example.com/login?user_code=ABCD-1234', 'https://github.com/login/device/help', 'https://github.com/login/deviceABCD-1234',
+    PI_LINK.replace('auth.openai.com', 'auth.openai.com.example.com'), PI_LINK.replace('https://auth.openai.com', 'https://auth.openai.com@example.com'), PI_LINK.replace('https:', 'http:'),
+    'http://localhost:1455/auth/callback?code=x&state=y', LINK.slice(0, LINK.indexOf('&state=')), `${LINK.slice(0, LINK.indexOf('&state='))}&state=`,
+    `${LINK}%2`, `${LINK}&x=%zz`, 'https://claude.ai/oauth/authorize', 'no address',
+  ])('no sign-in link: %s', (url) => { expect(isWholeSignIn(url)).toBe(false); });
+
+  it('a hyperlink’s target is taken as written, or not at all', () => {
+    expect(signInTarget(`id=1;${PI_LINK};a`)).toBe(`${PI_LINK};a`);
+    for (const data of [';', '', ';https://pi.dev/changelog', ';javascript:alert(1)', `;${PI_LINK}${'x'.repeat(9_000)}`]) expect(signInTarget(data)).toBeNull();
   });
 });
 

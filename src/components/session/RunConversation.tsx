@@ -1,4 +1,4 @@
-import { claimState, confidenceLabel, confidenceNotes, type AnswerCheck } from '../../board/runConversation.js';
+import { answerWords, claimState, confidenceNotes, type AnswerCheck } from '../../board/runConversation.js';
 import { answerLine, type AnswerLine } from '../../board/answerContext.js';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client.js';
@@ -12,13 +12,15 @@ import { useUndoQueue } from '../../board/undoQueue.js';
 import { finishedDeliveryArm, proposalKindOf, statusSentence } from '../../board/proposalCard.js';
 import type { Responder } from '../../board/responder.js';
 import { builderResponder, gateResponder, isReviewUnit, seatResponder } from '../../board/responder.js';
-import { approvingReviewers, conciseAnswer, conciseOutput, sourcedReportText, evaluatorFace, reportedRuleIssues, reviewConclusion, decisionMessages, finalWords, planSteps, stepMessages, testCountOf, type DecisionMessage, type StepMessage } from '../../board/runConversation.js';
+import { finishedReviewers, conciseAnswer, conciseOutput, sourcedReportText, evaluatorFace, reportedRuleIssues, reviewConclusion, decisionMessages, finalWords, planSteps, stepMessages, testCountOf, type DecisionMessage, type StepMessage } from '../../board/runConversation.js';
 import { isCliSeat, seatKeyName, seatLabel, standInBase } from '../../board/seatNames.js';
 import { askedAt, endedAt, stepTimes, type MessageTime } from '../../board/messageTimes.js';
 import { jobTitle } from '../../board/deskWords.js';
 import { ORPHANED_LINE, orphanedOf, runState } from '../../board/sessionModel.js';
 import { applyCheckState } from '../../board/checkState.js';
 import { deliveryAssuranceOf, deliveryReceiptOf } from '../../board/assuranceModel.js';
+import { jobReview, stepReview, type Review } from '../../board/reviewResult.js';
+import { ReviewLine } from '../ReviewLine.js';
 import { approvedLine, overriddenFloorsOf } from '../../board/failingChecks.js';
 import { wordOf } from '../../board/planDraft.js';
 import { stepLabelOf } from '../../board/chainModel.js';
@@ -56,14 +58,19 @@ import { startRetry } from './RunActions.js';
 import { RunArtifacts } from './RunArtifacts.js';
 import { useArtifactAddress } from './ArtifactAddress.js';
 import { artifactKey, artifactSizeOf, useArtifactSizes } from '../../store/artifactSizes.js';
+import { CampaignProjectNote } from './RunHowItWent.js';
 import { RunBaseNote, RunRecordLines, RunStory, useConsentDecline } from './RunRecord.js';
 import { StrandedCard } from './StrandedCard.js';
+import { isAnyDocRun } from '../../interactive/runBinding.js';
+import { limitWords } from '../../interactive/runFailure.js';
+import { runBenchesOf } from '../gateVerdictModel.js';
 import { RunQuestions } from './ThreadQuestions.js';
 import { TurnWho } from './TurnWho.js';
 import { ActivitySummaryLine } from './LiveActivity.js';
 import { PowerPauseCard, PowerThread } from './PowerMode.js';
 import { usePower } from '../../hooks/usePower.js';
 import { powerPhases, powerTimeline } from '../../board/powerMode.js';
+import { isOver } from '../../board/jobState.js';
 
 /**
  * THE RUN AS A CONVERSATION (DES-CHAT-NATIVE-RUN; operator 2026-10-17: "Is that experience really a chat
@@ -125,22 +132,6 @@ function useStepOutput(runId: string, key: string, version: string): OutputRead 
   return read !== null && read.k === k ? read.r : { state: 'loading' };
 }
 
-/** The verdict each finished review step's own words give (`VERDICT: PASS`), by unit ord — what the final message
- *  may claim about approval. Reads through the same per-attempt cache the step messages use. */
-function useReviewVerdicts(runId: string, steps: readonly StepMessage[], isReview: (ord: number) => boolean): Map<number, 'pass' | 'fail' | null> {
-  const reviews = steps.filter((s) => s.state === 'done' && isReview(s.ord));
-  const sig = reviews.map((s) => `${s.ord}:${s.key}:${s.version}`).join('|');
-  const [got, setGot] = useState<{ sig: string; map: Map<number, 'pass' | 'fail' | null> } | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    const list = sig === '' ? [] : sig.split('|').map((x) => { const [ord, key, ...v] = x.split(':'); return { ord: Number(ord), key: key!, version: v.join(':') }; });
-    void Promise.all(list.map((r) => readOutput(runId, r.key, r.version).then((o) => [r.ord, o.state === 'text' ? conciseOutput(o.text).verdict : null] as const)))
-      .then((pairs) => { if (!cancelled) setGot({ sig, map: new Map(pairs) }); });
-    return () => { cancelled = true; };
-  }, [runId, sig]);
-  return got !== null && got.sig === sig ? got.map : new Map();
-}
-
 // ── the pieces of a conversation ───────────────────────────────────────────────────────────────────────────
 
 /** An assistant turn: a small "who" label, then readable un-boxed text. */
@@ -199,10 +190,12 @@ export function estateStepSummary(cli: string | null, label: string | null, raw:
   return annotate ? 'Annotated the code map' : 'Mapped the code';
 }
 
-export function StepMessageView({ runId, step, who, checkWord, onOpen, at, evaluator = null, answer = false, offerAnswer, onUseAnswer, check, openCheck, inputSource }: {
+export function StepMessageView({ runId, step, who, checkWord, onOpen, at, evaluator = null, answer = false, offerAnswer, onUseAnswer, check, openCheck, inputSource, review }: {
+  /** Who reviewed this step, as the service says it. Null: nothing to say about a review here; absent: it does not say. */
+  review?: Review;
   check?: AnswerCheck | undefined;
   openCheck?: ((ord: number) => void) | undefined;
-  inputSource?: { quote: string; open: () => void; reviewed: boolean } | undefined;
+  inputSource?: { quote: string; open: () => void; review: Review } | undefined;
   answer?: boolean;
   offerAnswer?: ((run: string, version: string, item: AnswerLine | null) => void) | undefined;
   onUseAnswer?: ((run: string, quote: string) => void) | undefined;
@@ -213,10 +206,10 @@ export function StepMessageView({ runId, step, who, checkWord, onOpen, at, evalu
 }): React.ReactElement {
   const raw = useStepOutput(runId, step.key, step.version);
   // Reuse the per-attempt output cache shared with the review below.
-  const review = useStepOutput(runId, check?.review?.key ?? '', check?.review?.version ?? '');
+  const checked = useStepOutput(runId, check?.review?.key ?? '', check?.review?.version ?? '');
   const confidence = check && raw.state === 'text'
-    ? claimState(check, review.state === 'text' ? review.text : review.state === 'loading' ? undefined : null, raw.text, {
-      answer: raw.attempt, review: review.state === 'text' ? review.attempt : undefined,
+    ? claimState(check, checked.state === 'loading', raw.text, {
+      answer: raw.attempt, review: checked.state === 'text' ? checked.attempt : undefined,
     })
     : null;
   // studio#479: paths under the home directory read `~/…` in the default layer (the transcript's rule).
@@ -246,16 +239,13 @@ export function StepMessageView({ runId, step, who, checkWord, onOpen, at, evalu
   }, [quote, explicit, confidence, offerAnswer, runId, step.version]);
   return (
     <AssistantMessage who={who} runId={runId} suffix={step.label} at={at} testId="chat-step" extra={{ 'data-ord': String(step.ord), 'data-step': step.key, 'data-state': step.state }}>
-      {verdict !== null && (
-        <p data-testid="chat-step-verdict" data-verdict={verdict} className={`wk-chat-verdict wk-chat-verdict--${verdict}`}>
-          {verdict === 'pass' ? 'Review passed.' : 'Review did not pass.'}
-        </p>
-      )}
+      {review !== null && <p className="wk-chat-verdict">{review?.verdict != null && `${review.verdict}. `}<ReviewLine review={review} /></p>}
+      {verdict !== null && <p data-testid="chat-step-verdict" data-verdict={verdict} className="wk-chat-quiet">{verdict === 'pass' ? 'Its own report starts with “VERDICT: PASS”.' : 'Its own report starts with a verdict that is not a pass.'}</p>}
       {read.state === 'loading' && <p className="wk-chat-quiet" aria-busy="true">Reading what this step did…</p>}
       {read.state === 'none' && <p data-testid="chat-step-none" className="wk-chat-quiet">{step.state === 'rejected' ? 'This step was turned down' : 'Finished'} — {read.why}.</p>}
       {face !== null && !all && (
         <>
-          <p data-testid="chat-step-verdict" data-verdict={face.tone ?? ''} className={`wk-chat-verdict wk-chat-verdict--${face.tone ?? 'pass'}`}>{face.verdictLine}</p>
+          <p data-testid="chat-step-verdict" data-verdict={face.tone ?? ''} className="wk-chat-quiet">Its own report: {face.verdictLine}</p>
           {face.sentence !== null && <div data-testid="chat-step-face" className="wk-chat-md"><Markdown>{face.sentence}</Markdown></div>}
           {conclusion && <div className="wk-chat-md"><Markdown>{conclusion}</Markdown></div>}
           {issues.length > 0 && <p className="wk-chat-quiet">
@@ -265,10 +255,12 @@ export function StepMessageView({ runId, step, who, checkWord, onOpen, at, evalu
       )}
       {confidence && check && (
         <details className="wk-answer-evidence" data-studio-part="AnswerConfidence" data-confidence={confidence}>
-          <summary>Confidence · {confidenceLabel[confidence]}</summary>
+          <summary>Confidence · {answerWords(confidence, check.result, !!check.review)}</summary>
           <div>
-            <p>{confidenceNotes(confidence, !!check.review)}</p>
-            {inputSource && <p>Earlier input · {inputSource.reviewed ? 'independent review passed' : 'saved answer'}{' '}
+            <p>{confidenceNotes(confidence, check)}</p>
+            {(confidence === 'recorded' || confidence === 'older' || confidence === 'unreviewed') && check.result?.rating != null && <p>{check.result.rating}</p>}
+            {(confidence === 'recorded' || confidence === 'older' || confidence === 'unreviewed') && [check.result?.required?.words, check.result?.judge?.words].map((x) => x !== undefined && <p key={x}>{x}</p>)}
+            {inputSource && <p>Earlier input · {inputSource.review?.reviewed === true ? inputSource.review.line : 'saved answer'}{' '}
               <button type="button" data-studio-part="EarlierAnswerSource" className="wk-chat-link" onClick={inputSource.open}>“{inputSource.quote}”</button>
             </p>}
             <button type="button" className="wk-chat-link" onClick={onOpen}>Answer source</button>
@@ -315,7 +307,7 @@ export function RunBlock({ view, badge, sessionId, navigate, solo = null, madeEl
   const roster = useRoster();
   const state = runState(view);
   const status = view.session.status;
-  const isTerminal = ['completed', 'cancelled', 'failed'].includes(status);
+  const isTerminal = isOver(status);
   // The run's event log: what it asked and what you answered (an old run's answers come from here too).
   const runEvents = useRunEvents(id).events;
   const noEvidenceSummary = useRunCoverage(view);
@@ -391,13 +383,12 @@ export function RunBlock({ view, badge, sessionId, navigate, solo = null, madeEl
   }, [powerRun, power, intakeOrd, powerItems]);
   const steps = useMemo(() => stepMessages(view, runEvents).filter((s) => !hiddenOrds.has(s.ord)), [view, runEvents, hiddenOrds]);
   // A power build's phases, each with its own phase report (operator 2026-10-30).
-  const phases = useMemo(() => (powerBuild && power !== null ? powerPhases(view.units, power, runEvents, ['completed', 'cancelled', 'failed'].includes(view.session.status)) : []), [powerBuild, power, view.units, runEvents, view.session.status]);
+  const phases = useMemo(() => (powerBuild && power !== null ? powerPhases(view.units, power, runEvents, isOver(view.session.status)) : []), [powerBuild, power, view.units, runEvents, view.session.status]);
   const phaseOf = (key: string): (typeof phases)[number] | null => phases.find((ph) => ph.key === key) ?? null;
   // A step phase (the plan step, a hand-off step) reports after its own message.
   const STEP_PHASES: ReadonlySet<string> = new Set(['plan', 'review', 'security', 'qe']);
   const stepPhase = (ord: number): (typeof phases)[number] | null => phases.find((ph) => STEP_PHASES.has(ph.key) && ph.ords.includes(ord)) ?? null;
   const beforeBuild = (ord: number): boolean => phaseOf('plan')?.ords.includes(ord) === true;
-  const reviewVerdicts = useReviewVerdicts(id, steps, (ord) => { const u = view.units.find((x) => x.ord === ord); return u !== undefined && isReviewUnit(u); });
   const plan = useMemo(() => planSteps(view, chain), [view, chain]);
   const decisions = useMemo(() => decisionMessages(runEvents ?? NO_EVENTS), [runEvents]);
   // The plan's own question: the gate decision answering it sits under the plan, every other one under its step.
@@ -432,11 +423,15 @@ export function RunBlock({ view, badge, sessionId, navigate, solo = null, madeEl
   // J4: what assured the tree that shipped — crew's record, or this browser's post-hoc hand-over answer.
   const postHoc = usePostHocDeliverStore((st) => st.byRun[id]);
   const deliveryVerified = deliveryAssuranceOf(view, postHoc?.phase === 'delivered' ? { raw: postHoc.assurance, delivered: true } : undefined)?.verified ?? null;
+  const job = jobReview(view, runEvents);
+  const whoReviewed = finishedReviewers(view, isReviewUnit, (ord) => stepReview(view.units, runEvents, ord), job);
   const words = isTerminal ? finalWords(view, { done: chain.total > 0 ? chain.done : doneCount, total: totalCount }, {
     passed,
     tests: testCountOf(acceptance?.summary?.line, gateVerdict?.reason),
     nothing: noEvidenceSummary?.nothing === true,
-    reviewers: approvingReviewers(view, isReviewUnit, (ord) => reviewVerdicts.get(ord) ?? null).map((cli) => seatKeyName(cli, roster)),
+    reviewers: whoReviewed.approved.map((cli) => seatKeyName(cli, roster)),
+    tookPart: whoReviewed.tookPart.map((cli) => seatKeyName(cli, roster)),
+    review: job,
     overridden: finalOverridden,
     deliveryVerified,
   }) : null;
@@ -484,6 +479,12 @@ export function RunBlock({ view, badge, sessionId, navigate, solo = null, madeEl
     if (isReviewUnit(u) || (u as { role?: unknown }).role === 'evaluator') return s.label;
     return null;
   };
+  /** Who reviewed a step: said on a review step, on a step whose own record holds a review, and on one turned down. */
+  const reviewAt = (s: StepMessage): Review => {
+    const u = view.units.find((x) => x.ord === s.ord);
+    const r = stepReview(view.units, runEvents, s.ord);
+    return u !== undefined && (isReviewUnit(u) || r?.reviewed === true || (s.state === 'rejected' && r != null)) ? r : null;
+  };
   // Audit row 26: a session's only run, titled as the page is, does not repeat the header's title.
   const soloHead = solo !== null && solo === jobTitle(view.session);
 
@@ -493,7 +494,7 @@ export function RunBlock({ view, badge, sessionId, navigate, solo = null, madeEl
     return (
       <Fragment key={s.ord}>
         <StepTurn runId={id} step={s} who={s.cli !== null ? seatResponder(s.cli, roster) : STUDIO} checkWord={checkOf(s)} onOpen={openSteps}
-          answers={decisions.filter((d) => d.ord === s.ord && d.ord !== planOrd)} at={stepAt(s.ord)} evaluator={evaluatorLabel(s)} />
+          answers={decisions.filter((d) => d.ord === s.ord && d.ord !== planOrd)} at={stepAt(s.ord)} evaluator={evaluatorLabel(s)} review={reviewAt(s)} />
         {/* The last step's row would sit beside the row for later steps: the one row below says both. */}
         {!powerBuild && i < steps.length - 1 && <RunPluginJumpRows sessionId={sessionId} runId={id} ords={[s.ord]} />}
         {/* A step phase's report (the plan step, a hand-off step), after its message. */}
@@ -623,6 +624,7 @@ export function RunBlock({ view, badge, sessionId, navigate, solo = null, madeEl
 
       {/* wicked-crew#1566: a run that may have started behind the remote says so outside the fold, where the job is read. */}
       <RunBaseNote runId={id} />
+      <CampaignProjectNote runId={id} />
       {/* The run's whole record, one fold under its messages (the details panel holds the same, grouped). */}
       {/* A Watchtower "Jump in" (`?jump=`) lands on this run's record: the fold opens on that line. */}
       <details data-testid="chat-run-details" className="wk-chat-details" {...(jump !== null ? { open: true } : {})}>
@@ -644,13 +646,13 @@ export function RunBlock({ view, badge, sessionId, navigate, solo = null, madeEl
   );
 }
 
-function StepTurn({ runId, step, who, checkWord, onOpen, answers, at, evaluator = null }: {
+function StepTurn({ runId, step, who, checkWord, onOpen, answers, at, evaluator = null, review }: {
   runId: string; step: StepMessage; who: Responder; checkWord: string | null; onOpen: () => void; answers: readonly DecisionMessage[];
-  at: MessageTime | null; evaluator?: string | null;
+  at: MessageTime | null; evaluator?: string | null; review: Review;
 }): React.ReactElement {
   return (
     <>
-      <StepMessageView runId={runId} step={step} who={who} checkWord={checkWord} onOpen={onOpen} at={at} evaluator={evaluator} />
+      <StepMessageView runId={runId} step={step} who={who} checkWord={checkWord} onOpen={onOpen} at={at} evaluator={evaluator} review={review} />
       {answers.map((d, i) => <DecisionLine key={i} d={d} />)}
     </>
   );
@@ -698,6 +700,16 @@ export function OrphanedRow({ view }: { view: RunView }): React.ReactElement | n
  *  - Start over (S16a-1d, failed or cancelled) opens the launch form prefilled with this run's intent and
  *    settings — nothing starts until you send.
  */
+/** Beside a failed run's Resume: what it can and cannot do here. `null` when the button says enough. */
+export function resumeNote(view: RunView): string | null {
+  if (isAnyDocRun(view)) return 'Resume finishes the job, but its result no longer gets into the document. To get it there, ask for it again in the document.';
+  const failed = view.units.find((u) => u.status === 'rejected')?.assigned_cli;
+  const limit = failed == null ? undefined : runBenchesOf(view.session).find((b) => b.cli === failed && /quota|usage_limit/.test(b.reason));
+  if (limit === undefined) return null;
+  const until = limit.benched_until === undefined ? undefined : new Date(limit.benched_until).toISOString();
+  return `${limitWords(limit.cli, until)}. The finished steps are kept: after that, Resume goes on from there. Or sign in another helper first.`;
+}
+
 export function RecoveryRow({ view, navigate }: { view: RunView; navigate?: Navigate }): React.ReactElement | null {
   const id = view.session.id;
   const status = view.session.status;
@@ -709,6 +721,7 @@ export function RecoveryRow({ view, navigate }: { view: RunView; navigate?: Navi
   // studio#1364: a declined install is the person's own choice, not a job to start over (it would redo the build).
   const declined = useConsentDecline(view);
   const canResume = status === 'failed' && view.session.archived_at == null;
+  const note = resumeNote(view);
   const canStartOver = navigate !== undefined && (status === 'failed' || status === 'cancelled') && declined === null;
   if (!canResume && !canStartOver) return null;
   const resume = (): void => {
@@ -732,6 +745,7 @@ export function RecoveryRow({ view, navigate }: { view: RunView; navigate?: Navi
           <button type="button" data-testid="session-run-retry" onClick={() => startRetry(view, navigate)} className="wk-btn wk-btn--quiet wk-btn--sm" title="Open the launch form prefilled with this run's intent and settings; nothing starts until you send">Start over</button>
         )}
       </div>
+      {canResume && note !== null && <p data-testid="session-failed-resume-note" className="wk-session-grey">{note}</p>}
       {sent === 'failed' && <p data-testid="session-failed-resume-error" className="wk-session-grey">{drained ?? 'Resume was refused.'}</p>}
       {sent === 'failed' && error !== null && <TechDetails data-testid="session-failed-resume-error-detail" text={error} />}
     </div>

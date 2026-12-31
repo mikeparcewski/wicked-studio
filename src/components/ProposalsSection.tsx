@@ -9,7 +9,8 @@ import {
   rejectProposal,
   type Proposal,
 } from '../api/proposals.js';
-import { ProposalsList } from './ProposalsList.js';
+import { useProjectsStore } from '../store/projects.js';
+import { memoryReach, ProposalsList } from './ProposalsList.js';
 import { useNeedsSources } from '../store/needsSources.js';
 import { readErrorKind } from '../api/errors.js';
 import { shortContent } from './ProposalChips.js';
@@ -149,9 +150,11 @@ export function ProposalsSection({ kind, heading, onDecision, onSettled, editabl
         // An approve-with-edit approves an edited COPY and then rejects the original; when that reject
         // failed, the original is still pending and must not be approved too (api-types ProposalEdit).
         const originalPending = (out as { edited?: { originalPending?: boolean } } | undefined)?.edited?.originalPending === true;
+        const scope = verb === 'approve' && kind === 'memory' && proposal
+          ? ' · ' + memoryReach(proposal, useProjectsStore.getState().projects) : '';
         setNote(originalPending
-          ? `Saved your edit: ${title}. The original proposal is still pending; reject it so its words are not approved too.`
-          : `${verb === 'approve' ? (content !== undefined ? 'Approved with your edit' : 'Approved') : 'Rejected'}: ${title}`);
+          ? `Saved your edit: ${title}${scope}. The original proposal is still pending; reject it so its words are not approved too.`
+          : `${verb === 'approve' ? (content !== undefined ? 'Approved with your edit' : 'Approved') : 'Rejected'}: ${title}${scope}`);
         onDecision?.();
         update.covered();
         void loadProposals();

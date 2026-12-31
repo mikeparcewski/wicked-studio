@@ -22,6 +22,9 @@ import { useGateStore, type OpenGate } from '../src/store/gates.js';
 import { usePlanCatalog } from '../src/store/planCatalog.js';
 import { makeUnit, makeView } from './factories.js';
 
+/** The service's result for another agent's accepting review (`WorkUnit.review`), as Studio reads it. */
+const CONFIRMED = { reviewed: true, independent: true, checked: true, level: 7, line: 'SERVICE LINE', rating: null, explanation: '', tone: 'good', required: null, judge: null, verdict: null, attempt: null, version: 1 };
+
 const RUN = 'r-850';
 const NOW = 1_700_000_000_000;
 
@@ -58,11 +61,15 @@ describe('the receipt model', () => {
   it('independent, same-seat, floor-only and unchecked read differently', () => {
     const indep = receiptOf(wire({ ran: ['repo_checks', 'judge', 'distinct_evaluator'], creator: 'claude', evaluator: 'codex', judge: 'pi' }))!;
     expect(assuranceKind(indep)).toBe('independent');
-    const w = receiptWords(indep, true);
+    const w = receiptWords(indep, true, CONFIRMED);
     expect(w.label).toBe('Independently accepted');
     // A decision that did not pass is never "accepted": the words say what checked it.
-    expect(receiptWords(indep, false).label).toBe('Checked independently');
-    expect(receiptWords(indep).label).toBe('Checked independently');
+    expect(receiptWords(indep, false, CONFIRMED).label).toBe('Checked independently');
+    expect(receiptWords(indep, null, CONFIRMED).label).toBe('Checked independently');
+    // The service does not confirm the review: who took part, never an independent acceptance.
+    expect(receiptWords(indep, true).label).toBe('A different helper took part in the checks');
+    expect(receiptWords(indep, true, { ...CONFIRMED, independent: false }).label).toBe('A different helper took part in the checks');
+    expect(receiptWords(indep).label).toBe('A different helper took part in the checks');
     expect(w.who).toBe('built by claude · evaluated by codex · judged by pi (separate seats)');
     expect(w.ran).toBe('ran: repo checks, judge, distinct evaluator');
     expect(w.required).toBe('required: distinct evaluator, judge');
@@ -180,7 +187,7 @@ describe('the receipt model', () => {
       { type: 'gateEvaluated', ord: 1, assurance: wire({ ran: ['judge'], creator: 'claude', judge: 'codex' }) },
       { type: 'gateEvaluated', ord: 2, assurance: wire({ ran: ['repo_checks'], creator: 'claude', skipped: [{ instrument: 'judge', reason: 'error', detail: null }] }) },
     ] as unknown as CoreEvent[])!;
-    expect(receiptWords(part, true).label).toBe('Accepted, partly independently');
+    expect(receiptWords(part, true, CONFIRMED).label).toBe('Accepted, partly independently');
     // A judge with no known seat never establishes independence.
     expect(assuranceKind(receiptOf(wire({ ran: ['judge'], creator: null, judge: null }))!)).toBe('floor-only');
   });
@@ -195,7 +202,7 @@ describe('the receipt model', () => {
     ] as unknown as CoreEvent[])!;
     expect(judged.skipped).toEqual([]);
     expect(assuranceKind(judged)).toBe('independent');
-    expect(receiptWords(judged, true).label).toBe('Independently accepted');
+    expect(receiptWords(judged, true, CONFIRMED).label).toBe('Independently accepted');
     // No gate ran a judge: the not-due skip speaks for the delivery.
     const none = deliveryReceiptOf(view, [
       { type: 'gateEvaluated', ord: 1, assurance: wire({ ran: ['repo_checks', 'distinct_evaluator'], creator: 'claude', evaluator: 'codex', skipped: [notDue] }) },
@@ -290,9 +297,11 @@ describe('the receipt renders', () => {
       { type: 'gateEvaluated', session: RUN, ord: 1, combined: true, denial: null, hasDeterministicFloor: true, deterministicPass: true, agentVerdict: 'PASS', judgeCli: 'codex', judgeDistinct: true, evaluatorPolicies: [], assurance: wire({ ran: ['repo_checks', 'judge'], creator: 'claude', judge: 'codex', tree: 'feedfacecafe', attempt: 1 }) },
     ] as unknown as CoreEvent[] } });
     const g: OpenGate = { runId: RUN, ord: 2, prompt: 'Approve unit 2 before it runs: review', lifecycle: 'open', receivedAt: NOW, gateKind: 'def' };
-    render(<GateRow view={makeView({ id: RUN, status: 'awaiting_human' } as never, UNITS)} gate={g} />);
+    const said = { ...CONFIRMED, words: CONFIRMED.line, attempt: 1 };
+    render(<GateRow view={makeView({ id: RUN, status: 'awaiting_human' } as never, UNITS.map((u) => ({ ...u, review: u.ord === 1 ? said : null })) as never)} gate={g} />);
     const box = screen.getByTestId('session-gate-assurance');
     expect(box.getAttribute('data-kind')).toBe('independent');
+    expect(box.querySelector('[data-review="reviewed"]')!.textContent).toBe('SERVICE LINE');
     expect(screen.getByTestId('assurance-kind').textContent).toBe('Independently accepted');
     // The receipt's technical lines sit in the row's ONE Technical details, not a second disclosure of the receipt's.
     expect(screen.getByTestId('session-gate-assurance-tech').textContent).toContain('required: distinct evaluator, judge · ran: repo checks, judge');

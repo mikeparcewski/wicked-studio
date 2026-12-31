@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ChatInput } from '../src/components/ChatInput.js';
 import { api } from '../src/api/client.js';
+import * as governance from '../src/api/governanceSwitches.js';
 import { ApiError } from '../src/api/errors.js';
 import { DEFAULT_COMPOSER_PREFS, useComposerPrefsStore } from '../src/store/composerPrefs.js';
 import { clearRetryPrefill } from '../src/store/retryPrefill.js';
@@ -12,6 +13,7 @@ import { pickLaunchWorkflow } from './launchWorkflowPick.js';
 beforeEach(() => {
   vi.restoreAllMocks();
   resetPlanCatalog();
+  vi.spyOn(governance, 'readAutoDelivery').mockResolvedValue('asks_unless_reviewed');
   localStorage.clear();
   clearRetryPrefill();
   useComposerPrefsStore.setState({ prefs: DEFAULT_COMPOSER_PREFS, loaded: true, persist: 'unknown' });
@@ -56,11 +58,25 @@ describe('delivery follows crew on every daemon (#1190)', () => {
     expect(screen.getByTestId('deliver-notice')).toHaveTextContent('worktree');
   });
 
+  it.each([
+    ['asks_unless_reviewed', 'It asks you first, unless another agent has reviewed the work.'],
+    ['switched_off', 'It does not ask you first: approval before sending is switched off.'],
+    ['never_asks', 'It does not ask you first.'],
+    ['unreadable', 'It may not ask you first: the setting couldn’t be read.'],
+    ['checking', 'Checking whether it asks you first.'],
+  ] as const)('delivering on its own says what will really happen: %s', async (is, words) => {
+    vi.mocked(governance.readAutoDelivery).mockResolvedValue(is);
+    vi.spyOn(api, 'previewLaunchPosture').mockResolvedValue({ posture: { power: false, deliver: 'pr', autoDeliver: true } });
+    await repoBuild();
+    await waitFor(() => expect(screen.getByTestId('deliver-notice')).toHaveTextContent(words));
+    expect(screen.getByTestId('deliver-notice')).not.toHaveTextContent(/deliver gate|auto-deliver/i);
+  });
+
   it('crew auto-delivers even when the form defaults to a human gate', async () => {
     vi.spyOn(api, 'previewLaunchPosture').mockResolvedValue({ posture: { power: false, deliver: 'pr', autoDeliver: true } });
     await repoBuild();
     await waitFor(() => expect(screen.getByTestId('deliver-notice')).toHaveAttribute('data-deliver-gate', 'auto'));
-    expect(screen.getByTestId('deliver-notice')).toHaveTextContent('with NO deliver gate: this posture is auto-deliver.');
+    expect(screen.getByTestId('deliver-notice')).toHaveTextContent('It asks you first, unless another agent has reviewed the work.');
     expect(screen.getByTestId('deliver-notice')).not.toHaveTextContent('pauses at the deliver gate');
   });
 

@@ -2,12 +2,12 @@ import { useDisplayText } from '../../hooks/useHomePath.js';
 import { useMemo } from 'react';
 import type { RosterSeat } from '../../api/types.js';
 import { seatKeyName } from '../../board/seatNames.js';
-import { teamRosterOf, type TeamRoster } from '../../board/teamRoster.js';
+import { SET_BEFORE_START, teamRosterOf, type TeamRoster } from '../../board/teamRoster.js';
 import { useTeamFold } from '../../hooks/useTeamFold.js';
 
 /**
- * The run's team in the run panel's Agents and spend section (DES-TEAMING-002 §0): who leads (chosen or
- * picked at random), who watches and why that many ("score 30 → 1 monitor"), each watcher's state — a
+ * The run's team in the run panel's Agents and spend section (DES-TEAMING-002 §0): who leads (set before
+ * the start or picked at random), who watches and why that many ("score 30 → 1 monitor"), each watcher's state — a
  * watcher that could not open says so with the reason — and the steps another helper did or checked.
  * Draws nothing for a run with no team rows (an older daemon, or a run that is not a team run).
  */
@@ -41,7 +41,7 @@ export function TeamRosterView({ team, roster }: { team: TeamRoster; roster: rea
         <p data-testid="run-tab-team-lead" data-seat={team.lead.seat} className="wk-run-tab-line">
           <strong>Leading:</strong> {name(team.lead.seat)}{' '}
           <span className="wk-run-tab-muted">
-            {team.lead.selection === 'chosen' ? '(you chose it)' : team.lead.selection === 'random' ? '(picked at random)' : ''}
+            {team.lead.selection === 'chosen' ? `(${SET_BEFORE_START})` : team.lead.selection === 'random' ? '(picked at random)' : ''}
             {team.lead.from !== null && ` · took over from ${name(team.lead.from)}${team.lead.repickReason !== null ? ` (${team.lead.repickReason})` : ''}`}
           </span>
         </p>

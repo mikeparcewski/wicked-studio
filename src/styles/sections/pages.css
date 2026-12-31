@@ -89,6 +89,7 @@
 .wk-pg-proj-search .wk-pg-proj-field { flex: 1; }
 .wk-pg-proj-pick-row { grid-template-columns: minmax(0, 1fr); }
 .wk-pg-proj-pick-row .wk-switch { width: 100%; text-align: left; }
+.wk-governance-switch .wk-switch { text-align: left; }
 .wk-pg-proj-pick-row .wk-switch-label { min-width: 0; overflow-wrap: anywhere; }
 /* The meta line starts under the label, not under the switch (switch padding + track + gap). */
 .wk-pg-proj-pick-row { row-gap: 0; }

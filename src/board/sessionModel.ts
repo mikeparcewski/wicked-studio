@@ -3,6 +3,7 @@ import { isHeldRun } from './heldRuns.js';
 import type { SessionView } from '../api/types.js';
 import { jobTitle, plainRunTitle } from './deskWords.js';
 import { endedAtMs } from './needsYou.js';
+import { isOver } from './jobState.js';
 
 /**
  * SESSIONS (DES-STUDIO-REBUILD-001 §5.2-§5.3, slice S6a): a session is a chat plus the runs
@@ -244,8 +245,6 @@ export function orphanedOf(status: string, frames: readonly OrphanFrame[] | unde
   return null;
 }
 
-const LIVE_RUN_ENDS = new Set(['completed', 'failed', 'cancelled']);
-
 /**
  * studio#606 (4): what the session composer's Send does while the session holds a live run. Free
  * text is handed to Ask, which starts its OWN run — the daemon has no free-text steer for a running
@@ -267,7 +266,7 @@ export const MESSAGE_JOB_LABEL = 'Message the job';
 /** studio#1442: while a job here is live the note is said in a live chat too (the box's words start an ask beside the
  *  job, never reach it); the page puts a way to message the job's working step beside it when it has one. */
 export function composerScopeNote(runs: readonly SessionView[], repliesIntoChat: boolean): string | null {
-  const live = runs.filter((v) => !LIVE_RUN_ENDS.has(v.session.status));
+  const live = runs.filter((v) => !isOver(v.session));
   if (live.some((v) => !isAskPathRun(v.session))) return SEPARATE_ASK_NOTE;
   if (repliesIntoChat) return null;
   return live.length > 0 ? SEPARATE_ASK_NOTE : null;

@@ -3,8 +3,8 @@
 desk_run_team_test.py — who leads a run, who watches it and why, and the Lead agent choice
 (DES-TEAMING-002 §0, §8.1, §8.5, §8.8). Against the `chat_native` corpus (e2e/chat_native_corpus.py) at 1440x700:
 
-  1. THE TEAM ON THE RUN PAGE: the run panel's Agents and spend section says who leads ("claude (you chose
-     it)"), how many watch and why ("score 30 → 1 monitor"), each member — the one that could not open is
+  1. THE TEAM ON THE RUN PAGE: the run panel's Agents and spend section says who leads ("claude (set
+     before the start)"), how many watch and why ("score 30 → 1 monitor"), each member — the one that could not open is
      disclosed with its reason, never silent — and the step another helper did (understand, by pi).
   2. THE LEAD AGENT: New job's options step offers "Lead agent" (Random by default + each helper on), the
      review step says who leads, and Launch sends `primary` only for a chosen seat (Random sends none).
@@ -89,7 +89,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(300)
     d = page.evaluate(TEAM)
     page.screenshot(path=str(SHOTS / "desk-run-team-panel-1440.png"))
-    check("team-lead", d["lead"] is not None and d["lead"].lower().startswith("leading: claude") and "you chose it" in d["lead"], team=d)
+    check("team-lead", d["lead"] is not None and d["lead"].lower().startswith("leading: claude") and "set before the start" in d["lead"], team=d)
     check("team-watch", d["watch"] == "Watching: 1 monitor per step · 1 seat watched (score 30 → 1 monitor)", team=d)
     failed = [m for m in d["members"] if m["status"] == "failed"]
     check("team-member-failed-disclosed", len(failed) == 1 and failed[0]["seat"] == "codex"

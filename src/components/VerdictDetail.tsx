@@ -1,4 +1,6 @@
 import type { CoreEvent, WorkUnit } from '../api/types.js';
+import { stepReview } from '../board/reviewResult.js';
+import { ReviewLine } from './ReviewLine.js';
 import { useRunEventStore } from '../store/events.js';
 import { gateUngated, gateUngatedReason, judgeSkippedOf, judgeVerdictOf } from '../api/wave6-wire.js';
 import { phaseLabel } from './gateVerdictModel.js';
@@ -137,8 +139,10 @@ export function VerdictDetail({ runId, units, completed = false }: Props): React
       : deciding.ungated ? (deciding.hasDeterministicFloor
         ? `Repository checks ran for ${phase} — no independent review ran`
         : `${phase} passed its automatic checks — no independent review ran`)
+        : !deciding.hasDeterministicFloor ? `${phase} went through its gate. No repository checks ran.`
         : vacuous ? `Checks passed for ${phase} — no additional checks were set`
       : `Checks passed for ${phase}`;
+  const review = stepReview(units, events, deciding.ord);
 
   return (
     <div
@@ -148,6 +152,7 @@ export function VerdictDetail({ runId, units, completed = false }: Props): React
       className={`wk-session-verdict wk-verdict wk-verdict--${failed ? 'fail' : 'ungated'}`}
     >
       <p className="wk-verdict-head">{headline.charAt(0).toUpperCase() + headline.slice(1)}</p>
+      {review !== null && <p className="wk-assurance"><ReviewLine review={review} full /></p>}
       <details className="wk-tech-details">
         <summary className="wk-tech-details-summary">Technical details</summary>
         <div className="wk-session-verdict-details" data-tech="on">

@@ -25,6 +25,7 @@ import { activityEvidence, stalledRuns } from '../board/stalls.js';
 import { lastActivityAt, lastLoggedActivity } from '../board/silentStep.js';
 import { HOME_FRESH_MS, useNeedsSources } from '../store/needsSources.js';
 import { useRuntimeStore } from '../store/runtime.js';
+import { isActive } from '../board/jobState.js';
 
 /**
  * The orchestrator board's data model (DES-MERGE-001 §1.4; sort + bands per
@@ -55,9 +56,6 @@ import { useRuntimeStore } from '../store/runtime.js';
 
 /** Attention buckets — §1.4's vocabulary, kept for the card's dot + label (D8). */
 export type Attention = 'gate' | 'failing' | 'stalled' | 'running' | 'drafts' | 'quiet';
-
-/** Statuses that mean the run is moving under its own power. */
-const ACTIVE: ReadonlySet<string> = new Set(['planning', 'distributing', 'executing']);
 
 /** Membership kinds that make a run/thread a member of a project. */
 const RUN_KINDS: ReadonlySet<string> = new Set(['crew.run', 'crew.chat']);
@@ -112,7 +110,7 @@ export function interactiveRootOf(p: Project): string | null {
 export function deriveAttention(runs: SessionView[], docs: DocSummary[]): Attention {
   if (runs.some((v) => v.session.status === 'awaiting_human')) return 'gate';
   if (runs.some((v) => v.session.status === 'failed')) return 'failing';
-  if (runs.some((v) => ACTIVE.has(v.session.status))) return 'running';
+  if (runs.some((v) => isActive(v.session.status))) return 'running';
   if (docs.length > 0) return 'drafts';
   return 'quiet';
 }
@@ -165,7 +163,7 @@ function signalsOf(
       signals.push({ kind: 'gate', at: gates[id]?.receivedAt ?? fallback, runId: id });
     } else if (status === 'failed') {
       signals.push({ kind: 'failing', at: failedAt[id] ?? fallback, runId: id });
-    } else if (ACTIVE.has(status)) {
+    } else if (isActive(status)) {
       // Wave 1 round 2: a live run silent past the stall threshold is an exception,
       // judged ONLY on activity evidence (a frame or its durable tail) — never on the
       // attach/project clocks, which go stale while a run works (C6).
@@ -520,7 +518,7 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
     if (loading) return;
     for (const v of runs) {
       const id = v.session.id;
-      if (!ACTIVE.has(v.session.status) || activityBackfilled.current.has(id)) continue;
+      if (!isActive(v.session.status) || activityBackfilled.current.has(id)) continue;
       if (lastEventAt[id] !== undefined) continue;
       if (activityBackfilled.current.size >= MAX_BACKFILL) break;
       activityBackfilled.current.add(id);
@@ -561,7 +559,7 @@ export function useBoardModel(runs: SessionView[]): BoardModel {
           // C6: the band verdict reads the run DTO statuses the board ALREADY
           // holds — a project with any non-terminal run is never QUIET, no
           // matter how stale the clocks are. Decay orders; status bands.
-          const hasActiveRun = mine.some((v) => ACTIVE.has(v.session.status));
+          const hasActiveRun = mine.some((v) => isActive(v.session.status));
           return {
             project, repo: b.repo, repoCount: b.repoCount, repoNames: b.repoNames, runs: mine, docs: b.docs, attachedAt: b.attachedAt,
             attention: deriveAttention(mine, b.docs),

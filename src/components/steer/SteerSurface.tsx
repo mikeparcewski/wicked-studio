@@ -45,6 +45,7 @@ import { useSteerDraft } from '../../store/steerDraft.js';
 import { AuthorPanel } from '../SteeringAuthorPanel.js';
 import { useModalEscape } from '../Modal.js';
 import { NotAcceptedList } from '../NotAcceptedList.js';
+import { GovernanceSwitches } from '../GovernanceSwitches.js';
 import { ProposalsSection } from '../ProposalsSection.js';
 import { SteeringStoreHealth, type ScoreboardState } from '../SteeringHealth.js';
 import { SteeringRetireModal } from '../SteeringRetireModal.js';
@@ -713,6 +714,7 @@ export function SteerSurface({ pathname, search, navigate: navigateRaw, runs = [
       <div className="wk-se-scroll wk-calm" ref={scrollRef}>
         <div className={tableLayout ? 'wk-calm-col wk-calm-col--table' : 'wk-calm-col'}>
           <CalmHead title={title ?? 'Steering'} titleAside={<PageAskButton kind="steering" testId="steer-page-ask" />} sentence={sentence} sentenceTestId={/* testid */ 'steer-sentence'} action={action} />
+          <GovernanceSwitches />
           {list}
           {health}
         </div>

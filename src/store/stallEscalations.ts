@@ -63,6 +63,7 @@ export function needsYouOf(events: readonly CoreEvent[]): NeedsYouState | null {
           outcome: str(bag['outcome']),
           cli: str(bag['cli']),
           previousCli: str(bag['previousCli']),
+          ...(str(bag['reason']) !== null ? { reason: str(bag['reason'])! } : {}),
           recoveries: [],
         };
       } else {
@@ -70,7 +71,8 @@ export function needsYouOf(events: readonly CoreEvent[]): NeedsYouState | null {
       }
       continue;
     }
-    if (RETIRES.has(event.type)) state = null;
+    // A reminder of a question goes with the question.
+    if (RETIRES.has(event.type) || (event.type === 'elicitationResolved' && state?.reason === 'open_question')) state = null;
   }
   return state === null ? null : { ...state, recoveries };
 }
@@ -94,8 +96,8 @@ export const useStallEscalationStore = create<StallEscalationStore>((set) => ({
         delete next[runId];
         return { escalations: next };
       }
-      const { at, quietForMs, action, outcome, cli, previousCli } = state;
-      return { escalations: { ...s.escalations, [runId]: { at, quietForMs, action, outcome, cli, previousCli } } };
+      const { at, quietForMs, action, outcome, cli, previousCli, reason } = state;
+      return { escalations: { ...s.escalations, [runId]: { at, quietForMs, action, outcome, cli, previousCli, ...(reason !== undefined ? { reason } : {}) } } };
     });
   },
 
@@ -115,12 +117,14 @@ export const useStallEscalationStore = create<StallEscalationStore>((set) => ({
             outcome: str(bag['outcome']),
             cli: str(bag['cli']),
             previousCli: str(bag['previousCli']),
+            ...(str(bag['reason']) !== null ? { reason: str(bag['reason'])! } : {}),
           },
         },
       }));
       return;
     }
-    const retires = RETIRES.has(event.type) || event.type === 'workerStallEscalated';
+    const retires = RETIRES.has(event.type) || event.type === 'workerStallEscalated'
+      || (event.type === 'elicitationResolved' && useStallEscalationStore.getState().escalations[runId]?.reason === 'open_question');
     if (!retires) return;
     set((s) => {
       if (!(runId in s.escalations)) return s;

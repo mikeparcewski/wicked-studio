@@ -81,7 +81,7 @@ describe('the recorded delivery assurance', () => {
     usePostHocDeliverStore.setState({ byRun: { 'r-ph2': { phase: 'delivered', prUrl: 'https://example.invalid/pr/1' } } });
     render(<RunDelivery view={v} />);
     expect(screen.getByTestId('run-delivery-unverified')).toBeTruthy();
-    expect(screen.getByTestId('assurance-kind').textContent).toBe('Checked independently');
+    expect(screen.getByTestId('assurance-kind').textContent).toBe('A different helper took part in the checks');
   });
 
   it('codex r2: a post-hoc hand-over hides the superseded engine lift on the panel', () => {

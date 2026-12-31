@@ -1,4 +1,6 @@
 import { actorWords } from './actorWords.js';
+import type { Review } from './reviewResult.js';
+import type { LogRead } from '../hooks/useRunEvents.js';
 import type { CoreEvent, RuleCouncilRecord, RuleCouncilVote, RulePosition, RuleVerdictOrigin, RuleVerdictStatus, SessionView, WorkUnit } from '../api/types.js';
 import { floorOverrideOf, isToolCheckOverride, type FloorOverrideView } from './floorOverride.js';
 import { isCommandPath } from './responder.js';
@@ -162,6 +164,11 @@ export interface AssuranceReceipt extends RunAssurance {
   /** (crew api-types 0.110.0, operator ruling 2026-10-11) Every gate the OPERATOR judged at a gate no judge
    *  could rule on ("judged by operator": who, when, their note); absent when none. A delivery lists the run's. */
   operatorJudges?: OperatorJudgmentView[];
+  /** On a DELIVERY receipt whose checks did not all see `tree`: per instrument, every tree it was recorded on (`null` = a
+   *  check with no tree on record). Absent when each one saw `tree`: the receipt then reads as one line. */
+  checkTrees?: Record<string, Array<string | null>>;
+  /** What `tree` is on a delivery receipt with {@link checkTrees}. */
+  treeIs?: 'last verified' | 'delivered';
   /** Studio's mark on a DELIVERY receipt (every gate's instruments, unioned): its kind, decided per
    *  gate before the union. Its seat names are the gates' names joined for display only. */
   aggregateKind?: AssuranceKind;
@@ -527,7 +534,8 @@ export function gatePassedFor(events: readonly CoreEvent[] | null, ord: number |
 }
 
 /**
- * studio#770: the seats that independently reviewed this run and accepted: every `gateEvaluated` that passed with
+ * studio#770: the seats that took part as this run's reviewers at a step that passed (what they found is the service's to
+ * say, `reviewResult.ts`): every `gateEvaluated` that passed with
  * `distinct_evaluator` among the instruments that ran, its evaluator named by `name`. In the order first seen, once each.
  */
 export function independentReviewers(events: readonly CoreEvent[] | null | undefined, name: (seat: string) => string = (s) => s): string[] {
@@ -612,7 +620,7 @@ export function deliveryReceiptOf(
     // rows speak for the rules they name (a delivery verdict replaces a deferral, a retry's skip its hold).
     const rules = currentRules(r.rules, gateRuleRows(view, log));
     const si = standInsOf([r, ...gates]);
-    return { ...r, ...(si.length > 0 ? { standIns: si } : {}), ...(fb.length > 0 ? { judgeFallbacks: fb } : {}), ...(oj.length > 0 ? { operatorJudges: oj } : {}), ...(rules.length > 0 ? { rules } : {}), creator: r.creator ?? who.creator, evaluator: r.evaluator ?? who.evaluator, judge: r.judge ?? who.judge, aggregateKind: deliveryKind(r, gates) };
+    return { ...r, ...checksOn(gates.map((g) => ({ ...g, ran: g.ran.filter((i) => !LIFT_CHECKS.has(i)) })), r.tree, 'delivered'), ...(si.length > 0 ? { standIns: si } : {}), ...(fb.length > 0 ? { judgeFallbacks: fb } : {}), ...(oj.length > 0 ? { operatorJudges: oj } : {}), ...(rules.length > 0 ? { rules } : {}), creator: r.creator ?? who.creator, evaluator: r.evaluator ?? who.evaluator, judge: r.judge ?? who.judge, aggregateKind: deliveryKind(r, gates) };
   }
   if (gates.length === 0) return null;
   const run = sessionAssurance(view, log) ?? { mode: gates[0]!.mode, required: gates[0]!.required };
@@ -639,7 +647,20 @@ export function deliveryReceiptOf(
   const oj = judgmentsOf(gates, durableFloorOverrides(view));
   const rules = worstRules(gateRuleRows(view, log));
   const si = standInsOf(gates);
-  return { ...out, ...(si.length > 0 ? { standIns: si } : {}), ...(fb.length > 0 ? { judgeFallbacks: fb } : {}), ...(oj.length > 0 ? { operatorJudges: oj } : {}), ...(rules.length > 0 ? { rules } : {}), aggregateKind: deliveryKind(out, gates) };
+  return { ...out, ...checksOn(gates, out.tree, 'last verified'), ...(si.length > 0 ? { standIns: si } : {}), ...(fb.length > 0 ? { judgeFallbacks: fb } : {}), ...(oj.length > 0 ? { operatorJudges: oj } : {}), ...(rules.length > 0 ? { rules } : {}), aggregateKind: deliveryKind(out, gates) };
+}
+
+/** The checks the delivery itself runs again on the tree it pushes: its own receipt speaks for them. */
+const LIFT_CHECKS: ReadonlySet<string> = new Set(['repo_checks', 'pinned_validator']);
+
+/**
+ * Which tree each check saw, for a line that joins several steps' checks. Empty when every one saw `tree`; else each
+ * instrument keeps its own trees, and the joined receipt's tree is named for what it is, never for the checks.
+ */
+function checksOn(gates: readonly AssuranceReceipt[], tree: string | null, treeIs: 'last verified' | 'delivered'): Pick<AssuranceReceipt, 'checkTrees' | 'treeIs'> {
+  const checkTrees: Record<string, Array<string | null>> = {};
+  for (const g of gates) for (const i of g.ran) if (!(checkTrees[i] ??= []).includes(g.tree)) checkTrees[i].push(g.tree);
+  return Object.values(checkTrees).every((ts) => ts.every((t) => t === tree)) ? {} : { checkTrees, treeIs };
 }
 
 /** Every "judged by operator" record the receipts carry, once each (by who and when), in first-seen
@@ -848,10 +869,11 @@ export function assuranceKind(r: AssuranceReceipt): AssuranceKind {
  * (studio#1348, crew#1673 item 2) The word a passed acceptance is summed up with, from what the run's receipt says ran:
  * "Passed" only when a check ran and the judge it required was not skipped. A receipt where nothing ran, or whose judge
  * was skipped (reduced assurance) or could not rule (the operator judged instead), says that, never "Passed".
- * No receipt (an older engine): "Passed", as crew's acceptance says.
+ * No receipt: passed, as crew's acceptance says. That nothing is on record about what was checked is said only when the
+ * whole log was READ and holds none (an older engine); while it loads, or when it could not be read, it says that.
  */
-export function passedWord(r: AssuranceReceipt | null): string {
-  if (r === null) return 'Passed';
+export function passedWord(r: AssuranceReceipt | null, log: LogRead = 'read'): string {
+  if (r === null) return `Passed, ${NO_RECEIPT[log]}`;
   // (studio#1437) A judge a stand-in answered is a judge that ran, said as a stand-in's: never "No judge ran".
   const standInJudged = (r.standIns ?? []).some((s) => s.role === 'judge');
   // What ran, not the kind: a skipped distinct evaluator alone reads `same-seat` with nothing run (codex r1 on #1350).
@@ -864,6 +886,12 @@ export function passedWord(r: AssuranceReceipt | null): string {
   if (judgeSkips.length > 0 || operatorJudged) return r.ran.includes('judge') || standInJudged ? 'Judged in part' : 'No judge ran';
   return standInJudged ? 'Passed, judged by a stand-in' : 'Passed';
 }
+
+const NO_RECEIPT: Record<LogRead, string> = {
+  read: 'no record of what was checked',
+  loading: 'loading what was checked…',
+  unreadable: 'what was checked could not be read',
+};
 
 /** The lead word when the decision PASSED (an approval, a delivery) … */
 const ACCEPTED_LABEL: Record<AssuranceKind, string> = {
@@ -881,6 +909,16 @@ const CHECKED_LABEL: Record<AssuranceKind, string> = {
   'floor-only': 'Floor checks only',
   unchecked: 'Nothing checked this',
 };
+
+/** One for both, for a check by a different helper whose REVIEW the service does not confirm (`ReviewResult.independent`): who
+ *  took part. Never "accepted": beside a review that does not count, that would read as the review's word. */
+const TOOK_PART: Partial<Record<AssuranceKind, string>> = {
+  independent: 'A different helper took part in the checks',
+  partial: 'A different helper took part in some of the checks',
+};
+function kindLabel(kind: AssuranceKind, passed: boolean | null, confirmed: boolean): string {
+  return (confirmed ? undefined : TOOK_PART[kind]) ?? (passed === true ? ACCEPTED_LABEL : CHECKED_LABEL)[kind];
+}
 
 /** How the evaluator stood to the creator: separate seats, the same seat (and why), or no
  *  evaluator on this gate. */
@@ -907,7 +945,7 @@ export interface ReceiptWords {
   reduced: boolean;
   /** "required: distinct evaluator, judge" — or "required: nothing" for an empty contract. */
   required: string;
-  /** "ran: repo checks, judge" — or "ran: nothing". */
+  /** "ran: repo checks, judge", with each check's own tree where they differ ("judge (tree 1a2b3c4)"); or "ran: nothing". */
   ran: string;
   /** "built by claude · evaluated by codex · judged by pi (separate seats)"; null when no seat is named. */
   who: string | null;
@@ -938,7 +976,15 @@ export function operatorOnly(r: AssuranceReceipt): boolean {
     && judges.every((j) => j.floorOverride === undefined || isToolCheckOverride(j.floorOverride));
 }
 
-export function receiptWords(r: AssuranceReceipt, passed: boolean | null = null): ReceiptWords {
+/** " (tree 1a2b3c4)", " (trees 1a2b3c4, 9f8e7d6)", " (tree not recorded)"; empty when the receipt says it once for all. */
+function treesWord(trees: ReadonlyArray<string | null> | undefined): string {
+  if (trees === undefined) return '';
+  const known = [...new Set(trees.filter((t): t is string => t !== null).map((t) => t.slice(0, 7)))];
+  if (known.length === 0) return ' (tree not recorded)';
+  return ` (tree${known.length > 1 ? 's' : ''} ${known.join(', ')}${trees.includes(null) ? ', one not recorded' : ''})`;
+}
+
+export function receiptWords(r: AssuranceReceipt, passed: boolean | null = null, review: Review = undefined): ReceiptWords {
   const kind = assuranceKind(r);
   const list = (xs: readonly string[]): string => (xs.length === 0 ? 'nothing' : xs.map(instrumentWord).join(', '));
   const seats: string[] = [];
@@ -982,15 +1028,15 @@ export function receiptWords(r: AssuranceReceipt, passed: boolean | null = null)
     ? null
     : `skipped: ${r.skipped.map((s) => `${instrumentWord(s.instrument)} (${skipReasonWord(s.reason)})`).join(', ')}`;
   const where: string[] = [];
-  if (r.tree !== null) where.push(`tree ${r.tree.slice(0, 7)}`);
+  if (r.tree !== null) where.push(`${r.treeIs !== undefined ? `${r.treeIs} ` : ''}tree ${r.tree.slice(0, 7)}`);
   if (r.attempt > 0) where.push(`attempt ${r.attempt}`);
   return {
     kind,
     label: kind === 'floor-only' && operatorOnly(r) ? (passed === true ? 'Accepted on the operator’s judgment' : 'Judged by the operator')
-      : (passed === true ? ACCEPTED_LABEL : CHECKED_LABEL)[kind],
+      : kindLabel(kind, passed, review?.independent === true),
     reduced: r.mode === 'reduced',
     required: `required: ${list(r.required)}`,
-    ran: `ran: ${list(r.ran)}`,
+    ran: `ran: ${r.ran.length === 0 ? 'nothing' : r.ran.map((i) => `${instrumentWord(i)}${treesWord(r.checkTrees?.[i])}`).join(', ')}`,
     who,
     skipped,
     skippedDetail: r.skipped.flatMap((s) => (s.detail === null ? [] : [`${instrumentWord(s.instrument)}: ${s.detail}`])),

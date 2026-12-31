@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { CoreEvent } from '../api/types.js';
 import { useCapabilities } from './capabilities.js';
 import { blockOf } from '../board/chainModel.js';
+import { seatSystemStatus, type SystemStatus } from '../board/systemStatus.js';
 
 /**
  * THE LIVE SIDE OF AN ASK (DES-ASK-TEAM-CHAT-001 §4.8, slice ASK-S1): what this client knows about
@@ -37,6 +38,7 @@ export interface AskTurn {
   /** A reply still streaming (`chatDelta`s, no `chatReply` yet). */
   pending: boolean;
   ok: boolean;
+  systemStatus?: SystemStatus;
   /** Client time of the deposit / first frame (Unix millis). */
   at: number;
   runId?: string;
@@ -282,8 +284,11 @@ export const useAskThreadStore = create<AskThreadState>((set) => ({
         const next = [...cur]; next[i] = { ...prev, text: prev.text + text };
         return { ...pa, turns: { ...s.turns, [f.chat]: next } };
       }
+      const ok = f.ok !== false;
+      const systemStatus = seatSystemStatus({ ok, system_status: event.system_status });
       const finished: AskTurn = {
-        turnId, who: f.cliKey, text, pending: false, ok: f.ok !== false, at: i === -1 ? Date.now() : cur[i]!.at,
+        turnId, who: f.cliKey, text, pending: false, ok, at: i === -1 ? Date.now() : cur[i]!.at,
+        ...(systemStatus === null ? {} : { systemStatus }),
         ...(typeof f.run_id === 'string' ? { runId: f.run_id } : {}),
         ...(typeof f.ord === 'number' ? { ord: f.ord } : {}),
       };

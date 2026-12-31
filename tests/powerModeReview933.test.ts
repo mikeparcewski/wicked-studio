@@ -73,7 +73,7 @@ describe('hand-off steps that never got their final record', () => {
   it('a step with no ord reads its unit by kind; a completed run went through its checks; an older round is over', () => {
     const stuck: HandoffStep[] = [{ ...step('review', 'running', 'codex', null, 30), ord: null }, { ...step('checks', 'running', null, null, 30), ord: null }];
     const byKind = (_ord: number | null, kind: HandoffStep['step']): string | undefined => (kind === 'review' ? 'done' : undefined);
-    expect(settleHandoff(stuck, byKind, true, true).map((s) => `${s.step}:${s.status}`)).toEqual(['checks:passed', 'review:passed']);
+    expect(settleHandoff(stuck, byKind, true, true).map((s) => `${s.step}:${s.status}`)).toEqual(['checks:finished', 'review:finished']);
     expect(settleHandoff(stuck, () => undefined, true, false).map((s) => s.status)).toEqual(['skipped', 'skipped']);
   });
 });

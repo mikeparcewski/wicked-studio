@@ -38,6 +38,12 @@ const getRepoGraph = vi.fn(() => Promise.resolve({ graph: null }));
 const getRepoGitHistory = vi.fn(() => Promise.resolve({ commits: [] }));
 const getRepoContributors = vi.fn(() => Promise.resolve({ contributors: [] }));
 
+const registrationDiagnostics = vi.fn<() => Promise<unknown>>();
+vi.mock('../src/api/diagnostics.js', async (load) => ({
+  ...await load<typeof import('../src/api/diagnostics.js')>(),
+  getDiagnostics: () => registrationDiagnostics(),
+}));
+
 vi.mock('../src/api/client.js', () => ({
   api: {
     listRepos: () => listRepos(),
@@ -61,6 +67,7 @@ const { ProjectRepositories } = await import('../src/components/ProjectRepositor
 const { clearRepoCache, fetchReposCached } = await import('../src/store/repoCache.js');
 
 beforeEach(() => {
+  registrationDiagnostics.mockReset().mockRejectedValue(new Error('diagnostics unavailable'));
   listRepos.mockClear();
   rerunOnboarding.mockClear();
   registerRepo.mockReset();
@@ -484,6 +491,80 @@ describe('first-run-2 C1: a missing folder shows crew’s own sentence', () => {
     expect(banner.textContent).not.toMatch(/Couldn’t load|the daemon refused this|Technical details/);
   });
 
+
+  it.each([
+    { source: 'local', inCatalog: true, hint: 'Open Skills to see its state' },
+    { source: 'remote', inCatalog: false, hint: 'Open Skills to see its state' },
+  ] as const)('keeps the $source entry and links to Skills for a blocked first launch', async ({ source, inCatalog, hint }) => {
+    const { ApiError } = await import('../src/api/errors.js');
+    const wire = 'private diagnostics, no direct commands in the headline';
+    const register = source === 'local' ? registerRepo : cloneAndRegisterRepo;
+    register.mockRejectedValueOnce(new ApiError(422, wire, {
+      code: 'base_skill_refused', error: wire, baseSkill: { inCatalog }, remedy: 'disable protection',
+    }));
+    listRepos.mockResolvedValueOnce({ repos: [] });
+    render(<RepositoriesPanel navigate={vi.fn()} autoShowRegister />);
+    await screen.findByTestId('repos-empty');
+    if (source === 'remote') fireEvent.click(screen.getByRole('radio', { name: 'From a URL' }));
+    const field = screen.getByTestId(source === 'local' ? 'repo-path' : 'repo-git-url') as HTMLInputElement;
+    const value = source === 'local' ? '~/code/sample' : 'https://example.org/sample.git';
+    fireEvent.change(field, { target: { value } });
+    fireEvent.click(screen.getByTestId('repo-register-submit'));
+    const banner = await screen.findByTestId('repo-register-error');
+    expect(banner.textContent).toContain('a skill that every job needs isn’t ready');
+    expect(banner.textContent).toContain(hint);
+    // Studio's sentence is a general one here, so Crew's answer is offered, closed; nothing of it is in what is read first.
+    const details = banner.querySelector('details')!;
+    expect(details.open).toBe(false);
+    const visible = banner.cloneNode(true) as HTMLElement;
+    visible.querySelector('details')!.remove();
+    expect(visible.textContent).not.toMatch(/private diagnostics|disable protection|Couldn’t load|missing uv|Publish/);
+    const link = screen.getByRole('link', { name: /Open Skills in a new tab/ });
+    expect(link.getAttribute('href')).toBe('/skills');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    expect(field.value).toBe(value);
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('repo-register-submit').hasAttribute('disabled')).toBe(false);
+  });
+
+  it.each([
+    { reason: 'Install uv on this machine', hint: 'Crew reported uv was missing' },
+    { reason: 'uv sync failed', hint: 'The Crew log has the uv error' },
+  ])('reports the confirmed setup failure at registration ($reason)', async ({ reason, hint }) => {
+    const { ApiError } = await import('../src/api/errors.js');
+    const wire = 'required skill unavailable';
+    registerRepo.mockRejectedValueOnce(new ApiError(422, wire, { code: 'base_skill_refused', error: wire }));
+    registrationDiagnostics.mockResolvedValueOnce({ skills: {
+      state: 'blocked', findings: [{ kind: 'skills.blocked', severity: 'error', message: reason + ' /private/never-display' }],
+    } });
+    listRepos.mockResolvedValueOnce({ repos: [] });
+    render(<RepositoriesPanel navigate={vi.fn()} autoShowRegister />);
+    await screen.findByTestId('repos-empty');
+    expect(registrationDiagnostics).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('repo-path'), { target: { value: '~/code/sample' } });
+    fireEvent.click(screen.getByTestId('repo-register-submit'));
+    const banner = await screen.findByTestId('repo-register-error');
+    await waitFor(() => expect(banner.textContent).toContain(hint));
+    expect(banner.textContent).not.toContain('/private/');
+    expect(registerRepo).toHaveBeenCalledTimes(1);
+    expect(registrationDiagnostics).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a different 422 under Technical details and does not suggest publishing skills', async () => {
+    const { ApiError } = await import('../src/api/errors.js');
+    const wire = 'something else';
+    registerRepo.mockRejectedValueOnce(new ApiError(422, wire, { code: 'other', error: wire }));
+    listRepos.mockResolvedValueOnce({ repos: [] });
+    render(<RepositoriesPanel navigate={vi.fn()} autoShowRegister />);
+    await screen.findByTestId('repos-empty');
+    fireEvent.change(screen.getByTestId('repo-path'), { target: { value: '~/code/sample' } });
+    fireEvent.click(screen.getByTestId('repo-register-submit'));
+    const banner = await screen.findByTestId('repo-register-error');
+    expect(banner.textContent).toContain('Technical details');
+    expect(screen.queryByRole('link', { name: /Open Skills in a new tab/ })).toBeNull();
+  });
+
   it('a refused private clone (repo_clone_denied) shows crew’s sentence as the headline', async () => {
     const { ApiError } = await import('../src/api/errors.js');
     const said = 'The clone of https://example.com/private.git was refused. To add a private repository, use On this computer.';
@@ -510,7 +591,7 @@ describe('first-run-2 C1: a missing folder shows crew’s own sentence', () => {
     fireEvent.change(screen.getByTestId('repo-path'), { target: { value: '~/code/odd' } });
     fireEvent.click(screen.getByTestId('repo-register-submit'));
     const banner = await screen.findByTestId('repo-register-error');
-    expect(banner.querySelector('.wk-state-banner-text')!.textContent).toBe('Couldn’t load the repository.');
+    expect(banner.querySelector('.wk-state-banner-text')!.textContent).toMatch(/^Crew reported a problem while adding this repository\. Studio doesn’t recognise the reason/);
     expect(banner.textContent).toContain('Technical details');
   });
 });

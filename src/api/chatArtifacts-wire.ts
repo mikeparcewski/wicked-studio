@@ -121,7 +121,12 @@ export interface ProposalSource {
   projectId?: string | null;
 }
 
-export interface ProposalHelpers { seats: string[]; label: string }
+export interface ProposalHelpers {
+  seats: string[];
+  label: string;
+  /** One helper only: it writes on one model and checks on another. Absent with two helpers. */
+  check?: { kind: 'same_cli_different_model'; writerModel: string; reviewerModel: string };
+}
 
 export interface ProposalTime {
   minutes: [number, number] | null;
@@ -169,6 +174,8 @@ export interface ArtifactProposal {
   onboard?: ProposalOnboard;
   /** (crew#1814) cut: the frozen ops Go posts to the video tool, and crew's words for each (one per op, in order). */
   cut?: ProposalCut;
+  /** A one-helper document the person started with their OK for this job: the same helper checks it. */
+  standIns?: true;
   /** Go is refused with this reason; `null` = Go is open. */
   blocked: string | null;
 }
@@ -229,6 +236,9 @@ export interface ChatProposalDecisionBody {
   /** (api-types 0.217.0, crew#1679) A job's Go in reduced assurance: sent only after crew refused the launch with
    *  `retryWith: { reducedAssurance: true }` and the person chose it. */
   reducedAssurance?: boolean;
+  /** A one-helper document's Go: sent only after crew refused it with `retryWith: { standIns: true }` and the person allowed
+   *  the same helper's check for this job. */
+  standIns?: true;
   helperGateSeats?: string[];
   rigorProfile?: import('./rigorPreview.js').RigorProfile;
 }

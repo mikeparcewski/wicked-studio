@@ -5,12 +5,15 @@ import type { CoreEvent, SessionView, WorkUnit } from '../api/types.js';
 import { deliverUnit, deliveryOf, hasDeliveredRef, isPrUrl, prNumberOf, resolveDelivery } from '../components/delivery.js';
 import { deliverRefusalOf, deliverTargetOf, isDeliverGate } from '../components/gateMoveModel.js';
 import type { OpenGate } from '../store/gates.js';
+import { askTurnSystemStatus, notAnsweredSentence } from './systemStatus.js';
 import type { GateActionState } from './gateActions.js';
 import { gatePlanLabels, stepAtOrd, type ChainModel } from './chainModel.js';
 import { isAskTurnRun } from './askTurn.js';
 import { isHeldRun } from './heldRuns.js';
 import { deliveryTargetIssue, plainDeliverSentence, repoNameOf } from './deskWords.js';
 import type { AskProposal } from './askThread.js';
+import { isOver } from './jobState.js';
+import { unsavedWord } from './unsavedRun.js';
 
 /**
  * THE PROPOSAL CARD (DES-STUDIO-REBUILD-001 §3 scenes 07/08/24/42, slice S6b). Pure.
@@ -69,8 +72,6 @@ export interface ProposalCardModel {
   /** ASK-S2: the third answer (End) — only on the ask's Continue in Build card. */
   end?: string;
 }
-
-const TERMINAL: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
 
 /** A gate that reports a failure (an escalation, a refused or conflicted delivery): never a
  *  proposal — its card carries the failure, the evidence and the retry (Copilot). */
@@ -131,6 +132,9 @@ export function statusSentence(view: SessionView, chain: ChainModel, gate: OpenG
   }
   // An answered ask parked at its turn waits on no one (e2e-1105): the panel says what the header says, whether or not
   // its turn gate is still cached here (a late join learns the ask history after the gate).
+  // crew recorded that the turn's latest answer failed: said as crew's status, never "Answered".
+  const unanswered = askTurnSystemStatus(view.session);
+  if (unanswered !== null) return notAnsweredSentence(unanswered);
   if (s === 'awaiting_human' && isAskTurnRun(view.session)) return `Answered${count}`;
   if (s === 'awaiting_human' || gate !== undefined) {
     const kind = proposalKindOf(view.session.id, gate, view.units);
@@ -184,6 +188,10 @@ export function reportCheckOf(view: SessionView): WorkUnit | null {
 
 /** A finished run's one outcome line, from the daemon's delivery verdict — never more than it says. */
 export function outcomeLine(view: SessionView, readUrl: string | null = null): string {
+  // crew recorded that the result did not land (a draft the document check refused): the chat card's word, never
+  // "Finished" alone (`unsavedRun.ts`). statusSentence and the run tab's delivery line both read this.
+  const unsaved = unsavedWord(view.session);
+  if (unsaved !== null) return unsaved;
   const d = deliveryOf(view);
   switch (d.state) {
     // J4: "delivered" only over a recorded pull request or pushed branch, never a finished unit alone.
@@ -426,7 +434,7 @@ export function proposalCard(input: ProposalInput): ProposalCardModel | null {
   const remembered = input.lastKind ?? inferred ?? null;
   if (remembered === null && (chain.source !== 'team' || chain.proposed || chain.total === 0)) return null;
   const card = base(remembered ?? 'plan');
-  if (!TERMINAL.has(status)) {
+  if (!isOver(status)) {
     // Answered here, and the daemon has not moved the run yet: say it is starting — only until then.
     const starting = action.answered === 'approved' && status === 'awaiting_human';
     const live = starting ? (card.kind === 'deliver' ? 'Pushing the work' : 'Starting the work') : statusSentence(view, chain, gate);

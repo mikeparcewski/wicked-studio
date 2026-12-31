@@ -47,6 +47,7 @@ def check(step, ok, **detail):
 dist = ensure_build(fail)
 origin = start_server(PORT, dist)
 from playwright.sync_api import sync_playwright  # noqa: E402
+from playwright.sync_api import TimeoutError as PlaywrightTimeout  # noqa: E402
 
 NOW = int(time.time())
 sent: list = []
@@ -199,6 +200,16 @@ with sync_playwright() as pw:
         check(f"5a-launched-{w}", len(author) == 1 and "https://wiki.acme.dev/CONTRIBUTING" in author[0]["body"]["instructions"]
               and (n_sources < 2 or (len(launched) == 1 and launched[0]["body"]["workflow"] == "capture-learnings" and "style lens" in launched[0]["body"]["problem"])),
               sources=n_sources, launched=len(launched))
+        # "Running as" renders from the saved record at once; the stations follow the first GET /runs/<id>, which the
+        # pipeline's poll effect sends after that render (StyleTab.tsx StylePipeline poll). Until it answers,
+        # styleStations([]) is four 'wait'. Wait for the poll's answer (any station not 'wait': with a run loaded and
+        # nothing decided, styleStations never returns four 'wait'), bounded, then read and check exactly as before.
+        try:
+            page.wait_for_function("""() => { const s = [...document.querySelectorAll('[data-testid="style-station"]')].map((e) => e.dataset.s);
+              return s.length === 4 && s.some((x) => x !== 'wait'); }""", timeout=20000)
+        except PlaywrightTimeout as e:
+            fail(f"5b-running-{w}", f"the stations never left 'wait' within 20 s of 'Running as' (no run answer reached the pipeline): "
+                 f"{page.get_by_test_id('style-station').evaluate_all('els => els.map((e) => e.dataset.s)')}; {str(e)[:200]}")
         st = page.get_by_test_id("style-station").evaluate_all("els => els.map((e) => e.dataset.s)")
         check(f"5b-running-{w}", st[0] == "run", stations=st)
         runs["j-rules"] = "awaiting_human"
@@ -251,6 +262,10 @@ with sync_playwright() as pw:
         page.goto(f"{origin}/learn", wait_until="domcontentloaded")
         page.get_by_test_id("learn-hub").wait_for(timeout=20000)
         check(f"7-no-hscroll-{w}", page.evaluate(NO_HSCROLL))
+        # Let in-flight route handlers finish before the context goes: `handle` may still be inside r.fetch() for
+        # /settings (line 83-84), and closing under it disposes the response ("Response has been disposed").
+        # Playwright >= 1.41; e2e/requirements-ci.txt pins 1.65.2.
+        page.unroute_all(behavior="wait")
         ctx.close()
     b.close()
 
